@@ -336,7 +336,6 @@ public final class PieceRuntimeState {
     private boolean probeCacheEntry(@NotNull World world,
                                     @NotNull Map.Entry<Long, BlockInfo> entry) {
         BlockPos pos = BlockPos.fromLong(entry.getKey());
-        StructureWorldReadTracker.recordBlockStateRead();
         IBlockState blockState = world.getBlockState(pos);
         if (blockState != entry.getValue().getBlockState()) {
             return false;
@@ -345,7 +344,6 @@ public final class PieceRuntimeState {
         if (cachedTileEntity == null) {
             return true;
         }
-        StructureWorldReadTracker.recordTileEntityRead();
         TileEntity tileEntity = world.getTileEntity(pos);
         if (!matchesCachedMetaTileEntity(entry.getValue(), cachedTileEntity, tileEntity)) {
             return false;

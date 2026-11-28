@@ -134,23 +134,8 @@ final class StructureCheckOperationService {
                     .withEligibilityPlan(plan)
                     .withTraceContext("active-graph-fallback", plan.describeFallback());
         }
-        StructureWorldReadTracker.Scope readScope =
-                ConfigHolder.machines.debugStructureCheck
-                        ? StructureWorldReadTracker.begin()
-                        : null;
-        StructureCheckResult result;
-        StructureWorldReadTracker.Metrics readMetrics;
-        try {
-            result = checkIncrementalEligible(
-                    request, baseline, dirtyRoots, plan, detachedPrecheck);
-        } finally {
-            readMetrics = readScope == null
-                    ? StructureWorldReadTracker.emptyMetrics()
-                    : readScope.finish();
-        }
-        StructureShadowValidator.maybeValidateIncremental(
-                this, request, result, readMetrics);
-        return result;
+        return checkIncrementalEligible(
+                request, baseline, dirtyRoots, plan, detachedPrecheck);
     }
 
     @NotNull
@@ -581,7 +566,6 @@ final class StructureCheckOperationService {
                 continue;
             }
             comparedPositions++;
-            StructureWorldReadTracker.recordBlockStateRead();
             if (!expected.getBlockState().equals(snapshot.getBlockState(BlockPos.fromLong(posLong)))) {
                 return new SnapshotPrecheckDiagnostic(false, comparedPositions);
             }

@@ -3,6 +3,7 @@ package gregtech.client.gui.gl;
 import gregtech.api.gui.resources.IGuiTexture;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.GlStateManager;
@@ -80,10 +81,13 @@ public final class GDraw {
         rect(x + width - 1, y + 1, 1, height - 1, 0xFFFFFFFF);
     }
 
+    private static final int WINDOW_BG = 0xFFC6C6C6;
+    private static final int PANEL_EDGE = 0xFF373737;
+
     /** GTO-style card surface: grey fill with a 1px dark edge. */
     public static void card(int x, int y, int width, int height) {
-        rect(x, y, width, height, GUITokens.WINDOW_BG);
-        outline(x, y, width, height, GUITokens.PANEL_EDGE);
+        rect(x, y, width, height, WINDOW_BG);
+        outline(x, y, width, height, PANEL_EDGE);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -117,7 +121,21 @@ public final class GDraw {
     }
 
     public static void textTrimmed(String text, int x, int y, int maxWidth, int color) {
-        text(GUITokens.trim(text, maxWidth), x, y, color);
+        if (text == null || text.isEmpty()) return;
+        text(trim(text, maxWidth), x, y, color);
+    }
+
+    private static String trim(String text, int maxWidth) {
+        FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+        if (font == null || font.getStringWidth(text) <= maxWidth) return text;
+        String ellipsis = "...";
+        int limit = maxWidth - font.getStringWidth(ellipsis);
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            if (font.getStringWidth(builder.toString() + text.charAt(i)) > limit) break;
+            builder.append(text.charAt(i));
+        }
+        return builder + ellipsis;
     }
 
     // ---------------------------------------------------------------------------------------------
