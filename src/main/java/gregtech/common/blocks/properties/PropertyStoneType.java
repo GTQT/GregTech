@@ -54,12 +54,12 @@ public class PropertyStoneType extends PropertyHelper<StoneType> {
     public boolean equals(Object obj) {
         if (this == obj) {
             return true;
-        } else if (obj instanceof PropertyStoneType) {
-            PropertyStoneType propertyStoneType = (PropertyStoneType) obj;
-            return this.allowedValues.equals(propertyStoneType.allowedValues);
-        } else {
+        }
+        if (obj == null || getClass() != obj.getClass() || !super.equals(obj)) {
             return false;
         }
+        PropertyStoneType propertyStoneType = (PropertyStoneType) obj;
+        return this.allowedValues.equals(propertyStoneType.allowedValues);
     }
 
     @Override

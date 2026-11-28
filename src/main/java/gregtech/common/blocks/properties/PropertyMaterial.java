@@ -59,12 +59,12 @@ public class PropertyMaterial extends PropertyHelper<Material> {
     public boolean equals(Object obj) {
         if (this == obj) {
             return true;
-        } else if (obj instanceof PropertyMaterial) {
-            PropertyMaterial propertyMaterial = (PropertyMaterial) obj;
-            return this.allowedValues.equals(propertyMaterial.allowedValues);
-        } else {
+        }
+        if (obj == null || getClass() != obj.getClass() || !super.equals(obj)) {
             return false;
         }
+        PropertyMaterial propertyMaterial = (PropertyMaterial) obj;
+        return this.allowedValues.equals(propertyMaterial.allowedValues);
     }
 
     @Override

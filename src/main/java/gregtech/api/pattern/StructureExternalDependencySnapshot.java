@@ -22,62 +22,39 @@ public final class StructureExternalDependencySnapshot {
 
         @NotNull
         private final Set<StructureExternalDependencyKey<?>> changedKeys;
-        @NotNull
-        private final Map<StructureExternalDependencyKey<?>, String> failures;
 
-        private ChangeSet(
-                @NotNull Set<StructureExternalDependencyKey<?>> changedKeys,
-                @NotNull Map<StructureExternalDependencyKey<?>, String> failures) {
-            this.changedKeys = Collections.unmodifiableSet(new LinkedHashSet<>(changedKeys));
-            this.failures = Collections.unmodifiableMap(new LinkedHashMap<>(failures));
+        private ChangeSet(@NotNull Set<StructureExternalDependencyKey<?>> changedKeys) {
+            this.changedKeys = changedKeys.isEmpty()
+                    ? Collections.emptySet()
+                    : Collections.unmodifiableSet(changedKeys);
         }
 
         @NotNull
         public Set<StructureExternalDependencyKey<?>> getChangedKeys() {
             return changedKeys;
         }
-
-        @NotNull
-        public Map<StructureExternalDependencyKey<?>, String> getFailures() {
-            return failures;
-        }
-
-        public boolean hasFailures() {
-            return !failures.isEmpty();
-        }
-
-        @NotNull
-        public String describeFailures() {
-            return describeFailureMap(failures);
-        }
     }
 
     @NotNull
     private final Map<StructureExternalDependencyKey<?>, Object> values;
-    @NotNull
-    private final Map<StructureExternalDependencyKey<?>, String> failures;
 
     private StructureExternalDependencySnapshot(
-            @NotNull Map<StructureExternalDependencyKey<?>, Object> values,
-            @NotNull Map<StructureExternalDependencyKey<?>, String> failures) {
-        this.values = Collections.unmodifiableMap(new LinkedHashMap<>(values));
-        this.failures = Collections.unmodifiableMap(new LinkedHashMap<>(failures));
+            @NotNull Map<StructureExternalDependencyKey<?>, Object> values) {
+        this.values = values.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(values);
     }
 
     @NotNull
     public static StructureExternalDependencySnapshot capture(
             @NotNull Collection<StructureExternalDependencyKey<?>> keys,
             @Nullable MultiblockControllerBase controller) {
-        Map<StructureExternalDependencyKey<?>, Object> values = new LinkedHashMap<>();
-        Map<StructureExternalDependencyKey<?>, String> failures = new LinkedHashMap<>();
-        for (StructureExternalDependencyKey<?> key : keys) {
-            try {
-                values.put(key, key.snapshot(controller));
-            } catch (RuntimeException e) {
-                failures.put(key, "snapshot failed: " + describeThrowable(e));
-            }
+        if (keys.isEmpty()) {
+            return new StructureExternalDependencySnapshot(Collections.emptyMap());
         }
-        return new StructureExternalDependencySnapshot(values, failures);
+        Map<StructureExternalDependencyKey<?>, Object> values = new LinkedHashMap<>(keys.size());
+        for (StructureExternalDependencyKey<?> key : keys) {
+            values.put(key, key.snapshot(controller));
+        }
+        return new StructureExternalDependencySnapshot(values);
     }
 
     @NotNull
@@ -85,28 +62,13 @@ public final class StructureExternalDependencySnapshot {
         return values;
     }
 
-    @NotNull
-    public Map<StructureExternalDependencyKey<?>, String> getFailures() {
-        return failures;
-    }
-
     @Nullable
     public Object get(@NotNull StructureExternalDependencyKey<?> key) {
         return values.get(key);
     }
 
-    public boolean hasFailures() {
-        return !failures.isEmpty();
-    }
-
-    @NotNull
-    public String describeFailures() {
-        return describeFailureMap(failures);
-    }
-
     public boolean isEquivalentTo(@NotNull StructureExternalDependencySnapshot previous) {
-        ChangeSet changes = changesFrom(previous);
-        return !changes.hasFailures() && changes.getChangedKeys().isEmpty();
+        return changedKeys(previous).isEmpty();
     }
 
     @NotNull
@@ -116,83 +78,34 @@ public final class StructureExternalDependencySnapshot {
     }
 
     @NotNull
-    public ChangeSet changesFrom(
-            @NotNull StructureExternalDependencySnapshot previous) {
-        LinkedHashSet<StructureExternalDependencyKey<?>> keys = new LinkedHashSet<>();
+    public ChangeSet changesFrom(@NotNull StructureExternalDependencySnapshot previous) {
+        if (values.isEmpty() && previous.values.isEmpty()) {
+            return new ChangeSet(Collections.emptySet());
+        }
+        LinkedHashSet<StructureExternalDependencyKey<?>> keys = new LinkedHashSet<>(
+                previous.values.size() + values.size());
         keys.addAll(previous.values.keySet());
         keys.addAll(values.keySet());
-        keys.addAll(previous.failures.keySet());
-        keys.addAll(failures.keySet());
 
         LinkedHashSet<StructureExternalDependencyKey<?>> changed = new LinkedHashSet<>();
-        Map<StructureExternalDependencyKey<?>, String> changeFailures = new LinkedHashMap<>();
         for (StructureExternalDependencyKey<?> key : keys) {
-            if (previous.failures.containsKey(key)) {
-                changed.add(key);
-                putFailure(changeFailures, key,
-                        "previous " + previous.failures.get(key));
-            }
-            if (failures.containsKey(key)) {
-                changed.add(key);
-                putFailure(changeFailures, key,
-                        "current " + failures.get(key));
-            }
-            if (previous.failures.containsKey(key) || failures.containsKey(key)) {
-                continue;
-            }
             if (!previous.values.containsKey(key) || !values.containsKey(key)) {
                 changed.add(key);
                 continue;
             }
-            Object left = previous.values.get(key);
-            Object right = values.get(key);
-            try {
-                if (!key.equivalentObjects(left, right)) {
-                    changed.add(key);
-                }
-            } catch (RuntimeException e) {
+            if (!key.equivalentObjects(previous.values.get(key), values.get(key))) {
                 changed.add(key);
-                putFailure(changeFailures, key,
-                        "comparison failed: " + describeThrowable(e));
             }
         }
-        return new ChangeSet(changed, changeFailures);
+        return new ChangeSet(changed);
     }
 
     @NotNull
     public String describe() {
-        ArrayList<String> parts = new ArrayList<>();
+        ArrayList<String> parts = new ArrayList<>(values.size());
         for (Map.Entry<StructureExternalDependencyKey<?>, Object> entry : values.entrySet()) {
             parts.add(entry.getKey().getId() + "=" + entry.getValue());
         }
-        for (Map.Entry<StructureExternalDependencyKey<?>, String> entry : failures.entrySet()) {
-            parts.add(entry.getKey().getId() + "=(" + entry.getValue() + ")");
-        }
         return String.join(", ", parts);
-    }
-
-    private static void putFailure(
-            @NotNull Map<StructureExternalDependencyKey<?>, String> target,
-            @NotNull StructureExternalDependencyKey<?> key,
-            @NotNull String detail) {
-        String existing = target.get(key);
-        target.put(key, existing == null ? detail : existing + "; " + detail);
-    }
-
-    @NotNull
-    private static String describeFailureMap(
-            @NotNull Map<StructureExternalDependencyKey<?>, String> source) {
-        ArrayList<String> parts = new ArrayList<>();
-        for (Map.Entry<StructureExternalDependencyKey<?>, String> entry : source.entrySet()) {
-            parts.add(entry.getKey().getId() + ": " + entry.getValue());
-        }
-        return String.join(", ", parts);
-    }
-
-    @NotNull
-    private static String describeThrowable(@NotNull RuntimeException e) {
-        String message = e.getMessage();
-        return e.getClass().getSimpleName()
-                + (message == null || message.isEmpty() ? "" : "(" + message + ")");
     }
 }

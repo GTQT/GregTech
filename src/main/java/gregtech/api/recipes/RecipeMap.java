@@ -49,7 +49,7 @@ import com.google.common.collect.ImmutableList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -67,6 +67,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.DoubleSupplier;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 public class RecipeMap<R extends RecipeBuilder<R>> {
@@ -385,9 +386,9 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         if (GroovyScriptModule.isCurrentlyRunning()) {
             this.lookup.getRecipes(false).forEach(this.getGroovyScriptRecipeMap()::addBackup);
         }
-        this.lookup.getNodes().clear();
-        this.lookup.getSpecialNodes().clear();
+        this.lookup.clear();
         this.recipeByCategory.clear();
+        this.hasNBTMatcherFluidInputs = false;
     }
 
     /**
@@ -477,9 +478,14 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     @Nullable
     public Recipe findRecipe(long voltage, final List<ItemStack> inputs, final List<FluidStack> fluidInputs,
                              boolean exactVoltage) {
-        final List<ItemStack> items = inputs.stream().filter(s -> !s.isEmpty()).collect(Collectors.toList());
-        final List<FluidStack> fluids = fluidInputs.stream().filter(f -> f != null && f.amount != 0)
-                .collect(Collectors.toList());
+        final List<ItemStack> items = new ArrayList<>(inputs.size());
+        for (ItemStack s : inputs) {
+            if (!s.isEmpty()) items.add(s);
+        }
+        final List<FluidStack> fluids = new ArrayList<>(fluidInputs.size());
+        for (FluidStack f : fluidInputs) {
+            if (f != null && f.amount != 0) fluids.add(f);
+        }
 
         return find(items, fluids, recipe -> {
             if (exactVoltage && recipe.getEUt() != voltage) {
@@ -623,14 +629,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         return list;
     }
 
-    /**
-     * Recursively finds a recipe, top level.
-     *
-     * @param ingredients the ingredients part
-     * @param branchRoot  the root branch to search from.
-     * @param canHandle   if the found recipe is valid
-     * @return a recipe
-     */
     long initialSkipMask(@NotNull List<List<AbstractMapIngredient>> ingredients, int index) {
         return shouldSkipIngredientIndex(ingredients, index) ? (1L << index) : 0L;
     }
@@ -643,6 +641,14 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         return slot.isEmpty() || !(slot.get(0) instanceof MapFluidIngredient);
     }
 
+    /**
+     * Recursively finds a recipe, top level.
+     *
+     * @param ingredients the ingredients part
+     * @param branchRoot  the root branch to search from.
+     * @param canHandle   if the found recipe is valid
+     * @return a recipe
+     */
     @Nullable
     private Recipe recurseIngredientTreeFindRecipe(@NotNull List<List<AbstractMapIngredient>> ingredients,
                                                    @NotNull Branch branchRoot, @NotNull Predicate<Recipe> canHandle) {
@@ -679,48 +685,39 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         // Iterate over current level of nodes.
         for (AbstractMapIngredient obj : ingredients.get(index)) {
             if (!obj.isSpecialIngredient()) {
-                if (!branchMap.hasNodes()) continue;
-                Either<Recipe, Branch> result = branchMap.getNodes().get(obj);
+                Either<Recipe, Branch> result = branchMap.getNode(obj);
                 if (result != null) {
-                    Recipe r = result.map(potentialRecipe -> canHandle.test(potentialRecipe) ? potentialRecipe : null,
-                            potentialBranch -> diveIngredientTreeFindRecipe(ingredients, potentialBranch, canHandle,
-                                    index, count, skip));
+                    Recipe r = evaluateFindNode(result, ingredients, canHandle, index, count, skip);
                     if (r != null) {
                         return r;
                     }
                 }
-                continue;
-            }
-
-            if (!branchMap.hasSpecialNodes()) continue;
-            Map<AbstractMapIngredient, Either<Recipe, Branch>> targetMap = branchMap.getSpecialNodes();
-            Either<Recipe, Branch> direct = targetMap.get(obj);
-            if (direct == null) continue;
-
-            Recipe r = direct.map(potentialRecipe -> canHandle.test(potentialRecipe) ? potentialRecipe : null,
-                    potentialBranch -> diveIngredientTreeFindRecipe(ingredients, potentialBranch, canHandle, index,
-                            count, skip));
-            if (r != null) {
-                return r;
-            }
-            if (targetMap.size() > 1) {
-                int targetHash = obj.hashCode();
-                for (Map.Entry<AbstractMapIngredient, Either<Recipe, Branch>> entry : targetMap.entrySet()) {
-                    Either<Recipe, Branch> candidate = entry.getValue();
-                    if (candidate == direct) continue;
-                    AbstractMapIngredient storedKey = entry.getKey();
-                    if (storedKey.hashCode() == targetHash && obj.equals(storedKey)) {
-                        r = candidate.map(potentialRecipe -> canHandle.test(potentialRecipe) ? potentialRecipe : null,
-                                potentialBranch -> diveIngredientTreeFindRecipe(ingredients, potentialBranch, canHandle,
-                                        index, count, skip));
-                        if (r != null) {
-                            return r;
+            } else {
+                List<Branch.SpecialNode> bucket = branchMap.getSpecialBucket(obj);
+                if (bucket != null) {
+                    for (int i = 0; i < bucket.size(); i++) {
+                        Branch.SpecialNode entry = bucket.get(i);
+                        if (entry.getKey().matchesLookup(obj)) {
+                            Recipe r = evaluateFindNode(entry.getValue(), ingredients, canHandle, index, count, skip);
+                            if (r != null) {
+                                return r;
+                            }
                         }
                     }
                 }
             }
         }
         return null;
+    }
+
+    @Nullable
+    private Recipe evaluateFindNode(@NotNull Either<Recipe, Branch> result,
+                                    @NotNull List<List<AbstractMapIngredient>> ingredients,
+                                    @NotNull Predicate<Recipe> canHandle, int index, int count, long skip) {
+        return result.map(
+                potentialRecipe -> canHandle.test(potentialRecipe) ? potentialRecipe : null,
+                potentialBranch -> diveIngredientTreeFindRecipe(ingredients, potentialBranch, canHandle, index, count,
+                        skip));
     }
 
     /**
@@ -746,8 +743,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
             int i = (currentIndex + 1 + step) % size;
             // Have we already used this ingredient? If so, skip this one.
             if ((skip & (1L << i)) == 0) {
-                // Recursive call
-                // Append the current index to the skip list when it cannot satisfy multiple tree edges
                 long nextSkip = shouldSkipIngredientIndex(ingredients, i) ? (skip | (1L << i)) : skip;
                 Recipe found = recurseIngredientTreeFindRecipe(ingredients, map, canHandle, i, count + 1, nextSkip);
                 if (found != null) {
@@ -769,7 +764,7 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     public Set<Recipe> findRecipeCollisions(Collection<ItemStack> items, Collection<FluidStack> fluids) {
         List<List<AbstractMapIngredient>> list = prepareRecipeFind(items, fluids);
         if (list == null) return null;
-        Set<Recipe> collidingRecipes = new ObjectOpenHashSet<>();
+        Set<Recipe> collidingRecipes = new ReferenceOpenHashSet<>();
         recurseIngredientTreeFindRecipeCollisions(list, lookup, collidingRecipes);
         return collidingRecipes;
     }
@@ -785,7 +780,8 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         // Try each ingredient as a starting point, adding it to the skip-list.
         // The skip-list is a packed long, where each 1 bit represents an index to skip
         for (int i = 0; i < ingredients.size(); i++) {
-            recurseIngredientTreeFindRecipeCollisions(ingredients, branchRoot, i, 0, (1L << i), collidingRecipes);
+            recurseIngredientTreeFindRecipeCollisions(ingredients, branchRoot, i, 0,
+                    initialSkipMask(ingredients, i), collidingRecipes);
         }
     }
 
@@ -804,40 +800,40 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                                                              @NotNull Branch branchMap, int index, int count, long skip,
                                                              @NotNull Set<Recipe> collidingRecipes) {
         // exhausted all the ingredients, and didn't find anything
-        if (count == ingredients.size()) return null;
+        if (!hasNBTMatcherFluidInputs && count == ingredients.size()) return null;
 
         List<AbstractMapIngredient> wr = ingredients.get(index);
         // Iterate over current level of nodes.
         for (AbstractMapIngredient obj : wr) {
             if (!obj.isSpecialIngredient()) {
-                if (!branchMap.hasNodes()) continue;
-                Either<Recipe, Branch> result = branchMap.getNodes().get(obj);
+                Either<Recipe, Branch> result = branchMap.getNode(obj);
                 if (result != null) {
-                    Recipe r = result.map(recipe -> recipe,
-                            right -> diveIngredientTreeFindRecipeCollisions(ingredients, right, index, count, skip,
-                                    collidingRecipes));
-                    if (r != null) {
-                        collidingRecipes.add(r);
-                    }
+                    collectCollisionNode(result, ingredients, index, count, skip, collidingRecipes);
                 }
-                continue;
-            }
-            if (!branchMap.hasSpecialNodes()) continue;
-            Map<AbstractMapIngredient, Either<Recipe, Branch>> targetMap = branchMap.getSpecialNodes();
-            int targetHash = obj.hashCode();
-            for (Map.Entry<AbstractMapIngredient, Either<Recipe, Branch>> entry : targetMap.entrySet()) {
-                AbstractMapIngredient storedKey = entry.getKey();
-                if (storedKey.hashCode() == targetHash && obj.equals(storedKey)) {
-                    Recipe r = entry.getValue().map(recipe -> recipe,
-                            right -> diveIngredientTreeFindRecipeCollisions(ingredients, right, index, count, skip,
-                                    collidingRecipes));
-                    if (r != null) {
-                        collidingRecipes.add(r);
+            } else {
+                List<Branch.SpecialNode> bucket = branchMap.getSpecialBucket(obj);
+                if (bucket != null) {
+                    for (int i = 0; i < bucket.size(); i++) {
+                        Branch.SpecialNode entry = bucket.get(i);
+                        if (entry.getKey().matchesLookup(obj)) {
+                            collectCollisionNode(entry.getValue(), ingredients, index, count, skip, collidingRecipes);
+                        }
                     }
                 }
             }
         }
         return null;
+    }
+
+    private void collectCollisionNode(@NotNull Either<Recipe, Branch> result,
+                                      @NotNull List<List<AbstractMapIngredient>> ingredients,
+                                      int index, int count, long skip, @NotNull Set<Recipe> collidingRecipes) {
+        Recipe r = result.map(recipe -> recipe,
+                right -> diveIngredientTreeFindRecipeCollisions(ingredients, right, index, count, skip,
+                        collidingRecipes));
+        if (r != null) {
+            collidingRecipes.add(r);
+        }
     }
 
     /**
@@ -857,21 +853,18 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                                                           @NotNull Set<Recipe> collidingRecipes) {
         // We loop around ingredients.size() if we reach the end.
         // only end when all ingredients are exhausted, or a recipe is found
-        int i = (currentIndex + 1) % ingredients.size();
-        while (i != currentIndex) {
+        int size = ingredients.size();
+        for (int step = 0; step < size; step++) {
+            int i = (currentIndex + 1 + step) % size;
             // Have we already used this ingredient? If so, skip this one.
-            if (((skip & (1L << i)) == 0)) {
-                // Recursive call
-                // Increase the count, so the recursion can terminate if needed (ingredients is exhausted)
-                // Append the current index to the skip list
-                Recipe r = recurseIngredientTreeFindRecipeCollisions(ingredients, map, i, count + 1, skip | (1L << i),
+            if ((skip & (1L << i)) == 0) {
+                long nextSkip = shouldSkipIngredientIndex(ingredients, i) ? (skip | (1L << i)) : skip;
+                Recipe r = recurseIngredientTreeFindRecipeCollisions(ingredients, map, i, count + 1, nextSkip,
                         collidingRecipes);
                 if (r != null) {
                     return r;
                 }
             }
-            // increment the index if the current index is skipped, or the recipe is not found
-            i = (i + 1) % ingredients.size();
         }
         return null;
     }
@@ -983,16 +976,12 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
 
         // the current contents to be added to a node in the branch
         final List<AbstractMapIngredient> current = ingredients.get(index);
-        final Branch branchRight = new Branch();
         Either<Recipe, Branch> r;
 
         // for every ingredient, add it to a node
         for (AbstractMapIngredient obj : current) {
-            // determine the root nodes
-            Map<AbstractMapIngredient, Either<Recipe, Branch>> targetMap = determineRootNodes(obj, branchMap);
-
             // Either add the recipe or create a branch.
-            r = targetMap.compute(obj, (k, v) -> {
+            r = computeBranchEntry(branchMap, obj, v -> {
                 if (count == ingredients.size() - 1) {
                     // handle very last ingredient
                     if (v != null) {
@@ -1040,8 +1029,8 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                         return Either.left(recipe);
                     }
                 } else if (v == null) {
-                    // no existing ingredient is present, so use the new one
-                    return Either.right(branchRight);
+                    // no existing ingredient is present, so allocate an isolated branch per variant
+                    return Either.right(new Branch());
                 }
                 // there is an existing ingredient here already, so use it
                 return v;
@@ -1068,19 +1057,7 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
 
             if (!addedNextBranch) {
                 // failed to add the next branch, so undo any made changes
-                if (count == ingredients.size() - 1) {
-                    // was the final ingredient, so the mapping of it to a recipe needs to be removed
-                    targetMap.remove(obj);
-                } else {
-                    // was a regular ingredient
-                    if (targetMap.get(obj).right().isPresent()) {
-                        // if something was put into the map
-                        if (targetMap.get(obj).right().get().isEmptyBranch()) {
-                            // if what was put was empty (invalid), remove it
-                            targetMap.remove(obj);
-                        }
-                    }
-                }
+                removeBranchEntryIfEmpty(branchMap, obj, count == ingredients.size() - 1);
                 // because a branch addition failure happened, fail the recipe addition for this step
                 return false;
             }
@@ -1089,17 +1066,36 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         return true;
     }
 
-    /**
-     * Determine the correct root nodes for an ingredient
-     *
-     * @param ingredient the ingredient to check
-     * @param branchMap  the branch containing the nodes
-     * @return the correct nodes for the ingredient
-     */
-    @NotNull
-    protected static Map<AbstractMapIngredient, Either<Recipe, Branch>> determineRootNodes(@NotNull AbstractMapIngredient ingredient,
-                                                                                           @NotNull Branch branchMap) {
-        return ingredient.isSpecialIngredient() ? branchMap.getSpecialNodes() : branchMap.getNodes();
+    private static Either<Recipe, Branch> computeBranchEntry(@NotNull Branch branchMap,
+                                                             @NotNull AbstractMapIngredient obj,
+                                                             @NotNull UnaryOperator<@Nullable Either<Recipe, Branch>> remapping) {
+        if (obj.isSpecialIngredient()) {
+            return branchMap.computeSpecialNode(obj, remapping);
+        }
+        return branchMap.getNodes().compute(obj, (k, v) -> remapping.apply(v));
+    }
+
+    private static void removeBranchEntryIfEmpty(@NotNull Branch branchMap, @NotNull AbstractMapIngredient obj,
+                                                 boolean forceRemove) {
+        if (obj.isSpecialIngredient()) {
+            if (forceRemove) {
+                branchMap.removeExactSpecialNode(obj);
+                return;
+            }
+            Either<Recipe, Branch> existing = branchMap.getExactSpecialNode(obj);
+            if (existing != null && existing.right().isPresent() && existing.right().get().isEmptyBranch()) {
+                branchMap.removeExactSpecialNode(obj);
+            }
+        } else {
+            if (forceRemove) {
+                branchMap.getNodes().remove(obj);
+                return;
+            }
+            Either<Recipe, Branch> existing = branchMap.getNode(obj);
+            if (existing != null && existing.right().isPresent() && existing.right().get().isEmptyBranch()) {
+                branchMap.getNodes().remove(obj);
+            }
+        }
     }
 
     /**
@@ -1288,7 +1284,7 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     }
 
     public Collection<Recipe> getRecipeList() {
-        ObjectOpenHashSet<Recipe> recipes = new ObjectOpenHashSet<>();
+        ReferenceOpenHashSet<Recipe> recipes = new ReferenceOpenHashSet<>();
         return lookup.getRecipes(true).filter(recipes::add).sorted(RECIPE_DURATION_THEN_EU)
                 .collect(Collectors.toList());
     }
@@ -1323,53 +1319,31 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     private @Nullable Recipe recurseIngredientTreeRemove(@NotNull Recipe recipeToRemove,
                                                          @NotNull List<List<AbstractMapIngredient>> ingredients,
                                                          @NotNull Branch branchMap, int depth) {
-        // for every ingredient
-        for (List<AbstractMapIngredient> current : ingredients) {
-            // for all possibilities as keys
-            for (AbstractMapIngredient obj : current) {
-                // determine the root nodes
-                Map<AbstractMapIngredient, Either<Recipe, Branch>> targetMap = determineRootNodes(obj, branchMap);
+        if (ingredients.isEmpty()) return null;
+        List<AbstractMapIngredient> current = ingredients.get(0);
+        List<List<AbstractMapIngredient>> nextIngredients = ingredients.size() > 1 ?
+                ingredients.subList(1, ingredients.size()) : Collections.emptyList();
+        Recipe removed = null;
+        for (AbstractMapIngredient obj : current) {
+            Either<Recipe, Branch> result = obj.isSpecialIngredient() ?
+                    branchMap.getExactSpecialNode(obj) : branchMap.getNode(obj);
+            if (result == null) continue;
 
-                // recursive part:
-                Recipe found = null;
-                Either<Recipe, Branch> result = targetMap.get(obj);
-                if (result != null) {
-                    // if there is a recipe (left mapping), return it immediately as found
-                    // otherwise, recurse and go to the next branch. Do so by omitting the current ingredient.
-                    Recipe r = result.map(potentialRecipe -> potentialRecipe,
-                            potentialBranch -> recurseIngredientTreeRemove(recipeToRemove,
-                                    ingredients.subList(1, ingredients.size()), potentialBranch, depth + 1));
-                    if (r == recipeToRemove) {
-                        found = r;
-                    } else {
-                        if (ConfigHolder.misc.debug || GTValues.isDeobfEnvironment()) {
-                            GTLog.logger.warn("Failed to remove recipe from RecipeMap {}. See next lines for details",
-                                    this.unlocalizedName);
-                            GTLog.logger.warn("Failed to remove Recipe: {}", recipeToRemove.toString());
-                        }
-                    }
-                }
-
-                if (found != null) {
-                    if (ingredients.size() == 1) {
-                        // a recipe was found, and this is the only ingredient, so remove it directly
-                        targetMap.remove(obj);
-                    } else {
-                        if (targetMap.get(obj).right().isPresent()) {
-                            Branch branch = targetMap.get(obj).right().get();
-                            if (branch.isEmptyBranch()) {
-                                // have a branch at this stage, so remove the ingredient for this step
-                                targetMap.remove(obj);
-                            }
-                        }
-                    }
-                    // return the successfully removed recipe
-                    return found;
-                }
+            Recipe alreadyRemoved = removed;
+            Recipe r = result.map(
+                    potentialRecipe -> potentialRecipe,
+                    potentialBranch -> potentialBranch.isEmptyBranch() ? alreadyRemoved :
+                            recurseIngredientTreeRemove(recipeToRemove, nextIngredients, potentialBranch, depth + 1));
+            if (r == recipeToRemove) {
+                removed = r;
+                removeBranchEntryIfEmpty(branchMap, obj, ingredients.size() == 1);
+            } else if (removed == null && r != null && (ConfigHolder.misc.debug || GTValues.isDeobfEnvironment())) {
+                GTLog.logger.warn("Failed to remove recipe from RecipeMap {}. See next lines for details",
+                        this.unlocalizedName);
+                GTLog.logger.warn("Failed to remove Recipe: {}", recipeToRemove.toString());
             }
         }
-        // could not remove the recipe
-        return null;
+        return removed;
     }
 
     public int getMaxInputs() {

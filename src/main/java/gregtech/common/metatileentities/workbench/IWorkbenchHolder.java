@@ -70,6 +70,13 @@ public interface IWorkbenchHolder {
     String getWorkbenchPanelName();
 
     /**
+     * Computes a deterministic non-negative tick offset in {@code [0, interval)} for staggered periodic scans.
+     */
+    static int scanTickOffset(int posHash, int interval) {
+        return Math.floorMod(posHash, interval);
+    }
+
+    /**
      * @return the translation key used as the GUI title
      */
     String getWorkbenchTitleKey();

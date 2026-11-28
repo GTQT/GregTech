@@ -26,11 +26,7 @@ public interface ItemStackHashStrategy extends Hash.Strategy<ItemStack> {
      * @return the ItemStackHashStrategy as described above.
      */
     static ItemStackHashStrategy comparingAll() {
-        return builder().compareItem(true)
-                .compareCount(true)
-                .compareDamage(true)
-                .compareTag(true)
-                .build();
+        return Builder.ALL;
     }
 
     /**
@@ -40,23 +36,36 @@ public interface ItemStackHashStrategy extends Hash.Strategy<ItemStack> {
      * @return the ItemStackHashStrategy as described above.
      */
     static ItemStackHashStrategy comparingAllButCount() {
-        return builder().compareItem(true)
-                .compareDamage(true)
-                .compareTag(true)
-                .build();
+        return Builder.ALL_BUT_COUNT;
     }
 
     static ItemStackHashStrategy comparingItemDamageCount() {
-        return builder().compareItem(true)
-                .compareDamage(true)
-                .compareCount(true)
-                .build();
+        return Builder.ITEM_DAMAGE_COUNT;
     }
 
     /**
      * Builder pattern class for generating customized ItemStackHashStrategy
      */
     class Builder {
+
+        private static final ItemStackHashStrategy ALL = new Builder()
+                .compareItem(true)
+                .compareCount(true)
+                .compareDamage(true)
+                .compareTag(true)
+                .build();
+
+        private static final ItemStackHashStrategy ALL_BUT_COUNT = new Builder()
+                .compareItem(true)
+                .compareDamage(true)
+                .compareTag(true)
+                .build();
+
+        private static final ItemStackHashStrategy ITEM_DAMAGE_COUNT = new Builder()
+                .compareItem(true)
+                .compareDamage(true)
+                .compareCount(true)
+                .build();
 
         private boolean item, count, damage, tag, meta;
 
@@ -119,28 +128,38 @@ public interface ItemStackHashStrategy extends Hash.Strategy<ItemStack> {
          * @return the ItemStackHashStrategy as configured by "compare" methods.
          */
         public ItemStackHashStrategy build() {
+            final boolean compareItem = this.item;
+            final boolean compareCount = this.count;
+            final boolean compareDamage = this.damage;
+            final boolean compareTag = this.tag;
+            final boolean compareMeta = this.meta;
             return new ItemStackHashStrategy() {
 
                 @Override
                 public int hashCode(@Nullable ItemStack o) {
-                    return o == null || o.isEmpty() ? 0 : Objects.hash(
-                            item ? o.getItem() : null,
-                            count ? o.getCount() : null,
-                            damage ? o.getItemDamage() : null,
-                            tag ? o.getTagCompound() : null,
-                            meta ? o.getMetadata() : null);
+                    if (o == null || o.isEmpty()) {
+                        return 0;
+                    }
+                    int hash = 1;
+                    if (compareItem) hash = 31 * hash + o.getItem().hashCode();
+                    if (compareCount) hash = 31 * hash + o.getCount();
+                    if (compareDamage) hash = 31 * hash + o.getItemDamage();
+                    if (compareTag) hash = 31 * hash + Objects.hashCode(o.getTagCompound());
+                    if (compareMeta) hash = 31 * hash + o.getMetadata();
+                    return hash;
                 }
 
                 @Override
                 public boolean equals(@Nullable ItemStack a, @Nullable ItemStack b) {
                     if (a == null || a.isEmpty()) return b == null || b.isEmpty();
                     if (b == null || b.isEmpty()) return false;
+                    if (a == b) return true;
 
-                    return (!item || a.getItem() == b.getItem()) &&
-                            (!count || a.getCount() == b.getCount()) &&
-                            (!damage || a.getItemDamage() == b.getItemDamage()) &&
-                            (!meta || a.getMetadata() == b.getMetadata()) &&
-                            (!tag || Objects.equals(a.getTagCompound(), b.getTagCompound()));
+                    return (!compareItem || a.getItem() == b.getItem()) &&
+                            (!compareCount || a.getCount() == b.getCount()) &&
+                            (!compareDamage || a.getItemDamage() == b.getItemDamage()) &&
+                            (!compareMeta || a.getMetadata() == b.getMetadata()) &&
+                            (!compareTag || Objects.equals(a.getTagCompound(), b.getTagCompound()));
                 }
             };
         }

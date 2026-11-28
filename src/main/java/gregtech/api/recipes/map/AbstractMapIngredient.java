@@ -1,5 +1,7 @@
 package gregtech.api.recipes.map;
 
+import org.jetbrains.annotations.NotNull;
+
 public abstract class AbstractMapIngredient {
 
     protected final Class<? extends AbstractMapIngredient> objClass;
@@ -37,5 +39,28 @@ public abstract class AbstractMapIngredient {
 
     public boolean isSpecialIngredient() {
         return false;
+    }
+
+    /**
+     * Canonical bucket hash used by {@link Branch} for O(1) lookup of special predicate ingredients.
+     * Both a stored recipe rule and any lookup ingredient that could match it must share the same bucket.
+     */
+    public int specialBucketHashCode() {
+        return hashCode();
+    }
+
+    /**
+     * Symmetric canonical bucket equivalence paired with {@link #specialBucketHashCode()}.
+     * Callers ensure {@code this.objClass == other.objClass}.
+     */
+    public boolean sameSpecialBucket(@NotNull AbstractMapIngredient other) {
+        return equals(other);
+    }
+
+    /**
+     * Evaluates whether this stored recipe ingredient matches a runtime lookup ingredient.
+     */
+    public boolean matchesLookup(@NotNull AbstractMapIngredient lookup) {
+        return equals(lookup);
     }
 }

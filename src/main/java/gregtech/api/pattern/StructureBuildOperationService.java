@@ -77,7 +77,7 @@ final class StructureBuildOperationService {
             int tier) {
         creativeBuildSingle(StructureOperationRequest.creativeBuild(
                 player, controller, StructureOrientation.fromController(controller),
-                tierChannelValues(context.runtime().pattern.getPrimaryPiece().getTemplate(), tier)));
+                tierChannelValues(context.pattern().getPrimaryPiece().getTemplate(), tier)));
     }
 
     boolean creativeBuildPiece(
@@ -111,8 +111,7 @@ final class StructureBuildOperationService {
     @NotNull
     StructureBuildResult creativeBuildAllPieces(@NotNull StructureOperationRequest request) {
         request.requireKind(StructureOperationRequest.Kind.CREATIVE_BUILD);
-        StructureOperationRuntime runtime = context.runtime();
-        MultiPiecePattern pattern = runtime.pattern;
+        MultiPiecePattern pattern = context.pattern();
         AbilityPlacementTracker abilityTracker = pattern.createAbilityPlacementTracker(request.getChannelValues());
         int pieceCount = pattern.getToolingPieceCount();
         StructureBuildResult.Builder result = StructureBuildResult.builder();
@@ -195,8 +194,7 @@ final class StructureBuildOperationService {
         StructureTrace.debug(request.requireController(), "survival-build-all-pieces",
                 "path=v3-typed-pattern, operation=" + request.getEvaluationOperation()
                         + ", noHatch=" + request.isNoHatch());
-        StructureOperationRuntime runtime = context.runtime();
-        MultiPiecePattern pattern = runtime.pattern;
+        MultiPiecePattern pattern = context.pattern();
         AbilityPlacementTracker abilityTracker = pattern.createAbilityPlacementTracker(request.getChannelValues());
         int pieceCount = pattern.getToolingPieceCount();
         StructureBuildResult.Builder result = StructureBuildResult.builder();
@@ -239,18 +237,17 @@ final class StructureBuildOperationService {
             @NotNull StructureOperationRequest request,
             int pieceIndex,
             @NotNull ItemStack triggerStack) {
-        StructureOperationRuntime runtime = context.runtime();
         AbilityPlacementTracker abilityTracker = request.getAbilityTracker();
         if (abilityTracker == null) {
-            abilityTracker = runtime.pattern.createAbilityPlacementTracker(request.getChannelValues());
+            abilityTracker = context.pattern().createAbilityPlacementTracker(request.getChannelValues());
         }
-        return runtime.pattern.autoBuildPieceWithResult(
+        return context.pattern().autoBuildPieceWithResult(
                 pieceIndex, request.requirePlayer(), request.requireController(),
                 request.requireOrientation(), request.getChannelValues(),
-                runtime.runtimes, abilityTracker,
+                context.runtimes(), abilityTracker,
                 request.getEvaluationOperation(), triggerStack, request.getCellOverrides(),
                 request.isNetworkStock())
-                .withDiagnostics(runtime.diagnostics(request.getEvaluationOperation()));
+                .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
     }
 
     @NotNull

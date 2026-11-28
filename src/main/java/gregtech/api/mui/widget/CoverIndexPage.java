@@ -3,8 +3,6 @@ package gregtech.api.mui.widget;
 import gregtech.api.cover.Cover;
 import gregtech.api.cover.CoverWithUI;
 import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.util.GTLog;
-import gregtech.common.ConfigHolder;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -92,15 +90,9 @@ public final class CoverIndexPage {
             Cover cover = machine.getCoverAtSide(side);
             if (cover == null) continue;
 
-            try {
-                IWidget entry = createEntry(syncManager, cover, side, uiOnly);
-                if (entry != null) {
-                    entries.add(entry);
-                }
-            } catch (Throwable t) {
-                if (ConfigHolder.misc.debug)
-                    GTLog.logger.error("[Cover UI] 为 {} 面的覆盖板 {} 构建入口失败",
-                            side, cover.getClass().getName(), t);
+            IWidget entry = createEntry(syncManager, cover, side, uiOnly);
+            if (entry != null) {
+                entries.add(entry);
             }
         }
         return entries;

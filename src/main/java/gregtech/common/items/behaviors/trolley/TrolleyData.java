@@ -3,6 +3,7 @@ package gregtech.common.items.behaviors.trolley;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.common.util.Constants;
 
 public final class TrolleyData {
 
@@ -20,7 +21,7 @@ public final class TrolleyData {
             return null;
         }
         NBTTagCompound root = stack.getTagCompound();
-        if (root == null || !root.hasKey(STORED_MACHINE, 10)) {
+        if (root == null || !root.hasKey(STORED_MACHINE, Constants.NBT.TAG_COMPOUND)) {
             return null;
         }
         return root.getCompoundTag(STORED_MACHINE);
@@ -31,24 +32,36 @@ public final class TrolleyData {
     }
 
     public static ResourceLocation getRegistryName(ItemStack stack) {
-        NBTTagCompound stored = getStored(stack);
-        if (stored == null || !stored.hasKey(REGISTRY_NAME, 8)) {
+        return parseRegistryName(getStored(stack));
+    }
+
+    static ResourceLocation parseRegistryName(NBTTagCompound stored) {
+        if (stored == null || !stored.hasKey(REGISTRY_NAME, Constants.NBT.TAG_STRING)) {
             return null;
         }
         String raw = stored.getString(REGISTRY_NAME);
-        if (raw.isEmpty()) {
+        int colon = raw.indexOf(':');
+        if (colon <= 0 || colon == raw.length() - 1) {
             return null;
         }
-        try {
-            return new ResourceLocation(raw);
-        } catch (RuntimeException e) {
+        return new ResourceLocation(raw);
+    }
+
+    static NBTTagCompound getBlockStateTag(NBTTagCompound stored) {
+        if (stored == null) {
             return null;
         }
+        if (stored.hasKey(BLOCK_STATE, Constants.NBT.TAG_COMPOUND)) {
+            NBTTagCompound stateTag = stored.getCompoundTag(BLOCK_STATE);
+            return stateTag.hasKey("Name", Constants.NBT.TAG_STRING) ? stateTag : null;
+        }
+        // Legacy format wrote NBTUtil.writeBlockState fields directly onto the StoredMachine compound.
+        return stored.hasKey("Name", Constants.NBT.TAG_STRING) ? stored : null;
     }
 
     public static String getDisplayKey(ItemStack stack) {
         NBTTagCompound stored = getStored(stack);
-        if (stored == null || !stored.hasKey(DISPLAY_KEY, 8)) {
+        if (stored == null || !stored.hasKey(DISPLAY_KEY, Constants.NBT.TAG_STRING)) {
             return null;
         }
         String key = stored.getString(DISPLAY_KEY);
@@ -57,7 +70,7 @@ public final class TrolleyData {
 
     public static NBTTagCompound getBlockEntityNbt(ItemStack stack) {
         NBTTagCompound stored = getStored(stack);
-        if (stored == null || !stored.hasKey(BLOCK_ENTITY_NBT, 10)) {
+        if (stored == null || !stored.hasKey(BLOCK_ENTITY_NBT, Constants.NBT.TAG_COMPOUND)) {
             return null;
         }
         return stored.getCompoundTag(BLOCK_ENTITY_NBT);

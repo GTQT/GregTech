@@ -17,7 +17,6 @@ import net.minecraft.world.WorldProviderHell;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.lang.reflect.Field;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Predicate;
@@ -83,26 +82,20 @@ public class VeinSystemInit {
                 skipped++;
                 continue;
             }
-            try {
-                VeinType vein = convertDeposit(deposit);
-                if (vein == null) {
-                    skipped++;
-                    continue;
-                }
-                // 避免重复注册
-                if (VeinRegistry.get(vein.id) != null) {
-                    LOG.debug("[VeinSystemInit] 跳过已存在的 VeinType: {}", vein.id);
-                    skipped++;
-                    continue;
-                }
-                VeinRegistry.register(vein);
-                OreVeinHandler.addOreDeposit(vein);
-                synced++;
-            } catch (Exception e) {
-                LOG.warn("[VeinSystemInit] 转换矿脉 '{}' 失败: {}",
-                        deposit.getDepositName(), e.getMessage());
+            VeinType vein = convertDeposit(deposit);
+            if (vein == null) {
                 skipped++;
+                continue;
             }
+            // 避免重复注册
+            if (VeinRegistry.get(vein.id) != null) {
+                LOG.debug("[VeinSystemInit] 跳过已存在的 VeinType: {}", vein.id);
+                skipped++;
+                continue;
+            }
+            VeinRegistry.register(vein);
+            OreVeinHandler.addOreDeposit(vein);
+            synced++;
         }
 
         LOG.info("[VeinSystemInit] GT 矿脉同步完成：{} 个已注册，{} 个跳过，" +
@@ -236,17 +229,13 @@ public class VeinSystemInit {
         if (filter == null) return; // null = 全维度
 
         boolean any = false;
-        if (safeTest(filter, proxyOverworld())) { vein.addDimension(0);  any = true; }
-        if (safeTest(filter, proxyNether()))    { vein.addDimension(-1); any = true; }
-        if (safeTest(filter, proxyEnd()))       { vein.addDimension(1);  any = true; }
+        if (filter.test(proxyOverworld())) { vein.addDimension(0);  any = true; }
+        if (filter.test(proxyNether()))    { vein.addDimension(-1); any = true; }
+        if (filter.test(proxyEnd()))       { vein.addDimension(1);  any = true; }
 
         if (!any) {
             LOG.debug("[VeinSystemInit] 矿脉未命中任何原版维度，设为全维度可生成。");
         }
-    }
-
-    private static boolean safeTest(Predicate<WorldProvider> f, WorldProvider p) {
-        try { return f.test(p); } catch (Exception ignored) { return false; }
     }
 
     // ── WorldProvider 离线代理 ────────────────────────────────────
@@ -260,37 +249,22 @@ public class VeinSystemInit {
 
             @Override
             public DimensionType getDimensionType() {
-                return null;
+                return DimensionType.OVERWORLD;
             }
         };
-        setDimensionId(p, 0);
+        p.setDimension(0);
         return p;
     }
 
     private static WorldProvider proxyNether() {
         WorldProviderHell p = new WorldProviderHell();
-        setDimensionId(p, -1);
+        p.setDimension(-1);
         return p;
     }
 
     private static WorldProvider proxyEnd() {
         WorldProviderEnd p = new WorldProviderEnd();
-        setDimensionId(p, 1);
+        p.setDimension(1);
         return p;
-    }
-
-    /**
-     * 通过反射设置 WorldProvider.dimensionId，使 getDimension() 返回正确值。
-     * 用于支持 "dimension_id:N" 类型的过滤器测试。
-     */
-    private static void setDimensionId(WorldProvider provider, int id) {
-        try {
-            Field f = WorldProvider.class.getDeclaredField("dimensionId");
-            f.setAccessible(true);
-            f.setInt(provider, id);
-        } catch (NoSuchFieldException e) {
-            LOG.debug("[VeinSystemInit] WorldProvider.dimensionId 字段未找到，" +
-                      "dimension_id 类型过滤器可能无法识别自定义维度。");
-        } catch (Exception ignored) {}
     }
 }

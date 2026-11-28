@@ -239,7 +239,7 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
             }
             // 定期重扫描，使用坐标哈希错开执行时机（参考 Tom's Simple Storage）
             long time = getWorld().getTotalWorldTime();
-            if (time % SCAN_INTERVAL == Math.abs(getPos().hashCode()) % SCAN_INTERVAL) {
+            if (time % SCAN_INTERVAL == IWorkbenchHolder.scanTickOffset(getPos().hashCode(), SCAN_INTERVAL)) {
                 // 记录旧的 slot 数用于比较
                 int oldSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : -1;
                 // 标记缓存脏，下次 getAvailableHandlers() 时重建

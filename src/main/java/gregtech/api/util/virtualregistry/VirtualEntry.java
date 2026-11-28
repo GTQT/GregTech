@@ -5,6 +5,8 @@ import net.minecraftforge.common.util.INBTSerializable;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
+
 public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
 
     public static final String DEFAULT_COLOR = "FFFFFFFF";
@@ -53,9 +55,16 @@ public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
 
     @Override
     public boolean equals(Object o) {
-        if (!(o instanceof VirtualEntry other)) return false;
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        VirtualEntry other = (VirtualEntry) o;
         return this.getType() == other.getType() &&
                 this.color == other.color;
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * Objects.hashCode(this.getType()) + this.color;
     }
 
     @Override

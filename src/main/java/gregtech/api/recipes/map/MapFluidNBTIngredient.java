@@ -12,8 +12,8 @@ import java.util.Objects;
 
 /**
  * Special {@link AbstractMapIngredient} for {@link GTRecipeInput} fluid ingredients carrying an
- * {@code NBTMatcher} / {@code NBTCondition}. Hashes by fluid registry name only and delegates matching to
- * {@link GTRecipeInput#acceptsFluid(FluidStack)}, mirroring {@link MapItemStackNBTIngredient} on the item side.
+ * {@code NBTMatcher} / {@code NBTCondition}. Strictly separates stored rule keys from runtime lookup keys,
+ * buckets O(1) by fluid registry name, and evaluates predicates explicitly via {@link #matchesLookup}.
  */
 public class MapFluidNBTIngredient extends MapFluidIngredient {
 
@@ -21,45 +21,77 @@ public class MapFluidNBTIngredient extends MapFluidIngredient {
     protected final GTRecipeInput gtRecipeInput;
     @Nullable
     protected final FluidStack fluidStack;
+    private final boolean isLookup;
 
     public MapFluidNBTIngredient(@NotNull GTRecipeInput fluidInput) {
         super(fluidInput);
         this.gtRecipeInput = fluidInput;
         this.fluidStack = null;
+        this.isLookup = false;
     }
 
     public MapFluidNBTIngredient(@NotNull FluidStack stack) {
         super(stack);
         this.gtRecipeInput = null;
         this.fluidStack = GTUtility.copy(Math.max(1, stack.amount), stack);
+        this.isLookup = true;
     }
 
     @Override
     protected int hash() {
-        return 31 + fluid.getName().hashCode();
+        int hash = 31 * fluid.getName().hashCode() + (isLookup ? 1 : 0);
+        if (isLookup) {
+            return 31 * hash + Objects.hashCode(tag);
+        }
+        if (gtRecipeInput != null) {
+            hash = 31 * hash + Objects.hashCode(gtRecipeInput.getNBTMatcher());
+            hash = 31 * hash + Objects.hashCode(gtRecipeInput.getNBTMatchingCondition());
+            if (gtRecipeInput.getNBTMatcher() == null) {
+                hash = 31 * hash + Objects.hashCode(tag);
+            }
+        }
+        return hash;
     }
 
     @Override
-    public boolean equals(Object o) {
-        if (this == o) {
+    public boolean equals(Object obj) {
+        if (this == obj) {
             return true;
         }
-        if (!(o instanceof MapFluidNBTIngredient other)) {
+        if (!(obj instanceof MapFluidNBTIngredient other) || this.objClass != other.objClass) {
             return false;
         }
-        if (!this.fluid.getName().equals(other.fluid.getName())) {
+        if (this.isLookup != other.isLookup || !this.fluid.getName().equals(other.fluid.getName())) {
             return false;
         }
-        if (this.gtRecipeInput != null && other.gtRecipeInput != null) {
-            return this.gtRecipeInput.equalIgnoreAmount(other.gtRecipeInput);
+        if (this.isLookup) {
+            return Objects.equals(this.tag, other.tag);
         }
-        if (this.gtRecipeInput == null && other.gtRecipeInput != null) {
-            return other.gtRecipeInput.acceptsFluid(this.fluidStack);
+        if (this.gtRecipeInput == other.gtRecipeInput) {
+            return true;
         }
-        if (this.gtRecipeInput != null) {
-            return this.gtRecipeInput.acceptsFluid(other.fluidStack);
+        return this.gtRecipeInput != null && other.gtRecipeInput != null &&
+                this.gtRecipeInput.equalIgnoreAmount(other.gtRecipeInput);
+    }
+
+    @Override
+    public int specialBucketHashCode() {
+        return fluid.getName().hashCode();
+    }
+
+    @Override
+    public boolean sameSpecialBucket(@NotNull AbstractMapIngredient other) {
+        return this.fluid.getName().equals(((MapFluidNBTIngredient) other).fluid.getName());
+    }
+
+    @Override
+    public boolean matchesLookup(@NotNull AbstractMapIngredient lookup) {
+        if (!this.isLookup && this.gtRecipeInput != null &&
+                lookup instanceof MapFluidNBTIngredient other && other.isLookup && other.fluidStack != null) {
+            return this.fluid.getName().equals(other.fluid.getName()) &&
+                    this.gtRecipeInput.acceptsFluid(other.fluidStack);
         }
-        return Objects.equals(this.tag, other.tag);
+        return false;
     }
 
     @Override

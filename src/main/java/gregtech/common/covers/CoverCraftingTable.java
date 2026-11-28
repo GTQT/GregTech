@@ -141,7 +141,7 @@ public class CoverCraftingTable extends CoverBase
 
         // 定期重扫描，使用坐标哈希错开执行时机
         long time = getWorld().getTotalWorldTime();
-        if (time % SCAN_INTERVAL == Math.abs(getPos().hashCode()) % SCAN_INTERVAL) {
+        if (time % SCAN_INTERVAL == IWorkbenchHolder.scanTickOffset(getPos().hashCode(), SCAN_INTERVAL)) {
             int oldSlots = this.connectedInventory.getSlots();
             this.inventoryCacheDirty = true;
             getAvailableHandlers();

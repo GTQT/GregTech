@@ -22,7 +22,7 @@ public final class ClientToolScreens {
                                              java.util.Map<String, Integer> channels) {
         MultiblockInfoRecipeWrapper wrapper = new MultiblockInfoRecipeWrapper(controller);
         if (channels != null) {
-            wrapper.seedPreviewChannels(channels);
+            wrapper.model.seedPreviewChannels(channels);
         }
         wrapper.openBuilderPreview();
     }

@@ -13,6 +13,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Execution context passed to {@link IRecipeCondition} callbacks, unifying single-recipe
@@ -37,9 +38,13 @@ public final class RecipeExecutionContext {
     @Nullable
     private final List<FluidStack> fluidOutputs;
     @Nullable
-    private final IItemHandlerModifiable inputInventory;
+    private IItemHandlerModifiable inputInventory;
     @Nullable
-    private final IMultipleTankHandler inputFluids;
+    private IMultipleTankHandler inputFluids;
+    @Nullable
+    private final Supplier<IItemHandlerModifiable> inputInventorySupplier;
+    @Nullable
+    private final Supplier<IMultipleTankHandler> inputFluidsSupplier;
 
     private RecipeExecutionContext(@Nullable RecipeSlot slot,
                                    @Nullable Recipe recipe,
@@ -52,7 +57,9 @@ public final class RecipeExecutionContext {
                                    @Nullable List<ItemStack> itemOutputs,
                                    @Nullable List<FluidStack> fluidOutputs,
                                    @Nullable IItemHandlerModifiable inputInventory,
-                                   @Nullable IMultipleTankHandler inputFluids) {
+                                   @Nullable IMultipleTankHandler inputFluids,
+                                   @Nullable Supplier<IItemHandlerModifiable> inputInventorySupplier,
+                                   @Nullable Supplier<IMultipleTankHandler> inputFluidsSupplier) {
         this.slot = slot;
         this.recipe = recipe;
         this.parallelCount = parallelCount;
@@ -65,6 +72,8 @@ public final class RecipeExecutionContext {
         this.fluidOutputs = fluidOutputs;
         this.inputInventory = inputInventory;
         this.inputFluids = inputFluids;
+        this.inputInventorySupplier = inputInventorySupplier;
+        this.inputFluidsSupplier = inputFluidsSupplier;
     }
 
     /**
@@ -84,7 +93,7 @@ public final class RecipeExecutionContext {
                                                  @Nullable IItemHandlerModifiable inputInventory,
                                                  @Nullable IMultipleTankHandler inputFluids) {
         return new RecipeExecutionContext(slot, null, 0, 0, 0, 0, 0L, null, null, null,
-                inputInventory, inputFluids);
+                inputInventory, inputFluids, null, null);
     }
 
     /**
@@ -103,7 +112,27 @@ public final class RecipeExecutionContext {
                                                    @Nullable IItemHandlerModifiable inputInventory,
                                                    @Nullable IMultipleTankHandler inputFluids) {
         return new RecipeExecutionContext(null, recipe, parallelCount, totalOperations, progressTime, maxProgressTime,
-                recipeEUt, extraData, itemOutputs, fluidOutputs, inputInventory, inputFluids);
+                recipeEUt, extraData, itemOutputs, fluidOutputs, inputInventory, inputFluids, null, null);
+    }
+
+    /**
+     * Creates a single-recipe context that resolves input handlers lazily only if a condition requests them.
+     */
+    @NotNull
+    public static RecipeExecutionContext forSingleLazy(@Nullable Recipe recipe,
+                                                       int parallelCount,
+                                                       int totalOperations,
+                                                       int progressTime,
+                                                       int maxProgressTime,
+                                                       long recipeEUt,
+                                                       @NotNull NBTTagCompound extraData,
+                                                       @NotNull List<ItemStack> itemOutputs,
+                                                       @NotNull List<FluidStack> fluidOutputs,
+                                                       @Nullable Supplier<IItemHandlerModifiable> inputInventorySupplier,
+                                                       @Nullable Supplier<IMultipleTankHandler> inputFluidsSupplier) {
+        return new RecipeExecutionContext(null, recipe, parallelCount, totalOperations, progressTime, maxProgressTime,
+                recipeEUt, extraData, itemOutputs, fluidOutputs, null, null,
+                inputInventorySupplier, inputFluidsSupplier);
     }
 
     /**
@@ -187,6 +216,9 @@ public final class RecipeExecutionContext {
      */
     @Nullable
     public IItemHandlerModifiable getInputInventory() {
+        if (inputInventory == null && inputInventorySupplier != null) {
+            inputInventory = inputInventorySupplier.get();
+        }
         return inputInventory;
     }
 
@@ -195,6 +227,9 @@ public final class RecipeExecutionContext {
      */
     @Nullable
     public IMultipleTankHandler getInputFluids() {
+        if (inputFluids == null && inputFluidsSupplier != null) {
+            inputFluids = inputFluidsSupplier.get();
+        }
         return inputFluids;
     }
 }

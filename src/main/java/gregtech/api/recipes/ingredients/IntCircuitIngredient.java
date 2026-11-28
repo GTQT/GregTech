@@ -1,6 +1,7 @@
 package gregtech.api.recipes.ingredients;
 
 import gregtech.api.items.gui.PlayerInventoryHolder;
+import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.recipes.ingredients.nbtmatch.NBTCondition;
 import gregtech.api.recipes.ingredients.nbtmatch.NBTMatcher;
 import gregtech.api.util.GTUtility;
@@ -132,22 +133,23 @@ public class IntCircuitIngredient extends GTRecipeInput {
     }
 
     public static int getCircuitConfiguration(@NotNull ItemStack itemStack) {
-        if (!isIntegratedCircuit(itemStack)) return 0;
+        return getCircuitConfiguration(itemStack, MetaItems.INTEGRATED_CIRCUIT);
+    }
+
+    static int getCircuitConfiguration(@NotNull ItemStack itemStack,
+                                       @Nullable MetaItem<?>.MetaValueItem integratedCircuit) {
+        if (!isIntegratedCircuit(itemStack, integratedCircuit)) return 0;
         NBTTagCompound tagCompound = itemStack.getTagCompound();
-        if (tagCompound != null) {
-            return tagCompound.getInteger("Configuration");
-        }
-        return 0;
+        return tagCompound != null ? tagCompound.getInteger("Configuration") : 0;
     }
 
     public static boolean isIntegratedCircuit(@NotNull ItemStack itemStack) {
-        boolean isCircuit = MetaItems.INTEGRATED_CIRCUIT.isItemEqual(itemStack);
-        if (isCircuit && !itemStack.hasTagCompound()) {
-            NBTTagCompound compound = new NBTTagCompound();
-            compound.setInteger("Configuration", 0);
-            itemStack.setTagCompound(compound);
-        }
-        return isCircuit;
+        return isIntegratedCircuit(itemStack, MetaItems.INTEGRATED_CIRCUIT);
+    }
+
+    static boolean isIntegratedCircuit(@NotNull ItemStack itemStack,
+                                       @Nullable MetaItem<?>.MetaValueItem integratedCircuit) {
+        return integratedCircuit != null && integratedCircuit.isItemEqual(itemStack);
     }
 
     public static void adjustConfiguration(PlayerInventoryHolder holder, int amount) {

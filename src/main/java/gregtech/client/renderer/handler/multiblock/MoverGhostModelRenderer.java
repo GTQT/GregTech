@@ -2,7 +2,7 @@ package gregtech.client.renderer.handler.multiblock;
 
 import gregtech.api.util.GTLog;
 import gregtech.common.ConfigHolder;
-import gregtech.common.items.behaviors.multiblock.mover.PreviewBlockData;
+import gregtech.common.items.behaviors.multiblock.mover.MultiblockSnapshot.PreviewBlock;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntityHolder;
 import gregtech.api.metatileentity.registry.MTERegistry;
@@ -28,6 +28,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.client.ForgeHooksClient;
 import net.minecraftforge.client.MinecraftForgeClient;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 
@@ -36,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Uses the same DummyWorld, layer VBO and dedicated MTE path as GTCEu's structure preview. */
+@SideOnly(Side.CLIENT)
 final class MoverGhostModelRenderer {
     private static final int BUFFER_SIZE = 2 * 1024 * 1024;
     private static final int GL_CONSTANT_ALPHA = 32771;
@@ -48,7 +51,7 @@ final class MoverGhostModelRenderer {
     private MoverGhostModelRenderer() {
     }
 
-    static void rebuild(List<PreviewBlockData> blocks) {
+    static void rebuild(List<PreviewBlock> blocks) {
         release();
         if (!ConfigHolder.multiblockMover.enableBlockModelPreview
                 || blocks.isEmpty()
@@ -58,7 +61,7 @@ final class MoverGhostModelRenderer {
         }
 
         Map<BlockPos, BlockInfo> blockInfo = new LinkedHashMap<>();
-        for (PreviewBlockData block : blocks) {
+        for (PreviewBlock block : blocks) {
             blockInfo.put(block.getRelativePos(), createBlockInfo(block));
         }
 
@@ -74,15 +77,15 @@ final class MoverGhostModelRenderer {
                 buildLayer(layer, blockInfo, dummyWorld, blockRenderer, offsetAccess);
             }
             built = true;
-        } catch (Throwable error) {
-            GTLog.logger.warn("Unable to build multiblock mover ghost model; using outline fallback", error);
+        } catch (RuntimeException error) {
+            GTLog.logger.error("Unable to build multiblock mover ghost model; using outline fallback", error);
             release();
         } finally {
             ForgeHooksClient.setRenderLayer(previousLayer);
         }
     }
 
-    private static BlockInfo createBlockInfo(PreviewBlockData block) {
+    private static BlockInfo createBlockInfo(PreviewBlock block) {
         IBlockState state = block.getBlockState();
         ResourceLocation metaId = block.getMetaTileEntityId();
         if (metaId == null) return new BlockInfo(state);
@@ -97,8 +100,8 @@ final class MoverGhostModelRenderer {
                 metaTileEntity.setPaintingColor(block.getPaintingColor());
             }
             return new BlockInfo(state, holder);
-        } catch (Throwable error) {
-            GTLog.logger.debug("Unable to create mover preview MTE {}", metaId, error);
+        } catch (RuntimeException error) {
+            GTLog.logger.error("Unable to create mover preview MTE {}", metaId, error);
             return new BlockInfo(state);
         }
     }

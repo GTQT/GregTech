@@ -185,14 +185,12 @@ public class MultiblockUIBuilder {
         String detailKey = "";
         int detailNumber = 0;
         if (isServer() && error != null) {
-            try {
-                for (List<ItemStack> group : error.getCandidates()) {
-                    if (group != null && !group.isEmpty() && !group.get(0).isEmpty()) {
-                        candidates.add(group.get(0));
-                    }
+            for (List<ItemStack> group : error.getCandidates()) {
+                if (group != null && !group.isEmpty() && !group.get(0).isEmpty()) {
+                    candidates.add(group.get(0));
                 }
-                position = error.getPosString(error.getPos());
-            } catch (RuntimeException ignored) {}
+            }
+            position = error.getPosString(error.getPos());
 
             if (error instanceof PatternStringError stringError) {
                 detailKey = stringError.translateKey;
@@ -648,7 +646,7 @@ public class MultiblockUIBuilder {
 
         int totalParallel = getSyncer().syncInt(scheduler == null ? 0 : scheduler.getTotalParallelCount());
         int parallelLimit = getSyncer().syncInt(scheduler == null ? 0 : scheduler.getParallelLimit());
-        long totalEUt = getSyncer().syncLong(scheduler == null ? 0 : logic.getInfoProviderEUt());
+        long totalEUt = getSyncer().syncLong(scheduler == null ? 0 : scheduler.getTotalEnergyConsumption());
 
         addKey(KeyUtil.lang(TextFormatting.AQUA,
                 "gregtech.multiblock.cross_recipe_parallel.status",

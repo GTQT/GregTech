@@ -57,6 +57,7 @@ import gregtech.common.items.behaviors.MultiblockBuilderBehavior;
 import gregtech.common.items.behaviors.MultiblockMoverBehavior;
 import gregtech.common.items.behaviors.MultiblockRemovalBehavior;
 import gregtech.common.items.behaviors.MultiblockToolBehavior;
+import gregtech.common.items.behaviors.multiblock.mover.MultiblockRelocator;
 import gregtech.common.items.behaviors.NanoSaberBehavior;
 import gregtech.common.items.behaviors.OffhandPlacerBehavior;
 import gregtech.common.items.behaviors.PipeNetPainterBehavior;
@@ -1604,11 +1605,15 @@ public final class GregTechMetaItem extends StandardMetaItem {
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
 
         MULTIBLOCK_MOVER = addItem(1007, "tool.multiblock_mover")
+                .addComponents(ElectricStats.createElectricItem(
+                        MultiblockRelocator.ENERGY_CAPACITY, MultiblockRelocator.ENERGY_TIER))
                 .addComponents(new MultiblockMoverBehavior())
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
 
         MULTIBLOCK_TOOL = addItem(1008, "tool.multiblock_tool")
+                .addComponents(ElectricStats.createElectricItem(
+                        MultiblockRelocator.ENERGY_CAPACITY, MultiblockRelocator.ENERGY_TIER))
                 .addComponents(new MultiblockToolBehavior())
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);

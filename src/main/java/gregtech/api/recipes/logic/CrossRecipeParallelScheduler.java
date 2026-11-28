@@ -1,9 +1,6 @@
 package gregtech.api.recipes.logic;
 
 import gregtech.api.capability.IMultipleTankHandler;
-import gregtech.api.metatileentity.IVoidable;
-import gregtech.api.recipes.RecipeMap;
-import gregtech.api.util.GTLog;
 import gregtech.api.util.GTTransferUtils;
 
 import net.minecraft.nbt.NBTTagCompound;
@@ -19,8 +16,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Cross-Recipe Parallel Scheduler: manages dynamically created {@link RecipeSlot}s that can each run
@@ -83,11 +78,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class CrossRecipeParallelScheduler {
 
-    private static final long OUTPUT_BLOCKED_LOG_INTERVAL_NANOS = 5_000_000_000L;
-    private static final Map<String, Long> LAST_OUTPUT_BLOCKED_LOG_NANOS = new ConcurrentHashMap<>();
-    private static final long OUTPUT_COMMITTED_LOG_INTERVAL_NANOS = 30_000_000_000L;
-    private static final Map<String, Long> LAST_OUTPUT_COMMITTED_LOG_NANOS = new ConcurrentHashMap<>();
-
     // --- Configuration ---
     private int parallelLimit;
     // Cap on the number of concurrently active slots; 0 means unlimited
@@ -105,13 +95,16 @@ public class CrossRecipeParallelScheduler {
 
     // --- Object pool for slot reuse (avoids GC pressure from frequent creation/destruction) ---
     @NotNull
-    private List<RecipeSlot> slotPool = new ArrayList<>();
+    private final List<RecipeSlot> slotPool = new ArrayList<>();
+
+    // --- Reusable per-tick scratch buffers (server main thread only) ---
+    @NotNull
+    private final List<RecipeSlot> runnableSlotsBuffer = new ArrayList<>();
+    @NotNull
+    private final List<RecipeExecutionContext> runnableContextsBuffer = new ArrayList<>();
 
     // --- State tracking ---
     private boolean hasNotEnoughEnergy = false;
-    private boolean workedThisTick = false;
-    private long lastTickConsumedEUt = 0L;
-    private long paidStillRunningEUt = 0L;
 
     public CrossRecipeParallelScheduler(int parallelLimit) {
         this.parallelLimit = parallelLimit;
@@ -292,153 +285,174 @@ public class CrossRecipeParallelScheduler {
                          @Nullable FluidOutputHandler fluidOutputHandler) {
         int completedParallel = 0;
         boolean hasConditions = !conditions.isEmpty();
-        this.workedThisTick = false;
-        this.lastTickConsumedEUt = 0L;
-        this.paidStillRunningEUt = 0L;
+        boolean beganTick = false;
 
-        List<RecipeSlot> runnableSlots = new ArrayList<>(activeSlots.size());
-        List<RecipeExecutionContext> runnableContexts = hasConditions ? new ArrayList<>(activeSlots.size()) : null;
+        List<RecipeSlot> runnableSlots = this.runnableSlotsBuffer;
+        List<RecipeExecutionContext> runnableContexts = this.runnableContextsBuffer;
+        runnableSlots.clear();
+        runnableContexts.clear();
         long totalEUt = 0L;
 
-        if (hasConditions) {
-            for (IRecipeCondition cond : conditions) {
-                cond.beginTick();
-            }
-        }
-
-        // Phase 1: Retry blocked COMPLETED slots & testTick on RUNNING slots (simulate only)
-        Iterator<RecipeSlot> it = activeSlots.iterator();
-        while (it.hasNext()) {
-            RecipeSlot slot = it.next();
-            if (slot.isCompleted()) {
-                // Retry completed slots after output capacity changes.
-                if (outputSlotResults(slot, outputInventory, outputFluids, voidItemOutputs, voidFluidOutputs,
-                        fluidOutputHandler)) {
-                    if (hasConditions) {
-                        RecipeExecutionContext ctx = RecipeExecutionContext.forSlot(slot);
-                        for (IRecipeCondition cond : conditions) {
-                            cond.onRecipeComplete(ctx);
+        try {
+            // Phase 1: Retry blocked COMPLETED slots & testTick on RUNNING slots (simulate only)
+            Iterator<RecipeSlot> it = activeSlots.iterator();
+            while (it.hasNext()) {
+                RecipeSlot slot = it.next();
+                if (slot.isCompleted()) {
+                    if (outputSlotResults(slot, outputInventory, outputFluids, voidItemOutputs, voidFluidOutputs,
+                            fluidOutputHandler)) {
+                        if (hasConditions) {
+                            RecipeExecutionContext ctx = RecipeExecutionContext.forSlot(slot);
+                            for (IRecipeCondition cond : conditions) {
+                                cond.onRecipeComplete(ctx);
+                            }
                         }
-                    }
-                    completedParallel += Math.max(1, slot.getTotalOperations());
-                    it.remove();
-                    returnSlotToPool(slot);
-                }
-            } else if (slot.isRunning()) {
-                if (!hasConditions) {
-                    runnableSlots.add(slot);
-                    totalEUt += slot.getRecipeEUt();
-                    continue;
-                }
-
-                RecipeExecutionContext ctx = RecipeExecutionContext.forSlot(slot);
-                List<IRecipeCondition> failedConditions = null;
-                for (IRecipeCondition cond : conditions) {
-                    if (!cond.testTick(ctx)) {
-                        if (failedConditions == null) {
-                            failedConditions = new ArrayList<>(1);
-                        }
-                        failedConditions.add(cond);
-                    }
-                }
-
-                if (failedConditions != null) {
-                    boolean pause = false;
-                    for (IRecipeCondition cond : failedConditions) {
-                        if (cond.onTickFailed(ctx, false) == IRecipeCondition.TickFailureAction.PAUSE) {
-                            pause = true;
-                        }
-                    }
-                    slot.setPaused(true);
-                    if (!pause && slot.decreaseProgress()) {
-                        for (IRecipeCondition cond : conditions) {
-                            cond.onInvalidate(ctx);
-                        }
+                        completedParallel += Math.max(1, slot.getTotalOperations());
                         it.remove();
                         returnSlotToPool(slot);
                     }
-                } else {
-                    for (IRecipeCondition cond : conditions) {
-                        cond.reserveTick(ctx);
-                    }
-                    runnableSlots.add(slot);
-                    runnableContexts.add(ctx);
-                    totalEUt += slot.getRecipeEUt();
-                }
-            }
-        }
-
-        // Phase 2: Attempt to draw aggregate energy for all runnable slots
-        if (totalEUt > 0) {
-            if (energyDrawer.drawEnergy(totalEUt, true)) {
-                energyDrawer.drawEnergy(totalEUt, false);
-                hasNotEnoughEnergy = false;
-                this.lastTickConsumedEUt = totalEUt;
-            } else {
-                hasNotEnoughEnergy = true;
-                for (int i = 0; i < runnableSlots.size(); i++) {
-                    RecipeSlot slot = runnableSlots.get(i);
-                    slot.setPaused(true);
-                    if (!hasConditions) continue;
-                    RecipeExecutionContext ctx = runnableContexts.get(i);
-                    boolean hasEnergyHandler = false;
-                    boolean pause = false;
-                    for (IRecipeCondition cond : conditions) {
-                        if (!cond.handlesEnergyShortage()) continue;
-                        hasEnergyHandler = true;
-                        if (cond.onTickFailed(ctx, true) == IRecipeCondition.TickFailureAction.PAUSE) {
-                            pause = true;
+                } else if (slot.isRunning()) {
+                    if (!hasConditions || !requiresConditionTickCheck(conditions, slot)) {
+                        runnableSlots.add(slot);
+                        if (hasConditions) {
+                            runnableContexts.add(null);
                         }
-                    }
-                    if (!hasEnergyHandler) {
+                        totalEUt += slot.getRecipeEUt();
                         continue;
                     }
-                    if (!pause && slot.decreaseProgress()) {
+
+                    if (!beganTick) {
                         for (IRecipeCondition cond : conditions) {
-                            cond.onInvalidate(ctx);
+                            cond.beginTick();
                         }
+                        beganTick = true;
+                    }
+
+                    RecipeExecutionContext ctx = RecipeExecutionContext.forSlot(slot);
+                    List<IRecipeCondition> failedConditions = null;
+                    for (IRecipeCondition cond : conditions) {
+                        if (!cond.testTick(ctx)) {
+                            if (failedConditions == null) {
+                                failedConditions = new ArrayList<>(1);
+                            }
+                            failedConditions.add(cond);
+                        }
+                    }
+
+                    if (failedConditions != null) {
+                        boolean pause = false;
+                        for (IRecipeCondition cond : failedConditions) {
+                            if (cond.onTickFailed(ctx, false) == IRecipeCondition.TickFailureAction.PAUSE) {
+                                pause = true;
+                            }
+                        }
+                        slot.setPaused(true);
+                        if (!pause && slot.decreaseProgress()) {
+                            for (IRecipeCondition cond : conditions) {
+                                cond.onInvalidate(ctx);
+                            }
+                            it.remove();
+                            returnSlotToPool(slot);
+                        }
+                    } else {
+                        for (IRecipeCondition cond : conditions) {
+                            cond.reserveTick(ctx);
+                        }
+                        runnableSlots.add(slot);
+                        runnableContexts.add(ctx);
+                        totalEUt += slot.getRecipeEUt();
+                    }
+                }
+            }
+
+            // Phase 2: Attempt to draw aggregate energy for all runnable slots
+            if (totalEUt > 0) {
+                if (energyDrawer.drawEnergy(totalEUt, true)) {
+                    energyDrawer.drawEnergy(totalEUt, false);
+                    hasNotEnoughEnergy = false;
+                } else {
+                    hasNotEnoughEnergy = true;
+                    handleEnergyShortage(runnableSlots, runnableContexts, conditions, hasConditions);
+                    return completedParallel;
+                }
+            } else {
+                hasNotEnoughEnergy = false;
+            }
+
+            // Phase 3: Commit condition tick consumption and advance running slots
+            for (int i = 0; i < runnableSlots.size(); i++) {
+                RecipeSlot slot = runnableSlots.get(i);
+                slot.setPaused(false);
+                RecipeExecutionContext ctx = hasConditions ? runnableContexts.get(i) : null;
+                if (ctx != null) {
+                    for (IRecipeCondition cond : conditions) {
+                        cond.consumeTick(ctx);
+                    }
+                }
+                if (slot.tick()) {
+                    if (outputSlotResults(slot, outputInventory, outputFluids, voidItemOutputs, voidFluidOutputs,
+                            fluidOutputHandler)) {
+                        if (hasConditions) {
+                            RecipeExecutionContext completeCtx = ctx != null ? ctx : RecipeExecutionContext.forSlot(slot);
+                            for (IRecipeCondition cond : conditions) {
+                                cond.onRecipeComplete(completeCtx);
+                            }
+                        }
+                        completedParallel += Math.max(1, slot.getTotalOperations());
                         activeSlots.remove(slot);
                         returnSlotToPool(slot);
                     }
                 }
-                return completedParallel;
             }
-        } else {
-            hasNotEnoughEnergy = false;
+            return completedParallel;
+        } finally {
+            runnableSlots.clear();
+            runnableContexts.clear();
         }
+    }
 
-        // Phase 3: Commit condition tick consumption and advance running slots
-        if (!runnableSlots.isEmpty()) {
-            this.workedThisTick = true;
+    private static boolean requiresConditionTickCheck(@NotNull List<IRecipeCondition> conditions,
+                                                      @NotNull RecipeSlot slot) {
+        for (IRecipeCondition cond : conditions) {
+            if (cond.requiresTickCheck(slot.getSourceRecipe(), slot.getExtraData())) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    private void handleEnergyShortage(@NotNull List<RecipeSlot> runnableSlots,
+                                      @NotNull List<RecipeExecutionContext> runnableContexts,
+                                      @NotNull List<IRecipeCondition> conditions,
+                                      boolean hasConditions) {
         for (int i = 0; i < runnableSlots.size(); i++) {
             RecipeSlot slot = runnableSlots.get(i);
-            slot.setPaused(false);
-            RecipeExecutionContext ctx = hasConditions ? runnableContexts.get(i) : null;
-            if (ctx != null) {
-                for (IRecipeCondition cond : conditions) {
-                    cond.consumeTick(ctx);
+            slot.setPaused(true);
+            if (!hasConditions) continue;
+            RecipeExecutionContext ctx = runnableContexts.get(i);
+            boolean hasEnergyHandler = false;
+            boolean pause = false;
+            for (IRecipeCondition cond : conditions) {
+                if (!cond.handlesEnergyShortage()) continue;
+                hasEnergyHandler = true;
+                if (ctx == null) {
+                    ctx = RecipeExecutionContext.forSlot(slot);
+                }
+                if (cond.onTickFailed(ctx, true) == IRecipeCondition.TickFailureAction.PAUSE) {
+                    pause = true;
                 }
             }
-            if (slot.tick()) {
-                // A completed slot remains reserved until results are committed or configured to be voided.
-                // Dropping it unconditionally loses already-consumed inputs whenever an export hatch rejects.
-                if (outputSlotResults(slot, outputInventory, outputFluids, voidItemOutputs, voidFluidOutputs,
-                        fluidOutputHandler)) {
-                    if (ctx != null) {
-                        for (IRecipeCondition cond : conditions) {
-                            cond.onRecipeComplete(ctx);
-                        }
-                    }
-                    completedParallel += Math.max(1, slot.getTotalOperations());
-                    activeSlots.remove(slot);
-                    returnSlotToPool(slot);
+            if (!hasEnergyHandler) {
+                continue;
+            }
+            if (!pause && slot.decreaseProgress()) {
+                for (IRecipeCondition cond : conditions) {
+                    cond.onInvalidate(ctx);
                 }
-            } else if (slot.isRunning()) {
-                this.paidStillRunningEUt += slot.getRecipeEUt();
+                activeSlots.remove(slot);
+                returnSlotToPool(slot);
             }
         }
-        return completedParallel;
     }
 
     // ==================== Query Methods ====================
@@ -475,18 +489,6 @@ public class CrossRecipeParallelScheduler {
     public boolean hasWorkingSlots() {
         for (RecipeSlot slot : activeSlots) {
             if (slot.isRunning() && !slot.isPaused()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @return true if at least one slot has completed processing and is waiting for output space
-     */
-    public boolean hasOutputBlockedSlots() {
-        for (RecipeSlot slot : activeSlots) {
-            if (slot.isCompleted()) {
                 return true;
             }
         }
@@ -573,35 +575,6 @@ public class CrossRecipeParallelScheduler {
 
     public boolean isHasNotEnoughEnergy() {
         return hasNotEnoughEnergy;
-    }
-
-    /**
-     * @return true if at least one runnable slot executed and advanced during the most recent {@link #tickSlots} call
-     */
-    public boolean hasWorkedThisTick() {
-        return workedThisTick;
-    }
-
-    /**
-     * @return aggregate EU/t actually drawn during the most recent {@link #tickSlots} call
-     */
-    public long getLastTickConsumedEUt() {
-        return lastTickConsumedEUt;
-    }
-
-    /**
-     * @return nominal scheduled EU/t across slots that already paid energy in the current tick's {@link #tickSlots}
-     *         call and remain {@code RUNNING} after tick progression
-     */
-    public long getPaidStillRunningEUt() {
-        return paidStillRunningEUt;
-    }
-
-    /**
-     * Clears the in-tick paid EUt credit once post-tick refill admission finishes.
-     */
-    public void clearPaidStillRunningEUt() {
-        this.paidStillRunningEUt = 0L;
     }
 
     public int getParallelLimit() {
@@ -768,7 +741,6 @@ public class CrossRecipeParallelScheduler {
                         fluidOutputHandler.outputFluids(slot.getFluidOutputs(), true) :
                         GTTransferUtils.addFluidsToFluidHandler(outputFluids, true, slot.getFluidOutputs()));
         if (!itemsFit || !fluidsFit) {
-            logBlockedOutput(slot, outputInventory, outputFluids, itemsFit, fluidsFit);
             return false;
         }
         GTTransferUtils.addItemsToItemHandler(outputInventory, false, slot.getItemOutputs());
@@ -777,40 +749,7 @@ public class CrossRecipeParallelScheduler {
         } else {
             GTTransferUtils.addFluidsToFluidHandler(outputFluids, false, slot.getFluidOutputs());
         }
-        logCommittedOutput(slot, outputInventory, outputFluids);
         return true;
-    }
-
-    /** A bounded completion record proves that a consumed cross-recipe slot reached the output handlers. */
-    private static void logCommittedOutput(@NotNull RecipeSlot slot,
-                                           @NotNull IItemHandlerModifiable outputInventory,
-                                           @NotNull IMultipleTankHandler outputFluids) {
-        String key = slot.getRecipeDisplayName() + ':' + slot.getSlotIndex() + ':' +
-                System.identityHashCode(outputInventory) + ':' + System.identityHashCode(outputFluids);
-        long now = System.nanoTime();
-        Long previous = LAST_OUTPUT_COMMITTED_LOG_NANOS.put(key, now);
-        if (previous != null && now - previous < OUTPUT_COMMITTED_LOG_INTERVAL_NANOS) return;
-
-        GTLog.logger.info("Cross-recipe output committed slot={} recipe={} operations={} itemOutputs={} " +
-                        "fluidOutputs={} itemOutputSlots={} fluidOutputTanks={}",
-                slot.getSlotIndex(), slot.getRecipeDisplayName(), slot.getTotalOperations(), slot.getItemOutputs(),
-                slot.getFluidOutputs(), outputInventory.getSlots(), outputFluids.getTanks());
-    }
-
-    private static void logBlockedOutput(@NotNull RecipeSlot slot,
-                                         @NotNull IItemHandlerModifiable outputInventory,
-                                         @NotNull IMultipleTankHandler outputFluids,
-                                         boolean itemsFit, boolean fluidsFit) {
-        String key = slot.getRecipeDisplayName() + ':' + slot.getSlotIndex() + ':' +
-                System.identityHashCode(outputInventory) + ':' + System.identityHashCode(outputFluids);
-        long now = System.nanoTime();
-        Long previous = LAST_OUTPUT_BLOCKED_LOG_NANOS.put(key, now);
-        if (previous != null && now - previous < OUTPUT_BLOCKED_LOG_INTERVAL_NANOS) return;
-
-        GTLog.logger.warn("Cross-recipe output is blocked; retaining completed slot={} recipe={} operations={} " +
-                        "itemsFit={} fluidsFit={} itemOutputSlots={} fluidOutputTanks={}",
-                slot.getSlotIndex(), slot.getRecipeDisplayName(), slot.getTotalOperations(), itemsFit, fluidsFit,
-                outputInventory.getSlots(), outputFluids.getTanks());
     }
 
     // ==================== Reset / Invalidate ====================
@@ -841,9 +780,6 @@ public class CrossRecipeParallelScheduler {
         }
         activeSlots.clear();
         hasNotEnoughEnergy = false;
-        workedThisTick = false;
-        lastTickConsumedEUt = 0L;
-        paidStillRunningEUt = 0L;
     }
 
     // ==================== Serialization ====================
@@ -907,22 +843,5 @@ public class CrossRecipeParallelScheduler {
     public interface FluidOutputHandler {
 
         boolean outputFluids(@NotNull List<FluidStack> fluidOutputs, boolean simulate);
-    }
-
-    /**
-     * @deprecated Use the direct slot creation via {@link #createSlot()} and setup in RecipeLogic instead.
-     */
-    @Deprecated
-    @FunctionalInterface
-    public interface SlotRecipeFinder {
-
-        boolean findAndSetupRecipe(@NotNull RecipeSlot slot,
-                                   @NotNull RecipeMap<?> recipeMap,
-                                   @NotNull IItemHandlerModifiable importInventory,
-                                   @NotNull IMultipleTankHandler importFluids,
-                                   @NotNull IItemHandlerModifiable exportInventory,
-                                   @NotNull IMultipleTankHandler exportFluids,
-                                   long maxVoltage,
-                                   @NotNull IVoidable voidable);
     }
 }

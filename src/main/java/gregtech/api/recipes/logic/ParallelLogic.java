@@ -4,11 +4,10 @@ import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.metatileentity.IVoidable;
 import gregtech.api.recipes.FluidAllocationHelper;
 import gregtech.api.recipes.Recipe;
-import gregtech.api.recipes.RecipeIterator;
 import gregtech.api.recipes.RecipeBuilder;
+import gregtech.api.recipes.RecipeIterator;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.recipes.ingredients.GTRecipeInput;
-import gregtech.api.util.FluidStackHashStrategy;
 import gregtech.api.util.GTHashMaps;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
@@ -31,7 +30,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 public abstract class ParallelLogic {
 
@@ -518,7 +516,6 @@ public abstract class ParallelLogic {
             return hi;
         }
 
-        // Tighten upper bound by aggregate pool over shared buckets and binary-search exact max-flow multiplier
         long totalMatchedSupply = 0L;
         for (int j = 0; j < bucketCount; j++) {
             if (bucketUsers[j] > 0) {
@@ -773,40 +770,16 @@ public abstract class ParallelLogic {
 
     private static void deductConsumedFluids(@NotNull Recipe recipe, int multiplier,
                                              @NotNull List<FluidStack> remainingFluids) {
-        List<GTRecipeInput> reqs = recipe.getFluidInputs();
-        int m = reqs.size();
-        int n = remainingFluids.size();
-        if (m == 0 || n == 0 || multiplier <= 0) return;
-
-        long[] demands = new long[m];
-        long[] supplies = new long[n];
-        boolean[][] compat = new boolean[m][n];
-        for (int j = 0; j < n; j++) {
+        int[] drain = FluidAllocationHelper.planFluidConsumption(recipe.getFluidInputs(), remainingFluids, multiplier);
+        if (drain == null) return;
+        for (int j = 0; j < drain.length; j++) {
+            int used = drain[j];
+            if (used <= 0) continue;
             FluidStack f = remainingFluids.get(j);
-            supplies[j] = (f == null || f.amount <= 0) ? 0L : f.amount;
-        }
-        for (int i = 0; i < m; i++) {
-            GTRecipeInput req = reqs.get(i);
-            demands[i] = req.isNonConsumable() ? Math.max(0, req.getAmount()) :
-                    (long) Math.max(0, req.getAmount()) * multiplier;
-            for (int j = 0; j < n; j++) {
-                FluidStack f = remainingFluids.get(j);
-                compat[i][j] = f != null && f.amount > 0 && req.acceptsFluid(f);
-            }
-        }
-        long[][] flow = FluidAllocationHelper.solveBipartiteAllocation(demands, supplies, compat);
-        if (flow == null) return;
-        for (int i = 0; i < m; i++) {
-            if (reqs.get(i).isNonConsumable()) continue;
-            for (int j = 0; j < n; j++) {
-                long used = flow[i][j];
-                if (used <= 0L) continue;
-                FluidStack f = remainingFluids.get(j);
-                if (f == null) continue;
-                f.amount -= (int) Math.min(f.amount, used);
-                if (f.amount <= 0) {
-                    remainingFluids.set(j, null);
-                }
+            if (f == null) continue;
+            f.amount -= Math.min(f.amount, used);
+            if (f.amount <= 0) {
+                remainingFluids.set(j, null);
             }
         }
     }

@@ -1,5 +1,6 @@
 package gregtech.client.gui;
 
+import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.pattern.AbilityGroupLimit;
 import gregtech.api.pattern.MultiPiecePattern;
@@ -7,13 +8,10 @@ import gregtech.api.pattern.StructureExclusions;
 import gregtech.api.pattern.StructurePiece;
 import gregtech.api.pattern.casing.GTStructureChannels;
 import gregtech.client.gui.gl.GDraw;
-import gregtech.common.network.NetworkHandler;
-import gregtech.common.network.multiblock.CPacketDismantleStructure;
-import gregtech.common.network.multiblock.CPacketEncodeStructure;
-import gregtech.common.network.multiblock.CPacketEvaluateStructureBuild;
-import gregtech.common.network.multiblock.CPacketExecuteStructureBuild;
-import gregtech.common.network.multiblock.SPacketStructureBuildBill;
-import gregtech.common.network.multiblock.SPacketStructureBuildResult;
+import gregtech.core.network.packets.PacketStructureBuildRequest;
+import gregtech.core.network.packets.PacketStructureBuildResponse;
+import gregtech.core.network.packets.PacketStructureBuildResponse.BillSnapshot;
+import gregtech.core.network.packets.PacketStructureBuildResponse.BuildResultSnapshot;
 import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper;
 import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.AbilityCountControl;
 
@@ -42,10 +40,35 @@ import java.util.Set;
  *
  * <p>Layout: 18 px rows, 14 px control height, 5 px popup padding and a 168 px content column. The screen is
  * read-only; the server resolves material consumption and reports missing stacks through
- * {@link SPacketStructureBuildResult}.
+ * {@link PacketStructureBuildResponse}.
  */
 @SideOnly(Side.CLIENT)
 public class MultiblockBuildWizardScreen extends GuiScreen {
+
+    private static volatile BillSnapshot pendingBill;
+    private static volatile BuildResultSnapshot pendingBuildResult;
+
+    public static void onBillReceived(@NotNull BillSnapshot bill) {
+        pendingBill = bill;
+    }
+
+    public static void onBuildResultReceived(@NotNull BuildResultSnapshot result) {
+        pendingBuildResult = result;
+    }
+
+    @Nullable
+    private static BillSnapshot takeBill() {
+        BillSnapshot snapshot = pendingBill;
+        pendingBill = null;
+        return snapshot;
+    }
+
+    @Nullable
+    private static BuildResultSnapshot takeBuildResult() {
+        BuildResultSnapshot snapshot = pendingBuildResult;
+        pendingBuildResult = null;
+        return snapshot;
+    }
 
     private static final int PANEL_WIDTH = 178;
     private static final int CONTENT_WIDTH = 168;
@@ -88,7 +111,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
     private String abilityPopupKey;
     private int billRequestId;
     @Nullable
-    private SPacketStructureBuildBill.Snapshot bill;
+    private BillSnapshot bill;
     private boolean requireComplete;
     private boolean noHatch;
     private boolean useNetworkStock = true;
@@ -112,10 +135,10 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
         scrollHeight = panelHeight - CHROME;
 
         parts.clear();
-        parts.addAll(wrapper.getPreviewParts());
-        noHatch = wrapper.getPreviewChannelValue(GTStructureChannels.NO_HATCH.getName()) != 0;
+        parts.addAll(wrapper.scene.getPreviewParts());
+        noHatch = wrapper.model.getPreviewChannelValue(GTStructureChannels.NO_HATCH.getName()) != 0;
         rebuildAbilityRows();
-        listsLoaded = wrapper.isPreviewReady();
+        listsLoaded = wrapper.scene.hasLivePreview();
         if (!listsLoaded) {
             wrapper.ensurePreviewLoading();
         }
@@ -130,20 +153,20 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
      */
     private void requestBill() {
         bill = null;
-        if (!wrapper.hasWorldController()) {
+        if (!wrapper.model.hasWorldController()) {
             return;
         }
         billRequestId++;
-        NetworkHandler.INSTANCE.sendToServer(new CPacketEvaluateStructureBuild(
-                wrapper.getControllerPos(), billRequestId,
-                wrapper.copyPreviewChannels(), wrapper.copyCellOverrides(), useNetworkStock));
+        GregTechAPI.networkHandler.sendToServer(PacketStructureBuildRequest.evaluate(
+                wrapper.model.getController().getPos(), billRequestId,
+                wrapper.model.copyPreviewChannels(), wrapper.model.copyCellOverrides(), useNetworkStock));
     }
 
     private void rebuildAbilityRows() {
         abilities.clear();
         extras.clear();
-        abilityControls = wrapper.getAbilityCountControls();
-        MultiPiecePattern pattern = wrapper.getMultiPiecePattern();
+        abilityControls = wrapper.model.getAbilityCountControls();
+        MultiPiecePattern pattern = wrapper.model.getMultiPiecePattern();
         if (pattern == null) {
             return;
         }
@@ -154,10 +177,10 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
                 extras.add(new ExtraRow(i + 1, piece.getName()));
             }
         }
-        Map<String, Integer> counts = wrapper.getPreviewAbilityCounts();
-        Map<String, Integer> groupCounts = wrapper.getPreviewAbilityGroupCounts();
+        Map<String, Integer> counts = wrapper.model.getPreviewAbilityCountsByName();
+        Map<String, Integer> groupCounts = wrapper.model.getPreviewAbilityGroupCountsByName();
         Map<String, String> controlKeys = new HashMap<>();
-        for (AbilityCountControl control : wrapper.getAbilityCountControls()) {
+        for (AbilityCountControl control : wrapper.model.getAbilityCountControls()) {
             controlKeys.put(control.getTranslationKey(), control.getKey());
         }
         Map<String, AbilityRow> byLabel = new HashMap<>();
@@ -192,9 +215,9 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
      * block counts and the palette are only available once the preview has finished assembling.
      */
     private void refreshListsWhenReady() {
-        if (!wrapper.isPreviewReady()) {
-            wrapper.advancePreviewLoadingStep();
-            if (!wrapper.isPreviewReady()) {
+        if (!wrapper.scene.hasLivePreview()) {
+            wrapper.scene.advanceLoading();
+            if (!wrapper.scene.hasLivePreview()) {
                 listsLoaded = false;
                 return;
             }
@@ -203,7 +226,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
         }
         listsLoaded = true;
         parts.clear();
-        parts.addAll(wrapper.getPreviewParts());
+        parts.addAll(wrapper.scene.getPreviewParts());
         rebuildAbilityRows();
         int previousMax = scrollMax;
         scrollMax = Math.max(0, contentHeight() - scrollHeight);
@@ -233,7 +256,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
     }
 
     private void drawTitle() {
-        String title = I18n.format("gregtech.multiblock.build_wizard.title", wrapper.getMultiblockName());
+        String title = I18n.format("gregtech.multiblock.build_wizard.title", wrapper.model.getMultiblockName());
         GDraw.textTrimmed(title, left + PADDING + 2, top + PADDING + 3,
                 CONTENT_WIDTH - 4 - CONTROL_HEIGHT - 2, 0xFF202020);
     }
@@ -465,9 +488,9 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
         if (!inside(mouseX, mouseY, left + PADDING + 2, y + 2, 72, 12)) {
             return false;
         }
-        if (wrapper.hasWorldController()) {
-            NetworkHandler.INSTANCE.sendToServer(new CPacketEncodeStructure(wrapper.getControllerPos(),
-                    wrapper.copyPreviewChannels(), wrapper.copyCellOverrides(), useNetworkStock));
+        if (wrapper.model.hasWorldController()) {
+            GregTechAPI.networkHandler.sendToServer(PacketStructureBuildRequest.encode(wrapper.model.getController().getPos(),
+                    wrapper.model.copyPreviewChannels(), wrapper.model.copyCellOverrides(), useNetworkStock));
         }
         return true;
     }
@@ -603,7 +626,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
         GDraw.textCentered(I18n.format("gregtech.multiblock.build_wizard.back"), leftX + BUTTON_WIDTH / 2,
                 buttonY + 3, 0xFF202020);
 
-        if (wrapper.hasWorldController()) {
+        if (wrapper.model.hasWorldController()) {
             boolean demolishHovered = inside(mouseX, mouseY, demolishX, buttonY, BUTTON_WIDTH, CONTROL_HEIGHT);
             GDraw.rect(demolishX, buttonY, BUTTON_WIDTH, CONTROL_HEIGHT,
                     demolishHovered ? 0xFFC05A5A : 0xFF9C3C3C);
@@ -681,7 +704,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
             goBack();
             return;
         }
-        if (wrapper.hasWorldController()
+        if (wrapper.model.hasWorldController()
                 && inside(mouseX, mouseY, left + (PANEL_WIDTH - BUTTON_WIDTH) / 2, buttonY,
                 BUTTON_WIDTH, CONTROL_HEIGHT)) {
             requestDismantle();
@@ -698,11 +721,11 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
     }
 
     private void requestDismantle() {
-        if (!wrapper.hasWorldController()) {
+        if (!wrapper.model.hasWorldController()) {
             return;
         }
-        NetworkHandler.INSTANCE.sendToServer(
-                new CPacketDismantleStructure(wrapper.getControllerPos()));
+        GregTechAPI.networkHandler.sendToServer(
+                PacketStructureBuildRequest.dismantle(wrapper.model.getController().getPos()));
         resultText = I18n.format("gregtech.multiblock.build_wizard.demolish_pending");
         resultColor = 0xFF6A6A6A;
     }
@@ -818,7 +841,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
         if (key == null) {
             return null;
         }
-        for (AbilityCountControl control : wrapper.getAbilityCountControls()) {
+        for (AbilityCountControl control : wrapper.model.getAbilityCountControls()) {
             if (key.equals(control.getKey())) {
                 return control;
             }
@@ -848,7 +871,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
     @Override
     public void updateScreen() {
         super.updateScreen();
-        SPacketStructureBuildBill.Snapshot polledBill = SPacketStructureBuildBill.takeBill();
+        BillSnapshot polledBill = takeBill();
         if (polledBill != null && polledBill.getRequestId() == billRequestId) {
             bill = polledBill;
             int previousMax = scrollMax;
@@ -857,7 +880,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
                 scroll = Math.max(0, Math.min(scroll, scrollMax));
             }
         }
-        SPacketStructureBuildResult.Snapshot snapshot = SPacketStructureBuildResult.takeSnapshot();
+        BuildResultSnapshot snapshot = takeBuildResult();
         if (snapshot != null && buildSent) {
             buildSent = false;
             missing = snapshot.getMissingItems();
@@ -886,7 +909,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
     }
 
     private void executeBuild() {
-        if (!wrapper.hasWorldController() || !canBuild()) {
+        if (!wrapper.model.hasWorldController() || !canBuild()) {
             return;
         }
         buildSent = true;
@@ -894,8 +917,8 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
         resultText = "";
         placedCells = 0;
         handledByController = false;
-        NetworkHandler.INSTANCE.sendToServer(new CPacketExecuteStructureBuild(wrapper.getControllerPos(),
-                wrapper.copyPreviewChannels(), wrapper.copyCellOverrides(), useNetworkStock));
+        GregTechAPI.networkHandler.sendToServer(PacketStructureBuildRequest.execute(wrapper.model.getController().getPos(),
+                wrapper.model.copyPreviewChannels(), wrapper.model.copyCellOverrides(), useNetworkStock));
     }
 
     @Override
@@ -908,7 +931,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
      * writes.
      */
     private void drawExtraRow(ExtraRow extra, int y, int mouseX, int mouseY) {
-        boolean excluded = wrapper.getPreviewChannelValue(StructureExclusions.key(extra.index)) != 0;
+        boolean excluded = wrapper.model.getPreviewChannelValue(StructureExclusions.key(extra.index)) != 0;
         int boxX = left + PADDING + 2;
         GDraw.rect(boxX, y + 3, 10, 10, 0xFFFFFFFF);
         GDraw.outline(boxX, y + 3, 10, 10, excluded ? 0xFF8A8A8A : 0xFF2E7D32);
@@ -928,7 +951,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
             if (inside(mouseX, mouseY, left + PADDING + 2, y + 2, 12, 12)) {
                 ExtraRow extra = extras.get(i);
                 String key = StructureExclusions.key(extra.index);
-                boolean excluded = wrapper.getPreviewChannelValue(key) != 0;
+                boolean excluded = wrapper.model.getPreviewChannelValue(key) != 0;
                 wrapper.setPreviewChannel(key, excluded ? 0 : 1);
                 listsLoaded = false;
                 requestBill();

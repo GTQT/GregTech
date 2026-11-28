@@ -215,8 +215,20 @@ public abstract class VariantBlock<T extends IStringSerializable & Comparable<T>
         }
 
         @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (obj == null || getClass() != obj.getClass() || !super.equals(obj)) {
+                return false;
+            }
+            PropertyIntMap<?> other = (PropertyIntMap<?>) obj;
+            return Arrays.equals(this.allowedObjects, other.allowedObjects);
+        }
+
+        @Override
         public int hashCode() {
-            return 31 * super.hashCode() + this.allowedObjects.hashCode();
+            return 31 * super.hashCode() + Arrays.hashCode(this.allowedObjects);
         }
 
         public int getIndexOf(O value) {

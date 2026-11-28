@@ -3,7 +3,6 @@ package gregtech.api.pattern.element;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pattern.MultiPiecePattern;
-import gregtech.api.pattern.CountLimitError;
 import gregtech.api.pattern.PatternError;
 import gregtech.api.pattern.PieceRuntimes;
 import gregtech.api.pattern.PieceRuntime;
@@ -329,7 +328,7 @@ public final class StructureCheckState {
                             activePieceDepth(pattern, piece), lastErrorMessage,
                             runtime.getState().getError(), runtime.getState().getMissingAbilities(),
                             pieceSession.copyOperationState().getAbilityCounts(),
-                            classifyError(runtime.getState().getError(),
+                            StructureFailureTrace.classifyError(runtime.getState().getError(),
                                     runtime.getState().getMissingAbilities()));
                     return Result.failure(lastErrorMessage, failure,
                             runtime.getState().getMissingAbilities(),
@@ -364,11 +363,11 @@ public final class StructureCheckState {
                     lastErrorMessage = "Piece '" + piece.getName() + "' failed pattern check";
                     StructureFailureTrace failure = createFailureTrace(
                             controller, controllerPos, orientation, piece.getName(),
-                            describeCell(runtime.getState().getError()),
+                            StructureFailureTrace.describeCell(runtime.getState().getError()),
                             activePieceDepth(pattern, piece), lastErrorMessage,
                             runtime.getState().getError(), runtime.getState().getMissingAbilities(),
                             pieceSession.copyOperationState().getAbilityCounts(),
-                            classifyError(runtime.getState().getError(),
+                            StructureFailureTrace.classifyError(runtime.getState().getError(),
                                     runtime.getState().getMissingAbilities()));
                     return Result.failure(lastErrorMessage, failure,
                             runtime.getState().getMissingAbilities(),
@@ -528,7 +527,7 @@ public final class StructureCheckState {
             @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
             @Nullable String pieceName,
             @Nullable BlockPos errorPos) {
-        return traceBuilder(controller, controllerPos, orientation)
+        return StructureFailureTrace.builderFor(controller, controllerPos, orientation)
                 .path("definition")
                 .operation("CHECK")
                 .result(kind.getTraceName())
@@ -559,7 +558,7 @@ public final class StructureCheckState {
             @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities,
             @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
             @NotNull StructureFailureTrace.Kind kind) {
-        StructureFailureTrace.Builder builder = traceBuilder(controller, controllerPos, orientation)
+        StructureFailureTrace.Builder builder = StructureFailureTrace.builderFor(controller, controllerPos, orientation)
                 .path("definition")
                 .operation("CHECK")
                 .result(kind.getTraceName())
@@ -577,46 +576,6 @@ public final class StructureCheckState {
                     .actual(message);
         }
         return builder.build();
-    }
-
-    @NotNull
-    private static StructureFailureTrace.Builder traceBuilder(
-            @Nullable MultiblockControllerBase controller,
-            @NotNull BlockPos controllerPos,
-            @NotNull StructureOrientation orientation) {
-        StructureFailureTrace.Builder builder = new StructureFailureTrace.Builder(
-                controller == null ? "unknown" : controller.getMetaName(), controllerPos)
-                .orientation(orientation);
-        if (controller != null) {
-            builder.formed(controller.isStructureFormed());
-        }
-        return builder;
-    }
-
-    @NotNull
-    private static StructureFailureTrace.Kind classifyError(
-            @Nullable PatternError error,
-            @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities) {
-        if (!missingAbilities.isEmpty()) {
-            return StructureFailureTrace.Kind.MISSING_ABILITY;
-        }
-        if (error instanceof CountLimitError) {
-            return StructureFailureTrace.Kind.COUNT_LIMIT;
-        }
-        return StructureFailureTrace.Kind.BLOCK_MISMATCH;
-    }
-
-    @Nullable
-    private static String describeCell(@Nullable PatternError error) {
-        if (error == null) {
-            return null;
-        }
-        try {
-            BlockPos pos = error.getPos();
-            return pos == null ? null : pos.toString();
-        } catch (RuntimeException ignored) {
-            return null;
-        }
     }
 
     private static int activePieceDepth(@NotNull MultiPiecePattern pattern,

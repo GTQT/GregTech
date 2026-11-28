@@ -1,5 +1,6 @@
 package gregtech.api.util.virtualregistry.entries;
 
+import gregtech.api.util.FluidStackHashStrategy;
 import gregtech.api.util.virtualregistry.EntryTypes;
 import gregtech.api.util.virtualregistry.VirtualEntry;
 
@@ -67,17 +68,22 @@ public class VirtualTank extends VirtualEntry implements IFluidTank, IFluidHandl
         return this.props;
     }
 
+    /**
+     * Compares type, color, and current fluid contents. Because {@code fluidStack} is mutable,
+     * {@link VirtualTank} instances should not be used as {@code HashMap}/{@code HashSet} keys while mutating fluid contents.
+     */
     @Override
     public boolean equals(Object o) {
-        if (!(o instanceof VirtualTank other)) return false;
-        if (this.fluidStack == null && other.fluidStack == null)
-            return super.equals(o);
-        if (this.fluidStack == null || other.fluidStack == null)
-            return false;
-        if (this.fluidStack.isFluidStackIdentical(other.fluidStack))
-            return super.equals(o);
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        VirtualTank other = (VirtualTank) o;
+        if (!super.equals(o)) return false;
+        return FluidStackHashStrategy.comparingAll().equals(this.fluidStack, other.fluidStack);
+    }
 
-        return false;
+    @Override
+    public int hashCode() {
+        return 31 * super.hashCode() + FluidStackHashStrategy.comparingAll().hashCode(this.fluidStack);
     }
 
     @Override

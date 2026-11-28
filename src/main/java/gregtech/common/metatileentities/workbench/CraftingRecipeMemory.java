@@ -15,7 +15,6 @@ import net.minecraftforge.items.ItemStackHandler;
 import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.utils.MouseData;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
-import it.unimi.dsi.fastutil.Hash;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -42,10 +41,7 @@ public class CraftingRecipeMemory extends SyncHandler {
     // server only
     public static final int MOUSE_CLICK = 7;
 
-    private final Hash.Strategy<ItemStack> strategy = ItemStackHashStrategy.builder()
-            .compareItem(true)
-            .compareMetadata(true)
-            .build();
+    private final ItemStackHashStrategy strategy = CraftingChainSolver.ITEM_STRATEGY;
 
     private final MemorizedRecipe[] memorizedRecipes;
     private final IItemHandlerModifiable craftingMatrix;

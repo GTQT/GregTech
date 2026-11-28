@@ -113,7 +113,6 @@ public class DeclarativePatternBuilder {
      */
     public PieceBuilder piece(@NotNull String name) {
         multiPieceMode = true;
-        closeCurrentPiece();
         currentPiece = new PieceDef(name, false, 0, 0);
         pieces.add(currentPiece);
         return new PieceBuilder(this, currentPiece);
@@ -128,7 +127,6 @@ public class DeclarativePatternBuilder {
      */
     public PieceBuilder repeatablePiece(@NotNull String name, int minRepeat, int maxRepeat) {
         multiPieceMode = true;
-        closeCurrentPiece();
         currentPiece = new PieceDef(name, true, minRepeat, maxRepeat);
         pieces.add(currentPiece);
         return new PieceBuilder(this, currentPiece);
@@ -144,17 +142,11 @@ public class DeclarativePatternBuilder {
     public MultiAxisPieceBuilder repeatablePiece(@NotNull String name, @NotNull String[][] pattern,
                                                   @NotNull Vec3i offset) {
         multiPieceMode = true;
-        closeCurrentPiece();
         currentPiece = new PieceDef(name, true, 0, 0);
         currentPiece.rawPattern = pattern;
         currentPiece.offset = offset;
         pieces.add(currentPiece);
         return new MultiAxisPieceBuilder(this, currentPiece);
-    }
-
-    private void closeCurrentPiece() {
-        // No-op: the PieceDef is already stored in pieces list.
-        // Any subsequent aisle() calls will go to the new current piece.
     }
 
     // --- Aisle methods (delegate to current piece) ---
@@ -612,27 +604,9 @@ public class DeclarativePatternBuilder {
     }
 
     /**
-     * Register a factory-style fixed piece without pre-building a template.
-     * This lets StructureCompiler use explicit center offsets for pieces without
-     * a controller predicate.
-     */
-    private void registerFactoryPiece(@NotNull StructureDefinition.Builder<?> builder,
-                                      @NotNull PieceDef piece) {
-        registerFactoryPiece(builder, piece, null, null, null);
-    }
-
-    /**
      * Register a fixed piece, optionally anchoring it to a previously declared
      * repeatable body piece. When {@code anchorPieceName} is non-null, the
-     * resulting piece is compiled into a {@code DynamicOffsetPiece} whose
-     * center position is computed at check time as
-     * {@code anchorBaseOffset + anchorCount * anchorStep}. When the anchor
-     * parameters are null, the piece is registered as a regular fixed piece
-     * (delegates to the no-anchor overload).
-     *
-     * <p>{@code anchorBaseOffset} seeds the piece's static baseOffset with the
-     * body's own offset, so the dynamic formula naturally lands one slice
-     * <i>after</i> the body's last slice (rather than one slice inside it).
+     * resulting piece is compiled into a {@code DynamicOffsetPiece}.
      */
     private void registerFactoryPiece(@NotNull StructureDefinition.Builder<?> builder,
                                       @NotNull PieceDef piece,
@@ -862,77 +836,25 @@ public class DeclarativePatternBuilder {
         }
     }
 
-    // --- PieceBuilder fluent API ---
+    // --- Shared fluent pass-through base classes ---
 
     /**
-     * Fluent API for defining the aisles within a named piece.
+     * Base class for fluent sub-builders that seamlessly chain back to the owning {@link DeclarativePatternBuilder}.
      */
-    public static class PieceBuilder {
+    public abstract static class BuilderStep {
 
-        private final DeclarativePatternBuilder parent;
-        private final PieceDef piece;
+        protected final DeclarativePatternBuilder parent;
 
-        PieceBuilder(DeclarativePatternBuilder parent, PieceDef piece) {
+        protected BuilderStep(@NotNull DeclarativePatternBuilder parent) {
             this.parent = parent;
-            this.piece = piece;
         }
-
-        /** Add an aisle to this piece. */
-        public PieceBuilder aisle(String... aisle) {
-            piece.aisles.add(new AisleDef(aisle, 1, 1));
-            return this;
-        }
-
-        /** Add an aisle slice repeated an exact number of times to this piece. */
-        public PieceBuilder aisleRepeated(int exactCount, String... aisle) {
-            validateExactRepeatCount(exactCount);
-            piece.aisles.add(new AisleDef(aisle, exactCount, exactCount));
-            return this;
-        }
-
-        /** Set the channel name for a repeatable aisle. */
-        public PieceBuilder withAisleChannel(@NotNull String channelName) {
-            if (!piece.aisles.isEmpty()) {
-                AisleDef last = piece.aisles.get(piece.aisles.size() - 1);
-                last.channelName = channelName;
-            }
-            return this;
-        }
-
-        /** Set the center offset for this piece. */
-        public PieceBuilder centerOffset(int x, int y, int z) {
-            piece.centerOffset = new int[]{x, y, z, 0, 0};
-            return this;
-        }
-
-        /**
-         * Set the full center offset for this piece.
-         *
-         * @param x    controller x offset within the pattern
-         * @param y    controller y offset within the pattern
-         * @param z    controller z offset (aisle index) within the pattern
-         * @param minZ cumulative min aisle count before the center aisle
-         * @param maxZ cumulative max aisle count before the center aisle (z-alignment uses this)
-         */
-        public PieceBuilder centerOffset(int x, int y, int z, int minZ, int maxZ) {
-            piece.centerOffset = new int[]{x, y, z, minZ, maxZ};
-            return this;
-        }
-
-        /** Finish defining this piece and return to the parent builder. */
-        public DeclarativePatternBuilder end() {
-            return parent;
-        }
-
-        // --- Pass-through methods for seamless chaining ---
 
         public DeclarativePatternBuilder where(char symbol, @NotNull IStructureElement element) {
             return parent.where(symbol, element);
         }
 
-        public DeclarativePatternBuilder self(
-                char symbol,
-                @NotNull Class<? extends MultiblockControllerBase> controllerClass) {
+        public DeclarativePatternBuilder self(char symbol,
+                                              @NotNull Class<? extends MultiblockControllerBase> controllerClass) {
             return parent.self(symbol, controllerClass);
         }
 
@@ -1001,6 +923,12 @@ public class DeclarativePatternBuilder {
             return parent.abilityGroup(displayAbility, minCount, maxCount, abilities);
         }
 
+        public DeclarativePatternBuilder globalAbilityLimit(@NotNull MultiblockAbility<?> ability,
+                                                            int minCount,
+                                                            int maxCount) {
+            return parent.globalAbilityLimit(ability, minCount, maxCount);
+        }
+
         public PieceBuilder piece(@NotNull String name) {
             return parent.piece(name);
         }
@@ -1010,7 +938,7 @@ public class DeclarativePatternBuilder {
         }
 
         public MultiAxisPieceBuilder repeatablePiece(@NotNull String name, @NotNull String[][] pattern,
-                                                      @NotNull Vec3i offset) {
+                                                     @NotNull Vec3i offset) {
             return parent.repeatablePiece(name, pattern, offset);
         }
 
@@ -1019,18 +947,88 @@ public class DeclarativePatternBuilder {
         }
     }
 
+    /**
+     * Base class for casing slot sub-builders that also forward {@link #aisle(String...)} and {@link #done()}.
+     */
+    public abstract static class SlotStep extends BuilderStep {
+
+        protected SlotStep(@NotNull DeclarativePatternBuilder parent) {
+            super(parent);
+        }
+
+        public DeclarativePatternBuilder done() {
+            return parent;
+        }
+
+        public DeclarativePatternBuilder aisle(String... aisle) {
+            return parent.aisle(aisle);
+        }
+    }
+
+    // --- PieceBuilder fluent API ---
+
+    /**
+     * Fluent API for defining the aisles within a named piece.
+     */
+    public static class PieceBuilder extends BuilderStep {
+
+        private final PieceDef piece;
+
+        PieceBuilder(DeclarativePatternBuilder parent, PieceDef piece) {
+            super(parent);
+            this.piece = piece;
+        }
+
+        /** Add an aisle to this piece. */
+        public PieceBuilder aisle(String... aisle) {
+            piece.aisles.add(new AisleDef(aisle, 1, 1));
+            return this;
+        }
+
+        /** Add an aisle slice repeated an exact number of times to this piece. */
+        public PieceBuilder aisleRepeated(int exactCount, String... aisle) {
+            validateExactRepeatCount(exactCount);
+            piece.aisles.add(new AisleDef(aisle, exactCount, exactCount));
+            return this;
+        }
+
+        /** Set the channel name for a repeatable aisle. */
+        public PieceBuilder withAisleChannel(@NotNull String channelName) {
+            if (!piece.aisles.isEmpty()) {
+                piece.aisles.get(piece.aisles.size() - 1).channelName = channelName;
+            }
+            return this;
+        }
+
+        /** Set the center offset for this piece. */
+        public PieceBuilder centerOffset(int x, int y, int z) {
+            piece.centerOffset = new int[]{x, y, z, 0, 0};
+            return this;
+        }
+
+        /** Set the full center offset (x, y, z, minZ, maxZ). */
+        public PieceBuilder centerOffset(int x, int y, int z, int minZ, int maxZ) {
+            piece.centerOffset = new int[]{x, y, z, minZ, maxZ};
+            return this;
+        }
+
+        /** Finish defining this piece and return to the parent builder. */
+        public DeclarativePatternBuilder end() {
+            return parent;
+        }
+    }
+
     // --- MultiAxisPieceBuilder fluent API ---
 
     /**
      * Fluent API for configuring a multi-axis repeatable piece.
      */
-    public static class MultiAxisPieceBuilder {
+    public static class MultiAxisPieceBuilder extends BuilderStep {
 
-        private final DeclarativePatternBuilder parent;
         private final PieceDef piece;
 
         MultiAxisPieceBuilder(DeclarativePatternBuilder parent, PieceDef piece) {
-            this.parent = parent;
+            super(parent);
             this.piece = piece;
         }
 
@@ -1042,9 +1040,7 @@ public class DeclarativePatternBuilder {
             }
             if (piece.steps.length != axes.length) {
                 piece.steps = new int[axes.length];
-                for (int i = 0; i < axes.length; i++) {
-                    piece.steps[i] = 1;
-                }
+                Arrays.fill(piece.steps, 1);
             }
             return this;
         }
@@ -1078,10 +1074,7 @@ public class DeclarativePatternBuilder {
             return this;
         }
 
-        /**
-         * Set the full center offset (x, y, z, minZ, maxZ).
-         * z-alignment uses maxZ; minZ/maxZ = cumulative aisle counts before the center aisle.
-         */
+        /** Set the full center offset (x, y, z, minZ, maxZ). */
         public MultiAxisPieceBuilder centerOffset(int x, int y, int z, int minZ, int maxZ) {
             piece.centerOffset = new int[]{x, y, z, minZ, maxZ};
             return this;
@@ -1091,88 +1084,6 @@ public class DeclarativePatternBuilder {
         public DeclarativePatternBuilder end() {
             return parent;
         }
-
-        // --- Pass-through methods for seamless chaining ---
-
-        public DeclarativePatternBuilder where(char symbol, @NotNull IStructureElement element) {
-            return parent.where(symbol, element);
-        }
-
-        public DeclarativePatternBuilder self(
-                char symbol,
-                @NotNull Class<? extends MultiblockControllerBase> controllerClass) {
-            return parent.self(symbol, controllerClass);
-        }
-
-        public DeclarativePatternBuilder block(char symbol, @NotNull IBlockState state) {
-            return parent.block(symbol, state);
-        }
-
-        public DeclarativePatternBuilder blocks(char symbol, @NotNull IBlockState... states) {
-            return parent.blocks(symbol, states);
-        }
-
-        public DeclarativePatternBuilder blocks(char symbol, @NotNull Block... blocks) {
-            return parent.blocks(symbol, blocks);
-        }
-
-        public DeclarativePatternBuilder blockPredicate(char symbol, @NotNull Predicate<IBlockState> predicate) {
-            return parent.blockPredicate(symbol, predicate);
-        }
-
-        public DeclarativePatternBuilder blockPredicate(char symbol,
-                                                        @NotNull Predicate<IBlockState> predicate,
-                                                        @NotNull Supplier<BlockInfo[]> candidates) {
-            return parent.blockPredicate(symbol, predicate, candidates);
-        }
-
-        public DeclarativePatternBuilder air(char symbol) {
-            return parent.air(symbol);
-        }
-
-        public DeclarativePatternBuilder any(char symbol) {
-            return parent.any(symbol);
-        }
-
-        public DeclarativePatternBuilder hatch(char symbol, @NotNull MultiblockAbility<?> ability) {
-            return parent.hatch(symbol, ability);
-        }
-
-        public DeclarativePatternBuilder hatches(char symbol, @NotNull MultiblockAbility<?>... abilities) {
-            return parent.hatches(symbol, abilities);
-        }
-
-        public DeclarativePatternBuilder frames(char symbol, @NotNull Material... frameMaterials) {
-            return parent.frames(symbol, frameMaterials);
-        }
-
-        public DeclarativePatternBuilder metaTileEntities(char symbol, @NotNull MetaTileEntity... metaTileEntities) {
-            return parent.metaTileEntities(symbol, metaTileEntities);
-        }
-
-        public CasingSlot casing(char symbol, @NotNull ICasing casing) {
-            return parent.casing(symbol, casing);
-        }
-
-        public CasingSlot casing(char symbol, @NotNull IBlockState state) {
-            return parent.casing(symbol, state);
-        }
-
-        public TieredCasingSlot tieredCasing(char symbol, @NotNull ICasingGroup group) {
-            return parent.tieredCasing(symbol, group);
-        }
-
-        public PieceBuilder piece(@NotNull String name) {
-            return parent.piece(name);
-        }
-
-        public PieceBuilder repeatablePiece(@NotNull String name, int minRepeat, int maxRepeat) {
-            return parent.repeatablePiece(name, minRepeat, maxRepeat);
-        }
-
-        public StructureDefinition<?> buildStructureDefinition() {
-            return parent.buildStructureDefinition();
-        }
     }
 
     // --- CasingSlot fluent API ---
@@ -1180,13 +1091,12 @@ public class DeclarativePatternBuilder {
     /**
      * Fluent API for declaring hatches on a casing slot.
      */
-    public static class CasingSlot {
+    public static class CasingSlot extends SlotStep {
 
-        private final DeclarativePatternBuilder builder;
         private final CasingSlotInfo info;
 
         CasingSlot(DeclarativePatternBuilder builder, CasingSlotInfo info) {
-            this.builder = builder;
+            super(builder);
             this.info = info;
         }
 
@@ -1211,99 +1121,40 @@ public class DeclarativePatternBuilder {
             return hatch(ability, 0, maxCount);
         }
 
-        public CasingSlot muffler() {
-            return hatch(MultiblockAbility.MUFFLER_HATCH, 1);
-        }
+        public CasingSlot muffler() { return hatch(MultiblockAbility.MUFFLER_HATCH, 1); }
+        public CasingSlot maintenance() { return hatch(MultiblockAbility.MAINTENANCE_HATCH, 1); }
+        public CasingSlot computerReception() { return hatch(MultiblockAbility.COMPUTATION_DATA_RECEPTION, 1); }
+        public CasingSlot computerTransmission() { return hatch(MultiblockAbility.COMPUTATION_DATA_TRANSMISSION, 1); }
 
-        public CasingSlot maintenance() {
-            return hatch(MultiblockAbility.MAINTENANCE_HATCH, 1);
-        }
+        public CasingSlot energyInput(int minCount, int maxCount) { return hatch(MultiblockAbility.INPUT_ENERGY, minCount, maxCount); }
+        public CasingSlot energyInput(int currentCount) { return hatch(MultiblockAbility.INPUT_ENERGY, currentCount); }
+        public CasingSlot optionalEnergyInput(int maxCount) { return optionalHatch(MultiblockAbility.INPUT_ENERGY, maxCount); }
 
-        public CasingSlot computerReception() {
-            return hatch(MultiblockAbility.COMPUTATION_DATA_RECEPTION, 1);
-        }
+        public CasingSlot energyOutput(int minCount, int maxCount) { return hatch(MultiblockAbility.OUTPUT_ENERGY, minCount, maxCount); }
+        public CasingSlot energyOutput(int currentCount) { return hatch(MultiblockAbility.OUTPUT_ENERGY, currentCount); }
+        public CasingSlot optionalEnergyOutput(int maxCount) { return optionalHatch(MultiblockAbility.OUTPUT_ENERGY, maxCount); }
 
-        public CasingSlot computerTransmission() {
-            return hatch(MultiblockAbility.COMPUTATION_DATA_TRANSMISSION, 1);
-        }
+        public CasingSlot substationInput(int minCount, int maxCount) { return hatch(MultiblockAbility.SUBSTATION_INPUT_ENERGY, minCount, maxCount); }
+        public CasingSlot substationInput(int currentCount) { return hatch(MultiblockAbility.SUBSTATION_INPUT_ENERGY, currentCount); }
+        public CasingSlot optionalSubstationInput(int maxCount) { return optionalHatch(MultiblockAbility.SUBSTATION_INPUT_ENERGY, maxCount); }
 
-        public CasingSlot energyInput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.INPUT_ENERGY, minCount, maxCount);
-        }
+        public CasingSlot substationOutput(int minCount, int maxCount) { return hatch(MultiblockAbility.SUBSTATION_OUTPUT_ENERGY, minCount, maxCount); }
+        public CasingSlot substationOutput(int currentCount) { return hatch(MultiblockAbility.SUBSTATION_OUTPUT_ENERGY, currentCount); }
+        public CasingSlot optionalSubstationOutput(int maxCount) { return optionalHatch(MultiblockAbility.SUBSTATION_OUTPUT_ENERGY, maxCount); }
 
-        public CasingSlot energyInput(int currentCount) {
-            return hatch(MultiblockAbility.INPUT_ENERGY, currentCount);
-        }
+        public CasingSlot laserInput(int minCount, int maxCount) { return hatch(MultiblockAbility.INPUT_LASER, minCount, maxCount); }
+        public CasingSlot laserInput(int currentCount) { return hatch(MultiblockAbility.INPUT_LASER, currentCount); }
+        public CasingSlot optionalLaserInput(int maxCount) { return optionalHatch(MultiblockAbility.INPUT_LASER, maxCount); }
 
-        public CasingSlot optionalEnergyInput(int maxCount) {
-            return optionalHatch(MultiblockAbility.INPUT_ENERGY, maxCount);
-        }
-
-        public CasingSlot energyOutput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.OUTPUT_ENERGY, minCount, maxCount);
-        }
-
-        public CasingSlot energyOutput(int currentCount) {
-            return hatch(MultiblockAbility.OUTPUT_ENERGY, currentCount);
-        }
-
-        public CasingSlot optionalEnergyOutput(int maxCount) {
-            return optionalHatch(MultiblockAbility.OUTPUT_ENERGY, maxCount);
-        }
-
-        public CasingSlot substationInput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.SUBSTATION_INPUT_ENERGY, minCount, maxCount);
-        }
-
-        public CasingSlot substationInput(int currentCount) {
-            return hatch(MultiblockAbility.SUBSTATION_INPUT_ENERGY, currentCount);
-        }
-
-        public CasingSlot optionalSubstationInput(int maxCount) {
-            return optionalHatch(MultiblockAbility.SUBSTATION_INPUT_ENERGY, maxCount);
-        }
-
-        public CasingSlot substationOutput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.SUBSTATION_OUTPUT_ENERGY, minCount, maxCount);
-        }
-
-        public CasingSlot substationOutput(int currentCount) {
-            return hatch(MultiblockAbility.SUBSTATION_OUTPUT_ENERGY, currentCount);
-        }
-
-        public CasingSlot optionalSubstationOutput(int maxCount) {
-            return optionalHatch(MultiblockAbility.SUBSTATION_OUTPUT_ENERGY, maxCount);
-        }
-
-        public CasingSlot laserInput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.INPUT_LASER, minCount, maxCount);
-        }
-
-        public CasingSlot laserInput(int currentCount) {
-            return hatch(MultiblockAbility.INPUT_LASER, currentCount);
-        }
-
-        public CasingSlot optionalLaserInput(int maxCount) {
-            return optionalHatch(MultiblockAbility.INPUT_LASER, maxCount);
-        }
-
-        public CasingSlot laserOutput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.OUTPUT_LASER, minCount, maxCount);
-        }
-
-        public CasingSlot laserOutput(int currentCount) {
-            return hatch(MultiblockAbility.OUTPUT_LASER, currentCount);
-        }
-
-        public CasingSlot optionalLaserOutput(int maxCount) {
-            return optionalHatch(MultiblockAbility.OUTPUT_LASER, maxCount);
-        }
+        public CasingSlot laserOutput(int minCount, int maxCount) { return hatch(MultiblockAbility.OUTPUT_LASER, minCount, maxCount); }
+        public CasingSlot laserOutput(int currentCount) { return hatch(MultiblockAbility.OUTPUT_LASER, currentCount); }
+        public CasingSlot optionalLaserOutput(int maxCount) { return optionalHatch(MultiblockAbility.OUTPUT_LASER, maxCount); }
 
         public CasingSlot universalEnergyInput(int minCount, int maxPerType) {
             optionalEnergyInput(maxPerType);
             optionalSubstationInput(maxPerType);
             optionalLaserInput(maxPerType);
-            builder.abilityGroup(MultiblockAbility.INPUT_ENERGY_GROUP, minCount, -1,
+            parent.abilityGroup(MultiblockAbility.INPUT_ENERGY_GROUP, minCount, -1,
                     MultiblockAbility.INPUT_ENERGY,
                     MultiblockAbility.SUBSTATION_INPUT_ENERGY,
                     MultiblockAbility.INPUT_LASER);
@@ -1314,7 +1165,7 @@ public class DeclarativePatternBuilder {
             optionalEnergyOutput(maxPerType);
             optionalSubstationOutput(maxPerType);
             optionalLaserOutput(maxPerType);
-            builder.abilityGroup(MultiblockAbility.OUTPUT_ENERGY_GROUP, minCount, -1,
+            parent.abilityGroup(MultiblockAbility.OUTPUT_ENERGY_GROUP, minCount, -1,
                     MultiblockAbility.OUTPUT_ENERGY,
                     MultiblockAbility.SUBSTATION_OUTPUT_ENERGY,
                     MultiblockAbility.OUTPUT_LASER);
@@ -1325,80 +1176,37 @@ public class DeclarativePatternBuilder {
             optionalEnergyInput(maxPerType);
             optionalEnergyOutput(maxPerType);
             int maxTotal = maxPerType < 0 ? -1 : maxPerType * 2;
-            builder.abilityGroup(MultiblockAbility.ENERGY_IO_GROUP, minCount, maxTotal,
+            parent.abilityGroup(MultiblockAbility.ENERGY_IO_GROUP, minCount, maxTotal,
                     MultiblockAbility.INPUT_ENERGY,
                     MultiblockAbility.OUTPUT_ENERGY);
             return this;
         }
 
-        public CasingSlot fluidInput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.IMPORT_FLUIDS, minCount, maxCount);
-        }
+        public CasingSlot fluidInput(int minCount, int maxCount) { return hatch(MultiblockAbility.IMPORT_FLUIDS, minCount, maxCount); }
+        public CasingSlot fluidInput(int currentCount) { return hatch(MultiblockAbility.IMPORT_FLUIDS, currentCount); }
+        public CasingSlot optionalFluidInput(int maxCount) { return optionalHatch(MultiblockAbility.IMPORT_FLUIDS, maxCount); }
 
-        public CasingSlot fluidInput(int currentCount) {
-            return hatch(MultiblockAbility.IMPORT_FLUIDS, currentCount);
-        }
+        public CasingSlot fluidOutput(int minCount, int maxCount) { return hatch(MultiblockAbility.EXPORT_FLUIDS, minCount, maxCount); }
+        public CasingSlot fluidOutput(int currentCount) { return hatch(MultiblockAbility.EXPORT_FLUIDS, currentCount); }
+        public CasingSlot optionalFluidOutput(int maxCount) { return optionalHatch(MultiblockAbility.EXPORT_FLUIDS, maxCount); }
 
-        public CasingSlot optionalFluidInput(int maxCount) {
-            return optionalHatch(MultiblockAbility.IMPORT_FLUIDS, maxCount);
-        }
+        public CasingSlot itemInput(int minCount, int maxCount) { return hatch(MultiblockAbility.IMPORT_ITEMS, minCount, maxCount); }
+        public CasingSlot itemInput(int currentCount) { return hatch(MultiblockAbility.IMPORT_ITEMS, currentCount); }
+        public CasingSlot optionalItemInput(int maxCount) { return optionalHatch(MultiblockAbility.IMPORT_ITEMS, maxCount); }
 
-        public CasingSlot fluidOutput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.EXPORT_FLUIDS, minCount, maxCount);
-        }
-
-        public CasingSlot fluidOutput(int currentCount) {
-            return hatch(MultiblockAbility.EXPORT_FLUIDS, currentCount);
-        }
-
-        public CasingSlot optionalFluidOutput(int maxCount) {
-            return optionalHatch(MultiblockAbility.EXPORT_FLUIDS, maxCount);
-        }
-
-        public CasingSlot itemInput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.IMPORT_ITEMS, minCount, maxCount);
-        }
-
-        public CasingSlot itemInput(int currentCount) {
-            return hatch(MultiblockAbility.IMPORT_ITEMS, currentCount);
-        }
-
-        public CasingSlot optionalItemInput(int maxCount) {
-            return optionalHatch(MultiblockAbility.IMPORT_ITEMS, maxCount);
-        }
-
-        public CasingSlot itemOutput(int minCount, int maxCount) {
-            return hatch(MultiblockAbility.EXPORT_ITEMS, minCount, maxCount);
-        }
-
-        public CasingSlot itemOutput(int currentCount) {
-            return hatch(MultiblockAbility.EXPORT_ITEMS, currentCount);
-        }
-
-        public CasingSlot optionalItemOutput(int maxCount) {
-            return optionalHatch(MultiblockAbility.EXPORT_ITEMS, maxCount);
-        }
+        public CasingSlot itemOutput(int minCount, int maxCount) { return hatch(MultiblockAbility.EXPORT_ITEMS, minCount, maxCount); }
+        public CasingSlot itemOutput(int currentCount) { return hatch(MultiblockAbility.EXPORT_ITEMS, currentCount); }
+        public CasingSlot optionalItemOutput(int maxCount) { return optionalHatch(MultiblockAbility.EXPORT_ITEMS, maxCount); }
 
         public CasingSlot tieredHatch() {
             return hatch(MultiblockAbility.TIERED_HATCH, 0,
                     ConfigHolder.globalMultiblocks.enableTieredCasings ? 1 : 0);
         }
 
-        public CasingSlot parallelHatch() {
-            return hatch(MultiblockAbility.PARALLEL_HATCH, 0,1);
-        }
-
-        public CasingSlot overclockHatch() {
-            return hatch(MultiblockAbility.OVERCLOCK_HATCH, 0,1);
-        }
-
-        public CasingSlot accelerationHatch() {
-            return hatch(MultiblockAbility.ACCELERATE_HATCH, 0,1);
-        }
-
-        public CasingSlot threadHatch() {
-            return hatch(MultiblockAbility.THREAD_HATCH, 0,1);
-        }
+        public CasingSlot parallelHatch() { return hatch(MultiblockAbility.PARALLEL_HATCH, 0, 1); }
+        public CasingSlot overclockHatch() { return hatch(MultiblockAbility.OVERCLOCK_HATCH, 0, 1); }
+        public CasingSlot accelerationHatch() { return hatch(MultiblockAbility.ACCELERATE_HATCH, 0, 1); }
+        public CasingSlot threadHatch() { return hatch(MultiblockAbility.THREAD_HATCH, 0, 1); }
 
         public CasingSlot autoGCYM(boolean isParallel, boolean isThread, boolean isOverclock, boolean isAccelerate) {
             return hatch(MultiblockAbility.PARALLEL_HATCH, 0, isParallel ? 1 : 0)
@@ -1410,27 +1218,20 @@ public class DeclarativePatternBuilder {
         }
 
         public CasingSlot auto() {
-            return muffler()
-                    .maintenance()
-                    .energyInput(1, 2)
-                    .itemInput(1, 4)
-                    .itemOutput(1, 4)
-                    .fluidInput(1, 2)
-                    .fluidOutput(1, 2);
+            return auto(true, true, true, true, true, true, true);
         }
 
         public CasingSlot auto(boolean isMuffler, boolean isMaintenance, boolean isEnergyInput,
                                boolean isItemInput, boolean isItemOutput, boolean isFluidInput,
                                boolean isFluidOutput) {
-            CasingSlot slot = this;
-            if (isMuffler) slot = slot.muffler();
-            if (isMaintenance) slot = slot.maintenance();
-            if (isEnergyInput) slot = slot.energyInput(1, 2);
-            if (isItemInput) slot = slot.itemInput(1, 4);
-            if (isItemOutput) slot = slot.itemOutput(1, 4);
-            if (isFluidInput) slot = slot.fluidInput(1, 2);
-            if (isFluidOutput) slot = slot.fluidOutput(1, 2);
-            return slot;
+            if (isMuffler) muffler();
+            if (isMaintenance) maintenance();
+            if (isEnergyInput) energyInput(1, 2);
+            if (isItemInput) itemInput(1, 4);
+            if (isItemOutput) itemOutput(1, 4);
+            if (isFluidInput) fluidInput(1, 2);
+            if (isFluidOutput) fluidOutput(1, 2);
+            return this;
         }
 
         public CasingSlot custom(@NotNull IStructureElement element, int maxCount) {
@@ -1442,227 +1243,22 @@ public class DeclarativePatternBuilder {
             preset.apply(this);
             return this;
         }
-
-        public DeclarativePatternBuilder done() {
-            return builder;
-        }
-
-        // --- Pass-through methods for seamless chaining ---
-
-        public DeclarativePatternBuilder aisle(String... aisle) {
-            return builder.aisle(aisle);
-        }
-
-        public DeclarativePatternBuilder where(char symbol, @NotNull IStructureElement element) {
-            return builder.where(symbol, element);
-        }
-
-        // --- Typed element pass-throughs ---
-
-        public DeclarativePatternBuilder self(
-                char symbol,
-                @NotNull Class<? extends MultiblockControllerBase> controllerClass) {
-            return builder.self(symbol, controllerClass);
-        }
-
-        public DeclarativePatternBuilder block(char symbol, @NotNull IBlockState state) {
-            return builder.block(symbol, state);
-        }
-
-        public DeclarativePatternBuilder blocks(char symbol, @NotNull IBlockState... states) {
-            return builder.blocks(symbol, states);
-        }
-
-        public DeclarativePatternBuilder blocks(char symbol, @NotNull Block... blocks) {
-            return builder.blocks(symbol, blocks);
-        }
-
-        public DeclarativePatternBuilder blockPredicate(char symbol, @NotNull Predicate<IBlockState> predicate) {
-            return builder.blockPredicate(symbol, predicate);
-        }
-
-        public DeclarativePatternBuilder blockPredicate(char symbol,
-                                                        @NotNull Predicate<IBlockState> predicate,
-                                                        @NotNull Supplier<BlockInfo[]> candidates) {
-            return builder.blockPredicate(symbol, predicate, candidates);
-        }
-
-        public DeclarativePatternBuilder air(char symbol) {
-            return builder.air(symbol);
-        }
-
-        public DeclarativePatternBuilder any(char symbol) {
-            return builder.any(symbol);
-        }
-
-        public DeclarativePatternBuilder hatch(char symbol, @NotNull MultiblockAbility<?> ability) {
-            return builder.hatch(symbol, ability);
-        }
-
-        public DeclarativePatternBuilder hatches(char symbol, @NotNull MultiblockAbility<?>... abilities) {
-            return builder.hatches(symbol, abilities);
-        }
-
-        public DeclarativePatternBuilder frames(char symbol, @NotNull Material... frameMaterials) {
-            return builder.frames(symbol, frameMaterials);
-        }
-
-        public DeclarativePatternBuilder metaTileEntities(char symbol, @NotNull MetaTileEntity... metaTileEntities) {
-            return builder.metaTileEntities(symbol, metaTileEntities);
-        }
-
-        public CasingSlot casing(char symbol, @NotNull ICasing casing) {
-            return builder.casing(symbol, casing);
-        }
-
-        public CasingSlot casing(char symbol, @NotNull IBlockState state) {
-            return builder.casing(symbol, state);
-        }
-
-        public TieredCasingSlot tieredCasing(char symbol, @NotNull ICasingGroup group) {
-            return builder.tieredCasing(symbol, group);
-        }
-
-        public DeclarativePatternBuilder abilityGroup(@NotNull MultiblockAbility<?> displayAbility,
-                                                      int minCount,
-                                                      int maxCount,
-                                                      @NotNull MultiblockAbility<?>... abilities) {
-            return builder.abilityGroup(displayAbility, minCount, maxCount, abilities);
-        }
-
-        public DeclarativePatternBuilder globalAbilityLimit(@NotNull MultiblockAbility<?> ability,
-                                                            int minCount,
-                                                            int maxCount) {
-            return builder.globalAbilityLimit(ability, minCount, maxCount);
-        }
-
-        public PieceBuilder piece(@NotNull String name) {
-            return builder.piece(name);
-        }
-
-        public PieceBuilder repeatablePiece(@NotNull String name, int minRepeat, int maxRepeat) {
-            return builder.repeatablePiece(name, minRepeat, maxRepeat);
-        }
-
-        public StructureDefinition<?> buildStructureDefinition() {
-            return builder.buildStructureDefinition();
-        }
     }
 
     // --- TieredCasingSlot fluent API ---
 
-    public static class TieredCasingSlot {
+    public static class TieredCasingSlot extends SlotStep {
 
-        private final DeclarativePatternBuilder builder;
         private final TieredSlotInfo info;
 
         TieredCasingSlot(DeclarativePatternBuilder builder, TieredSlotInfo info) {
-            this.builder = builder;
+            super(builder);
             this.info = info;
         }
 
         public TieredCasingSlot withChannel(@NotNull StructureChannel channel) {
             info.channel = channel;
             return this;
-        }
-
-        public DeclarativePatternBuilder done() {
-            return builder;
-        }
-
-        // --- Pass-through methods ---
-
-        public DeclarativePatternBuilder aisle(String... aisle) {
-            return builder.aisle(aisle);
-        }
-
-        public DeclarativePatternBuilder where(char symbol, @NotNull IStructureElement element) {
-            return builder.where(symbol, element);
-        }
-
-        // --- Typed element pass-throughs ---
-
-        public DeclarativePatternBuilder self(
-                char symbol,
-                @NotNull Class<? extends MultiblockControllerBase> controllerClass) {
-            return builder.self(symbol, controllerClass);
-        }
-
-        public DeclarativePatternBuilder block(char symbol, @NotNull IBlockState state) {
-            return builder.block(symbol, state);
-        }
-
-        public DeclarativePatternBuilder blocks(char symbol, @NotNull IBlockState... states) {
-            return builder.blocks(symbol, states);
-        }
-
-        public DeclarativePatternBuilder blocks(char symbol, @NotNull Block... blocks) {
-            return builder.blocks(symbol, blocks);
-        }
-
-        public DeclarativePatternBuilder blockPredicate(char symbol, @NotNull Predicate<IBlockState> predicate) {
-            return builder.blockPredicate(symbol, predicate);
-        }
-
-        public DeclarativePatternBuilder blockPredicate(char symbol,
-                                                        @NotNull Predicate<IBlockState> predicate,
-                                                        @NotNull Supplier<BlockInfo[]> candidates) {
-            return builder.blockPredicate(symbol, predicate, candidates);
-        }
-
-        public DeclarativePatternBuilder air(char symbol) {
-            return builder.air(symbol);
-        }
-
-        public DeclarativePatternBuilder any(char symbol) {
-            return builder.any(symbol);
-        }
-
-        public DeclarativePatternBuilder hatch(char symbol, @NotNull MultiblockAbility<?> ability) {
-            return builder.hatch(symbol, ability);
-        }
-
-        public DeclarativePatternBuilder hatches(char symbol, @NotNull MultiblockAbility<?>... abilities) {
-            return builder.hatches(symbol, abilities);
-        }
-
-        public DeclarativePatternBuilder frames(char symbol, @NotNull Material... frameMaterials) {
-            return builder.frames(symbol, frameMaterials);
-        }
-
-        public DeclarativePatternBuilder metaTileEntities(char symbol, @NotNull MetaTileEntity... metaTileEntities) {
-            return builder.metaTileEntities(symbol, metaTileEntities);
-        }
-
-        public CasingSlot casing(char symbol, @NotNull ICasing casing) {
-            return builder.casing(symbol, casing);
-        }
-
-        public CasingSlot casing(char symbol, @NotNull IBlockState state) {
-            return builder.casing(symbol, state);
-        }
-
-        public TieredCasingSlot tieredCasing(char symbol, @NotNull ICasingGroup group) {
-            return builder.tieredCasing(symbol, group);
-        }
-
-        public DeclarativePatternBuilder abilityGroup(@NotNull MultiblockAbility<?> displayAbility,
-                                                      int minCount,
-                                                      int maxCount,
-                                                      @NotNull MultiblockAbility<?>... abilities) {
-            return builder.abilityGroup(displayAbility, minCount, maxCount, abilities);
-        }
-
-        public PieceBuilder piece(@NotNull String name) {
-            return builder.piece(name);
-        }
-
-        public PieceBuilder repeatablePiece(@NotNull String name, int minRepeat, int maxRepeat) {
-            return builder.repeatablePiece(name, minRepeat, maxRepeat);
-        }
-
-        public StructureDefinition<?> buildStructureDefinition() {
-            return builder.buildStructureDefinition();
         }
     }
 

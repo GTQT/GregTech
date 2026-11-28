@@ -1,12 +1,16 @@
 package gregtech.api.pattern.element;
 
+import gregtech.api.util.ItemStackHashStrategy;
+
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 
+import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenCustomHashMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
@@ -32,7 +36,18 @@ public interface IItemSource {
             return !takeOne(predicate, simulate).isEmpty();
         }
         Map<ItemStack, Integer> available = take(predicate, true, count);
-        int total = available.values().stream().mapToInt(Integer::intValue).sum();
+        int total = 0;
+        if (available instanceof Object2IntMap<?> fastMap) {
+            for (int amount : fastMap.values()) {
+                total += amount;
+            }
+        } else {
+            for (Integer amount : available.values()) {
+                if (amount != null) {
+                    total += amount;
+                }
+            }
+        }
         if (total < count) {
             return false;
         }
@@ -65,35 +80,39 @@ public interface IItemSource {
 
     @NotNull
     static IItemSource fromPlayer(@NotNull EntityPlayer player) {
-        return new IItemSource() {
-            @NotNull
-            @Override
-            public Map<ItemStack, Integer> take(@NotNull Predicate<ItemStack> predicate, boolean simulate, int count) {
-                if (count <= 0) {
-                    return Collections.emptyMap();
-                }
-                Map<ItemStack, Integer> result = new LinkedHashMap<>();
-                int remaining = count;
-                for (int i = 0; i < player.inventory.mainInventory.size() && remaining > 0; i++) {
-                    ItemStack slot = player.inventory.mainInventory.get(i);
-                    if (slot.isEmpty() || !predicate.test(slot)) {
-                        continue;
-                    }
-                    int taken = Math.min(remaining, slot.getCount());
-                    ItemStack key = slot.copy();
-                    key.setCount(1);
-                    result.merge(key, taken, Integer::sum);
-                    if (!simulate) {
-                        slot.shrink(taken);
-                        if (slot.isEmpty()) {
-                            player.inventory.mainInventory.set(i, ItemStack.EMPTY);
-                        }
-                    }
-                    remaining -= taken;
-                }
-                return result;
+        return (predicate, simulate, count) ->
+                takeFromSlots(player.inventory.mainInventory, predicate, simulate, count);
+    }
+
+    @NotNull
+    static Map<ItemStack, Integer> takeFromSlots(@NotNull List<ItemStack> slots,
+                                                 @NotNull Predicate<ItemStack> predicate,
+                                                 boolean simulate,
+                                                 int count) {
+        if (count <= 0) {
+            return Collections.emptyMap();
+        }
+        Object2IntLinkedOpenCustomHashMap<ItemStack> result = new Object2IntLinkedOpenCustomHashMap<>(
+                ItemStackHashStrategy.comparingAllButCount());
+        int remaining = count;
+        for (int i = 0; i < slots.size() && remaining > 0; i++) {
+            ItemStack slot = slots.get(i);
+            if (slot.isEmpty() || !predicate.test(slot)) {
+                continue;
             }
-        };
+            int taken = Math.min(remaining, slot.getCount());
+            ItemStack key = slot.copy();
+            key.setCount(1);
+            result.addTo(key, taken);
+            if (!simulate) {
+                slot.shrink(taken);
+                if (slot.isEmpty()) {
+                    slots.set(i, ItemStack.EMPTY);
+                }
+            }
+            remaining -= taken;
+        }
+        return result;
     }
 
     static boolean itemStacksEqual(@NotNull ItemStack expected, @NotNull ItemStack actual) {

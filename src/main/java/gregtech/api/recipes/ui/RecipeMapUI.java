@@ -752,7 +752,7 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
                     .size(progressSize)
                     .margin(margin, 0)
                     .value(new DoubleSyncValue(supplier))
-                    .texture(progressTexture, -1)
+                    .texture(progressTexture, progressSize)
                     .direction(progressDirection);
             return this;
         }

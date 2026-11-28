@@ -165,6 +165,11 @@ public final class StructureDependency {
 
     @Override
     public int hashCode() {
-        return Objects.hash(kind, pieceName, externalKey, aspects, reason);
+        int result = kind.hashCode();
+        result = 31 * result + Objects.hashCode(pieceName);
+        result = 31 * result + Objects.hashCode(externalKey);
+        result = 31 * result + aspects.hashCode();
+        result = 31 * result + reason.hashCode();
+        return result;
     }
 }

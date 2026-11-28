@@ -56,7 +56,6 @@ final class StructureCheckOperationService {
     @NotNull
     public StructureCheckResult check(@NotNull StructureOperationRequest request) {
         request.requireKind(StructureOperationRequest.Kind.CHECK);
-        StructureOperationRuntime runtime = operationRuntime();
         if (definition != null) {
             StructureEligibilityPlan plan = definition.getEligibilityPlan();
             if (definition.hasRuntimeDetector()) {
@@ -94,9 +93,8 @@ final class StructureCheckOperationService {
                     .withEligibilityPlan(plan);
             return attachGraphPublication(result, request, plan);
         }
-        StructureOperationRuntime runtime = operationRuntime();
-        MultiPiecePattern pattern = runtime.pattern;
-        PieceRuntimes candidates = runtime.newCandidateRuntimes();
+        MultiPiecePattern pattern = operationContext.pattern();
+        PieceRuntimes candidates = operationContext.newCandidateRuntimes();
         MultiPiecePattern.ActiveGraphCheckResult result = pattern.checkActiveGraphWithResult(
                 request.requireWorld(), request.requireControllerPos(), request.requireOrientation(),
                 candidates, request.getController());
@@ -105,7 +103,7 @@ final class StructureCheckOperationService {
                 result.getFailureTrace(), result.getMissingAbilities(), result.getAbilityCounts(),
                 result.isFlipped(), result.isMatched() ? candidates.capturePublication() : null,
                 result.getResultTable(), result.getContributionAggregate())
-                .withTraceContext(runtime.checkTracePath, runtime.describe());
+                .withTraceContext(operationContext.checkTracePath(), operationContext.describe());
     }
 
     @NotNull
@@ -134,23 +132,8 @@ final class StructureCheckOperationService {
                     .withEligibilityPlan(plan)
                     .withTraceContext("active-graph-fallback", plan.describeFallback());
         }
-        StructureWorldReadTracker.Scope readScope =
-                ConfigHolder.machines.debugStructureCheck
-                        ? StructureWorldReadTracker.begin()
-                        : null;
-        StructureCheckResult result;
-        StructureWorldReadTracker.Metrics readMetrics;
-        try {
-            result = checkIncrementalEligible(
-                    request, baseline, dirtyRoots, plan, detachedPrecheck);
-        } finally {
-            readMetrics = readScope == null
-                    ? StructureWorldReadTracker.emptyMetrics()
-                    : readScope.finish();
-        }
-        StructureShadowValidator.maybeValidateIncremental(
-                this, request, result, readMetrics);
-        return result;
+        return checkIncrementalEligible(
+                request, baseline, dirtyRoots, plan, detachedPrecheck);
     }
 
     @NotNull
@@ -208,7 +191,7 @@ final class StructureCheckOperationService {
             boolean snapshotPrecheckFailed,
             boolean asynchronousSnapshotPrecheck,
             int snapshotPrecheckPositions) {
-        MultiPiecePattern pattern = operationRuntime().pattern;
+        MultiPiecePattern pattern = operationContext.pattern();
         Set<String> staticClosure = plan.getGraph().dependentClosure(dirtyRoots);
         Set<String> externalDependencyRoots = externalDependencyRoots(
                 plan, baseline, request.getController());
@@ -478,8 +461,11 @@ final class StructureCheckOperationService {
     private static boolean edgeChanged(@NotNull PieceEvaluationResult oldSource,
                                        @NotNull PieceEvaluationResult newSource,
                                        @NotNull PieceDependencyGraph.Edge edge) {
+        if (oldSource == newSource) {
+            return false;
+        }
         for (PieceDependencyAspect aspect : edge.getAspects()) {
-            if (oldSource.getAspectFingerprint(aspect) != newSource.getAspectFingerprint(aspect)) {
+            if (!oldSource.aspectEquals(newSource, aspect)) {
                 return true;
             }
         }
@@ -531,14 +517,9 @@ final class StructureCheckOperationService {
             @NotNull StructureEligibilityPlan plan,
             @NotNull CommittedStructureGraph baseline,
             @Nullable MultiblockControllerBase controller) {
-        StructureExternalDependencySnapshot current =
-                plan.snapshotExternalDependencies(controller);
-        StructureExternalDependencySnapshot.ChangeSet changes =
-                current.changesFrom(baseline.getExternalDependencySnapshot());
-        if (changes.hasFailures()) {
-            return Collections.unmodifiableSet(new LinkedHashSet<>(plan.getGraph().getPieceNames()));
-        }
-        return plan.rootsForExternalDependencyChanges(changes.getChangedKeys());
+        StructureExternalDependencySnapshot current = plan.snapshotExternalDependencies(controller);
+        return plan.rootsForExternalDependencyChanges(
+                current.changedKeys(baseline.getExternalDependencySnapshot()));
     }
 
     @NotNull
@@ -581,7 +562,6 @@ final class StructureCheckOperationService {
                 continue;
             }
             comparedPositions++;
-            StructureWorldReadTracker.recordBlockStateRead();
             if (!expected.getBlockState().equals(snapshot.getBlockState(BlockPos.fromLong(posLong)))) {
                 return new SnapshotPrecheckDiagnostic(false, comparedPositions);
             }
@@ -645,7 +625,7 @@ final class StructureCheckOperationService {
         // CommittedStructureGraph.create / MultiPiecePattern, not here — bypassing
         // graph publication breaks the canonical formed snapshot, the read API
         // (FormedStructureView.getAggregate/...) and the incremental baseline.
-        MultiPiecePattern pattern = operationRuntime().pattern;
+        MultiPiecePattern pattern = operationContext.pattern();
         CommittedStructureGraph graph = CommittedStructureGraph.create(
                 result.getResultTable(),
                 result.getContributionAggregate(),
@@ -685,13 +665,15 @@ final class StructureCheckOperationService {
             @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities,
             @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
             int progressDepth) {
-        StructureFailureTrace.Builder builder = traceBuilder(controller, controllerPos, orientation)
+        StructureFailureTrace.Kind kind = StructureFailureTrace.classifyError(error, missingAbilities);
+        StructureFailureTrace.Builder builder = StructureFailureTrace.builderFor(
+                        controller, controllerPos, orientation)
                 .path("incremental")
                 .operation("CHECK")
-                .result(classifyError(error, missingAbilities).getTraceName())
-                .kind(classifyError(error, missingAbilities))
+                .result(kind.getTraceName())
+                .kind(kind)
                 .piece(pieceName)
-                .cell(describeCell(error))
+                .cell(StructureFailureTrace.describeCell(error))
                 .progressDepth(progressDepth)
                 .missingAbilities(missingAbilities)
                 .abilityCounts(abilityCounts);
@@ -716,7 +698,7 @@ final class StructureCheckOperationService {
             @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
             @Nullable String pieceName,
             @Nullable BlockPos errorPos) {
-        return traceBuilder(controller, controllerPos, orientation)
+        return StructureFailureTrace.builderFor(controller, controllerPos, orientation)
                 .path("incremental")
                 .operation("CHECK")
                 .result(kind.getTraceName())
@@ -734,46 +716,6 @@ final class StructureCheckOperationService {
                 .build();
     }
 
-    @NotNull
-    private static StructureFailureTrace.Builder traceBuilder(
-            @Nullable MultiblockControllerBase controller,
-            @NotNull BlockPos controllerPos,
-            @NotNull StructureOrientation orientation) {
-        StructureFailureTrace.Builder builder = new StructureFailureTrace.Builder(
-                controller == null ? "unknown" : controller.getMetaName(), controllerPos)
-                .orientation(orientation);
-        if (controller != null) {
-            builder.formed(controller.isStructureFormed());
-        }
-        return builder;
-    }
-
-    @NotNull
-    private static StructureFailureTrace.Kind classifyError(
-            @Nullable PatternError error,
-            @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities) {
-        if (!missingAbilities.isEmpty()) {
-            return StructureFailureTrace.Kind.MISSING_ABILITY;
-        }
-        if (error instanceof CountLimitError) {
-            return StructureFailureTrace.Kind.COUNT_LIMIT;
-        }
-        return StructureFailureTrace.Kind.BLOCK_MISMATCH;
-    }
-
-    @Nullable
-    private static String describeCell(@Nullable PatternError error) {
-        if (error == null) {
-            return null;
-        }
-        try {
-            BlockPos pos = error.getPos();
-            return pos == null ? null : pos.toString();
-        } catch (RuntimeException ignored) {
-            return null;
-        }
-    }
-
     private static int activePieceDepth(@NotNull MultiPiecePattern pattern,
                                         @NotNull StructurePiece piece) {
         int index = pattern.getPieceList().indexOf(piece);
@@ -781,16 +723,10 @@ final class StructureCheckOperationService {
     }
 
     public void clearSingleCache() {
-        PieceRuntime runtime = operationRuntime().runtimes.getPrimary();
+        PieceRuntime runtime = operationContext.runtimes().getPrimary();
         if (runtime == null) {
             throw new IllegalStateException("Single-piece cache clear requested without a primary runtime");
         }
         runtime.getState().clearCache();
     }
-
-    @NotNull
-    private StructureOperationRuntime operationRuntime() {
-        return operationContext.runtime();
-    }
-
 }

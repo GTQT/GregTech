@@ -17,8 +17,6 @@ import codechicken.lib.render.item.IItemRenderer;
 import codechicken.lib.util.TransformUtils;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Optional;
-
 @SideOnly(Side.CLIENT)
 public class ProgrammableCircuitRenderer implements IItemRenderer {
 
@@ -39,10 +37,7 @@ public class ProgrammableCircuitRenderer implements IItemRenderer {
     }
 
     private static void renderWrappedItem(@NotNull ItemStack stack, @NotNull RenderItem renderItem) {
-        Optional<ItemStack> wrappedOpt = ProgrammableCircuit.getWrappedItem(stack);
-        if (!wrappedOpt.isPresent()) return;
-
-        ItemStack wrapped = wrappedOpt.get();
+        ItemStack wrapped = ProgrammableCircuit.getWrappedItem(stack);
         if (wrapped.isEmpty()) return;
         if (MetaItems.PROGRAMMABLE_CIRCUIT != null && MetaItems.PROGRAMMABLE_CIRCUIT.isItemEqual(wrapped)) {
             return;

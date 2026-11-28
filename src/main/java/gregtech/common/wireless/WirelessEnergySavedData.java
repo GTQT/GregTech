@@ -12,9 +12,9 @@ import net.minecraftforge.fml.common.FMLCommonHandler;
 
 import java.math.BigInteger;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Unified WorldSavedData for the wireless energy network system.
@@ -31,7 +31,7 @@ public class WirelessEnergySavedData extends WorldSavedData {
 
     private static WirelessEnergySavedData instance;
 
-    private final Map<UUID, WirelessEnergyNetwork> networks = new ConcurrentHashMap<>();
+    private final Map<UUID, WirelessEnergyNetwork> networks = new HashMap<>();
     private boolean migrated = false;
 
     public WirelessEnergySavedData() {
@@ -98,17 +98,17 @@ public class WirelessEnergySavedData extends WorldSavedData {
 
         NBTTagList list = nbt.getTagList(NBT_NETWORKS, 10);
         for (NBTBase tag : list) {
+            NBTTagCompound networkTag = (NBTTagCompound) tag;
             try {
-                NBTTagCompound networkTag = (NBTTagCompound) tag;
                 WirelessEnergyNetwork network = WirelessEnergyNetwork.readFromNBT(networkTag);
                 networks.put(network.getNetworkId(), network);
-            } catch (RuntimeException e) {
-                GTLog.logger.warn("WirelessEnergySavedData: Skipping malformed network entry", e);
+            } catch (IllegalArgumentException e) {
+                GTLog.logger.error("WirelessEnergySavedData: Malformed network entry NBT: {}", networkTag, e);
             }
         }
 
         // Load team resolver overrides
-        Map<UUID, UUID> overrides = new ConcurrentHashMap<>();
+        Map<UUID, UUID> overrides = new HashMap<>();
         NBTTagList overrideList = nbt.getTagList(NBT_OVERRIDES, 10);
         for (int i = 0; i < overrideList.tagCount(); i++) {
             NBTTagCompound entry = overrideList.getCompoundTagAt(i);
@@ -116,7 +116,9 @@ public class WirelessEnergySavedData extends WorldSavedData {
                 UUID player = UUID.fromString(entry.getString("player"));
                 UUID network = UUID.fromString(entry.getString("network"));
                 overrides.put(player, network);
-            } catch (RuntimeException ignored) {}
+            } catch (IllegalArgumentException e) {
+                GTLog.logger.error("WirelessEnergySavedData: Malformed team override entry NBT: {}", entry, e);
+            }
         }
         WirelessTeamResolver.loadOverrides(overrides);
     }
@@ -182,63 +184,55 @@ public class WirelessEnergySavedData extends WorldSavedData {
     }
 
     private void migrateFromGlobalEnergy(World world) {
-        try {
-            MapStorage storage = world.getMapStorage();
-            if (storage == null) return;
+        MapStorage storage = world.getMapStorage();
+        if (storage == null) return;
 
-            WorldSavedData legacyData = storage.getOrLoadData(LegacyGlobalEnergySavedData.class,
-                    LEGACY_GLOBAL_ENERGY_DATA_NAME);
-            if (legacyData == null) return;
+        WorldSavedData legacyData = storage.getOrLoadData(LegacyGlobalEnergySavedData.class,
+                LEGACY_GLOBAL_ENERGY_DATA_NAME);
+        if (legacyData == null) return;
 
-            LegacyGlobalEnergySavedData legacy = (LegacyGlobalEnergySavedData) legacyData;
-            Map<UUID, BigInteger> globalEnergy = legacy.getEnergyMap();
+        LegacyGlobalEnergySavedData legacy = (LegacyGlobalEnergySavedData) legacyData;
+        Map<UUID, BigInteger> globalEnergy = legacy.getEnergyMap();
 
-            if (globalEnergy.isEmpty()) return;
+        if (globalEnergy.isEmpty()) return;
 
-            GTLog.logger.info("WirelessEnergySavedData: Migrating {} entries from legacy global energy data.",
-                    globalEnergy.size());
+        GTLog.logger.info("WirelessEnergySavedData: Migrating {} entries from legacy global energy data.",
+                globalEnergy.size());
 
-            for (Map.Entry<UUID, BigInteger> entry : globalEnergy.entrySet()) {
-                UUID networkId = entry.getKey();
-                BigInteger energy = entry.getValue();
-                if (energy.signum() <= 0) continue;
+        for (Map.Entry<UUID, BigInteger> entry : globalEnergy.entrySet()) {
+            UUID networkId = entry.getKey();
+            BigInteger energy = entry.getValue();
+            if (energy.signum() <= 0) continue;
 
-                WirelessEnergyNetwork network = getOrCreateNetwork(networkId, "Migrated Network");
-                network.setStored(network.getStored().add(energy));
-            }
-        } catch (RuntimeException e) {
-            GTLog.logger.warn("WirelessEnergySavedData: Error migrating from legacy global energy data", e);
+            WirelessEnergyNetwork network = getOrCreateNetwork(networkId, "Migrated Network");
+            network.setStored(network.getStored().add(energy));
         }
     }
 
     private void migrateFromNetworkDatabase(World world) {
-        try {
-            MapStorage storage = world.getMapStorage();
-            if (storage == null) return;
+        MapStorage storage = world.getMapStorage();
+        if (storage == null) return;
 
-            WorldSavedData legacyData = storage.getOrLoadData(
-                    LegacyNetworkDatabaseSavedData.class, LEGACY_NETWORK_DB_DATA_NAME);
-            if (legacyData == null) return;
+        WorldSavedData legacyData = storage.getOrLoadData(
+                LegacyNetworkDatabaseSavedData.class, LEGACY_NETWORK_DB_DATA_NAME);
+        if (legacyData == null) return;
 
-            LegacyNetworkDatabaseSavedData legacy = (LegacyNetworkDatabaseSavedData) legacyData;
-            Map<UUID, String> legacyNetworks = legacy.getNetworkNames();
+        LegacyNetworkDatabaseSavedData legacy = (LegacyNetworkDatabaseSavedData) legacyData;
+        Map<UUID, String> legacyNetworks = legacy.getNetworkNames();
 
-            for (Map.Entry<UUID, String> entry : legacyNetworks.entrySet()) {
-                UUID ownerId = entry.getKey();
-                String networkName = entry.getValue();
-                UUID networkId = WirelessTeamResolver.resolveNetworkId(ownerId);
-                getOrCreateNetwork(networkId,
-                        networkName != null && !networkName.isEmpty() ? networkName : "Wireless Network");
-            }
-        } catch (RuntimeException e) {
-            GTLog.logger.warn("WirelessEnergySavedData: Error migrating from NetworkDatabase", e);
+        for (Map.Entry<UUID, String> entry : legacyNetworks.entrySet()) {
+            UUID ownerId = entry.getKey();
+            String networkName = entry.getValue();
+            UUID networkId = WirelessTeamResolver.resolveNetworkId(ownerId);
+            getOrCreateNetwork(networkId,
+                    networkName != null && !networkName.isEmpty() ? networkName : "Wireless Network");
         }
     }
 
     // ==================== Legacy Data Readers ====================
 
     public static class LegacyGlobalEnergySavedData extends WorldSavedData {
-        private final Map<UUID, BigInteger> energyMap = new ConcurrentHashMap<>();
+        private final Map<UUID, BigInteger> energyMap = new HashMap<>();
 
         public LegacyGlobalEnergySavedData() {
             super(LEGACY_GLOBAL_ENERGY_DATA_NAME);
@@ -258,7 +252,9 @@ public class WirelessEnergySavedData extends WorldSavedData {
                     UUID uuid = UUID.fromString(entry.getString(LEGACY_GLOBAL_ENERGY_NBT_UUID));
                     byte[] energyBytes = entry.getByteArray(LEGACY_GLOBAL_ENERGY_NBT_ENERGY);
                     energyMap.put(uuid, new BigInteger(energyBytes));
-                } catch (RuntimeException ignored) {}
+                } catch (IllegalArgumentException e) {
+                    GTLog.logger.error("LegacyGlobalEnergySavedData: Malformed legacy energy entry NBT: {}", entry, e);
+                }
             }
         }
 
@@ -273,7 +269,7 @@ public class WirelessEnergySavedData extends WorldSavedData {
     }
 
     public static class LegacyNetworkDatabaseSavedData extends WorldSavedData {
-        private final Map<UUID, String> networkNames = new ConcurrentHashMap<>();
+        private final Map<UUID, String> networkNames = new HashMap<>();
 
         public LegacyNetworkDatabaseSavedData() {
             super(LEGACY_NETWORK_DB_DATA_NAME);
@@ -293,7 +289,10 @@ public class WirelessEnergySavedData extends WorldSavedData {
                     UUID owner = UUID.fromString(nodeTag.getString("owner"));
                     String networkName = nodeTag.getString("name");
                     networkNames.put(owner, networkName);
-                } catch (RuntimeException ignored) {}
+                } catch (IllegalArgumentException e) {
+                    GTLog.logger.error("LegacyNetworkDatabaseSavedData: Malformed legacy network entry NBT: {}",
+                            nodeTag, e);
+                }
             }
         }
 
