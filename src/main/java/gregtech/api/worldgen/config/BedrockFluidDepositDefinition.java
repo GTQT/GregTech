@@ -4,6 +4,7 @@ import net.minecraft.world.WorldProvider;
 import net.minecraft.world.biome.Biome;
 import net.minecraftforge.fluids.Fluid;
 
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -130,32 +131,48 @@ public class BedrockFluidDepositDefinition implements IWorldgenDefinition {
 
     @Override
     public boolean equals(Object obj) {
-        if (!(obj instanceof BedrockFluidDepositDefinition))
+        if (this == obj)
+            return true;
+        if (obj == null || getClass() != obj.getClass())
             return false;
 
         BedrockFluidDepositDefinition objDeposit = (BedrockFluidDepositDefinition) obj;
-        if (this.weight != objDeposit.getWeight())
+        if (!Objects.equals(this.depositName, objDeposit.depositName))
             return false;
-        if (this.getMinimumYield() != objDeposit.getMinimumYield())
+        if (this.weight != objDeposit.weight)
             return false;
-        if (this.getMaximumYield() != objDeposit.getMaximumYield())
+        if (!Arrays.equals(this.yields, objDeposit.yields))
             return false;
-        if (this.depletionAmount != objDeposit.getDepletionAmount())
+        if (this.depletionAmount != objDeposit.depletionAmount)
             return false;
-        if (this.depletionChance != objDeposit.getDepletionChance())
+        if (this.depletionChance != objDeposit.depletionChance)
             return false;
-        if (!this.storedFluid.equals(objDeposit.getStoredFluid()))
+        if (!Objects.equals(this.storedFluid, objDeposit.storedFluid))
             return false;
-        if (!Objects.equals(this.assignedName, objDeposit.getAssignedName()))
+        if (!Objects.equals(this.assignedName, objDeposit.assignedName))
             return false;
-        if (!Objects.equals(this.description, objDeposit.getDescription()))
+        if (!Objects.equals(this.description, objDeposit.description))
             return false;
-        if (this.depletedYield != objDeposit.getDepletedYield())
+        if (this.depletedYield != objDeposit.depletedYield)
             return false;
-        if (!Objects.equals(this.biomeWeightModifier, objDeposit.getBiomeWeightModifier()))
+        if (!Objects.equals(this.biomeWeightModifier, objDeposit.biomeWeightModifier))
             return false;
-        if (!Objects.equals(this.dimensionFilter, objDeposit.getDimensionFilter()))
-            return false;
-        return true;
+        return Objects.equals(this.dimensionFilter, objDeposit.dimensionFilter);
+    }
+
+    @Override
+    public int hashCode() {
+        int hash = Objects.hashCode(this.depositName);
+        hash = 31 * hash + this.weight;
+        hash = 31 * hash + Arrays.hashCode(this.yields);
+        hash = 31 * hash + this.depletionAmount;
+        hash = 31 * hash + this.depletionChance;
+        hash = 31 * hash + Objects.hashCode(this.storedFluid);
+        hash = 31 * hash + Objects.hashCode(this.assignedName);
+        hash = 31 * hash + Objects.hashCode(this.description);
+        hash = 31 * hash + this.depletedYield;
+        hash = 31 * hash + Objects.hashCode(this.biomeWeightModifier);
+        hash = 31 * hash + Objects.hashCode(this.dimensionFilter);
+        return hash;
     }
 }

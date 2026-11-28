@@ -4,6 +4,7 @@ import gregtech.api.util.GTLog;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -48,7 +49,10 @@ public class NBTCondition {
 
     @Override
     public int hashCode() {
-        return Objects.hash(tagType, nbtKey, value);
+        int hash = Objects.hashCode(tagType);
+        hash = 31 * hash + Objects.hashCode(nbtKey);
+        hash = 31 * hash + valueHashCode(value);
+        return hash;
     }
 
     @Override
@@ -56,10 +60,21 @@ public class NBTCondition {
         if (obj == this) {
             return true;
         }
-        if (obj instanceof NBTCondition) {
-            NBTCondition o = (NBTCondition) obj;
-            return this.tagType == o.tagType && this.nbtKey.equals(o.nbtKey) && this.value.equals(o.value);
+        if (obj == null || getClass() != obj.getClass()) {
+            return false;
         }
-        return false;
+        NBTCondition o = (NBTCondition) obj;
+        return this.tagType == o.tagType &&
+                Objects.equals(this.nbtKey, o.nbtKey) &&
+                Objects.deepEquals(this.value, o.value);
+    }
+
+    protected static int valueHashCode(@Nullable Object value) {
+        if (value == null) return 0;
+        if (value instanceof byte[] bytes) return Arrays.hashCode(bytes);
+        if (value instanceof int[] ints) return Arrays.hashCode(ints);
+        if (value instanceof long[] longs) return Arrays.hashCode(longs);
+        if (value instanceof Object[] objects) return Arrays.deepHashCode(objects);
+        return value.hashCode();
     }
 }

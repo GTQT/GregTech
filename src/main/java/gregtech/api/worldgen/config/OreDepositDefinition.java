@@ -9,6 +9,7 @@ import gregtech.api.worldgen.shape.ShapeGenerator;
 import net.minecraft.world.WorldProvider;
 import net.minecraft.world.biome.Biome;
 
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -190,39 +191,54 @@ public class OreDepositDefinition implements IWorldgenDefinition {
 
     @Override
     public boolean equals(Object obj) {
-        if (!(obj instanceof OreDepositDefinition))
+        if (this == obj)
+            return true;
+        if (obj == null || getClass() != obj.getClass())
             return false;
 
         OreDepositDefinition objDeposit = (OreDepositDefinition) obj;
-        if (this.weight != objDeposit.getWeight())
+        if (!Objects.equals(this.depositName, objDeposit.depositName))
             return false;
-        if (this.density != objDeposit.getDensity())
+        if (this.weight != objDeposit.weight)
             return false;
-        if (this.priority != objDeposit.getPriority())
+        if (Float.compare(this.density, objDeposit.density) != 0)
             return false;
-        if (this.countAsVein != objDeposit.isVein())
+        if (this.priority != objDeposit.priority)
             return false;
-        if (this.getMinimumHeight() != objDeposit.getMinimumHeight())
+        if (this.countAsVein != objDeposit.countAsVein)
             return false;
-        if (this.getMaximumHeight() != objDeposit.getMaximumHeight())
+        if (!Arrays.equals(this.heightLimit, objDeposit.heightLimit))
             return false;
-        if (this.getDeepHeightLimit()[0] != objDeposit.getDeepHeightLimit()[0])
+        if (!Arrays.equals(this.deepHeightLimit, objDeposit.deepHeightLimit))
             return false;
-        if (this.getDeepHeightLimit()[1] != objDeposit.getDeepHeightLimit()[1])
+        if (!Objects.equals(this.assignedName, objDeposit.assignedName))
             return false;
-        if (!Objects.equals(this.assignedName, objDeposit.getAssignedName()))
+        if (!Objects.equals(this.description, objDeposit.description))
             return false;
-        if (!Objects.equals(this.description, objDeposit.getDescription()))
+        if (!Objects.equals(this.biomeWeightModifier, objDeposit.biomeWeightModifier))
             return false;
-        if (!Objects.equals(this.biomeWeightModifier, objDeposit.getBiomeWeightModifier()))
+        if (!Objects.equals(this.dimensionFilter, objDeposit.dimensionFilter))
             return false;
-        if (!Objects.equals(this.dimensionFilter, objDeposit.getDimensionFilter()))
+        if (!Objects.equals(this.generationPredicate, objDeposit.generationPredicate))
             return false;
-        if (!Objects.equals(this.generationPredicate, objDeposit.getGenerationPredicate()))
-            return false;
-        if (!Objects.equals(this.veinPopulator, objDeposit.getVeinPopulator()))
-            return false;
+        return Objects.equals(this.veinPopulator, objDeposit.veinPopulator);
+    }
 
-        return true;
+    @Override
+    public int hashCode() {
+        int hash = Objects.hashCode(this.depositName);
+        hash = 31 * hash + this.weight;
+        hash = 31 * hash + Float.hashCode(this.density);
+        hash = 31 * hash + this.priority;
+        hash = 31 * hash + (this.countAsVein ? 1 : 0);
+        hash = 31 * hash + Arrays.hashCode(this.heightLimit);
+        hash = 31 * hash + Arrays.hashCode(this.deepHeightLimit);
+        hash = 31 * hash + Objects.hashCode(this.assignedName);
+        hash = 31 * hash + Objects.hashCode(this.description);
+        hash = 31 * hash + Objects.hashCode(this.biomeWeightModifier);
+        hash = 31 * hash + Objects.hashCode(this.dimensionFilter);
+        hash = 31 * hash + Objects.hashCode(this.generationPredicate);
+        hash = 31 * hash + Objects.hashCode(this.veinPopulator);
+        return hash;
     }
 }

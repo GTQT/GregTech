@@ -9,6 +9,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
+import java.util.Objects;
 
 public class MapItemStackIngredient extends AbstractMapIngredient {
 
@@ -41,30 +42,19 @@ public class MapItemStackIngredient extends AbstractMapIngredient {
 
     @Override
     public boolean equals(Object o) {
-        if (super.equals(o)) {
-            MapItemStackIngredient other = (MapItemStackIngredient) o;
-            if (this.stack.getItem() != other.stack.getItem()) {
-                return false;
-            }
-            if (this.meta != other.meta) {
-                return false;
-            }
-            if (this.gtRecipeInput != null) {
-                if (other.gtRecipeInput != null) {
-                    return gtRecipeInput.equalIgnoreAmount(other.gtRecipeInput);
-                }
-            } else if (other.gtRecipeInput != null) {
-                return other.gtRecipeInput.acceptsStack(this.stack);
-            }
-        }
-        return false;
+        if (this == o) return true;
+        if (!super.equals(o)) return false;
+        MapItemStackIngredient other = (MapItemStackIngredient) o;
+        return this.stack.getItem() == other.stack.getItem()
+                && this.meta == other.meta
+                && Objects.equals(this.tag, other.tag);
     }
 
     @Override
     protected int hash() {
-        int hash = stack.getItem().hashCode() * 31;
-        hash += 31 * this.meta;
-        hash += 31 * (this.tag != null ? this.tag.hashCode() : 0);
+        int hash = stack.getItem().hashCode();
+        hash = 31 * hash + this.meta;
+        hash = 31 * hash + (this.tag != null ? this.tag.hashCode() : 0);
         return hash;
     }
 

@@ -335,8 +335,7 @@ public class Recipe {
 
     private Pair<Boolean, int[]> matchesFluid(List<FluidStack> fluidInputs) {
         List<GTRecipeInput> gtRecipeInputs = this.fluidInputs;
-        if (gtRecipeInputs.size() > 1 &&
-                (hasAnyFluidNBTMatcher(gtRecipeInputs) || hasAnyNonConsumable(gtRecipeInputs))) {
+        if (FluidAllocationHelper.needsExactAllocation(gtRecipeInputs)) {
             return matchesFluidExact(fluidInputs, gtRecipeInputs);
         }
 
@@ -378,55 +377,22 @@ public class Recipe {
         return false;
     }
 
-    private static boolean hasAnyNonConsumable(@NotNull List<GTRecipeInput> inputs) {
-        for (GTRecipeInput input : inputs) {
-            if (input.isNonConsumable()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static Pair<Boolean, int[]> matchesFluidExact(@NotNull List<FluidStack> tankFluids,
                                                           @NotNull List<GTRecipeInput> recipeFluids) {
         int n = tankFluids.size();
-        int[] initial = new int[n];
-        long[] supplies = new long[n];
+        int[] remaining = new int[n];
         for (int j = 0; j < n; j++) {
             FluidStack f = tankFluids.get(j);
-            int amt = (f == null || f.amount <= 0) ? 0 : f.amount;
-            initial[j] = amt;
-            supplies[j] = amt;
+            remaining[j] = (f == null || f.amount <= 0) ? 0 : f.amount;
         }
-        if (n == 0) {
-            return Pair.of(false, initial);
+        int[] drain = FluidAllocationHelper.planFluidConsumption(recipeFluids, tankFluids, 1);
+        if (drain == null) {
+            return Pair.of(false, remaining);
         }
-
-        int m = recipeFluids.size();
-        long[] allDemands = new long[m];
-        boolean[][] allCompat = new boolean[m][n];
-        for (int i = 0; i < m; i++) {
-            GTRecipeInput req = recipeFluids.get(i);
-            allDemands[i] = Math.max(0, req.getAmount());
-            for (int j = 0; j < n; j++) {
-                FluidStack f = tankFluids.get(j);
-                allCompat[i][j] = f != null && f.amount > 0 && req.acceptsFluid(f);
-            }
+        for (int j = 0; j < n; j++) {
+            remaining[j] -= drain[j];
         }
-
-        long[][] fullFlow = FluidAllocationHelper.solveBipartiteAllocation(allDemands, supplies, allCompat);
-        if (fullFlow != null) {
-            int[] remaining = initial.clone();
-            for (int i = 0; i < m; i++) {
-                if (recipeFluids.get(i).isNonConsumable()) continue;
-                for (int j = 0; j < n; j++) {
-                    remaining[j] -= (int) fullFlow[i][j];
-                }
-            }
-            return Pair.of(true, remaining);
-        }
-
-        return Pair.of(false, initial);
+        return Pair.of(true, remaining);
     }
 
     @Override

@@ -320,9 +320,14 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
         }
 
         @Override
-        @SuppressWarnings("EqualsWhichDoesntCheckParameterClass")
         public boolean equals(Object obj) {
-            return this == obj || delegate.equals(obj);
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof MultiFluidTankEntry other)) {
+                return false;
+            }
+            return delegate.equals(other.delegate);
         }
 
         @Override

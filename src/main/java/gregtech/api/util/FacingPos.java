@@ -12,9 +12,9 @@ public class FacingPos {
     private final int hashCode;
 
     public FacingPos(BlockPos pos, EnumFacing facing) {
-        this.pos = pos;
+        this.pos = pos != null ? pos.toImmutable() : null;
         this.facing = facing;
-        this.hashCode = Objects.hash(pos, facing);
+        this.hashCode = 31 * (this.pos == null ? 0 : this.pos.hashCode()) + (facing == null ? 0 : facing.hashCode());
     }
 
     public EnumFacing getFacing() {
@@ -30,7 +30,7 @@ public class FacingPos {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         FacingPos facingPos = (FacingPos) o;
-        return GTUtility.arePosEqual(pos, facingPos.getPos()) && facing == facingPos.getFacing();
+        return Objects.equals(pos, facingPos.pos) && facing == facingPos.facing;
     }
 
     @Override

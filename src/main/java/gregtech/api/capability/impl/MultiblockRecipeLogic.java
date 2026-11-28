@@ -19,6 +19,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.metatileentity.multiblock.ParallelLogicType;
 import gregtech.api.metatileentity.multiblock.RecipeAbilityManager;
 import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
+import gregtech.api.recipes.FluidAllocationHelper;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeIterator;
 import gregtech.api.recipes.RecipeMap;
@@ -972,6 +973,20 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             return false;
         }
 
+        List<IMultipleTankHandler.ITankEntry> tanks = importFluids.getFluidTanks();
+        int[] exactFluidDrains = null;
+        if (FluidAllocationHelper.needsExactAllocation(recipe.getFluidInputs())) {
+            List<FluidStack> tankFluids = new ArrayList<>(tanks.size());
+            for (IMultipleTankHandler.ITankEntry tank : tanks) {
+                tankFluids.add(tank.getFluid());
+            }
+            exactFluidDrains = FluidAllocationHelper.planFluidConsumption(
+                    recipe.getFluidInputs(), tankFluids, parallelCount);
+            if (exactFluidDrains == null) {
+                return false;
+            }
+        }
+
         for (GTRecipeInput recipeInput : recipe.getInputs()) {
             if (recipeInput.isNonConsumable()) continue;
             int remaining = recipeInput.getAmount() * parallelCount;
@@ -987,6 +1002,21 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                         " (parallel=" + parallelCount + ", remaining=" + remaining +
                         ", handler=" + importInventory.getClass().getName() + ")");
             }
+        }
+
+        if (exactFluidDrains != null) {
+            for (int j = 0; j < exactFluidDrains.length; j++) {
+                int toDrain = exactFluidDrains[j];
+                if (toDrain <= 0) continue;
+                FluidStack drained = tanks.get(j).drain(toDrain, true);
+                int actual = drained == null ? 0 : drained.amount;
+                if (actual < toDrain) {
+                    throw new IllegalStateException("Partial fluid consumption mismatch for recipe " + recipe +
+                            " (parallel=" + parallelCount + ", remaining=" + (toDrain - actual) +
+                            ", handler=" + importFluids.getClass().getName() + ")");
+                }
+            }
+            return true;
         }
 
         for (GTRecipeInput recipeFluidInput : recipe.getFluidInputs()) {

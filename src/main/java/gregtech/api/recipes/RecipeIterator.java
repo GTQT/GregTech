@@ -2,10 +2,10 @@ package gregtech.api.recipes;
 
 import gregtech.api.recipes.map.AbstractMapIngredient;
 
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
@@ -35,19 +35,23 @@ public class RecipeIterator implements Iterator<Recipe> {
     @NotNull
     private final RecipeMap<?> recipeMap;
     @NotNull
-    private final Predicate<Recipe> canHandle;
+    private final Predicate<Recipe> filteredCanHandle;
     @Nullable
     private Recipe cachedNext;
     @NotNull
     private final Set<Recipe> exclusionSet;
+    @NotNull
+    private final Set<Recipe> yieldedSet;
 
     public RecipeIterator(@NotNull RecipeMap<?> recipeMap,
                           @Nullable List<List<AbstractMapIngredient>> ingredients,
                           @NotNull Predicate<Recipe> canHandle) {
         this.ingredients = ingredients;
         this.recipeMap = recipeMap;
-        this.canHandle = canHandle;
-        this.exclusionSet = new HashSet<>();
+        this.exclusionSet = new ReferenceOpenHashSet<>();
+        this.yieldedSet = new ReferenceOpenHashSet<>();
+        this.filteredCanHandle = recipe -> !exclusionSet.contains(recipe) && !yieldedSet.contains(recipe) &&
+                canHandle.test(recipe);
     }
 
     /**
@@ -63,31 +67,30 @@ public class RecipeIterator implements Iterator<Recipe> {
     public void reset(boolean clearExclusions) {
         this.index = 0;
         this.cachedNext = null;
+        this.yieldedSet.clear();
         if (clearExclusions) {
             this.exclusionSet.clear();
         }
     }
 
-    @Override
-    public boolean hasNext() {
-        if (cachedNext != null) return true;
-        if (ingredients == null || this.index >= this.ingredients.size()) return false;
-
-        // Wrap canHandle with exclusion filter
-        Predicate<Recipe> filteredCanHandle = recipe ->
-                !exclusionSet.contains(recipe) && canHandle.test(recipe);
-
+    @Nullable
+    private Recipe findNext() {
+        if (ingredients == null) return null;
         while (index < ingredients.size()) {
             Recipe r = recipeMap.recurseIngredientTreeFindRecipe(
                     ingredients, recipeMap.getLookup(), filteredCanHandle, index, 0,
                     recipeMap.initialSkipMask(ingredients, index));
-            if (r != null) {
-                cachedNext = r;
-                return true;
-            }
+            if (r != null) return r;
             ++index;
         }
-        return false;
+        return null;
+    }
+
+    @Override
+    public boolean hasNext() {
+        if (cachedNext != null) return true;
+        cachedNext = findNext();
+        return cachedNext != null;
     }
 
     @Override
@@ -97,7 +100,7 @@ public class RecipeIterator implements Iterator<Recipe> {
         Recipe r = cachedNext;
         cachedNext = null;
         if (r != null) {
-            exclusionSet.add(r);
+            yieldedSet.add(r);
         }
         return r;
     }
