@@ -248,7 +248,7 @@ public final class DynamicRecipeMap<K, C, R> {
     @NotNull
     private Lookup<R> first(List<Entry<C, R>> entries, C context) {
         int matched = 0;
-        List<String> rejections = new ArrayList<>();
+        List<String> rejections = null;
         for (Entry<C, R> entry : entries) {
             if (!entry.recipe.matches(context)) {
                 continue;
@@ -257,25 +257,30 @@ public final class DynamicRecipeMap<K, C, R> {
             try {
                 R result = entry.recipe.resolve(context);
                 if (result != null) {
-                    return Lookup.single(result, matched, rejections);
+                    return Lookup.single(result, matched, freeze(rejections));
                 }
             } catch (DynamicRecipeRejection rejection) {
+                if (rejections == null) rejections = new ArrayList<>(1);
                 rejections.add(label(entry, rejection));
             }
         }
-        return new Lookup<>(Collections.emptyList(), matched, rejections);
+        return matched == 0 ? Lookup.empty() : new Lookup<>(Collections.emptyList(), matched, freeze(rejections));
     }
 
     @NotNull
     private Lookup<R> weighted(List<Entry<C, R>> entries, C context, Random random) {
-        List<Entry<C, R>> eligible = new ArrayList<>();
+        List<Entry<C, R>> eligible = null;
         for (Entry<C, R> entry : entries) {
             if (entry.recipe.weight() > 0 && entry.recipe.matches(context)) {
+                if (eligible == null) eligible = new ArrayList<>(entries.size());
                 eligible.add(entry);
             }
         }
+        if (eligible == null) {
+            return Lookup.empty();
+        }
         int matched = eligible.size();
-        List<String> rejections = new ArrayList<>();
+        List<String> rejections = null;
         while (!eligible.isEmpty()) {
             long total = 0;
             for (Entry<C, R> entry : eligible) {
@@ -301,20 +306,21 @@ public final class DynamicRecipeMap<K, C, R> {
             try {
                 R result = picked.recipe.resolve(context);
                 if (result != null) {
-                    return Lookup.single(result, matched, rejections);
+                    return Lookup.single(result, matched, freeze(rejections));
                 }
             } catch (DynamicRecipeRejection rejection) {
+                if (rejections == null) rejections = new ArrayList<>(1);
                 rejections.add(label(picked, rejection));
             }
         }
-        return new Lookup<>(Collections.emptyList(), matched, rejections);
+        return new Lookup<>(Collections.emptyList(), matched, freeze(rejections));
     }
 
     @NotNull
     private Lookup<R> collect(List<Entry<C, R>> entries, C context) {
         int matched = 0;
-        List<R> results = new ArrayList<>();
-        List<String> rejections = new ArrayList<>();
+        List<R> results = null;
+        List<String> rejections = null;
         for (Entry<C, R> entry : entries) {
             if (!entry.recipe.matches(context)) {
                 continue;
@@ -323,13 +329,23 @@ public final class DynamicRecipeMap<K, C, R> {
             try {
                 R result = entry.recipe.resolve(context);
                 if (result != null) {
+                    if (results == null) results = new ArrayList<>(2);
                     results.add(result);
                 }
             } catch (DynamicRecipeRejection rejection) {
+                if (rejections == null) rejections = new ArrayList<>(1);
                 rejections.add(label(entry, rejection));
             }
         }
-        return new Lookup<>(results, matched, rejections);
+        if (matched == 0) {
+            return Lookup.empty();
+        }
+        return new Lookup<>(freeze(results), matched, freeze(rejections));
+    }
+
+    @NotNull
+    private static <T> List<T> freeze(@Nullable List<T> list) {
+        return list == null || list.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(list);
     }
 
     @NotNull
@@ -342,26 +358,25 @@ public final class DynamicRecipeMap<K, C, R> {
     /** Immutable outcome of a lookup. */
     public static final class Lookup<R> {
 
+        private static final Lookup<?> EMPTY = new Lookup<>(Collections.emptyList(), 0, Collections.emptyList());
+
         private final List<R> results;
         private final int matched;
         private final List<String> rejections;
 
-        private Lookup(List<R> results, int matched, List<String> rejections) {
-            this.results = results.isEmpty()
-                    ? Collections.emptyList()
-                    : Collections.unmodifiableList(new ArrayList<>(results));
+        private Lookup(@NotNull List<R> immutableResults, int matched, @NotNull List<String> immutableRejections) {
+            this.results = immutableResults;
             this.matched = matched;
-            this.rejections = rejections.isEmpty()
-                    ? Collections.emptyList()
-                    : Collections.unmodifiableList(new ArrayList<>(rejections));
+            this.rejections = immutableRejections;
         }
 
-        private static <R> Lookup<R> single(R result, int matched, List<String> rejections) {
-            return new Lookup<>(Collections.singletonList(result), matched, rejections);
+        private static <R> Lookup<R> single(R result, int matched, @NotNull List<String> immutableRejections) {
+            return new Lookup<>(Collections.singletonList(result), matched, immutableRejections);
         }
 
+        @SuppressWarnings("unchecked")
         private static <R> Lookup<R> empty() {
-            return new Lookup<>(Collections.emptyList(), 0, Collections.emptyList());
+            return (Lookup<R>) EMPTY;
         }
 
         /** First result, or {@code null} when none was produced. */

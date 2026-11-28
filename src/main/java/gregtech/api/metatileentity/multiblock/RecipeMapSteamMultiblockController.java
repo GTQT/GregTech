@@ -16,7 +16,6 @@ import gregtech.api.mui.GTGuiTheme;
 import gregtech.api.pattern.FormedStructureView;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
-import gregtech.api.util.GTQTUtility;
 import gregtech.api.util.KeyUtil;
 import gregtech.api.util.tooltips.TooltipBuilder;
 import gregtech.common.ConfigHolder;
@@ -28,7 +27,6 @@ import net.minecraft.util.SoundEvent;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 import net.minecraftforge.fluids.IFluidTank;
-import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import codechicken.lib.render.CCRenderState;
@@ -39,7 +37,6 @@ import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +53,7 @@ public abstract class RecipeMapSteamMultiblockController extends MultiblockWithD
     protected IItemHandlerModifiable outputInventory;
     protected IMultipleTankHandler steamFluidTank;
     protected IMultipleTankHandler inputFluidInventory;
+    protected IMultipleTankHandler combinedInputFluidInventory;
     protected IMultipleTankHandler outputFluidInventory;
     ParallelLogicType type;
     private boolean isDistinct = false;
@@ -128,6 +126,10 @@ public abstract class RecipeMapSteamMultiblockController extends MultiblockWithD
 
     public IMultipleTankHandler getInputFluidInventory() {return inputFluidInventory;}
 
+    public IMultipleTankHandler getCombinedInputFluidInventory() {
+        return combinedInputFluidInventory;
+    }
+
     public IMultipleTankHandler getOutputFluidInventory() {return outputFluidInventory;}
 
     /**
@@ -161,24 +163,26 @@ public abstract class RecipeMapSteamMultiblockController extends MultiblockWithD
     protected void initializeAbilities() {
         this.steamFluidTank = new FluidTankList(true, getAbilities(MultiblockAbility.STEAM));
 
-        List<IItemHandler> inputItems = new ArrayList<>(getAbilities(MultiblockAbility.STEAM_IMPORT_ITEMS));
-        this.inputInventory = new ItemHandlerList(inputItems);
+        List<IItemHandlerModifiable> steamImportItems = getAbilities(MultiblockAbility.STEAM_IMPORT_ITEMS);
+        this.inputInventory = new ItemHandlerList(steamImportItems);
 
-        List<IMultipleTankHandler> inputFluids = new ArrayList<>();
-        inputFluids.add(new FluidTankList(true, getAbilities(MultiblockAbility.STEAM_IMPORT_FLUID)));
-        this.inputFluidInventory = GTQTUtility.mergeTankHandlers(inputFluids, true);
+        this.inputFluidInventory = new FluidTankList(true, getAbilities(MultiblockAbility.STEAM_IMPORT_FLUID));
+        this.combinedInputFluidInventory = RecipeAbilityManager.mergeDualFluidTanks(
+                this.inputFluidInventory, getAbilities(MultiblockAbility.IMPORT_ITEMS), true, true);
 
-        List<IItemHandler> outputItems = new ArrayList<>(getAbilities(MultiblockAbility.STEAM_EXPORT_ITEMS));
-        this.outputInventory = new ItemHandlerList(outputItems);
+        List<IItemHandlerModifiable> steamExportItems = getAbilities(MultiblockAbility.STEAM_EXPORT_ITEMS);
+        this.outputInventory = new ItemHandlerList(steamExportItems);
 
-        List<IMultipleTankHandler> outputFluids = new ArrayList<>();
-        outputFluids.add(new FluidTankList(false, getAbilities(MultiblockAbility.STEAM_EXPORT_FLUID)));
-        this.outputFluidInventory = GTQTUtility.mergeTankHandlers(outputFluids, false);
+        IMultipleTankHandler baseOutputFluids = new FluidTankList(false,
+                getAbilities(MultiblockAbility.STEAM_EXPORT_FLUID));
+        this.outputFluidInventory = RecipeAbilityManager.mergeDualFluidTanks(
+                baseOutputFluids, getAbilities(MultiblockAbility.EXPORT_ITEMS), false, false);
     }
 
     private void resetTileAbilities() {
         this.inputInventory = new GTItemStackHandler(this, 0);
         this.inputFluidInventory = new FluidTankList(true);
+        this.combinedInputFluidInventory = this.inputFluidInventory;
         this.outputInventory = new GTItemStackHandler(this, 0);
         this.outputFluidInventory = new FluidTankList(true);
         this.steamFluidTank = new FluidTankList(true);

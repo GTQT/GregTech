@@ -112,6 +112,9 @@ final class MultiblockStructureCommitter {
                 channelValues,
                 graphPublication);
         controller.projectStructureLifecycle(runtime.getLifecycleState());
+        if (prepared.changed) {
+            controller.setAbilityOwners(prepared.abilityOwners);
+        }
         if (formationPayloadChanged) {
             runFormStructure(controller, formed);
             StructureTrace.debug(controller, prepared.initial ? "formed" :

@@ -3,6 +3,7 @@ package gregtech.api.recipes.logic;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.recipes.Recipe;
 
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import org.jetbrains.annotations.NotNull;
@@ -65,6 +66,15 @@ public interface IRecipeCondition {
     default void beginTick() {}
 
     /**
+     * Fast-path pre-filter allowing conditions that only apply to specific recipes (e.g.
+     * {@link CleanroomRecipeCondition}) to skip constructing a {@link RecipeExecutionContext}
+     * on ticks where the active recipe/slot carries no relevant requirement.
+     */
+    default boolean requiresTickCheck(@Nullable Recipe recipe, @NotNull NBTTagCompound extraData) {
+        return true;
+    }
+
+    /**
      * Phase 1 (simulate) per-tick check. Must not mutate world state or consume resources.
      *
      * @return {@code true} if this condition permits advancing progress this tick
@@ -93,15 +103,6 @@ public interface IRecipeCondition {
      */
     default boolean handlesEnergyShortage() {
         return true;
-    }
-
-    /**
-     * Whether this condition should also be checked by {@link gregtech.api.capability.impl.AbstractRecipeLogic#canProgressRecipe()}
-     * for legacy subclasses that override {@code updateRecipeProgress()} directly instead of running
-     * the standard {@link IRecipeCondition} tick loop. Must be side-effect free during {@link #testTick}.
-     */
-    default boolean checksLegacyProgress() {
-        return false;
     }
 
     /**

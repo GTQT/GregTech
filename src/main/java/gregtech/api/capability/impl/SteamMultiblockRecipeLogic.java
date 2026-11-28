@@ -29,7 +29,6 @@ import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
-import gregtech.api.util.GTQTUtility;
 import gregtech.api.capability.IPatternBufferIsolatedHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -42,8 +41,6 @@ import java.util.Set;
 
 public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
 
-    private static final long BOUND_INPUT_RETRY_INTERVAL_TICKS = 100L;
-
     protected final Set<IItemHandlerModifiable> invalidatedInputList = new HashSet<>();
     // EU per mB
     private final double conversionRate;
@@ -52,7 +49,6 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
     protected IItemHandlerModifiable currentDistinctInputBus;
     private IMultipleTankHandler steamFluidTank;
     private IFluidTank steamFluidTankCombined;
-    private boolean hasDualInputCache;
 
     public SteamMultiblockRecipeLogic(RecipeMapSteamMultiblockController tileEntity, RecipeMap<?> recipeMap,
                                       IMultipleTankHandler steamFluidTank, double conversionRate) {
@@ -112,23 +108,28 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
                         notifiedIter.remove();
                     }
                 }
-                if (retryInvalidatedIsolatedInputs()) {
-                    canWork = true;
-                }
-                ArrayList<IItemHandler> flattenedHandlers = new ArrayList<>();
-                for (IItemHandler ih : getInputBuses()) {
-                    if (ih instanceof ItemHandlerList) {
-                        flattenedHandlers.addAll(((ItemHandlerList) ih).getBackingHandlers());
-                    }
-                    flattenedHandlers.add(ih);
-                }
-
-                if (!invalidatedInputList.containsAll(flattenedHandlers)) {
+                if (!canWork && hasNonInvalidatedInputBus()) {
                     canWork = true;
                 }
                 return canWork;
         }
         return super.canWorkWithInputs();
+    }
+
+    private boolean hasNonInvalidatedInputBus() {
+        for (IItemHandlerModifiable bus : getInputBuses()) {
+            if (!invalidatedInputList.contains(bus)) {
+                return true;
+            }
+            if (bus instanceof ItemHandlerList list) {
+                for (IItemHandler backing : list.getBackingHandlers()) {
+                    if (!invalidatedInputList.contains(backing)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     @Override
@@ -159,18 +160,20 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
 
     protected void trySearchNewRecipeDistinct() {
         long maxVoltage = getMaxVoltage();
-        Recipe currentRecipe;
         List<IItemHandlerModifiable> importInventory = getInputBuses();
 
         // Our caching implementation
         // This guarantees that if we get a recipe cache hit, our efficiency is no different from other machines
-        if (checkPreviousRecipeDistinct(importInventory.get(lastRecipeIndex)) && checkRecipe(previousRecipe)) {
-            currentRecipe = previousRecipe;
-            currentDistinctInputBus = importInventory.get(lastRecipeIndex);
-            if (prepareRecipeDistinct(currentRecipe)) {
-                // No need to cache the previous recipe here, as it is not null and matched by the current recipe,
-                // so it will always be the same
-                return;
+        if (lastRecipeIndex >= 0 && lastRecipeIndex < importInventory.size()) {
+            IItemHandlerModifiable previousBus = importInventory.get(lastRecipeIndex);
+            IMultipleTankHandler previousFluids = getInputTank(previousBus);
+            Recipe cached = previousRecipe;
+            if (checkPreviousRecipeDistinct(previousBus) &&
+                    runWithScopedInputs(previousBus, previousFluids, () -> checkRecipe(cached))) {
+                currentDistinctInputBus = previousBus;
+                if (prepareCheckedRecipe(() -> prepareRecipe(cached, previousBus, previousFluids))) {
+                    return;
+                }
             }
         }
 
@@ -183,12 +186,14 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
                 continue;
             }
             // Look for a new recipe after a cache miss
-            currentRecipe = findRecipe(maxVoltage, bus, getInputTank(bus));
+            IMultipleTankHandler busFluids = getInputTank(bus);
+            Recipe currentRecipe = findRecipe(maxVoltage, bus, busFluids);
             // Cache the current recipe, if one is found
-            if (currentRecipe != null && checkRecipe(currentRecipe)) {
+            if (currentRecipe != null &&
+                    runWithScopedInputs(bus, busFluids, () -> checkRecipe(currentRecipe))) {
                 this.previousRecipe = currentRecipe;
                 currentDistinctInputBus = bus;
-                if (prepareRecipeDistinct(currentRecipe)) {
+                if (prepareCheckedRecipe(() -> prepareRecipe(currentRecipe, bus, busFluids))) {
                     lastRecipeIndex = i;
                     return;
                 }
@@ -217,36 +222,6 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
         return previousRecipe.matches(false, previousBus, getInputTank(previousBus));
     }
 
-    protected boolean prepareRecipeDistinct(Recipe recipe) {
-        recipe = Recipe.trimRecipeOutputs(recipe, getRecipeMap(), metaTileEntity.getItemOutputLimit(),
-                metaTileEntity.getFluidOutputLimit());
-        if (recipe == null) {
-            whyFailed = "配方输出数量超过机器限制（物品输出槽:" + metaTileEntity.getItemOutputLimit() +
-                    ", 流体输出槽:" + metaTileEntity.getFluidOutputLimit() + "）";
-            return false;
-        }
-
-        recipe = findParallelRecipe(
-                recipe,
-                currentDistinctInputBus,
-                getInputTank(currentDistinctInputBus),
-                getOutputInventory(),
-                getOutputTank(),
-                getMaxParallelVoltage(),
-                getParallelLimit());
-
-        if (recipe != null) {
-            recipe = setupAndConsumeRecipeInputs(recipe, currentDistinctInputBus,
-                    getInputTank(currentDistinctInputBus));
-            if (recipe != null) {
-                setupRecipe(recipe);
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     @Override
     public boolean checkRecipe(@NotNull Recipe recipe) {
         RecipeMapSteamMultiblockController controller = (RecipeMapSteamMultiblockController) metaTileEntity;
@@ -266,16 +241,9 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
         return super.getRecipeMap();
     }
 
-    private void clearNotificationLists() {
-        invalidatedInputList.clear();
-        metaTileEntity.getNotifiedFluidInputList().clear();
-        metaTileEntity.getNotifiedItemInputList().clear();
-    }
-
     protected List<IItemHandlerModifiable> getInputBuses() {
         RecipeMapSteamMultiblockController controller = (RecipeMapSteamMultiblockController) metaTileEntity;
-        return new ArrayList<>(
-                controller.getAbilities(MultiblockAbility.IMPORT_ITEMS));
+        return controller.getAbilities(MultiblockAbility.IMPORT_ITEMS);
     }
 
     protected boolean shouldUseIsolatedInputBuses() {
@@ -283,25 +251,6 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
         for (IItemHandlerModifiable bus : controller.getAbilities(MultiblockAbility.IMPORT_ITEMS)) {
             if (bus instanceof IPatternBufferIsolatedHandler) {
                 return true;
-            }
-        }
-        return false;
-    }
-
-    /** Recheck nonempty pattern buffers periodically when a missed notification leaves them invalidated. */
-    private boolean retryInvalidatedIsolatedInputs() {
-        if (metaTileEntity.getOffsetTimer() % BOUND_INPUT_RETRY_INTERVAL_TICKS != 0L) return false;
-        return invalidatedInputList.removeIf(input -> input instanceof IPatternBufferIsolatedHandler &&
-                hasBufferedInputs(input));
-    }
-
-    private static boolean hasBufferedInputs(IItemHandler input) {
-        for (int slot = 0; slot < input.getSlots(); slot++) {
-            if (!input.getStackInSlot(slot).isEmpty()) return true;
-        }
-        if (input instanceof IMultipleTankHandler tankHandler) {
-            for (int tank = 0; tank < tankHandler.getTanks(); tank++) {
-                if (tankHandler.getTankAt(tank).getFluidAmount() > 0) return true;
             }
         }
         return false;
@@ -328,30 +277,11 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
         return steamFluidTankCombined;
     }
 
-    /**
-     * 你确定这里不是屎山吗？
-     * @return
-     */
     @Override
     protected IMultipleTankHandler getInputTank() {
         RecipeMapSteamMultiblockController controller = (RecipeMapSteamMultiblockController) metaTileEntity;
-        if (shouldUseDistinctInputBuses()) {
-            return controller.getInputFluidInventory();
-        }
-        //检查总成，如果有合并流体
-        List<IItemHandlerModifiable> itemHandlers = controller.getAbilities(MultiblockAbility.IMPORT_ITEMS);
-        List<IMultipleTankHandler> inputFluids = new ArrayList<>();
-        boolean allowMerge = controller.getInputFluidInventory().allowSameFluidFill();
-        inputFluids.add(controller.getInputFluidInventory());
-        // 遍历所有物品总线，检查是否是 DualHandler
-        for (IItemHandlerModifiable bus : itemHandlers) {
-            if (bus instanceof IPatternBufferIsolatedHandler) continue;
-            if (bus instanceof IMultipleTankHandler dualHandler) {
-                // 将 DualHandler 的流体槽添加到总列表中
-                inputFluids.add(dualHandler);
-            }
-        }
-        return GTQTUtility.mergeTankHandlers(inputFluids, allowMerge);
+        return shouldUseDistinctInputBuses() ?
+                controller.getInputFluidInventory() : controller.getCombinedInputFluidInventory();
     }
 
     protected IMultipleTankHandler getInputTank(IItemHandler items) {
@@ -363,29 +293,18 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
             return new FluidTankList(false);
         }
         IMultipleTankHandler baseInputTank = getInputTank();
-        var tanks = new ArrayList<>(baseInputTank.getFluidTanks());
         if (items instanceof IMultipleTankHandler tankHandler) {
+            var tanks = new ArrayList<>(baseInputTank.getFluidTanks());
             tanks.addAll(tankHandler.getFluidTanks());
+            return new FluidTankList(baseInputTank.allowSameFluidFill(), tanks);
         }
-        return new FluidTankList(baseInputTank.allowSameFluidFill(), tanks);
+        return baseInputTank;
     }
 
     @Override
     protected IMultipleTankHandler getOutputTank() {
         RecipeMapSteamMultiblockController controller = (RecipeMapSteamMultiblockController) metaTileEntity;
-        //检查总成，如果有合并流体
-        List<IItemHandlerModifiable> itemHandlers = controller.getAbilities(MultiblockAbility.EXPORT_ITEMS);
-        List<IMultipleTankHandler> outputFluids = new ArrayList<>();
-        boolean allowMerge = controller.getOutputFluidInventory().allowSameFluidFill();
-        outputFluids.add(controller.getInputFluidInventory());
-        // 遍历所有物品总线，检查是否是 DualHandler
-        for (IItemHandlerModifiable bus : itemHandlers) {
-            if (bus instanceof IMultipleTankHandler dualHandler) {
-                // 将 DualHandler 的流体槽添加到总列表中
-                outputFluids.add(dualHandler);
-            }
-        }
-        return GTQTUtility.mergeTankHandlers(outputFluids, allowMerge);
+        return controller.getOutputFluidInventory();
     }
 
     @Override
@@ -419,15 +338,6 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
             steamFluidTankCombined = new FluidTank(capacity);
             steamFluidTankCombined.fill(steamFluidTank.drain(capacity, false), true);
         }
-    }
-
-    protected IMultipleTankHandler getDistinctInputTank(IItemHandler items) {
-        var tanks = new ArrayList<>(getInputTank().getFluidTanks());
-        tanks.clear();
-        if (items instanceof IMultipleTankHandler tankHandler) {
-            tanks.addAll(tankHandler.getFluidTanks());
-        }
-        return new FluidTankList(getInputTank().allowSameFluidFill(), tanks);
     }
 
     @Override

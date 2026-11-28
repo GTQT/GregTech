@@ -127,8 +127,8 @@ public class RecipeSlot {
         this.recipeEUt = eut;
         this.powerReservation = Math.max(0L, powerReservation);
         this.paused = false;
-        this.itemOutputs = new ArrayList<>(itemOutputs);
-        this.fluidOutputs = new ArrayList<>(fluidOutputs);
+        this.itemOutputs = itemOutputs instanceof ArrayList ? itemOutputs : new ArrayList<>(itemOutputs);
+        this.fluidOutputs = fluidOutputs instanceof ArrayList ? fluidOutputs : new ArrayList<>(fluidOutputs);
         this.parallelCount = parallelCount;
         this.totalOperations = totalOperations;
         this.recipeDisplayName = recipeDisplayName;

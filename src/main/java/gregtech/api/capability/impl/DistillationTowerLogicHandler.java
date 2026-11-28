@@ -18,6 +18,7 @@ import net.minecraftforge.fluids.capability.IFluidTankProperties;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -30,7 +31,7 @@ public class DistillationTowerLogicHandler {
     protected final IDistillationTower tower;
 
     private int layerCount;
-    private List<IFluidHandler> orderedFluidOutputs;
+    private List<IFluidHandler> orderedFluidOutputs = Collections.emptyList();
     private IMultipleTankHandler fluidTanks;
 
     public DistillationTowerLogicHandler(IDistillationTower tower) {
@@ -165,7 +166,8 @@ public class DistillationTowerLogicHandler {
      */
     public void invalidate() {
         this.setLayerCount(0);
-        this.setOrderedFluidOutputs(null);
+        this.setOrderedFluidOutputs(Collections.emptyList());
+        this.setFluidTanks(null);
     }
 
     protected void setLayerCount(int layerCount) {

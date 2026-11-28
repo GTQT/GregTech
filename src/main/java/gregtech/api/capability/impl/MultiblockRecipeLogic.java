@@ -1,7 +1,6 @@
 package gregtech.api.capability.impl;
 
 import gregtech.api.GTValues;
-import gregtech.api.capability.DualHandler;
 import gregtech.api.capability.IDistinctBusController;
 import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.capability.IMultiblockController;
@@ -11,17 +10,14 @@ import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.IPatternBufferIsolatedHandler;
 import gregtech.api.capability.IRecipeMapBoundInput;
 import gregtech.api.capability.IRecipeMapHolder;
-import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.items.metaitem.stats.UpgradeKitType;
 import gregtech.api.metatileentity.IUpgradeSlots;
 import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.metatileentity.multiblock.AbilityInstances;
-import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
-import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.metatileentity.multiblock.ParallelLogicType;
+import gregtech.api.metatileentity.multiblock.RecipeAbilityManager;
 import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeIterator;
@@ -36,8 +32,6 @@ import gregtech.api.recipes.logic.RecipeExecutionContext;
 import gregtech.api.recipes.logic.RecipeSlot;
 import gregtech.api.recipes.properties.RecipePropertyStorage;
 import gregtech.api.util.ColorUtil;
-import gregtech.api.util.GTLog;
-import gregtech.api.util.GTQTUtility;
 import gregtech.api.util.GTUtility;
 import gregtech.common.ConfigHolder;
 
@@ -50,29 +44,18 @@ import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.ToIntFunction;
 
 import static gregtech.api.recipes.logic.OverclockingLogic.subTickParallelOC;
 
 public class MultiblockRecipeLogic extends AbstractRecipeLogic {
-
-    private static final long BOUND_INPUT_FAILURE_LOG_INTERVAL_NANOS = 5_000_000_000L;
-    private static final long BOUND_INPUT_RETRY_INTERVAL_TICKS = 100L;
-    private static final long BOUND_CROSS_RECIPE_START_LOG_INTERVAL_NANOS = 30_000_000_000L;
-    private static final Map<String, Long> LAST_BOUND_INPUT_FAILURE_LOG_NANOS = new ConcurrentHashMap<>();
-    private static final Map<String, Long> LAST_BOUND_CROSS_RECIPE_START_LOG_NANOS = new ConcurrentHashMap<>();
 
     // Used for distinct mode
     protected int lastRecipeIndex = 0;
@@ -85,13 +68,17 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     protected static final int NO_CHANNEL = -1;
     protected static final int UNTRACKED_CHANNEL = Integer.MIN_VALUE;
     protected int lastColorChannel = NO_CHANNEL;
+    private short cachedHatchColorsMask;
+    private boolean hatchColorsMaskDirty = true;
+
     @Nullable
-    private IdentityHashMap<Object, MetaTileEntity> cachedHandlerOwners;
-    private transient int cachedHandlerOwnerPartCount = -1;
+    private IMultipleTankHandler fallbackBaseInputFluids;
     @Nullable
-    private transient IItemHandlerModifiable activeCheckInventory;
+    private IMultipleTankHandler fallbackCombinedInputFluids;
     @Nullable
-    private transient IMultipleTankHandler activeCheckFluids;
+    private IMultipleTankHandler fallbackBaseOutputFluids;
+    @Nullable
+    private IMultipleTankHandler fallbackMergedOutputFluids;
 
     @Nullable
     private RecipeMap<?> routedRecipeMap;
@@ -102,18 +89,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     @Nullable
     protected CrossRecipeParallelScheduler crossRecipeScheduler;
     protected boolean crossRecipeSchedulerActive = false;
-    private transient boolean preserveAbortWhyFailed = false;
-    private transient boolean deferAbortWhyFailedClearOnce = false;
-    private transient long refillEnergyCredit = 0L;
-    private transient boolean quotingEnergyDraw = false;
-    private transient long quotedStoredProbe = 0L;
-    private transient boolean hasSearchVoltageSnapshot = false;
-    private transient long lastSearchMaxVoltage = 0L;
-    private transient long lastSearchPowerBudget = 0L;
-    @Nullable
-    private transient AllocationBudget lastCombinedAllocationBudget;
-    private transient int activeCommitColor = UNTRACKED_CHANNEL;
-    private final MultiblockInputTransaction inputTransaction = new MultiblockInputTransaction(this);
 
     // Cached last successful recipe for "same recipe first" strategy
     @Nullable
@@ -136,16 +111,16 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
      * @param recipeMap  the recipe map to use
      */
     public <T extends MetaTileEntity & IRecipeMapHolder> MultiblockRecipeLogic(T tileEntity,
-                                                                                RecipeMap<?> recipeMap) {
+                                                                               RecipeMap<?> recipeMap) {
         super(tileEntity, recipeMap);
     }
 
-    @Nullable
     /**
      * Returns the controller's currently selected recipe map before any per-input routing is applied.
      * Controllers whose map is determined by runtime state may override this without changing the
      * generic bound-input routing logic.
      */
+    @Nullable
     protected RecipeMap<?> getConfiguredRecipeMap() {
         if (metaTileEntity instanceof IMultipleRecipeMaps) {
             return ((IMultipleRecipeMaps) metaTileEntity).getCurrentRecipeMap();
@@ -161,8 +136,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         IMultipleRecipeMaps controller = (IMultipleRecipeMaps) metaTileEntity;
         IRecipeMapBoundInput boundInput = (IRecipeMapBoundInput) input;
         if (!controller.supportsRecipeMapPatternRouting()) {
-            // Standard multi-map controllers may execute bound inputs for their selected map, but cannot route
-            // them across modes unless they explicitly opt in to RecipeMap pattern routing.
             RecipeMap<?> currentMap = getConfiguredRecipeMap();
             String boundMapName = boundInput.getBoundRecipeMapName();
             if (boundMapName == null ||
@@ -194,21 +167,10 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     public void update() {}
 
     public void updateWorkable() {
-        flushPendingRollbacks();
-        super.update();
-    }
-
-    @Override
-    public long appendEfficiency(long recipeEUt) {
-        long base = super.appendEfficiency(recipeEUt);
-        if (consumesEnergy() && base > 0L && this.metaTileEntity instanceof MultiblockWithDisplayBase controller) {
-            double penalty = controller.getFluxContaminationPenalty();
-            if (penalty != 1.0D) {
-                double scaled = base * penalty;
-                return scaled >= Long.MAX_VALUE ? Long.MAX_VALUE : (long) scaled;
-            }
+        if (this.metaTileEntity instanceof MultiblockWithDisplayBase) {
+            setEnergyEfficiency(((MultiblockWithDisplayBase) this.metaTileEntity).getFluxContaminationPenalty());
         }
-        return base;
+        super.update();
     }
 
     @Override
@@ -250,14 +212,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         crossRecipeScheduler.setMaxVoltage(getMaximumOverclockVoltage());
         crossRecipeScheduler.setTotalPowerBudget(getTotalPowerBudget());
 
-        // The thread limit caps how many slots may run at once, and the parallel limit caps each slot.
-        // Cross-recipe parallel drops both caps and lets the slots share one elastic budget instead.
         int threads = Math.max(1, getThreadLimit());
         int parallel = Math.max(1, getParallelLimit());
         boolean crossRecipe = isCrossRecipeParallelEnabled();
         boolean threaded = !crossRecipe && threads > 1;
 
-        // Widening to long first: MultiblockFuelRecipeLogic reports Integer.MAX_VALUE as its parallel limit.
         long totalParallel = (long) parallel * threads;
         crossRecipeScheduler.setParallelLimit(threaded ?
                 (int) Math.min(Integer.MAX_VALUE, totalParallel) : parallel);
@@ -269,14 +228,12 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     /**
      * Calculates the total power budget by directly summing each energy container's
      * voltage × amperage without any tier compression.
-     * This gives the raw maximum EU/t throughput for parallel/power limiting.
      *
      * @return the total power budget in EU/t
      */
     protected long getTotalPowerBudget() {
         IEnergyContainer energyContainer = getEnergyContainer();
         if (energyContainer instanceof EnergyContainerList) {
-            // Directly sum V×A from the EnergyContainerList's computed values
             long voltage;
             long amperage;
             if (energyContainer.getInputVoltage() > energyContainer.getOutputVoltage()) {
@@ -288,7 +245,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             }
             return voltage * amperage;
         }
-        // Single energy container: voltage × amperage
         long voltage = Math.max(energyContainer.getInputVoltage(), energyContainer.getOutputVoltage());
         long amperage = Math.max(energyContainer.getInputAmperage(), energyContainer.getOutputAmperage());
         return voltage * Math.max(1, amperage);
@@ -296,8 +252,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
     /**
      * Whether the parallel scheduler drives this machine's progress instead of the plain single-recipe path.
-     * True whenever there is more than one operation in flight: several parallel copies (parallel limit > 1),
-     * several recipes at once (thread limit > 1), or an unbounded mix of recipes (cross-recipe parallel).
      *
      * @return true if progress and energy are managed by the scheduler
      */
@@ -319,26 +273,13 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             return;
         }
 
-        // In CROSS_RECIPE mode, the scheduler manages all progress and energy
         CrossRecipeParallelScheduler scheduler = getOrCreateScheduler();
         IMultipleTankHandler outputTank = getOutputTank();
 
-        this.whyFailed = "";
-        long[] actualPaidInTick = { 0L };
         int completedParallel = scheduler.tickSlots(
                 getOutputInventory(),
                 outputTank,
-                (amount, simulate) -> {
-                    if (simulate) {
-                        return drawEnergy(amount, true);
-                    }
-                    long storedBefore = getEnergyStored();
-                    boolean drawn = drawEnergy(amount, false);
-                    if (drawn && consumesEnergy()) {
-                        actualPaidInTick[0] = Math.max(0L, storedBefore - getEnergyStored());
-                    }
-                    return drawn;
-                },
+                (amount, simulate) -> drawEnergy(amount, simulate),
                 metaTileEntity.canVoidRecipeItemOutputs(),
                 metaTileEntity.canVoidRecipeFluidOutputs(),
                 getRecipeConditions(),
@@ -354,41 +295,20 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             onCrossRecipeSlotsCompleted(completedParallel);
         }
 
-        boolean workedInTick = scheduler.hasWorkedThisTick();
-        long consumedEUtInTick = scheduler.getLastTickConsumedEUt();
-        boolean inFlightLowEnergy = scheduler.isHasNotEnoughEnergy();
-        String inFlightWhyFailed = this.whyFailed;
-        if (inFlightWhyFailed.isEmpty() && !inFlightLowEnergy &&
-                !scheduler.hasWorkingSlots() && scheduler.hasOutputBlockedSlots()) {
-            inFlightWhyFailed = "输出仓已满，产物无法继续输出（清空或设置销毁产物）";
+        this.hasNotEnoughEnergy = scheduler.isHasNotEnoughEnergy();
+        if (this.isPaused && (scheduler.hasWorkingSlots() || completedParallel > 0 || this.hasNotEnoughEnergy)) {
+            this.whyFailed = "";
         }
 
-        // If scheduler can accept more recipes (has remaining parallel budget), try to fill
-        this.whyFailed = "";
-        this.refillEnergyCredit = computeStillRunningPaidCredit(
-                actualPaidInTick[0], consumedEUtInTick, scheduler.getPaidStillRunningEUt());
-        try {
-            if (!inFlightLowEnergy && usesParallelScheduler() && scheduler.canAcceptMoreRecipes()) {
-                refillScheduler(scheduler);
-            }
-        } finally {
-            this.refillEnergyCredit = 0L;
-            scheduler.clearPaidStillRunningEUt();
+        if (usesParallelScheduler() && scheduler.canAcceptMoreRecipes()) {
+            refillScheduler(scheduler);
         }
-        String candidateWhyFailed = this.whyFailed;
 
-        // Reconcile whole-machine telemetry from actual in-flight slot states so candidate refill rejections
-        // cannot mark working slots as low-power or overwrite an in-flight paused slot's failure reason.
-        boolean workingNow = scheduler.hasWorkingSlots();
-        this.hasNotEnoughEnergy = !workingNow && inFlightLowEnergy;
-        this.recipeEUt = !workingNow ? 0L :
-                (workedInTick ? consumedEUtInTick : scheduler.getTotalEnergyConsumption());
+        this.recipeEUt = scheduler.getTotalEnergyConsumption();
         this.parallelRecipesPerformed = scheduler.getTotalParallelCount();
 
-        // Update active state based on whether any slots are still running
         if (!scheduler.hasActiveSlots()) {
             crossRecipeSchedulerActive = false;
-            this.hasNotEnoughEnergy = false;
             this.isPaused = false;
             this.canRecipeProgress = true;
             this.progressTime = 0;
@@ -396,29 +316,10 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             this.recipeEUt = 0;
             this.parallelRecipesPerformed = 0;
             this.wasActiveAndNeedsUpdate = true;
-            if (!inFlightWhyFailed.isEmpty()) {
-                this.whyFailed = inFlightWhyFailed;
-                this.preserveAbortWhyFailed = true;
-                this.deferAbortWhyFailedClearOnce = hasNotifiedInputs();
-            } else {
-                this.whyFailed = candidateWhyFailed;
-                clearPreservedAbortReason();
-            }
         } else {
             crossRecipeSchedulerActive = true;
-            clearPreservedAbortReason();
-            this.isPaused = !this.hasNotEnoughEnergy && !workingNow;
-            // Keep progressTime > 0 so the main loop continues calling updateRecipeProgress()
+            this.isPaused = !this.hasNotEnoughEnergy && !scheduler.hasWorkingSlots();
             this.progressTime = 1;
-            if (workingNow) {
-                this.whyFailed = "";
-            } else if (!inFlightWhyFailed.isEmpty()) {
-                this.whyFailed = inFlightWhyFailed;
-            } else if (this.hasNotEnoughEnergy) {
-                this.whyFailed = "";
-            } else {
-                this.whyFailed = candidateWhyFailed;
-            }
         }
     }
 
@@ -427,14 +328,12 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         long remainingBasePower;
         int remainingParallel;
         boolean exhausted;
-        boolean hasAnyInput;
-        boolean matchedAnyRecipe;
         final List<SlotAllocation> allocations = new ArrayList<>();
-        final Set<Recipe> allAllocatedRecipes = new HashSet<>();
-        final Set<IItemHandlerModifiable> allocatedPublicBuses = new HashSet<>();
-        final Set<IItemHandlerModifiable> conditionBlockedPublicBuses = new HashSet<>();
-        final Set<IItemHandlerModifiable> failedPublicBuses = new HashSet<>();
-        final Set<Recipe> allocatedPublicRecipes = new HashSet<>();
+        final Set<Recipe> allAllocatedRecipes = new ReferenceOpenHashSet<>();
+        final Set<IItemHandlerModifiable> allocatedPublicBuses = new ReferenceOpenHashSet<>();
+        final Set<IItemHandlerModifiable> conditionBlockedPublicBuses = new ReferenceOpenHashSet<>();
+        final Set<IItemHandlerModifiable> failedPublicBuses = new ReferenceOpenHashSet<>();
+        final Set<Recipe> allocatedPublicRecipes = new ReferenceOpenHashSet<>();
 
         AllocationBudget(long remainingBasePower, int remainingParallel) {
             this.remainingBasePower = remainingBasePower;
@@ -443,73 +342,76 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     }
 
     /**
-     * Dispatches scheduler slot filling to the appropriate method based on Distinct mode and color channels.
+     * Dispatches scheduler slot filling based on distinct mode and active color channels.
      */
     protected void refillScheduler(@NotNull CrossRecipeParallelScheduler scheduler) {
-        short mask = getHatchColorsMask();
-        if (shouldUseDistinctInputBuses()) {
-            if (mask != 0) {
-                fillSchedulerSlotsDistinctByColorChannels(scheduler, mask, false);
-            } else {
-                fillSchedulerSlotsDistinct(scheduler);
-            }
-        } else {
-            if (mask != 0) {
-                fillSchedulerSlotsByColorChannels(scheduler, mask);
-            } else {
-                fillSchedulerSlots(scheduler);
-            }
-        }
+        fillScheduler(scheduler, getHatchColorsMask(), shouldUseDistinctInputBuses(), false);
     }
 
     /**
-     * Fills scheduler with recipes from distinct buses using two-phase allocation.
-     * Phase 1: Allocate parallel for each bus's recipe using base-EUt power budget.
-     * Phase 2: Distribute surplus power proportionally and overclock all slots.
+     * Unified two-phase scheduler fill across combined/distinct and color/no-color modes.
      */
-    protected void fillSchedulerSlotsDistinct(@NotNull CrossRecipeParallelScheduler scheduler) {
-        fillSchedulerSlotsDistinctInternal(scheduler, false);
-    }
-
-    protected int fillSchedulerSlotsDistinctInternal(@NotNull CrossRecipeParallelScheduler scheduler,
-                                                     boolean skipInvalidated) {
+    protected int fillScheduler(@NotNull CrossRecipeParallelScheduler scheduler,
+                                short mask,
+                                boolean distinct,
+                                boolean skipInvalidated) {
         long totalPowerBudget = scheduler.getRemainingPowerBudget();
         AllocationBudget budget = new AllocationBudget(totalPowerBudget, scheduler.getRemainingParallelBudget());
-        collectDistinctSchedulerAllocations(scheduler, getInputBuses(), null, UNTRACKED_CHANNEL,
-                skipInvalidated, budget, new HashSet<>());
-        return distributeAndOverclock(budget.allocations, totalPowerBudget, scheduler);
-    }
 
-    protected int fillSchedulerSlotsDistinctByColorChannels(@NotNull CrossRecipeParallelScheduler scheduler,
-                                                            short mask,
-                                                            boolean skipInvalidated) {
-        long totalPowerBudget = scheduler.getRemainingPowerBudget();
-        AllocationBudget budget = new AllocationBudget(totalPowerBudget, scheduler.getRemainingParallelBudget());
-        int[] channelOrder = getChannelOrder(mask);
-        for (int i = 0; i < channelOrder.length; i++) {
-            if (budget.remainingParallel <= 0 || budget.remainingBasePower <= 0) {
-                budget.exhausted = true;
-                break;
-            }
-            int color = channelOrder[i];
-            List<IItemHandlerModifiable> channelBuses = getInputBusesForColor(color);
-            if (channelBuses.isEmpty()) continue;
-            IMultipleTankHandler channelFluids = getInputTankForColor(color);
-            collectDistinctSchedulerAllocations(scheduler, channelBuses, channelFluids, color,
-                    skipInvalidated, budget, new HashSet<>());
-            if (budget.exhausted) break;
-        }
-        if (skipInvalidated && !budget.exhausted) {
-            for (IItemHandlerModifiable bus : budget.failedPublicBuses) {
-                if (!budget.allocatedPublicBuses.contains(bus) &&
-                        !budget.conditionBlockedPublicBuses.contains(bus) &&
-                        !invalidatedInputList.contains(bus)) {
-                    logBoundInputNoRecipe(bus, getRecipeMapForInput(bus), "NO_RECIPE_MATCHED_BUFFER");
-                    invalidatedInputList.add(bus);
+        if (distinct) {
+            if (mask != 0) {
+                for (int color : getChannelOrder(mask)) {
+                    if (budget.remainingParallel <= 0 || budget.remainingBasePower <= 0) {
+                        budget.exhausted = true;
+                        break;
+                    }
+                    List<IItemHandlerModifiable> channelBuses = getInputBusesForColor(color);
+                    if (channelBuses.isEmpty()) continue;
+                    collectDistinctSchedulerAllocations(scheduler, channelBuses, getInputTankForColor(color),
+                            color, skipInvalidated, budget, new ReferenceOpenHashSet<>());
+                    if (budget.exhausted) break;
                 }
+                if (skipInvalidated && !budget.exhausted) {
+                    invalidateFailedPublicBuses(budget.failedPublicBuses, budget.allocatedPublicBuses,
+                            budget.conditionBlockedPublicBuses, invalidatedInputList);
+                }
+            } else {
+                collectDistinctSchedulerAllocations(scheduler, getInputBuses(), null, UNTRACKED_CHANNEL,
+                        skipInvalidated, budget, new ReferenceOpenHashSet<>());
+            }
+        } else {
+            RecipeMap<?> recipeMap = getRecipeMap();
+            if (recipeMap == null) return 0;
+            if (mask != 0) {
+                IItemHandlerModifiable publicInventory = new ItemHandlerList(getInputBusesForColor(NO_CHANNEL));
+                IMultipleTankHandler publicFluids = getInputTankForColor(NO_CHANNEL);
+                for (int color : getChannelOrder(mask)) {
+                    if (budget.remainingParallel <= 0 || budget.remainingBasePower <= 0) break;
+                    IItemHandlerModifiable channelInventory = new ItemHandlerList(getInputBusesForColor(color));
+                    collectSchedulerAllocations(scheduler, recipeMap, channelInventory, getInputTankForColor(color),
+                            publicInventory, publicFluids, color, budget);
+                    if (budget.exhausted) break;
+                }
+            } else {
+                collectSchedulerAllocations(scheduler, recipeMap, getInputInventory(), getInputTank(),
+                        null, null, UNTRACKED_CHANNEL, budget);
             }
         }
+
         return distributeAndOverclock(budget.allocations, totalPowerBudget, scheduler);
+    }
+
+    static void invalidateFailedPublicBuses(@NotNull Set<IItemHandlerModifiable> failedPublicBuses,
+                                            @Nullable Set<IItemHandlerModifiable> allocatedPublicBuses,
+                                            @Nullable Set<IItemHandlerModifiable> protectedPublicBuses,
+                                            @NotNull List<IItemHandlerModifiable> invalidatedInputList) {
+        for (IItemHandlerModifiable bus : failedPublicBuses) {
+            if ((allocatedPublicBuses == null || !allocatedPublicBuses.contains(bus)) &&
+                    (protectedPublicBuses == null || !protectedPublicBuses.contains(bus)) &&
+                    !invalidatedInputList.contains(bus)) {
+                invalidatedInputList.add(bus);
+            }
+        }
     }
 
     private void collectDistinctSchedulerAllocations(@NotNull CrossRecipeParallelScheduler scheduler,
@@ -527,186 +429,57 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             if (skipInvalidated && invalidatedInputList.contains(bus)) continue;
 
             boolean isPublicBus = colorChannel != UNTRACKED_CHANNEL && colorIndexOf(bus) < 0;
-            if (isPublicBus && budget.allocatedPublicBuses.contains(bus)) {
-                continue;
-            }
-
-            IMultipleTankHandler busFluidTank = channelFluids == null ?
-                    getInputTank(bus) : getBusFluidsInChannel(bus, channelFluids);
-            boolean foundFromBus = false;
+            if (isPublicBus && budget.allocatedPublicBuses.contains(bus)) continue;
 
             RecipeMap<?> recipeMap = getRecipeMapForInput(bus);
             if (recipeMap == null) {
                 if (skipInvalidated) {
-                    logBoundInputNoRecipe(bus, null, "BOUND_RECIPE_MAP_NOT_SELECTED");
                     invalidatedInputList.add(bus);
                 }
                 continue;
             }
-            routedRecipeMap = recipeMap;
-            long maxVoltage = getMaxVoltage();
-            long searchVoltage = Math.min(maxVoltage, budget.remainingBasePower);
-            Recipe recipe = findRecipe(recipeMap, searchVoltage, bus, busFluidTank);
+
+            IMultipleTankHandler busFluidTank = channelFluids == null
+                    ? getInputTank(bus)
+                    : getBusFluidsInChannel(bus, channelFluids);
+            boolean foundFromBus = false;
             boolean skippedDuplicate = false;
-            boolean blockedByConditionOrBudget = false;
-            if (recipe == null && searchVoltage < maxVoltage) {
-                Recipe fullVoltageRecipe = findRecipe(recipeMap, maxVoltage, bus, busFluidTank);
-                if (fullVoltageRecipe != null) {
-                    if (!checkRecipeDiagnostic(fullVoltageRecipe, bus, busFluidTank)) {
-                        ensureConditionFailureReason();
-                    } else {
-                        ensurePowerBudgetFailureReason();
-                    }
-                    blockedByConditionOrBudget = true;
-                }
-            } else if (recipe != null) {
-                if (colorChannel == NO_CHANNEL && budget.allAllocatedRecipes.contains(recipe)) {
-                    skippedDuplicate = true;
-                } else if (channelUsedRecipes.contains(recipe)) {
-                    skippedDuplicate = true;
-                } else {
-                    RecipeSlot slot = scheduler.acquireSlot();
-                    if (slot == null) {
-                        budget.exhausted = true;
-                        routedRecipeMap = null;
+            boolean blockedByCondition = false;
+
+            this.routedRecipeMap = recipeMap;
+            try {
+                Recipe recipe = findRecipe(recipeMap, budget.remainingBasePower, bus, busFluidTank);
+                if (recipe != null) {
+                    if (colorChannel == NO_CHANNEL && budget.allAllocatedRecipes.contains(recipe)) {
+                        skippedDuplicate = true;
+                    } else if (!checkRecipe(recipe, bus, busFluidTank)) {
+                        blockedByCondition = true;
+                    } else if (!channelUsedRecipes.add(recipe)) {
+                        skippedDuplicate = true;
+                    } else if (tryAllocateSlot(scheduler, recipe, recipeMap, bus, busFluidTank,
+                            null, null, colorChannel, isPublicBus, budget, null)) {
+                        foundFromBus = true;
+                        this.previousDistinctRecipeMap = recipeMap;
+                    } else if (budget.exhausted) {
                         break;
                     }
-                    if (!checkRecipe(recipe, bus, busFluidTank)) {
-                        ensureConditionFailureReason();
-                        blockedByConditionOrBudget = true;
-                        scheduler.releaseSlot(slot);
-                    } else {
-                        channelUsedRecipes.add(recipe);
-                        boolean wasOutputsFull = this.isOutputsFull;
-                        this.isOutputsFull = false;
-                        SlotAllocation alloc = allocateSlotParallel(slot, recipe, recipeMap, bus, busFluidTank,
-                                budget.remainingBasePower, budget.remainingParallel, scheduler.getPerSlotParallelCap());
-                        if (alloc != null) {
-                            this.isOutputsFull = wasOutputsFull;
-                            alloc.colorChannel = colorChannel;
-                            budget.allocations.add(alloc);
-                            budget.allAllocatedRecipes.add(recipe);
-                            if (isPublicBus) {
-                                budget.allocatedPublicBuses.add(bus);
-                            }
-                            budget.remainingBasePower -= alloc.basePowerDemand;
-                            budget.remainingParallel -= alloc.inputParallel;
-                            foundFromBus = true;
-                            this.previousRecipe = recipe;
-                            this.previousDistinctRecipeMap = recipeMap;
-                            lastCrossRecipe = recipe;
-                        } else {
-                            boolean failedByFullOutput = this.isOutputsFull;
-                            this.isOutputsFull = wasOutputsFull || failedByFullOutput;
-                            if (!failedByFullOutput) {
-                                blockedByConditionOrBudget = true;
-                            }
-                            scheduler.releaseSlot(slot);
-                        }
-                    }
                 }
+            } finally {
+                this.routedRecipeMap = null;
             }
-            routedRecipeMap = null;
 
             if (!foundFromBus && skipInvalidated) {
-                if (blockedByConditionOrBudget || skippedDuplicate) {
+                if (blockedByCondition || skippedDuplicate) {
                     if (isPublicBus) {
                         budget.conditionBlockedPublicBuses.add(bus);
                     }
                 } else if (isPublicBus) {
                     budget.failedPublicBuses.add(bus);
                 } else {
-                    if (recipe == null) {
-                        logBoundInputNoRecipe(bus, recipeMap, "NO_RECIPE_MATCHED_BUFFER");
-                    }
                     invalidatedInputList.add(bus);
                 }
             }
         }
-    }
-
-    void ensureConditionFailureReason() {
-        if (this.whyFailed.isEmpty()) {
-            this.whyFailed = "配方的特殊条件不满足（例如温度，算力等额外条件）";
-        }
-    }
-
-    void markHolderLossInputInvalidated(@NotNull IItemHandlerModifiable importInventory) {
-        if (shouldUseDistinctInputBuses()) {
-            IItemHandlerModifiable bus = currentDistinctInputBus != null ? currentDistinctInputBus : importInventory;
-            if (!invalidatedInputList.contains(bus)) {
-                invalidatedInputList.add(bus);
-            }
-        } else {
-            this.invalidInputsForRecipes = true;
-        }
-        ensureConditionFailureReason();
-    }
-
-    private void ensurePowerBudgetFailureReason() {
-        if (this.whyFailed.isEmpty()) {
-            this.whyFailed = "电力不足，无法满足当前配方的运行需求";
-        }
-    }
-
-    private static boolean hasAnyHandlerInput(@NotNull IItemHandlerModifiable importInventory,
-                                              @NotNull IMultipleTankHandler importFluids) {
-        for (int i = 0; i < importInventory.getSlots(); i++) {
-            if (!importInventory.getStackInSlot(i).isEmpty()) {
-                return true;
-            }
-        }
-        for (IMultipleTankHandler.ITankEntry tank : importFluids.getFluidTanks()) {
-            FluidStack fluid = tank.getFluid();
-            if (fluid != null && fluid.amount > 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Fills scheduler with recipes from the combined input inventory using two-phase allocation.
-     */
-    protected int fillSchedulerSlots(@NotNull CrossRecipeParallelScheduler scheduler) {
-        RecipeMap<?> recipeMap = getRecipeMap();
-        if (recipeMap == null) return 0;
-
-        long totalPowerBudget = scheduler.getRemainingPowerBudget();
-        AllocationBudget budget = new AllocationBudget(totalPowerBudget, scheduler.getRemainingParallelBudget());
-        this.lastCombinedAllocationBudget = budget;
-        collectSchedulerAllocations(scheduler, recipeMap, getInputInventory(), getInputTank(),
-                null, null, UNTRACKED_CHANNEL, budget);
-        return distributeAndOverclock(budget.allocations, totalPowerBudget, scheduler);
-    }
-
-    /**
-     * Fills scheduler with recipes per color channel so items/fluids from different painted colors never mix,
-     * while still allowing multiple color channels to run concurrently in scheduler slots.
-     */
-    protected int fillSchedulerSlotsByColorChannels(@NotNull CrossRecipeParallelScheduler scheduler, short mask) {
-        RecipeMap<?> recipeMap = getRecipeMap();
-        if (recipeMap == null) return 0;
-
-        long totalPowerBudget = scheduler.getRemainingPowerBudget();
-        AllocationBudget budget = new AllocationBudget(totalPowerBudget, scheduler.getRemainingParallelBudget());
-        this.lastCombinedAllocationBudget = budget;
-        if (totalPowerBudget <= 0 || budget.remainingParallel <= 0) {
-            budget.hasAnyInput = hasAnyHandlerInput(getInputInventory(), getInputTank());
-            return 0;
-        }
-        IItemHandlerModifiable publicInventory = new ItemHandlerList(getInputBusesForColor(NO_CHANNEL));
-        IMultipleTankHandler publicFluids = getInputTankForColor(NO_CHANNEL);
-        int[] channelOrder = getChannelOrder(mask);
-        for (int i = 0; i < channelOrder.length; i++) {
-            if (budget.remainingParallel <= 0 || budget.remainingBasePower <= 0) break;
-            int color = channelOrder[i];
-            IItemHandlerModifiable channelInventory = new ItemHandlerList(getInputBusesForColor(color));
-            IMultipleTankHandler channelFluids = getInputTankForColor(color);
-            collectSchedulerAllocations(scheduler, recipeMap, channelInventory, channelFluids,
-                    publicInventory, publicFluids, color, budget);
-        }
-        return distributeAndOverclock(budget.allocations, totalPowerBudget, scheduler);
     }
 
     private static boolean isPublicSharedRecipe(@NotNull Recipe recipe,
@@ -714,6 +487,64 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                                                 @Nullable IMultipleTankHandler publicFluids) {
         return publicInventory != null && publicFluids != null &&
                 recipe.matches(false, publicInventory, publicFluids);
+    }
+
+    private boolean canUseCombinedCandidate(@NotNull Recipe recipe,
+                                            @NotNull RecipeMap<?> recipeMap,
+                                            @NotNull IItemHandlerModifiable importInventory,
+                                            @NotNull IMultipleTankHandler importFluids,
+                                            @Nullable IItemHandlerModifiable publicInventory,
+                                            @Nullable IMultipleTankHandler publicFluids,
+                                            @NotNull AllocationBudget budget,
+                                            @NotNull Set<Recipe> channelUsedRecipes) {
+        return recipeMap.ownsRecipe(recipe) &&
+                !channelUsedRecipes.contains(recipe) &&
+                !(isPublicSharedRecipe(recipe, publicInventory, publicFluids) &&
+                        budget.allocatedPublicRecipes.contains(recipe)) &&
+                recipe.getEUt() <= budget.remainingBasePower &&
+                recipe.matches(false, importInventory, importFluids) &&
+                checkRecipe(recipe, importInventory, importFluids);
+    }
+
+    private boolean tryAllocateSlot(@NotNull CrossRecipeParallelScheduler scheduler,
+                                    @NotNull Recipe recipe,
+                                    @NotNull RecipeMap<?> recipeMap,
+                                    @NotNull IItemHandlerModifiable importInventory,
+                                    @NotNull IMultipleTankHandler importFluids,
+                                    @Nullable IItemHandlerModifiable publicInventory,
+                                    @Nullable IMultipleTankHandler publicFluids,
+                                    int colorChannel,
+                                    boolean trackPublicBus,
+                                    @NotNull AllocationBudget budget,
+                                    @Nullable Set<Recipe> channelUsedRecipes) {
+        RecipeSlot slot = scheduler.acquireSlot();
+        if (slot == null) {
+            budget.exhausted = true;
+            return false;
+        }
+        SlotAllocation alloc = allocateSlotParallel(slot, recipe, recipeMap,
+                importInventory, importFluids, budget.remainingBasePower, budget.remainingParallel,
+                scheduler.getPerSlotParallelCap());
+        if (alloc == null) {
+            scheduler.releaseSlot(slot);
+            return false;
+        }
+        alloc.colorChannel = colorChannel;
+        budget.allocations.add(alloc);
+        budget.allAllocatedRecipes.add(recipe);
+        if (trackPublicBus) {
+            budget.allocatedPublicBuses.add(importInventory);
+        } else if (isPublicSharedRecipe(recipe, publicInventory, publicFluids)) {
+            budget.allocatedPublicRecipes.add(recipe);
+        }
+        if (channelUsedRecipes != null) {
+            channelUsedRecipes.add(recipe);
+        }
+        budget.remainingBasePower -= alloc.basePowerDemand;
+        budget.remainingParallel -= alloc.inputParallel;
+        this.previousRecipe = recipe;
+        this.lastCrossRecipe = recipe;
+        return true;
     }
 
     private void collectSchedulerAllocations(@NotNull CrossRecipeParallelScheduler scheduler,
@@ -724,202 +555,101 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                                              @Nullable IMultipleTankHandler publicFluids,
                                              int colorChannel,
                                              @NotNull AllocationBudget budget) {
-        if (hasAnyHandlerInput(importInventory, importFluids)) {
-            budget.hasAnyInput = true;
-        }
         if (budget.remainingParallel <= 0 || budget.remainingBasePower <= 0) return;
 
-        long maxVoltage = getMaxVoltage();
-        Set<Recipe> channelUsedRecipes = new HashSet<>();
+        Set<Recipe> channelUsedRecipes = new ReferenceOpenHashSet<>();
         if (colorChannel == NO_CHANNEL) {
             channelUsedRecipes.addAll(budget.allAllocatedRecipes);
         }
 
         Recipe locked = getLockedRecipe();
         if (locked != null) {
-            if (recipeMap.ownsRecipe(locked) &&
-                    locked.getEUt() <= maxVoltage &&
-                    locked.matches(false, importInventory, importFluids)) {
-                budget.matchedAnyRecipe = true;
-                if (!channelUsedRecipes.contains(locked) &&
-                        !(isPublicSharedRecipe(locked, publicInventory, publicFluids) &&
-                                budget.allocatedPublicRecipes.contains(locked))) {
-                    if (locked.getEUt() > budget.remainingBasePower) {
-                        if (!checkRecipeDiagnostic(locked, importInventory, importFluids)) {
-                            ensureConditionFailureReason();
-                        } else {
-                            ensurePowerBudgetFailureReason();
-                        }
-                    } else {
-                        RecipeSlot slot = scheduler.acquireSlot();
-                        if (slot != null) {
-                            if (!checkRecipe(locked, importInventory, importFluids)) {
-                                ensureConditionFailureReason();
-                                scheduler.releaseSlot(slot);
-                            } else {
-                                SlotAllocation alloc = allocateSlotParallel(slot, locked, recipeMap,
-                                        importInventory, importFluids, budget.remainingBasePower,
-                                        budget.remainingParallel, scheduler.getPerSlotParallelCap());
-                                if (alloc != null) {
-                                    alloc.colorChannel = colorChannel;
-                                    budget.allocations.add(alloc);
-                                    budget.allAllocatedRecipes.add(locked);
-                                    if (isPublicSharedRecipe(locked, publicInventory, publicFluids)) {
-                                        budget.allocatedPublicRecipes.add(locked);
-                                    }
-                                    channelUsedRecipes.add(locked);
-                                    budget.remainingBasePower -= alloc.basePowerDemand;
-                                    budget.remainingParallel -= alloc.inputParallel;
-                                    this.previousRecipe = locked;
-                                    lastCrossRecipe = locked;
-                                } else {
-                                    scheduler.releaseSlot(slot);
-                                }
-                            }
-                        }
-                    }
-                }
+            if (canUseCombinedCandidate(locked, recipeMap, importInventory, importFluids,
+                    publicInventory, publicFluids, budget, channelUsedRecipes)) {
+                tryAllocateSlot(scheduler, locked, recipeMap, importInventory, importFluids,
+                        publicInventory, publicFluids, colorChannel, false, budget, channelUsedRecipes);
             }
             return;
         }
 
         // Phase 1a: Try cached recipe first (fast path, avoids full recipe search)
-        if (lastCrossRecipe != null &&
-                recipeMap.ownsRecipe(lastCrossRecipe) &&
-                lastCrossRecipe.getEUt() <= maxVoltage &&
-                lastCrossRecipe.matches(false, importInventory, importFluids)) {
-            budget.matchedAnyRecipe = true;
-            if (!channelUsedRecipes.contains(lastCrossRecipe) &&
-                    !(isPublicSharedRecipe(lastCrossRecipe, publicInventory, publicFluids) &&
-                            budget.allocatedPublicRecipes.contains(lastCrossRecipe))) {
-                if (lastCrossRecipe.getEUt() > budget.remainingBasePower) {
-                    if (!checkRecipeDiagnostic(lastCrossRecipe, importInventory, importFluids)) {
-                        ensureConditionFailureReason();
-                    } else {
-                        ensurePowerBudgetFailureReason();
-                    }
-                    channelUsedRecipes.add(lastCrossRecipe);
-                } else {
-                    RecipeSlot slot = scheduler.acquireSlot();
-                    if (slot != null) {
-                        if (!checkRecipe(lastCrossRecipe, importInventory, importFluids)) {
-                            ensureConditionFailureReason();
-                            channelUsedRecipes.add(lastCrossRecipe);
-                            scheduler.releaseSlot(slot);
-                        } else {
-                            SlotAllocation alloc = allocateSlotParallel(slot, lastCrossRecipe, recipeMap,
-                                    importInventory, importFluids, budget.remainingBasePower, budget.remainingParallel,
-                                    scheduler.getPerSlotParallelCap());
-                            if (alloc != null) {
-                                alloc.colorChannel = colorChannel;
-                                budget.allocations.add(alloc);
-                                budget.allAllocatedRecipes.add(lastCrossRecipe);
-                                if (isPublicSharedRecipe(lastCrossRecipe, publicInventory, publicFluids)) {
-                                    budget.allocatedPublicRecipes.add(lastCrossRecipe);
-                                }
-                                channelUsedRecipes.add(lastCrossRecipe);
-                                budget.remainingBasePower -= alloc.basePowerDemand;
-                                budget.remainingParallel -= alloc.inputParallel;
-                                this.previousRecipe = lastCrossRecipe;
-                                if (isRecipeLockEnable()) {
-                                    return;
-                                }
-                            } else {
-                                scheduler.releaseSlot(slot);
-                            }
-                        }
-                    }
-                }
+        if (lastCrossRecipe != null && canUseCombinedCandidate(lastCrossRecipe, recipeMap, importInventory,
+                importFluids, publicInventory, publicFluids, budget, channelUsedRecipes)) {
+            if (tryAllocateSlot(scheduler, lastCrossRecipe, recipeMap, importInventory, importFluids,
+                    publicInventory, publicFluids, colorChannel, false, budget, channelUsedRecipes) &&
+                    isRecipeLockEnable()) {
+                return;
             }
+            if (budget.exhausted) return;
         }
 
         // Phase 1b: Use RecipeIterator to find all distinct recipes in one pass
-        if (budget.remainingParallel > 0 && budget.remainingBasePower > 0) {
-            List<ItemStack> items = GTUtility.itemHandlerToList(importInventory);
-            List<FluidStack> fluids = GTUtility.fluidHandlerToList(importFluids);
-            List<ItemStack> filteredItems = items.stream()
-                    .filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toList());
-            List<FluidStack> filteredFluids = fluids.stream()
-                    .filter(f -> f != null && f.amount != 0).collect(java.util.stream.Collectors.toList());
+        if (budget.remainingParallel <= 0 || budget.remainingBasePower <= 0) return;
 
-            RecipeIterator iterator = recipeMap.findRecipeIterator(filteredItems, filteredFluids,
-                    recipe -> recipe.getEUt() <= maxVoltage &&
-                            !channelUsedRecipes.contains(recipe) &&
-                            !(isPublicSharedRecipe(recipe, publicInventory, publicFluids) &&
-                                    budget.allocatedPublicRecipes.contains(recipe)) &&
-                            recipe.matches(false, importInventory, importFluids));
+        List<ItemStack> filteredItems = collectNonEmptyItems(importInventory);
+        List<FluidStack> filteredFluids = collectNonEmptyFluids(importFluids);
+        final long powerBudgetSnapshot = budget.remainingBasePower;
+        RecipeIterator iterator = recipeMap.findRecipeIterator(filteredItems, filteredFluids,
+                recipe -> recipe.getEUt() <= powerBudgetSnapshot &&
+                        !channelUsedRecipes.contains(recipe) &&
+                        !(isPublicSharedRecipe(recipe, publicInventory, publicFluids) &&
+                                budget.allocatedPublicRecipes.contains(recipe)) &&
+                        recipe.matches(false, importInventory, importFluids));
+        if (iterator == null) return;
 
-            if (iterator != null) {
-                for (Recipe excluded : channelUsedRecipes) {
-                    iterator.exclude(excluded);
-                }
-                for (Recipe excluded : budget.allocatedPublicRecipes) {
-                    iterator.exclude(excluded);
-                }
+        for (Recipe excluded : channelUsedRecipes) {
+            iterator.exclude(excluded);
+        }
+        for (Recipe excluded : budget.allocatedPublicRecipes) {
+            iterator.exclude(excluded);
+        }
 
-                while (iterator.hasNext() && budget.remainingParallel > 0 && budget.remainingBasePower > 0) {
-                    Recipe recipe = iterator.next();
-                    if (recipe == null || !channelUsedRecipes.add(recipe)) continue;
-                    budget.matchedAnyRecipe = true;
-                    if (isPublicSharedRecipe(recipe, publicInventory, publicFluids) &&
-                            budget.allocatedPublicRecipes.contains(recipe)) {
-                        iterator.exclude(recipe);
-                        continue;
-                    }
-                    if (recipe.getEUt() > budget.remainingBasePower) {
-                        if (!checkRecipeDiagnostic(recipe, importInventory, importFluids)) {
-                            ensureConditionFailureReason();
-                        } else {
-                            ensurePowerBudgetFailureReason();
-                        }
-                        iterator.exclude(recipe);
-                        continue;
-                    }
+        while (iterator.hasNext() && budget.remainingParallel > 0 && budget.remainingBasePower > 0) {
+            Recipe recipe = iterator.next();
+            if (recipe == null || !channelUsedRecipes.add(recipe)) continue;
+            if ((isPublicSharedRecipe(recipe, publicInventory, publicFluids) &&
+                    budget.allocatedPublicRecipes.contains(recipe)) ||
+                    !checkRecipe(recipe, importInventory, importFluids)) {
+                iterator.exclude(recipe);
+                continue;
+            }
 
-                    RecipeSlot slot = scheduler.acquireSlot();
-                    if (slot == null) break;
+            boolean allocated = tryAllocateSlot(scheduler, recipe, recipeMap, importInventory, importFluids,
+                    publicInventory, publicFluids, colorChannel, false, budget, null);
+            if (budget.exhausted) break;
+            if (allocated && isRecipeLockEnable()) break;
+            iterator.exclude(recipe);
+        }
+    }
 
-                    if (!checkRecipe(recipe, importInventory, importFluids)) {
-                        ensureConditionFailureReason();
-                        scheduler.releaseSlot(slot);
-                        iterator.exclude(recipe);
-                        continue;
-                    }
-
-                    SlotAllocation alloc = allocateSlotParallel(slot, recipe, recipeMap,
-                            importInventory, importFluids, budget.remainingBasePower, budget.remainingParallel,
-                            scheduler.getPerSlotParallelCap());
-                    if (alloc != null) {
-                        alloc.colorChannel = colorChannel;
-                        budget.allocations.add(alloc);
-                        budget.allAllocatedRecipes.add(recipe);
-                        if (isPublicSharedRecipe(recipe, publicInventory, publicFluids)) {
-                            budget.allocatedPublicRecipes.add(recipe);
-                        }
-                        budget.remainingBasePower -= alloc.basePowerDemand;
-                        budget.remainingParallel -= alloc.inputParallel;
-                        this.previousRecipe = recipe;
-                        lastCrossRecipe = recipe;
-                        if (isRecipeLockEnable()) {
-                            break;
-                        }
-                    } else {
-                        scheduler.releaseSlot(slot);
-                    }
-                    iterator.exclude(recipe);
-                }
+    @NotNull
+    private static List<ItemStack> collectNonEmptyItems(@NotNull IItemHandlerModifiable inventory) {
+        int slots = inventory.getSlots();
+        List<ItemStack> items = new ArrayList<>(slots);
+        for (int i = 0; i < slots; i++) {
+            ItemStack stack = inventory.getStackInSlot(i);
+            if (!stack.isEmpty()) {
+                items.add(stack);
             }
         }
+        return items;
+    }
+
+    @NotNull
+    private static List<FluidStack> collectNonEmptyFluids(@NotNull IMultipleTankHandler fluids) {
+        int tanks = fluids.getTanks();
+        List<FluidStack> result = new ArrayList<>(tanks);
+        for (int i = 0; i < tanks; i++) {
+            FluidStack stack = fluids.getTankAt(i).getFluid();
+            if (stack != null && stack.amount != 0) {
+                result.add(stack);
+            }
+        }
+        return result;
     }
 
     // ==================== Two-Phase Slot Setup (Parallel-first, then Overclock) ====================
 
-    /**
-     * Intermediate data holder for the two-phase slot setup.
-     * Phase 1 ({@link #allocateSlotParallel}) populates this with the parallel allocation result.
-     * Phase 2 ({@link #overclockAndStartSlot}) uses this to perform overclocking, consume inputs,
-     * and start the slot.
-     */
     protected static class SlotAllocation {
 
         final RecipeSlot slot;
@@ -928,12 +658,9 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         final IItemHandlerModifiable importInventory;
         final IMultipleTankHandler importFluids;
 
-        // Phase 1 results
         final long baseEUt;
         final int baseDuration;
         int inputParallel;
-
-        /** Base power demand = baseEUt × inputParallel (before overclock). */
         long basePowerDemand;
         int colorChannel = UNTRACKED_CHANNEL;
 
@@ -954,17 +681,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
     /**
      * Phase 1: Allocates parallel count for a recipe without performing overclocking or consuming inputs.
-     * The parallel is limited by available inputs, output space, and the base-EUt power budget
-     * (remainingBasePower / baseEUt), ensuring no overclock inflation affects other slots' budgets.
-     *
-     * @param slot                the slot to allocate for
-     * @param recipe              the recipe to use
-     * @param recipeMap           the recipe map
-     * @param importInventory     the input inventory
-     * @param importFluids        the input fluid tanks
-     * @param remainingBasePower  the remaining *base* power budget (sum of un-overclocked baseEUt × parallel)
-     * @param maxParallelBudget   the remaining parallel budget from the scheduler
-     * @return a SlotAllocation if successful, or null if the recipe cannot be allocated
+     * Precondition: {@link #checkRecipe} (including {@link #canStartConditions}) has already passed.
      */
     @Nullable
     protected SlotAllocation allocateSlotParallel(@NotNull RecipeSlot slot,
@@ -975,44 +692,22 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                                                   long remainingBasePower,
                                                   int maxParallelBudget,
                                                   int perSlotParallelCap) {
-        // Trim recipe outputs
         Recipe trimmed = Recipe.trimRecipeOutputs(recipe, recipeMap, metaTileEntity.getItemOutputLimit(),
                 metaTileEntity.getFluidOutputLimit());
-        if (trimmed == null) {
-            whyFailed = "配方输出数量超过机器限制（物品输出槽:" + metaTileEntity.getItemOutputLimit() +
-                    ", 流体输出槽:" + metaTileEntity.getFluidOutputLimit() + "）";
-            return null;
-        }
-
-        if (!canStartConditions(trimmed, importInventory, importFluids)) {
-            ensureConditionFailureReason();
-            return null;
-        }
+        if (trimmed == null) return null;
 
         long baseEUt = trimmed.getEUt();
         int baseDuration = trimmed.getDuration();
-
-        // Power check: remaining base power must be enough for at least 1 recipe
-        if (remainingBasePower < baseEUt) {
-            ensurePowerBudgetFailureReason();
-            return null;
-        }
+        if (remainingBasePower < baseEUt) return null;
 
         int effectiveParallelLimit = Math.min(
                 Math.max(1, getEffectiveParallelLimit(trimmed, importInventory, importFluids)),
                 Math.max(1, getMaxRecipeOperations(trimmed)));
         int boundedParallelBudget = Math.min(maxParallelBudget, effectiveParallelLimit);
 
-        // Parallel is limited by: min(parallelBudget, effectiveParallelLimit, remainingBasePower / baseEUt)
-        // When shouldParallelMultiplyPower() is false, power does not constrain parallel
-        int maxInputParallel;
-        if (shouldParallelMultiplyPower()) {
-            maxInputParallel = (int) Math.min(boundedParallelBudget, remainingBasePower / Math.max(1, baseEUt));
-        } else {
-            maxInputParallel = boundedParallelBudget;
-        }
-        // Applied after the branch above, because that branch hands back maxParallelBudget untouched and
-        // would otherwise let one recipe claim the whole parallel budget for its slot.
+        int maxInputParallel = shouldParallelMultiplyPower()
+                ? (int) Math.min(boundedParallelBudget, remainingBasePower / Math.max(1, baseEUt))
+                : boundedParallelBudget;
         if (perSlotParallelCap > 0) {
             maxInputParallel = Math.min(maxInputParallel, perSlotParallelCap);
         }
@@ -1022,23 +717,17 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 trimmed, importInventory, importFluids, maxInputParallel);
         if (inputParallel == 0) return null;
 
-        // Limit by output space
         int outputParallel = limitOutputParallel(trimmed, getOutputInventory(), getOutputTank(),
                 inputParallel,
                 metaTileEntity.canVoidRecipeItemOutputs(),
                 metaTileEntity.canVoidRecipeFluidOutputs());
         if (outputParallel == 0) {
             this.isOutputsFull = true;
-            if (this.whyFailed.isEmpty()) {
-                this.whyFailed = "输出仓已满，产物无法继续输出（清空或设置销毁产物）";
-            }
             return null;
         }
-        inputParallel = outputParallel;
 
         SlotAllocation alloc = new SlotAllocation(slot, trimmed, recipeMap, importInventory, importFluids,
-                baseEUt, baseDuration, inputParallel);
-        // When power doesn't multiply with parallel, reserve only single-recipe EU/t
+                baseEUt, baseDuration, outputParallel);
         if (!shouldParallelMultiplyPower()) {
             alloc.basePowerDemand = baseEUt;
         }
@@ -1047,37 +736,24 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
     /**
      * Phase 2: Performs overclocking, consumes inputs, and starts the slot.
-     * Called after all slots have been allocated in Phase 1, so each slot receives a fair
-     * share of the overclock power budget.
-     *
-     * @param alloc          the allocation from Phase 1
-     * @param ocPowerBudget  the power budget for this slot's overclocking (base demand + proportional share of surplus)
-     * @return true if the slot was successfully started
      */
     protected boolean overclockAndStartSlot(@NotNull SlotAllocation alloc, long ocPowerBudget) {
+        return overclockAndStartSlot(alloc, ocPowerBudget, true);
+    }
+
+    private boolean overclockAndStartSlot(@NotNull SlotAllocation alloc, long ocPowerBudget,
+                                          boolean recheckConditions) {
         Recipe trimmed = alloc.trimmed;
         long baseEUt = alloc.baseEUt;
         int baseDuration = alloc.baseDuration;
         int inputParallel = alloc.inputParallel;
 
-        // --- Overclock ---
-        // OC tier count is based on single-recipe baseEUt vs getMaximumOverclockVoltage()
-        // OC execution is bounded by the allocated power budget for this slot
-        // When shouldParallelMultiplyPower() is false, OC starts from single-recipe EU/t
-        // and uses the machine's real max voltage instead of the inflated power budget
         long totalBaseEUt = shouldParallelMultiplyPower() ? baseEUt * inputParallel : baseEUt;
         OCParams params = new OCParams();
         OCResult result = new OCResult();
-        params.initialize(totalBaseEUt, baseDuration, getNumberOfOCs(baseEUt));
-        modifyOverclockPre(params, trimmed.propertyStorage());
-
-        if (params.ocAmount() <= 0) {
-            result.init(params.eut(), params.duration());
-        } else {
-            runOverclockingLogic(params, result, trimmed.propertyStorage(),
-                    shouldParallelMultiplyPower() ? ocPowerBudget : getMaximumOverclockVoltage());
-        }
-        modifyOverclockPost(result, trimmed.propertyStorage());
+        long maxOCVoltage = shouldParallelMultiplyPower() ? ocPowerBudget : getMaximumOverclockVoltage();
+        runOverclockPipeline(trimmed, totalBaseEUt, baseDuration, getNumberOfOCs(baseEUt),
+                maxOCVoltage, params, result);
 
         long overclockedEUt = result.eut();
         int overclockedDuration = result.duration();
@@ -1087,126 +763,80 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         int maxSubTickByOps = Math.max(1, maxOps / inputParallel);
         int subTickParallel = Math.min(rawSubTickParallel, maxSubTickByOps);
 
-        // --- Calculate parallel and total operations ---
-        // A sub-tick OC can repeat a complete input-parallel group, but it must not turn a partial
-        // pattern-buffer request into a larger consumption request. The ordinary recipe path first builds the
-        // input-parallel recipe and then repeats that whole recipe for sub-tick OC; mirror that grouping here.
         long plannedTotalOperations = (long) inputParallel * subTickParallel;
+        long plannedSlotEUt = subTickParallel < rawSubTickParallel
+                ? saturatingMultiply(overclockedEUt, subTickParallel)
+                : (result.parallelEUt() > 0 ? result.parallelEUt() : overclockedEUt);
 
-        long plannedSlotEUt = subTickParallel < rawSubTickParallel ?
-                saturatingMultiply(overclockedEUt, subTickParallel) :
-                (result.parallelEUt() > 0 ? result.parallelEUt() : overclockedEUt);
-
-        // Clamp totalSlotEUt to the allocated power budget (only when power multiplies with parallel)
         if (shouldParallelMultiplyPower() && plannedSlotEUt > ocPowerBudget) {
             long perParallelEUt = Math.max(1, plannedSlotEUt / inputParallel);
             inputParallel = (int) (ocPowerBudget / Math.max(1, perParallelEUt));
             if (inputParallel <= 0) return false;
-            plannedSlotEUt = perParallelEUt * inputParallel;
             plannedTotalOperations = (long) inputParallel * subTickParallel;
         }
+
+        IItemHandlerModifiable outputInventory = getOutputInventory();
+        IMultipleTankHandler outputTank = getOutputTank();
+        boolean voidItems = metaTileEntity.canVoidRecipeItemOutputs();
+        boolean voidFluids = metaTileEntity.canVoidRecipeFluidOutputs();
 
         int maximumPlannedOperations = saturatingOperationCount(plannedTotalOperations);
         int availableOperations = ParallelLogic.getMaxRecipeMultiplier(trimmed, alloc.importInventory,
                 alloc.importFluids, maximumPlannedOperations);
         int subTickGroups = Math.min(subTickParallel, availableOperations / inputParallel);
-        if (subTickGroups <= 0) {
-            return false;
-        }
+        if (subTickGroups <= 0) return false;
 
-        int outputOperations = limitOutputParallel(trimmed, getOutputInventory(), getOutputTank(),
-                saturatingOperationCount((long) inputParallel * subTickGroups),
-                metaTileEntity.canVoidRecipeItemOutputs(), metaTileEntity.canVoidRecipeFluidOutputs());
+        int outputOperations = limitOutputParallel(trimmed, outputInventory, outputTank,
+                saturatingOperationCount((long) inputParallel * subTickGroups), voidItems, voidFluids);
         subTickGroups = Math.min(subTickGroups, outputOperations / inputParallel);
         if (subTickGroups <= 0) {
             this.isOutputsFull = true;
-            if (this.whyFailed.isEmpty()) {
-                this.whyFailed = "输出仓已满，产物无法继续输出（清空或设置销毁产物）";
-            }
             return false;
         }
 
         int totalParallelBasis = saturatingOperationCount((long) inputParallel * subTickGroups);
         int finalParallel = inputParallel;
-        // result.eut() is the EU/t of one complete input-parallel group. Batch processing extends duration,
-        // while sub-tick groups run in the same tick and therefore add their EU/t.
         long totalSlotEUt = saturatingMultiply(overclockedEUt, subTickGroups);
 
-        // --- Batch processing ---
+        // Single-pass batch sizing (no binary search or repeated output-tank rebuilds)
         int batchMultiplier = 1;
         if (isBatchEnable() && canBatchRecipe(trimmed) && totalParallelBasis < maxOps &&
                 overclockedDuration <= 64 && overclockedDuration > 0) {
-            int maxBatch = Math.min((int) Math.floor(128.0 / overclockedDuration),
-                    Math.max(1, maxOps / totalParallelBasis));
-            int bestBatch = 1;
-            int lo = 1, hi = maxBatch;
-            while (lo <= hi) {
-                int mid = lo + (hi - lo) / 2;
-                int neededParallel = (int) Math.min(Integer.MAX_VALUE, (long) totalParallelBasis * mid);
-                int available = ParallelLogic.getMaxRecipeMultiplier(
-                        trimmed, alloc.importInventory, alloc.importFluids, neededParallel);
-                int outputCapacity = limitOutputParallel(trimmed, getOutputInventory(), getOutputTank(),
-                        neededParallel, metaTileEntity.canVoidRecipeItemOutputs(),
-                        metaTileEntity.canVoidRecipeFluidOutputs());
-                if (available >= neededParallel && outputCapacity >= neededParallel) {
-                    bestBatch = mid;
-                    lo = mid + 1;
-                } else {
-                    hi = mid - 1;
+            int maxBatch = Math.min(128 / overclockedDuration, Math.max(1, maxOps / totalParallelBasis));
+            if (maxBatch > 1) {
+                int maxNeeded = saturatingOperationCount((long) totalParallelBasis * maxBatch);
+                int inputCap = ParallelLogic.getMaxRecipeMultiplier(
+                        trimmed, alloc.importInventory, alloc.importFluids, maxNeeded);
+                if (inputCap >= totalParallelBasis * 2L) {
+                    int outputCap = limitOutputParallel(trimmed, outputInventory, outputTank,
+                            inputCap, voidItems, voidFluids);
+                    batchMultiplier = Math.max(1, Math.min(maxBatch, outputCap / totalParallelBasis));
                 }
             }
-            if (bestBatch > 1) {
-                batchMultiplier = bestBatch;
-            }
         }
 
-        int totalOperations = (int) Math.min(Integer.MAX_VALUE, (long) totalParallelBasis * batchMultiplier);
+        int totalOperations = saturatingOperationCount((long) totalParallelBasis * batchMultiplier);
         int finalDuration = overclockedDuration * batchMultiplier;
 
-        // A cross-recipe slot normally draws energy on its next tick. Check the total demand now so inputs are not
-        // consumed for a slot that would immediately stall when the shared energy source is empty.
-        if (!canStartCrossRecipeSlot(totalSlotEUt)) {
+        if (!canStartCrossRecipeSlot(totalSlotEUt)) return false;
+        if (recheckConditions && !canStartConditions(trimmed, alloc.importInventory, alloc.importFluids)) {
             return false;
         }
 
-        if (!canStartConditions(trimmed, alloc.importInventory, alloc.importFluids)) {
-            ensureConditionFailureReason();
-            return false;
-        }
-
-        // --- Consume inputs ---
-        IRecipeMapHolder holder = (IRecipeMapHolder) metaTileEntity;
-        if (!holder.checkRecipe(trimmed, false)) {
-            ensureConditionFailureReason();
-            return false;
-        }
-        int prevCommitColor = this.activeCommitColor;
-        this.activeCommitColor = alloc.colorChannel;
-        boolean consumed;
-        try {
-            consumed = consumeRecipeInputs(trimmed, alloc.importInventory, alloc.importFluids, totalOperations);
-        } finally {
-            this.activeCommitColor = prevCommitColor;
-        }
-        if (!consumed) {
+        if (!consumeRecipeInputs(trimmed, alloc.importInventory, alloc.importFluids, totalOperations)) {
             return false;
         }
         this.metaTileEntity.addNotifiedInput(alloc.importInventory);
         this.isOutputsFull = false;
 
-        // --- Calculate outputs ---
         int recipeTier = GTUtility.getTierByVoltage(baseEUt);
         int machineTier = getOverclockForTier(getMaximumOverclockVoltage());
-        List<ItemStack> itemOutputs = GTUtility.copyStackList(
-                trimmed.getResultItemOutputs(recipeTier, machineTier, alloc.recipeMap));
-        List<FluidStack> fluidOutputs = GTUtility.copyFluidList(
-                trimmed.getResultFluidOutputs(recipeTier, machineTier, alloc.recipeMap));
-
+        List<ItemStack> itemOutputs = copyRegularItemOutputs(trimmed, recipeTier, machineTier, alloc.recipeMap);
+        List<FluidStack> fluidOutputs = trimmed.getResultFluidOutputs(recipeTier, machineTier, alloc.recipeMap);
         if (totalOperations > 1) {
             multiplyOutputs(itemOutputs, fluidOutputs, totalOperations);
         }
 
-        // --- Start the slot ---
         String recipeDisplayName = getRecipeDisplayName(trimmed, alloc.recipeMap, itemOutputs, fluidOutputs);
         alloc.slot.startRecipe(trimmed, finalDuration, totalSlotEUt, itemOutputs, fluidOutputs, finalParallel,
                 totalOperations, recipeDisplayName, alloc.basePowerDemand);
@@ -1218,7 +848,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 condition.onRecipeStart(ctx);
             }
         }
-        logBoundCrossRecipeSlotStarted(alloc, totalOperations, finalDuration, totalSlotEUt, recipeDisplayName);
         return true;
     }
 
@@ -1234,107 +863,17 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         return value * multiplier;
     }
 
-    protected final long getRefillEnergyCredit() {
-        return refillEnergyCredit;
-    }
-
-    protected final boolean isQuotingEnergyDraw() {
-        return quotingEnergyDraw;
-    }
-
-    protected final long getQuotedStoredProbe() {
-        return quotedStoredProbe;
-    }
-
-    @Override
-    protected long getEnergyStored() {
-        if (quotingEnergyDraw) {
-            return quotedStoredProbe;
-        }
-        long base = super.getEnergyStored();
-        if (refillEnergyCredit <= 0L) {
-            return base;
-        }
-        return Math.min(getEnergyCapacity(), saturatingAdd(base, refillEnergyCredit));
-    }
-
-    /**
-     * Side-effect-free quote of how much actual EU {@link #drawEnergy(long, boolean)} requires for {@code recipeEUt},
-     * bounded above by {@code maxQuoteEU}. Always invoked first when splitting in-tick paid energy between completed
-     * and still-running slots; default implementation probes {@link #drawEnergy(long, boolean)} via virtual
-     * {@link #getEnergyStored()} and conservatively returns {@code maxQuoteEU} (zero credit) if {@code drawEnergy}
-     * bypasses {@link #getEnergyStored()} without overriding this hook.
-     */
-    protected long quoteEnergyDraw(long recipeEUt, long maxQuoteEU) {
-        if (!consumesEnergy() || recipeEUt <= 0L || maxQuoteEU <= 0L) {
-            return 0L;
-        }
-        if (!probeDrawEnergy(recipeEUt, -1L)) {
-            if (probeDrawEnergy(recipeEUt, 0L)) {
-                return 0L;
-            }
-            if (probeDrawEnergy(recipeEUt, maxQuoteEU)) {
-                long lo = 1L;
-                long hi = maxQuoteEU;
-                while (lo < hi) {
-                    long mid = (lo + hi) >>> 1;
-                    if (probeDrawEnergy(recipeEUt, mid)) {
-                        hi = mid;
-                    } else {
-                        lo = mid + 1L;
-                    }
-                }
-                return lo;
-            }
-        }
-        return maxQuoteEU;
-    }
-
-    private boolean probeDrawEnergy(long recipeEUt, long simulatedStoredEU) {
-        boolean prevQuoting = this.quotingEnergyDraw;
-        long prevProbe = this.quotedStoredProbe;
-        this.quotingEnergyDraw = true;
-        this.quotedStoredProbe = simulatedStoredEU;
-        try {
-            return drawEnergy(recipeEUt, true);
-        } finally {
-            this.quotingEnergyDraw = prevQuoting;
-            this.quotedStoredProbe = prevProbe;
-        }
-    }
-
-    private long computeStillRunningPaidCredit(long actualPaidEU,
-                                               long totalNominalPaidEUt,
-                                               long stillRunningNominalEUt) {
-        if (actualPaidEU <= 0L || totalNominalPaidEUt <= 0L || stillRunningNominalEUt <= 0L) {
-            return 0L;
-        }
-        if (stillRunningNominalEUt >= totalNominalPaidEUt) {
-            return actualPaidEU;
-        }
-        long completedNominalEUt = totalNominalPaidEUt - stillRunningNominalEUt;
-        long completedPaidEU = Math.min(actualPaidEU,
-                Math.max(0L, quoteEnergyDraw(completedNominalEUt, actualPaidEU)));
-        return Math.max(0L, actualPaidEU - completedPaidEU);
-    }
-
-    /**
-     * Verifies that the shared energy source can support the existing running slots and this candidate slot together.
-     * The check intentionally mirrors the aggregate draw performed by {@link CrossRecipeParallelScheduler#tickSlots}
-     * on the next tick.
-     */
     protected boolean canStartCrossRecipeSlot(long candidateEUt) {
         if (candidateEUt <= 0) {
             return true;
         }
-
         long runningEUt = crossRecipeScheduler == null ? 0L : crossRecipeScheduler.getTotalScheduledEUt();
         long totalEUt = saturatingAdd(runningEUt, candidateEUt);
         if (drawEnergy(totalEUt, true)) {
+            this.hasNotEnoughEnergy = false;
             return true;
         }
-
-        this.whyFailed = "电力不足，无法满足当前配方的运行需求";
+        this.hasNotEnoughEnergy = true;
         return false;
     }
 
@@ -1344,58 +883,37 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         return left + right;
     }
 
-    /**
-     * Distributes the surplus power budget proportionally among allocated slots based on
-     * each slot's base power demand, then performs overclocking and starts each slot.
-     *
-     * @param allocations     the list of slot allocations from Phase 1
-     * @param totalPowerBudget the total power budget available for all slots
-     * @param scheduler       the scheduler (for releasing failed slots)
-     * @return the number of slots successfully started
-     */
     protected int distributeAndOverclock(@NotNull List<SlotAllocation> allocations,
                                          long totalPowerBudget,
                                          @NotNull CrossRecipeParallelScheduler scheduler) {
         if (allocations.isEmpty()) return 0;
 
-        // Calculate total base power demand across all allocations
         long totalBaseDemand = 0;
         for (SlotAllocation alloc : allocations) {
             totalBaseDemand += alloc.basePowerDemand;
         }
-
-        // Surplus power available for overclocking (beyond base demands)
         long surplusPower = Math.max(0, totalPowerBudget - totalBaseDemand);
 
         int started = 0;
-        for (SlotAllocation alloc : allocations) {
-            // Each slot gets its base demand + proportional share of surplus
-            long ocBudget;
-            if (totalBaseDemand > 0) {
-                ocBudget = alloc.basePowerDemand +
-                        (long) ((double) surplusPower * alloc.basePowerDemand / totalBaseDemand);
-            } else {
-                ocBudget = totalPowerBudget / allocations.size();
-            }
-            // Ensure at least base demand
+        for (int i = 0; i < allocations.size(); i++) {
+            SlotAllocation alloc = allocations.get(i);
+            long ocBudget = totalBaseDemand > 0
+                    ? alloc.basePowerDemand + (long) ((double) surplusPower * alloc.basePowerDemand / totalBaseDemand)
+                    : totalPowerBudget / allocations.size();
             ocBudget = Math.max(ocBudget, alloc.basePowerDemand);
 
-            if (overclockAndStartSlot(alloc, ocBudget)) {
+            if (overclockAndStartSlot(alloc, ocBudget, i > 0)) {
                 started++;
                 if (alloc.colorChannel != UNTRACKED_CHANNEL) {
                     this.lastColorChannel = alloc.colorChannel;
                 }
             } else {
-                // Overclock/start failed, release the slot back to pool
                 scheduler.releaseSlot(alloc.slot);
             }
         }
         return started;
     }
 
-    /**
-     * Multiplies recipe outputs by the given parallel count.
-     */
     protected void multiplyOutputs(@NotNull List<ItemStack> itemOutputs,
                                    @NotNull List<FluidStack> fluidOutputs,
                                    int parallelCount) {
@@ -1413,106 +931,114 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                                           @NotNull List<ItemStack> itemOutputs,
                                           @NotNull List<FluidStack> fluidOutputs) {
         for (ItemStack stack : itemOutputs) {
-            if (!stack.isEmpty()) {
-                return stack.getDisplayName();
-            }
+            if (!stack.isEmpty()) return stack.getDisplayName();
         }
         for (FluidStack fluid : fluidOutputs) {
-            if (fluid != null && fluid.amount > 0) {
-                return fluid.getLocalizedName();
-            }
+            if (fluid != null && fluid.amount > 0) return fluid.getLocalizedName();
         }
         for (GTRecipeInput input : recipe.getInputs()) {
             for (ItemStack stack : input.getInputStacks()) {
-                if (!stack.isEmpty()) {
-                    return stack.getDisplayName();
-                }
+                if (!stack.isEmpty()) return stack.getDisplayName();
             }
         }
         for (GTRecipeInput input : recipe.getFluidInputs()) {
             FluidStack fluid = input.getInputFluidStack();
-            if (fluid != null && fluid.amount > 0) {
-                return fluid.getLocalizedName();
-            }
+            if (fluid != null && fluid.amount > 0) return fluid.getLocalizedName();
         }
         return recipeMap.getLocalizedName();
     }
 
     /**
      * Consumes recipe inputs multiplied by parallelCount from the given inventories.
-     * Uses the recipe's ingredient matching to identify which slots to consume from,
-     * then consumes parallelCount × the recipe's required amount.
-     *
-     * @param recipe          the recipe whose inputs to consume
-     * @param importInventory the item input inventory
-     * @param importFluids    the fluid input tanks
-     * @param parallelCount   the number of times to consume the recipe's inputs
-     * @return true if all inputs were successfully consumed
+     * Pre-validates that all inputs are present before the first extraction, and fails fast with
+     * {@link IllegalStateException} if actual extraction falls short mid-consumption.
      */
     protected boolean consumeRecipeInputs(@NotNull Recipe recipe,
                                           @NotNull IItemHandlerModifiable importInventory,
                                           @NotNull IMultipleTankHandler importFluids,
                                           int parallelCount) {
-        return inputTransaction.commit(recipe, importInventory, importFluids, parallelCount, activeCommitColor);
+        return consumeMultipliedInputs(recipe, importInventory, importFluids, parallelCount);
     }
 
-    protected void flushPendingRollbacks() {
-        if (inputTransaction.flushPendingRollbacks()) {
-            this.invalidInputsForRecipes = false;
-            this.invalidatedInputList.clear();
+    static boolean consumeMultipliedInputs(@NotNull Recipe recipe,
+                                           @NotNull IItemHandlerModifiable importInventory,
+                                           @NotNull IMultipleTankHandler importFluids,
+                                           int parallelCount) {
+        if (parallelCount <= 0) return false;
+        if (parallelCount == 1) {
+            return recipe.matches(true, importInventory, importFluids);
         }
+        if (ParallelLogic.getMaxRecipeMultiplier(recipe, importInventory, importFluids, parallelCount) < parallelCount) {
+            return false;
+        }
+
+        for (GTRecipeInput recipeInput : recipe.getInputs()) {
+            if (recipeInput.isNonConsumable()) continue;
+            int remaining = recipeInput.getAmount() * parallelCount;
+            for (int i = 0; i < importInventory.getSlots() && remaining > 0; i++) {
+                ItemStack stackInSlot = importInventory.getStackInSlot(i);
+                if (stackInSlot.isEmpty() || !recipeInput.acceptsStack(stackInSlot)) continue;
+                int toExtract = Math.min(remaining, stackInSlot.getCount());
+                ItemStack extracted = importInventory.extractItem(i, toExtract, false);
+                remaining -= extracted.getCount();
+            }
+            if (remaining > 0) {
+                throw new IllegalStateException("Partial item consumption mismatch for recipe " + recipe +
+                        " (parallel=" + parallelCount + ", remaining=" + remaining +
+                        ", handler=" + importInventory.getClass().getName() + ")");
+            }
+        }
+
+        for (GTRecipeInput recipeFluidInput : recipe.getFluidInputs()) {
+            if (recipeFluidInput.isNonConsumable()) continue;
+            int remaining = recipeFluidInput.getAmount() * parallelCount;
+            for (IMultipleTankHandler.ITankEntry tank : importFluids.getFluidTanks()) {
+                if (remaining <= 0) break;
+                FluidStack fluidInTank = tank.getFluid();
+                if (fluidInTank == null || !recipeFluidInput.acceptsFluid(fluidInTank)) continue;
+                int toDrain = Math.min(remaining, fluidInTank.amount);
+                FluidStack drained = tank.drain(toDrain, true);
+                remaining -= drained == null ? 0 : drained.amount;
+            }
+            if (remaining > 0) {
+                throw new IllegalStateException("Partial fluid consumption mismatch for recipe " + recipe +
+                        " (parallel=" + parallelCount + ", remaining=" + remaining +
+                        ", handler=" + importFluids.getClass().getName() + ")");
+            }
+        }
+
+        return true;
     }
+
     @Override
     protected boolean canProgressRecipe() {
-        if (crossRecipeSchedulerActive) {
-            return !((IMultiblockController) metaTileEntity).isStructureObstructed();
-        }
         return super.canProgressRecipe() && !((IMultiblockController) metaTileEntity).isStructureObstructed();
-    }
-
-    private void clearPreservedAbortReason() {
-        this.preserveAbortWhyFailed = false;
-        this.deferAbortWhyFailedClearOnce = false;
-    }
-
-    private void captureSearchVoltageSnapshot() {
-        this.lastSearchMaxVoltage = getMaxVoltage();
-        this.lastSearchPowerBudget = usesParallelScheduler() ? getTotalPowerBudget() : this.lastSearchMaxVoltage;
-        this.hasSearchVoltageSnapshot = true;
-    }
-
-    private void refreshInvalidatedInputsOnVoltageChange() {
-        if (!this.hasSearchVoltageSnapshot ||
-                (!this.invalidInputsForRecipes && this.invalidatedInputList.isEmpty())) {
-            return;
-        }
-        long currentMaxVoltage = getMaxVoltage();
-        long currentPowerBudget = usesParallelScheduler() ? getTotalPowerBudget() : currentMaxVoltage;
-        if (currentMaxVoltage != this.lastSearchMaxVoltage ||
-                currentPowerBudget != this.lastSearchPowerBudget) {
-            resetInvalidatedInputs();
-        }
     }
 
     @Override
     protected void resetInvalidatedInputs() {
         super.resetInvalidatedInputs();
         this.invalidatedInputList.clear();
-        this.hasSearchVoltageSnapshot = false;
-        clearPreservedAbortReason();
     }
 
     @Override
     public void forceRecipeRecheck() {
         this.lastCrossRecipe = null;
         this.previousDistinctRecipeMap = null;
-        clearPreservedAbortReason();
         super.forceRecipeRecheck();
     }
 
     /**
-     * Used to reset cached values in the Recipe Logic on structure deform
+     * Called when the controller finishes initializing multiblock abilities after structure formation.
      */
+    public void onAbilitiesInitialized() {
+        this.hatchColorsMaskDirty = true;
+        this.fallbackBaseInputFluids = null;
+        this.fallbackCombinedInputFluids = null;
+        this.fallbackBaseOutputFluids = null;
+        this.fallbackMergedOutputFluids = null;
+    }
+
     @Override
     public void invalidate() {
         if (crossRecipeSchedulerActive) {
@@ -1522,8 +1048,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         lastRecipeIndex = 0;
         lastColorChannel = NO_CHANNEL;
         invalidatedInputList.clear();
-        cachedHandlerOwners = null;
-        cachedHandlerOwnerPartCount = -1;
+        onAbilitiesInitialized();
         if (crossRecipeScheduler != null) {
             crossRecipeScheduler.invalidateAll(getRecipeConditions());
             crossRecipeSchedulerActive = false;
@@ -1531,13 +1056,10 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         lastCrossRecipe = null;
         routedRecipeMap = null;
         previousDistinctRecipeMap = null;
-        hasSearchVoltageSnapshot = false;
-        clearPreservedAbortReason();
     }
 
     public void onDistinctChanged() {
         this.lastRecipeIndex = 0;
-        resetInvalidatedInputs();
     }
 
     /**
@@ -1547,6 +1069,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     public void onHatchColorChanged() {
         resetInvalidatedInputs();
         this.lastColorChannel = NO_CHANNEL;
+        this.hatchColorsMaskDirty = true;
     }
 
     public IEnergyContainer getEnergyContainer() {
@@ -1557,10 +1080,9 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     @Override
     protected IItemHandlerModifiable getInputInventory() {
         IRecipeMapHolder holder = (IRecipeMapHolder) metaTileEntity;
-        return inputTransaction.applyActiveItemMask(holder.getInputInventory());
+        return holder.getInputInventory();
     }
 
-    // Used for distinct bus recipe checking
     protected List<IItemHandlerModifiable> getInputBuses() {
         MultiblockControllerBase controller = (MultiblockControllerBase) metaTileEntity;
         return controller.getAbilities(MultiblockAbility.IMPORT_ITEMS);
@@ -1574,60 +1096,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             }
         }
         return false;
-    }
-
-    private void logInvalidatedIsolatedInputs() {
-        int bufferedInputs = 0;
-        for (IItemHandlerModifiable input : invalidatedInputList) {
-            if (input instanceof IPatternBufferIsolatedHandler && hasBufferedInputs(input)) {
-                bufferedInputs++;
-            }
-        }
-        if (bufferedInputs == 0) return;
-
-        logBoundInputDiagnostic("INVALIDATED_ISOLATED_INPUTS_WAITING_FOR_NOTIFICATION", null, bufferedInputs);
-    }
-
-    /**
-     * Buffered pattern inputs can become runnable without receiving an inventory notification, for example after
-     * dynamic recipe registrations settle. Recheck only nonempty isolated buffers at a bounded cadence; ordinary
-     * distinct buses keep the existing notification-driven behavior.
-     */
-    private boolean retryInvalidatedIsolatedInputs() {
-        if (metaTileEntity.getOffsetTimer() % BOUND_INPUT_RETRY_INTERVAL_TICKS != 0L) return false;
-        return invalidatedInputList.removeIf(input -> input instanceof IPatternBufferIsolatedHandler &&
-                hasBufferedInputs(input));
-    }
-
-    private void logBoundInputNoRecipe(IItemHandlerModifiable input, @Nullable RecipeMap<?> recipeMap, String phase) {
-        if (!(input instanceof IRecipeMapBoundInput) || !hasBufferedInputs(input)) return;
-        logBoundInputDiagnostic(phase, recipeMap, 1);
-    }
-
-    private static boolean hasBufferedInputs(IItemHandler input) {
-        for (int slot = 0; slot < input.getSlots(); slot++) {
-            if (!input.getStackInSlot(slot).isEmpty()) return true;
-        }
-        if (input instanceof IMultipleTankHandler tankHandler) {
-            for (int tank = 0; tank < tankHandler.getTanks(); tank++) {
-                if (tankHandler.getTankAt(tank).getFluidAmount() > 0) return true;
-            }
-        }
-        return false;
-    }
-
-    private void logBoundInputDiagnostic(String phase, @Nullable RecipeMap<?> recipeMap, int bufferedInputs) {
-        RecipeMap<?> selectedMap = getConfiguredRecipeMap();
-        String controller = metaTileEntity.getClass().getSimpleName() + '@' + metaTileEntity.getPos();
-        String key = controller + ':' + phase;
-        long now = System.nanoTime();
-        Long previous = LAST_BOUND_INPUT_FAILURE_LOG_NANOS.put(key, now);
-        if (previous != null && now - previous < BOUND_INPUT_FAILURE_LOG_INTERVAL_NANOS) return;
-
-        GTLog.logger.warn("Map-bound isolated input diagnostic controller={} phase={} selectedRecipeMap={} " +
-                        "resolvedRecipeMap={} nonemptyInvalidatedBuffers={} totalInputBuses={}",
-                controller, phase, selectedMap == null ? "<none>" : selectedMap.getUnlocalizedName(),
-                recipeMap == null ? "<none>" : recipeMap.getUnlocalizedName(), bufferedInputs, getInputBuses().size());
     }
 
     protected boolean shouldUseDistinctInputBuses() {
@@ -1645,213 +1113,187 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
     @Override
     protected IMultipleTankHandler getInputTank() {
-        IMultipleTankHandler tank = inputTransaction.withPendingRollbackFluids(
-                getRawInputTankInternal(), UNTRACKED_CHANNEL);
-        return inputTransaction.applyActiveFluidMask(tank);
-    }
-
-    IMultipleTankHandler getRawInputTankInternal() {
         IRecipeMapHolder holder = (IRecipeMapHolder) metaTileEntity;
         if (shouldUseDistinctInputBuses()) {
             return holder.getInputFluidInventory();
         }
-
-        //检查总成，如果有合并流体
-        MultiblockControllerBase controller = (MultiblockControllerBase) metaTileEntity;
-        List<IItemHandlerModifiable> itemHandlers = controller.getAbilities(MultiblockAbility.IMPORT_ITEMS);
-        List<IMultipleTankHandler> inputFluids = new ArrayList<>();
-        boolean allowMerge = holder.getInputFluidInventory().allowSameFluidFill();
-        inputFluids.add(holder.getInputFluidInventory());
-        // 遍历所有物品总线，检查是否是 DualHandler
-        for (IItemHandlerModifiable bus : itemHandlers) {
-            if (bus instanceof IPatternBufferIsolatedHandler) continue;
-            if (bus instanceof IMultipleTankHandler dualHandler) {
-                // 将 DualHandler 的流体槽添加到总列表中
-                inputFluids.add(dualHandler);
+        IMultipleTankHandler baseFluids = holder.getInputFluidInventory();
+        if (metaTileEntity instanceof RecipeMapMultiblockController ctrl) {
+            RecipeAbilityManager manager = ctrl.getAbilityManager();
+            if (baseFluids == manager.getInputFluidInventory()) {
+                return manager.getCombinedInputFluidInventory();
             }
         }
-        return GTQTUtility.mergeTankHandlers(inputFluids, allowMerge);
+        if (fallbackBaseInputFluids == baseFluids && fallbackCombinedInputFluids != null) {
+            return fallbackCombinedInputFluids;
+        }
+        MultiblockControllerBase controller = (MultiblockControllerBase) metaTileEntity;
+        IMultipleTankHandler merged = RecipeAbilityManager.mergeDualFluidTanks(
+                baseFluids, controller.getAbilities(MultiblockAbility.IMPORT_ITEMS),
+                baseFluids.allowSameFluidFill(), true);
+        fallbackBaseInputFluids = baseFluids;
+        fallbackCombinedInputFluids = merged;
+        return merged;
     }
 
     /**
-     * Overload of {@link #getInputTank()} to gather extra fluid tanks that could exist in a distinct item handler (such
-     * as a {@link DualHandler})
-     *
-     * @param items Handler to gather fluid tanks from
-     * @return a new FluidTankList with extra fluid tanks on top of the existing fluid tanks
+     * Overload of {@link #getInputTank()} to gather extra fluid tanks that could exist in a distinct item handler.
      */
     protected IMultipleTankHandler getInputTank(IItemHandler items) {
         if (items instanceof IPatternBufferIsolatedHandler) {
-            // A pattern buffer is a complete recipe transaction. Do not let it borrow a shared fluid hatch,
-            // otherwise a second request may make an incomplete buffer appear runnable.
             if (items instanceof IMultipleTankHandler tankHandler) {
-                IMultipleTankHandler isolated = inputTransaction.withPendingRollbackFluids(
-                        tankHandler, colorIndexOf(items));
-                return inputTransaction.applyActiveFluidMask(isolated);
+                return tankHandler;
             }
             return new FluidTankList(false);
         }
         IMultipleTankHandler baseInputTank = getInputTank();
-        var tanks = new ArrayList<>(baseInputTank.getFluidTanks());
-        if (items instanceof IMultipleTankHandler tankHandler) {
-            tanks.addAll(tankHandler.getFluidTanks());
+        if (!(items instanceof IMultipleTankHandler tankHandler)) {
+            return baseInputTank;
         }
-        IMultipleTankHandler merged = inputTransaction.withPendingRollbackFluids(
-                new FluidTankList(baseInputTank.allowSameFluidFill(), tanks), UNTRACKED_CHANNEL);
-        return inputTransaction.applyActiveFluidMask(merged);
+        List<IFluidTank> tanks = new ArrayList<>(baseInputTank.getFluidTanks());
+        tanks.addAll(tankHandler.getFluidTanks());
+        return new FluidTankList(baseInputTank.allowSameFluidFill(), tanks);
     }
 
     @Override
     protected IMultipleTankHandler getOutputTank() {
         IRecipeMapHolder holder = (IRecipeMapHolder) metaTileEntity;
-        MultiblockControllerBase controller = (MultiblockControllerBase) metaTileEntity;
-        //检查总成，如果有合并流体
-        List<IItemHandlerModifiable> itemHandlers = controller.getAbilities(MultiblockAbility.EXPORT_ITEMS);
-        List<IMultipleTankHandler> outputFluids = new ArrayList<>();
-        boolean allowMerge = holder.getOutputFluidInventory().allowSameFluidFill();
-        outputFluids.add(holder.getOutputFluidInventory());
-        // 遍历所有物品总线，检查是否是 DualHandler
-        for (IItemHandlerModifiable bus : itemHandlers) {
-            if (bus instanceof IMultipleTankHandler dualHandler) {
-                // 将 DualHandler 的流体槽添加到总列表中
-                outputFluids.add(dualHandler);
-            }
+        IMultipleTankHandler baseFluids = holder.getOutputFluidInventory();
+        if (metaTileEntity instanceof RecipeMapMultiblockController ctrl &&
+                baseFluids == ctrl.getAbilityManager().getOutputFluidInventory()) {
+            return baseFluids;
         }
-        return GTQTUtility.mergeTankHandlers(outputFluids, allowMerge);
+        if (fallbackBaseOutputFluids == baseFluids && fallbackMergedOutputFluids != null) {
+            return fallbackMergedOutputFluids;
+        }
+        MultiblockControllerBase controller = (MultiblockControllerBase) metaTileEntity;
+        IMultipleTankHandler merged = RecipeAbilityManager.mergeDualFluidTanks(
+                baseFluids, controller.getAbilities(MultiblockAbility.EXPORT_ITEMS),
+                baseFluids.allowSameFluidFill(), false);
+        fallbackBaseOutputFluids = baseFluids;
+        fallbackMergedOutputFluids = merged;
+        return merged;
     }
 
     @Override
     protected boolean canWorkWithInputs() {
-        refreshInvalidatedInputsOnVoltageChange();
-        if (this.preserveAbortWhyFailed && this.progressTime == 0 && !this.crossRecipeSchedulerActive &&
-                hasNotifiedInputs()) {
-            if (this.deferAbortWhyFailedClearOnce) {
-                this.deferAbortWhyFailedClearOnce = false;
-            } else {
-                clearPreservedAbortReason();
-            }
+        if (!shouldUseDistinctInputBuses()) {
+            return super.canWorkWithInputs();
         }
-        if (shouldUseDistinctInputBuses()) {
-                boolean canWork = false;
-                if (invalidatedInputList.isEmpty()) {
-                    metaTileEntity.getNotifiedFluidInputList().clear();
-                    metaTileEntity.getNotifiedItemInputList().clear();
-                    return true;
-                }
-                if (!metaTileEntity.getNotifiedFluidInputList().isEmpty()) {
-                    canWork = true;
-                    invalidatedInputList.clear();
-                    metaTileEntity.getNotifiedFluidInputList().clear();
-                    metaTileEntity.getNotifiedItemInputList().clear();
-                } else {
-                    Iterator<IItemHandlerModifiable> notifiedIter = metaTileEntity.getNotifiedItemInputList()
-                            .iterator();
-                    while (notifiedIter.hasNext()) {
-                        IItemHandlerModifiable bus = notifiedIter.next();
-                        Iterator<IItemHandlerModifiable> invalidatedIter = invalidatedInputList.iterator();
-                        while (invalidatedIter.hasNext()) {
-                            IItemHandler invalidatedHandler = invalidatedIter.next();
-                            if (invalidatedHandler instanceof IMultipleNotifiableHandler multipleNotifiableHandler) {
-                                for (var notifiableHandler : multipleNotifiableHandler.getBackingNotifiers()) {
-                                    if (notifiableHandler == bus) {
-                                        canWork = true;
-                                        invalidatedIter.remove();
-                                        break;
-                                    }
-                                }
-                            } else if (invalidatedHandler == bus) {
+        if (invalidatedInputList.isEmpty()) {
+            return true;
+        }
+        boolean canWork = false;
+        if (!metaTileEntity.getNotifiedFluidInputList().isEmpty()) {
+            canWork = true;
+            invalidatedInputList.clear();
+            metaTileEntity.getNotifiedFluidInputList().clear();
+            metaTileEntity.getNotifiedItemInputList().clear();
+        } else {
+            Iterator<IItemHandlerModifiable> notifiedIter = metaTileEntity.getNotifiedItemInputList().iterator();
+            while (notifiedIter.hasNext()) {
+                IItemHandlerModifiable bus = notifiedIter.next();
+                Iterator<IItemHandlerModifiable> invalidatedIter = invalidatedInputList.iterator();
+                while (invalidatedIter.hasNext()) {
+                    IItemHandler invalidatedHandler = invalidatedIter.next();
+                    if (invalidatedHandler instanceof IMultipleNotifiableHandler multipleNotifiableHandler) {
+                        for (Object notifiableHandler : multipleNotifiableHandler.getBackingNotifiers()) {
+                            if (notifiableHandler == bus) {
                                 canWork = true;
                                 invalidatedIter.remove();
+                                break;
                             }
                         }
-                        notifiedIter.remove();
+                    } else if (invalidatedHandler == bus) {
+                        canWork = true;
+                        invalidatedIter.remove();
                     }
                 }
-                if (retryInvalidatedIsolatedInputs()) {
-                    canWork = true;
-                }
-                ArrayList<IItemHandler> flattenedHandlers = new ArrayList<>();
-                for (IItemHandler ih : getInputBuses()) {
-                    if (ih instanceof ItemHandlerList) {
-                        flattenedHandlers.addAll(((ItemHandlerList) ih).getBackingHandlers());
-                    }
-                    flattenedHandlers.add(ih);
-                }
-
-                if (!invalidatedInputList.containsAll(flattenedHandlers)) {
-                    canWork = true;
-                }
-                if (!canWork) {
-                    logInvalidatedIsolatedInputs();
-                }
-                return canWork;
+                notifiedIter.remove();
+            }
         }
-        return super.canWorkWithInputs();
+        return canWork || hasNonInvalidatedInputBus();
+    }
+
+    private boolean hasNonInvalidatedInputBus() {
+        for (IItemHandlerModifiable bus : getInputBuses()) {
+            if (!invalidatedInputList.contains(bus)) {
+                return true;
+            }
+            if (bus instanceof ItemHandlerList list) {
+                for (IItemHandler backing : list.getBackingHandlers()) {
+                    if (!invalidatedInputList.contains(backing)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     @Override
     protected void trySearchNewRecipe() {
-        // do not run recipes when there are more than 5 maintenance problems
-        // Maintenance can apply to all multiblocks, so cast to a base multiblock class
         MultiblockWithDisplayBase controller = (MultiblockWithDisplayBase) metaTileEntity;
         if (ConfigHolder.machines.enableMaintenance && controller.hasMaintenanceMechanics() &&
                 controller.getNumMaintenanceProblems() > 5) {
             return;
         }
-        captureSearchVoltageSnapshot();
 
-        if (shouldUseDistinctInputBuses()) {
-            short mask = getHatchColorsMask();
-            if (mask != 0) {
-                // 通道轮转状态由方法内部在启动成功时记录
-                trySearchNewRecipeDistinctByColorChannels(mask);
-                return;
-            }
-            trySearchNewRecipeDistinct();
-            return;
-        }
-
+        boolean distinct = shouldUseDistinctInputBuses();
         short mask = getHatchColorsMask();
-        if (mask != 0) {
-            trySearchNewRecipeByColorChannels(mask);
+        if (!distinct && mask == 0) {
+            trySearchNewRecipeCombined();
             return;
         }
-
-        trySearchNewRecipeCombined();
+        if (usesParallelScheduler()) {
+            CrossRecipeParallelScheduler scheduler = getOrCreateScheduler();
+            activateSchedulerIfFilled(scheduler, fillScheduler(scheduler, mask, distinct, true));
+            return;
+        }
+        if (distinct) {
+            trySearchSingleDistinct(mask);
+        } else {
+            trySearchSingleByColorChannels(mask);
+        }
     }
 
+    // ==================== Color Channel Routing ====================
+
     /**
-     * 本次通道遍历顺序:从上次成功通道的下一个开始循环,避免低编号通道持续有料时饿死高编号通道。
-     * 通道集合每次重算(至多 16 项),因此染色变化无需额外的缓存失效处理。
-     *
-     * @return 长度至多 17 的通道顺位;{@code order[order.length - 1]} 恒为未染色通道
-     *         ({@link #NO_CHANNEL}),因为未染色仓是公共输入,排在末位兜底
+     * Computes the color-channel traversal order starting after {@code lastColorChannel},
+     * wrapping around to the lowest active channel, and always ending with {@link #NO_CHANNEL}.
      */
-    protected int[] getChannelOrder(short mask) {
-        TreeSet<Integer> channels = new TreeSet<>();
-        for (int color = 0; color < 16; color++) {
-            if ((mask & (1 << color)) != 0) channels.add(color);
+    public static int[] computeChannelOrder(short mask, int lastColorChannel) {
+        int bits = mask & 0xFFFF;
+        if (bits == 0) {
+            return new int[] { NO_CHANNEL };
         }
-        if (channels.isEmpty()) return new int[] { NO_CHANNEL };
-
-        int[] order = new int[channels.size() + 1];
-        // 上次成功通道的下一个为起点;higher() 为空说明上次已是最大号,则从最小号开始回绕。
-        // NO_CHANNEL 是最小值,未成功过时 higher() 直接给出最小号通道。
-        // 中间失败过的通道不影响起点——取的是 lastColorChannel,不是"上次尝试过的通道"。
-        Integer pivot = channels.higher(lastColorChannel);
-        int start = pivot != null ? pivot : channels.first();
+        int[] order = new int[Integer.bitCount(bits) + 1];
+        int tailBits = lastColorChannel >= 15 ? 0
+                : (lastColorChannel < 0 ? bits : (bits & ~((1 << (lastColorChannel + 1)) - 1)));
+        int headBits = bits ^ tailBits;
         int index = 0;
-        for (int color : channels.tailSet(start, true)) order[index++] = color;
-        for (int color : channels.headSet(start, false)) order[index++] = color;
-
+        for (int m = tailBits; m != 0; m &= m - 1) {
+            order[index++] = Integer.numberOfTrailingZeros(m);
+        }
+        for (int m = headBits; m != 0; m &= m - 1) {
+            order[index++] = Integer.numberOfTrailingZeros(m);
+        }
         order[index] = NO_CHANNEL;
         return order;
+    }
+
+    protected int[] getChannelOrder(short mask) {
+        return computeChannelOrder(mask, lastColorChannel);
     }
 
     /**
      * 所有输入仓颜色的位掩码(0-15 每色一位);未染色不占位,全部未染色时返回 0。
      */
     protected short getHatchColorsMask() {
+        if (!hatchColorsMaskDirty) {
+            return cachedHatchColorsMask;
+        }
         MultiblockControllerBase controller = (MultiblockControllerBase) metaTileEntity;
         short mask = 0;
         for (IItemHandlerModifiable bus : controller.getAbilities(MultiblockAbility.IMPORT_ITEMS)) {
@@ -1869,6 +1311,8 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 if (idx >= 0) mask |= (short) (1 << idx);
             }
         }
+        cachedHatchColorsMask = mask;
+        hatchColorsMaskDirty = false;
         return mask;
     }
 
@@ -1882,107 +1326,13 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         return dye == null ? -1 : dye.getMetadata();
     }
 
-    protected @Nullable MetaTileEntity ownerOf(@Nullable Object handler) {
+    @Nullable
+    protected MetaTileEntity ownerOf(@Nullable Object handler) {
         if (handler == null) return null;
-        MetaTileEntity unwrapped = unwrapHandlerOwner(handler);
-        if (unwrapped != null) return unwrapped;
-        return getHandlerOwnerMap().get(handler);
-    }
-
-    private static @Nullable MetaTileEntity unwrapHandlerOwner(@Nullable Object handler) {
-        if (handler instanceof MetaTileEntity mte) {
-            return mte;
-        }
-        if (handler instanceof GTItemStackHandler itemHandler && itemHandler.getMetaTileEntity() != null) {
-            return itemHandler.getMetaTileEntity();
-        }
-        if (handler instanceof DualHandler dualHandler) {
-            MetaTileEntity owner = unwrapHandlerOwner(dualHandler.getItemDelegate());
-            if (owner != null) return owner;
-            return unwrapHandlerOwner(dualHandler.getFluidDelegate());
-        }
-        if (handler instanceof ItemHandlerList list) {
-            for (IItemHandler backing : list.getBackingHandlers()) {
-                MetaTileEntity owner = unwrapHandlerOwner(backing);
-                if (owner != null) return owner;
-            }
-            return null;
-        }
-        if (handler instanceof IMultipleTankHandler.ITankEntry entry) {
-            return unwrapHandlerOwner(entry.getDelegate());
-        }
-        if (handler instanceof NotifiableFluidTank tank) {
-            for (MetaTileEntity entity : tank.notifiableEntities) {
-                if (entity != null && !(entity instanceof MultiblockControllerBase)) {
-                    return entity;
-                }
-            }
-            return null;
-        }
-        if (handler instanceof NotifiableItemStackHandler itemHandler) {
-            for (MetaTileEntity entity : itemHandler.notifiableEntities) {
-                if (entity != null && !(entity instanceof MultiblockControllerBase)) {
-                    return entity;
-                }
-            }
-            return null;
-        }
-        return null;
-    }
-
-    private @NotNull Map<Object, MetaTileEntity> getHandlerOwnerMap() {
-        int currentPartCount = metaTileEntity instanceof MultiblockControllerBase controller ?
-                controller.getMultiblockParts().size() : 0;
-        if (cachedHandlerOwners != null && cachedHandlerOwnerPartCount == currentPartCount) {
-            return cachedHandlerOwners;
-        }
-        IdentityHashMap<Object, MetaTileEntity> owners = new IdentityHashMap<>();
-        if (metaTileEntity instanceof MultiblockControllerBase controller) {
-            for (IMultiblockPart part : controller.getMultiblockParts()) {
-                if (!(part instanceof MetaTileEntity partMte) ||
-                        !(part instanceof IMultiblockAbilityPart<?> abilityPart)) {
-                    continue;
-                }
-                for (MultiblockAbility<?> ability : abilityPart.getAbilities()) {
-                    if (ability != MultiblockAbility.IMPORT_ITEMS &&
-                            ability != MultiblockAbility.IMPORT_FLUIDS) {
-                        continue;
-                    }
-                    AbilityInstances instances = new AbilityInstances(ability);
-                    abilityPart.registerAbilities(instances);
-                    for (Object registered : instances) {
-                        registerHandlerOwner(owners, registered, partMte);
-                    }
-                }
-            }
-        }
-        if (!owners.isEmpty()) {
-            cachedHandlerOwners = owners;
-            cachedHandlerOwnerPartCount = currentPartCount;
-        }
-        return owners;
-    }
-
-    private static void registerHandlerOwner(@NotNull Map<Object, MetaTileEntity> owners,
-                                             @Nullable Object handler,
-                                             @NotNull MetaTileEntity owner) {
-        if (handler == null) return;
-        owners.putIfAbsent(handler, owner);
-        if (handler instanceof IMultipleTankHandler tankHandler) {
-            for (IMultipleTankHandler.ITankEntry entry : tankHandler.getFluidTanks()) {
-                owners.putIfAbsent(entry, owner);
-                owners.putIfAbsent(entry.getDelegate(), owner);
-            }
-        } else if (handler instanceof IMultipleTankHandler.ITankEntry entry) {
-            owners.putIfAbsent(entry.getDelegate(), owner);
-        } else if (handler instanceof ItemHandlerList list) {
-            for (IItemHandler backing : list.getBackingHandlers()) {
-                owners.putIfAbsent(backing, owner);
-            }
-        } else if (handler instanceof DualHandler dual) {
-            registerHandlerOwner(owners, dual.getItemDelegate(), owner);
-            registerHandlerOwner(owners, dual.getFluidDelegate(), owner);
-        }
+        if (handler instanceof MetaTileEntity mte) return mte;
+        return metaTileEntity instanceof MultiblockControllerBase controller
+                ? controller.getAbilityOwner(handler)
+                : null;
     }
 
     protected List<IItemHandlerModifiable> getInputBusesForColor(int color) {
@@ -1996,16 +1346,9 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     }
 
     /**
-     * 通道流体:同色(含未染色)流体仓 + 同色总线上的 DualHandler 流体槽(非 distinct 模式)。
-     * 语义与 {@link #getInputTank()} 一致,仅把"全部仓"收缩为该通道的仓。
+     * 通道流体:同色(含未染色)流体仓 + 同色总线上的非隔离 DualHandler 流体槽(非 distinct 模式)。
      */
     protected IMultipleTankHandler getInputTankForColor(int color) {
-        IMultipleTankHandler tank = inputTransaction.withPendingRollbackFluids(
-                getRawInputTankForColorInternal(color), color);
-        return inputTransaction.applyActiveFluidMask(tank);
-    }
-
-    IMultipleTankHandler getRawInputTankForColorInternal(int color) {
         MultiblockControllerBase controller = (MultiblockControllerBase) metaTileEntity;
         boolean allowMerge = ((IRecipeMapHolder) metaTileEntity).getInputFluidInventory().allowSameFluidFill();
         List<IFluidTank> channelTanks = new ArrayList<>();
@@ -2020,75 +1363,51 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 if (idx < 0 || idx == color) channelTanks.add(tank);
             }
         }
-        List<IMultipleTankHandler> inputFluids = new ArrayList<>();
-        inputFluids.add(new FluidTankList(allowMerge, channelTanks));
         if (!shouldUseDistinctInputBuses()) {
-            for (IItemHandlerModifiable bus : getInputBusesForColor(color)) {
+            for (IItemHandlerModifiable bus : controller.getAbilities(MultiblockAbility.IMPORT_ITEMS)) {
                 if (bus instanceof IPatternBufferIsolatedHandler) continue;
-                if (bus instanceof IMultipleTankHandler dualHandler) inputFluids.add(dualHandler);
-            }
-        }
-        return GTQTUtility.mergeTankHandlers(inputFluids, allowMerge);
-    }
-
-    private transient boolean matchedChannelRecipe;
-
-    private void runIdleSchedulerSearch(@NotNull ToIntFunction<CrossRecipeParallelScheduler> filler) {
-        captureSearchVoltageSnapshot();
-        String retainedAbortReason = this.preserveAbortWhyFailed ? this.whyFailed : "";
-        this.whyFailed = "";
-        this.lastCombinedAllocationBudget = null;
-        CrossRecipeParallelScheduler scheduler = getOrCreateScheduler();
-        int filled = filler.applyAsInt(scheduler);
-        AllocationBudget combinedBudget = this.lastCombinedAllocationBudget;
-        this.lastCombinedAllocationBudget = null;
-
-        if (filled > 0) {
-            clearPreservedAbortReason();
-            activateSchedulerIfFilled(scheduler, filled);
-            return;
-        }
-
-        if (combinedBudget != null) {
-            if (!combinedBudget.matchedAnyRecipe) {
-                this.invalidInputsForRecipes = true;
-                if (combinedBudget.hasAnyInput && retainedAbortReason.isEmpty()) {
-                    this.whyFailed = getLockedRecipe() != null ? "无法运行锁定的配方" : "NoneRecipes";
-                    return;
+                if (bus instanceof IMultipleTankHandler dualHandler) {
+                    int idx = colorIndexOf(bus);
+                    if (idx < 0 || idx == color) {
+                        channelTanks.addAll(dualHandler.getFluidTanks());
+                    }
                 }
-            } else if (this.whyFailed.isEmpty()) {
-                ensureConditionFailureReason();
             }
         }
-
-        if (!this.whyFailed.isEmpty()) {
-            clearPreservedAbortReason();
-        } else if (!retainedAbortReason.isEmpty()) {
-            this.whyFailed = retainedAbortReason;
-        }
+        return new FluidTankList(allowMerge, channelTanks);
     }
 
-    /**
-     * 按颜色掩码逐通道查找,每通道只使用同色(含未染色)仓的输入,第一个成功启动的通道即返回。
-     */
-    protected void trySearchNewRecipeByColorChannels(short mask) {
-        if (usesParallelScheduler()) {
-            runIdleSchedulerSearch(scheduler -> fillSchedulerSlotsByColorChannels(scheduler, mask));
-            return;
+    protected IMultipleTankHandler getBusFluidsInChannel(IItemHandlerModifiable bus,
+                                                         IMultipleTankHandler channelFluids) {
+        if (bus instanceof IPatternBufferIsolatedHandler) {
+            return bus instanceof IMultipleTankHandler tankHandler ? tankHandler : new FluidTankList(false);
         }
+        if (bus instanceof IMultipleTankHandler tankHandler) {
+            List<IFluidTank> tanks = new ArrayList<>(channelFluids.getFluidTanks());
+            tanks.addAll(tankHandler.getFluidTanks());
+            return new FluidTankList(channelFluids.allowSameFluidFill(), tanks);
+        }
+        return channelFluids;
+    }
+
+    private void trySearchSingleByColorChannels(short mask) {
         long maxVoltage = getMaxVoltage();
-        int[] channelOrder = getChannelOrder(mask);
         boolean matchedAnyRecipe = false;
         this.whyFailed = "";
-        for (int i = 0; i < channelOrder.length; i++) {
-            int color = channelOrder[i];
-            List<IItemHandlerModifiable> channelBuses = getInputBusesForColor(color);
-            IItemHandlerModifiable channelInventory = new ItemHandlerList(channelBuses);
+        for (int color : getChannelOrder(mask)) {
+            IItemHandlerModifiable channelInventory = new ItemHandlerList(getInputBusesForColor(color));
             IMultipleTankHandler channelFluids = getInputTankForColor(color);
-            this.matchedChannelRecipe = false;
-            if (tryFindRecipeForChannel(maxVoltage, channelInventory, channelFluids, color)) return;
-            if (this.matchedChannelRecipe) {
+            Recipe currentRecipe = checkPreviousRecipeForChannel(channelInventory, channelFluids)
+                    ? this.previousRecipe
+                    : findRecipe(maxVoltage, channelInventory, channelFluids);
+            if (currentRecipe != null) {
                 matchedAnyRecipe = true;
+                this.previousRecipe = currentRecipe;
+                if (checkRecipe(currentRecipe, channelInventory, channelFluids) &&
+                        prepareCheckedRecipe(() -> prepareRecipe(currentRecipe, channelInventory, channelFluids))) {
+                    this.lastColorChannel = color;
+                    return;
+                }
             }
         }
         if (!matchedAnyRecipe) {
@@ -2099,152 +1418,143 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         }
     }
 
-    /**
-     * 单个颜色通道内查找并准备配方(仿 {@link AbstractRecipeLogic#trySearchNewRecipe()} 的非并行部分)。
-     *
-     * @param color 该通道的颜色索引,启动成功时记入 {@link #lastColorChannel} 供轮转使用
-     * @return 配方成功启动返回 true
-     */
-    protected boolean tryFindRecipeForChannel(long maxVoltage, IItemHandlerModifiable channelInventory,
-                                              IMultipleTankHandler channelFluids, int color) {
-        Recipe currentRecipe = null;
-        if (checkPreviousRecipeForChannel(channelInventory, channelFluids)) {
-            currentRecipe = this.previousRecipe;
-        }
-        if (currentRecipe == null) {
-            currentRecipe = findRecipe(maxVoltage, channelInventory, channelFluids);
-        }
-
-        if (currentRecipe != null) {
-            this.matchedChannelRecipe = true;
-            this.previousRecipe = currentRecipe;
-            int prevCommitColor = this.activeCommitColor;
-            this.activeCommitColor = color;
-            try {
-                if (checkRecipe(currentRecipe, channelInventory, channelFluids) &&
-                        prepareRecipe(currentRecipe, channelInventory, channelFluids)) {
-                    lastColorChannel = color;
-                    return true;
-                }
-            } finally {
-                this.activeCommitColor = prevCommitColor;
-            }
-        }
-        return false;
-    }
-
-    protected boolean checkPreviousRecipeForChannel(IItemHandlerModifiable channelInventory,
-                                                    IMultipleTankHandler channelFluids) {
+    private boolean checkPreviousRecipeForChannel(@NotNull IItemHandlerModifiable channelInventory,
+                                                  @NotNull IMultipleTankHandler channelFluids) {
         if (this.previousRecipe == null) return false;
         RecipeMap<?> map = getRecipeMap();
         if (map == null || !isRecipeMapValid(map) || !map.ownsRecipe(this.previousRecipe)) return false;
-        if (this.previousRecipe.getEUt() > this.getMaxVoltage()) return false;
-        return this.previousRecipe.matches(false, channelInventory, channelFluids);
+        return this.previousRecipe.getEUt() <= this.getMaxVoltage() &&
+                this.previousRecipe.matches(false, channelInventory, channelFluids);
     }
 
-    /**
-     * 颜色通道版 distinct:外层按颜色通道,内层同色组内逐仓独立查找;
-     * 流体侧每通道共享通道流体(与 distinct 的"流体共享"语义一致,只是收缩到通道内)。
-     */
-    protected void trySearchNewRecipeDistinctByColorChannels(short mask) {
-        if (usesParallelScheduler()) {
-            runIdleSchedulerSearch(scheduler -> fillSchedulerSlotsDistinctByColorChannels(scheduler, mask, true));
+    private void trySearchSingleDistinct(short mask) {
+        long maxVoltage = getMaxVoltage();
+        this.routedRecipeMap = null;
+
+        if (mask == 0) {
+            List<IItemHandlerModifiable> importInventory = getInputBuses();
+            if (lastRecipeIndex >= 0 && lastRecipeIndex < importInventory.size()) {
+                IItemHandlerModifiable previousBus = importInventory.get(lastRecipeIndex);
+                RecipeMap<?> previousMap = getRecipeMapForInput(previousBus);
+                IMultipleTankHandler previousFluids = getInputTank(previousBus);
+                if (previousRecipe != null && previousMap != null && previousMap == previousDistinctRecipeMap &&
+                        previousMap.ownsRecipe(previousRecipe) && previousRecipe.getEUt() <= maxVoltage &&
+                        previousRecipe.matches(false, previousBus, previousFluids) &&
+                        tryStartSingleDistinctRecipe(previousRecipe, previousMap, previousBus, previousFluids,
+                                lastRecipeIndex, UNTRACKED_CHANNEL)) {
+                    return;
+                }
+            }
+            for (int i = 0; i < importInventory.size(); i++) {
+                IItemHandlerModifiable bus = importInventory.get(i);
+                if (invalidatedInputList.contains(bus)) continue;
+                if (searchDistinctBus(bus, getInputTank(bus), maxVoltage, i, UNTRACKED_CHANNEL, null, null)) {
+                    return;
+                }
+            }
             return;
         }
-        long maxVoltage = getMaxVoltage();
-        int[] channelOrder = getChannelOrder(mask);
+
         Set<IItemHandlerModifiable> failedPublicBuses = null;
         Set<IItemHandlerModifiable> matchedPublicBuses = null;
-        for (int i = 0; i < channelOrder.length; i++) {
-            int color = channelOrder[i];
+        for (int color : getChannelOrder(mask)) {
             List<IItemHandlerModifiable> channelBuses = getInputBusesForColor(color);
             if (channelBuses.isEmpty()) continue;
             IMultipleTankHandler channelFluids = getInputTankForColor(color);
             for (IItemHandlerModifiable bus : channelBuses) {
                 if (invalidatedInputList.contains(bus)) continue;
-                RecipeMap<?> recipeMap = getRecipeMapForInput(bus);
-                if (recipeMap == null) {
-                    logBoundInputNoRecipe(bus, null, "BOUND_RECIPE_MAP_NOT_SELECTED");
-                    invalidatedInputList.add(bus);
-                    continue;
+                if (colorIndexOf(bus) < 0) {
+                    if (failedPublicBuses == null) {
+                        failedPublicBuses = new ReferenceOpenHashSet<>();
+                    }
+                    if (matchedPublicBuses == null) {
+                        matchedPublicBuses = new ReferenceOpenHashSet<>();
+                    }
                 }
-                IMultipleTankHandler busFluids = getBusFluidsInChannel(bus, channelFluids);
-                Recipe currentRecipe = findRecipe(recipeMap, maxVoltage, bus, busFluids);
-                if (currentRecipe != null) {
-                    if (colorIndexOf(bus) < 0) {
-                        if (matchedPublicBuses == null) {
-                            matchedPublicBuses = new HashSet<>();
-                        }
-                        matchedPublicBuses.add(bus);
-                    }
-                    routedRecipeMap = recipeMap;
-                    currentDistinctInputBus = bus;
-                    this.previousRecipe = currentRecipe;
-                    this.previousDistinctRecipeMap = recipeMap;
-                    int prevCommitColor = this.activeCommitColor;
-                    this.activeCommitColor = color;
-                    try {
-                        if (checkRecipe(currentRecipe, bus, busFluids) &&
-                                prepareRecipeDistinct(currentRecipe, bus, busFluids)) {
-                            lastColorChannel = color;
-                            return;
-                        }
-                    } finally {
-                        this.activeCommitColor = prevCommitColor;
-                    }
-                    routedRecipeMap = null;
-                }
-                if (currentRecipe == null) {
-                    if (colorIndexOf(bus) < 0) {
-                        if (failedPublicBuses == null) {
-                            failedPublicBuses = new HashSet<>();
-                        }
-                        failedPublicBuses.add(bus);
-                    } else {
-                        logBoundInputNoRecipe(bus, recipeMap, "NO_RECIPE_MATCHED_BUFFER");
-                        invalidatedInputList.add(bus);
-                    }
+                if (searchDistinctBus(bus, getBusFluidsInChannel(bus, channelFluids), maxVoltage, -1, color,
+                        failedPublicBuses, matchedPublicBuses)) {
+                    return;
                 }
             }
-            routedRecipeMap = null;
         }
         if (failedPublicBuses != null) {
-            for (IItemHandlerModifiable bus : failedPublicBuses) {
-                if ((matchedPublicBuses == null || !matchedPublicBuses.contains(bus)) &&
-                        !invalidatedInputList.contains(bus)) {
-                    logBoundInputNoRecipe(bus, getRecipeMapForInput(bus), "NO_RECIPE_MATCHED_BUFFER");
-                    invalidatedInputList.add(bus);
-                }
-            }
+            invalidateFailedPublicBuses(failedPublicBuses, null, matchedPublicBuses, invalidatedInputList);
         }
     }
 
-    protected IMultipleTankHandler getBusFluidsInChannel(IItemHandlerModifiable bus,
-                                                         IMultipleTankHandler channelFluids) {
-        if (bus instanceof IPatternBufferIsolatedHandler) {
-            if (bus instanceof IMultipleTankHandler tankHandler) {
-                IMultipleTankHandler isolated = inputTransaction.withPendingRollbackFluids(
-                        tankHandler, colorIndexOf(bus));
-                return inputTransaction.applyActiveFluidMask(isolated);
+    private boolean searchDistinctBus(@NotNull IItemHandlerModifiable bus,
+                                      @NotNull IMultipleTankHandler busFluids,
+                                      long maxVoltage,
+                                      int busIndex,
+                                      int colorChannel,
+                                      @Nullable Set<IItemHandlerModifiable> failedPublicBuses,
+                                      @Nullable Set<IItemHandlerModifiable> matchedPublicBuses) {
+        RecipeMap<?> recipeMap = getRecipeMapForInput(bus);
+        if (recipeMap == null) {
+            invalidatedInputList.add(bus);
+            return false;
+        }
+        boolean started = false;
+        this.routedRecipeMap = recipeMap;
+        try {
+            Recipe currentRecipe = findRecipe(recipeMap, maxVoltage, bus, busFluids);
+            if (currentRecipe != null) {
+                if (colorChannel != UNTRACKED_CHANNEL && colorIndexOf(bus) < 0 && matchedPublicBuses != null) {
+                    matchedPublicBuses.add(bus);
+                }
+                started = tryStartSingleDistinctRecipe(currentRecipe, recipeMap, bus, busFluids,
+                        busIndex, colorChannel);
+                return started;
             }
-            return new FluidTankList(false);
+        } finally {
+            if (!started) {
+                this.routedRecipeMap = null;
+            }
         }
-        if (bus instanceof IMultipleTankHandler tankHandler) {
-            var tanks = new ArrayList<>(channelFluids.getFluidTanks());
-            tanks.addAll(tankHandler.getFluidTanks());
-            IMultipleTankHandler merged = inputTransaction.withPendingRollbackFluids(
-                    new FluidTankList(channelFluids.allowSameFluidFill(), tanks), colorIndexOf(bus));
-            return inputTransaction.applyActiveFluidMask(merged);
+        if (colorChannel != UNTRACKED_CHANNEL && colorIndexOf(bus) < 0 && failedPublicBuses != null) {
+            failedPublicBuses.add(bus);
+        } else {
+            invalidatedInputList.add(bus);
         }
-        return channelFluids;
+        return false;
+    }
+
+    private boolean tryStartSingleDistinctRecipe(@NotNull Recipe recipe,
+                                                 @NotNull RecipeMap<?> recipeMap,
+                                                 @NotNull IItemHandlerModifiable bus,
+                                                 @NotNull IMultipleTankHandler busFluids,
+                                                 int busIndex,
+                                                 int colorChannel) {
+        boolean started = false;
+        this.routedRecipeMap = recipeMap;
+        try {
+            if (checkRecipe(recipe, bus, busFluids)) {
+                this.previousRecipe = recipe;
+                this.previousDistinctRecipeMap = recipeMap;
+                this.currentDistinctInputBus = bus;
+                if (prepareCheckedRecipe(() -> prepareRecipe(recipe, bus, busFluids))) {
+                    if (busIndex >= 0) {
+                        this.lastRecipeIndex = busIndex;
+                    }
+                    if (colorChannel != UNTRACKED_CHANNEL) {
+                        this.lastColorChannel = colorChannel;
+                    }
+                    started = true;
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            if (!started) {
+                this.routedRecipeMap = null;
+            }
+        }
     }
 
     protected void activateSchedulerIfFilled(@NotNull CrossRecipeParallelScheduler scheduler, int filled) {
         if (filled > 0) {
             this.progressTime = 1;
             this.canRecipeProgress = true;
-            this.hasNotEnoughEnergy = false;
-            clearPreservedAbortReason();
             setMaxProgress(Integer.MAX_VALUE);
             this.recipeEUt = scheduler.getTotalEnergyConsumption();
             this.parallelRecipesPerformed = scheduler.getTotalParallelCount();
@@ -2265,91 +1575,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
      */
     protected void trySearchNewRecipeCombined() {
         if (usesParallelScheduler()) {
-            runIdleSchedulerSearch(this::fillSchedulerSlots);
+            CrossRecipeParallelScheduler scheduler = getOrCreateScheduler();
+            activateSchedulerIfFilled(scheduler, fillScheduler(scheduler, (short) 0, false, false));
             return;
         }
-
         super.trySearchNewRecipe();
-    }
-
-    protected void trySearchNewRecipeDistinct() {
-        if (usesParallelScheduler()) {
-            trySearchNewRecipeDistinctCrossRecipe();
-            return;
-        }
-
-        long maxVoltage = getMaxVoltage();
-        Recipe currentRecipe;
-        List<IItemHandlerModifiable> importInventory = getInputBuses();
-        routedRecipeMap = null;
-
-        // Our caching implementation
-        // This guarantees that if we get a recipe cache hit, our efficiency is no different from other machines
-        IItemHandlerModifiable previousBus = importInventory.get(lastRecipeIndex);
-        RecipeMap<?> previousMap = getRecipeMapForInput(previousBus);
-        IMultipleTankHandler previousFluids = getInputTank(previousBus);
-        if (previousRecipe != null && previousMap != null && previousMap == previousDistinctRecipeMap &&
-                previousMap.ownsRecipe(previousRecipe) && checkPreviousRecipeDistinct(previousBus)) {
-            routedRecipeMap = previousMap;
-            currentRecipe = previousRecipe;
-            currentDistinctInputBus = previousBus;
-            if (checkRecipe(currentRecipe, previousBus, previousFluids) &&
-                    prepareRecipeDistinct(currentRecipe, previousBus, previousFluids)) {
-                // No need to cache the previous recipe here, as it is not null and matched by the current recipe,
-                // so it will always be the same
-                return;
-            }
-            logBoundInputStartFailure(previousBus, previousMap, currentRecipe, "CACHED_RECIPE_START_FAILED");
-            routedRecipeMap = null;
-        }
-
-        // On a cache miss, our efficiency is much worse, as it will check
-        // each bus individually instead of the combined inventory all at once.
-        for (int i = 0; i < importInventory.size(); i++) {
-            IItemHandlerModifiable bus = importInventory.get(i);
-            // Skip this bus if no recipe was found last time
-            if (invalidatedInputList.contains(bus)) {
-                continue;
-            }
-            RecipeMap<?> recipeMap = getRecipeMapForInput(bus);
-            if (recipeMap == null) {
-                logBoundInputNoRecipe(bus, null, "BOUND_RECIPE_MAP_NOT_SELECTED");
-                invalidatedInputList.add(bus);
-                continue;
-            }
-            // Look for a new recipe after a cache miss
-            IMultipleTankHandler busFluids = getInputTank(bus);
-            currentRecipe = findRecipe(recipeMap, maxVoltage, bus, busFluids);
-            // Cache the current recipe, if one is found
-            if (currentRecipe != null) {
-                routedRecipeMap = recipeMap;
-                if (checkRecipe(currentRecipe, bus, busFluids)) {
-                    this.previousRecipe = currentRecipe;
-                    this.previousDistinctRecipeMap = recipeMap;
-                    currentDistinctInputBus = bus;
-                    if (prepareRecipeDistinct(currentRecipe, bus, busFluids)) {
-                        lastRecipeIndex = i;
-                        return;
-                    }
-                    logBoundInputStartFailure(bus, recipeMap, currentRecipe, "RECIPE_START_FAILED");
-                } else {
-                    logBoundInputStartFailure(bus, recipeMap, currentRecipe, "CONTROLLER_REJECTED_RECIPE");
-                }
-                routedRecipeMap = null;
-            }
-            if (currentRecipe == null) {
-                logBoundInputNoRecipe(bus, recipeMap, "NO_RECIPE_MATCHED_BUFFER");
-                // no valid recipe found, invalidate this bus
-                invalidatedInputList.add(bus);
-            }
-        }
-    }
-
-    /**
-     * Cross-recipe parallel version of distinct bus recipe search.
-     */
-    protected void trySearchNewRecipeDistinctCrossRecipe() {
-        runIdleSchedulerSearch(scheduler -> fillSchedulerSlotsDistinctInternal(scheduler, true));
     }
 
     @Override
@@ -2361,132 +1591,10 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         }
     }
 
-    protected boolean checkPreviousRecipeDistinct(IItemHandlerModifiable previousBus) {
-        return previousRecipe != null && previousRecipe.getEUt() <= getMaxVoltage() &&
-                previousRecipe.matches(false, previousBus, getInputTank(previousBus));
-    }
-
-    protected boolean prepareRecipeDistinct(Recipe recipe) {
-        return prepareRecipeDistinct(recipe, currentDistinctInputBus, getInputTank(currentDistinctInputBus));
-    }
-
-    /**
-     * 指定输入总线与流体的 distinct 配方准备,消耗从给定的输入(而非全量仓)提取。
-     * 颜色通道版 distinct 传入通道流体,保证不消耗其他颜色通道的输入。
-     */
-    protected boolean prepareRecipeDistinct(Recipe recipe, IItemHandlerModifiable inputBus,
-                                            IMultipleTankHandler inputFluid) {
-        recipe = Recipe.trimRecipeOutputs(recipe, getRecipeMap(), metaTileEntity.getItemOutputLimit(),
-                metaTileEntity.getFluidOutputLimit());
-        if (recipe == null) {
-            whyFailed = "配方输出数量超过机器限制（物品输出槽:" + metaTileEntity.getItemOutputLimit() +
-                    ", 流体输出槽:" + metaTileEntity.getFluidOutputLimit() + "）";
-            return false;
-        }
-
-        if (!canStartConditions(recipe, inputBus, inputFluid)) {
-            if (whyFailed.isEmpty()) {
-                whyFailed = "配方的特殊条件不满足（例如温度，算力等额外条件）";
-            }
-            return false;
-        }
-
-        int effectiveParallelLimit = Math.min(
-                getEffectiveParallelLimit(recipe, inputBus, inputFluid),
-                Math.max(1, getMaxRecipeOperations(recipe)));
-        setParallelRecipesPerformed(0);
-        if (effectiveParallelLimit > 1) {
-            int fluidCap = limitFluidOutputParallel(recipe, getOutputTank(), effectiveParallelLimit,
-                    metaTileEntity.canVoidRecipeFluidOutputs());
-            effectiveParallelLimit = fluidCap == 0 ? 1 : Math.min(effectiveParallelLimit, fluidCap);
-        }
-        if (effectiveParallelLimit > 1) {
-            Recipe originalRecipe = recipe;
-            recipe = findParallelRecipe(
-                    recipe,
-                    inputBus,
-                    inputFluid,
-                    getOutputInventory(),
-                    getOutputTank(),
-                    getMaxParallelVoltage(),
-                    effectiveParallelLimit);
-            if (recipe == null) {
-                whyFailed = "无法进行并行处理，按无并行继续流程！";
-                setParallelRecipesPerformed(0);
-                recipe = originalRecipe;
-            }
-        }
-
-        if (recipe != null) {
-            recipe = setupAndConsumeRecipeInputs(recipe, inputBus, inputFluid);
-            if (recipe != null) {
-                this.activeCheckInventory = inputBus;
-                this.activeCheckFluids = inputFluid;
-                try {
-                    setupRecipe(recipe);
-                } finally {
-                    this.activeCheckInventory = null;
-                    this.activeCheckFluids = null;
-                }
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * A map-bound buffer has supplied a complete recipe request. If it matches but cannot start, retain a
-     * rate-limited diagnostic so output, energy, and controller constraints are distinguishable from an input mismatch.
-     */
-    private void logBoundInputStartFailure(IItemHandlerModifiable input, @Nullable RecipeMap<?> recipeMap,
-                                           @Nullable Recipe recipe, String phase) {
-        if (!(input instanceof IRecipeMapBoundInput boundInput)) return;
-
-        String reason = getWhyFailed();
-        if (reason == null || reason.isEmpty()) reason = "recipe preparation returned false without a reason";
-        String controller = metaTileEntity.getClass().getSimpleName() + '@' + metaTileEntity.getPos();
-        String key = controller + ':' + phase + ':' + reason;
-        long now = System.nanoTime();
-        Long previous = LAST_BOUND_INPUT_FAILURE_LOG_NANOS.put(key, now);
-        if (previous != null && now - previous < BOUND_INPUT_FAILURE_LOG_INTERVAL_NANOS) return;
-
-        GTLog.logger.warn("Map-bound isolated input could not start controller={} selectedRecipeMap={} " +
-                        "boundRecipeMap={} phase={} reason={} recipeEUt={} itemOutputSlots={} fluidOutputTanks={}",
-                controller, recipeMap == null ? "<none>" : recipeMap.getUnlocalizedName(),
-                boundInput.getBoundRecipeMapName(), phase, reason, recipe == null ? "<none>" : recipe.getEUt(),
-                getOutputInventory().getSlots(), getOutputTank().getTanks());
-    }
-
-    /**
-     * A bounded start record distinguishes a real execution (where consumable inputs have already moved into a slot)
-     * from a pattern-buffer insertion failure without producing per-tick scheduler noise.
-     */
-    private void logBoundCrossRecipeSlotStarted(SlotAllocation allocation, int totalOperations, int duration,
-                                                long eut, String recipeDisplayName) {
-        if (!(allocation.importInventory instanceof IRecipeMapBoundInput boundInput)) return;
-
-        String controller = metaTileEntity.getClass().getSimpleName() + '@' + metaTileEntity.getPos();
-        String key = controller + ':' + boundInput.getBoundRecipeMapName() + ':' + recipeDisplayName;
-        long now = System.nanoTime();
-        Long previous = LAST_BOUND_CROSS_RECIPE_START_LOG_NANOS.put(key, now);
-        if (previous != null && now - previous < BOUND_CROSS_RECIPE_START_LOG_INTERVAL_NANOS) return;
-
-        GTLog.logger.info("Map-bound cross-recipe slot started controller={} boundRecipeMap={} slot={} recipe={} " +
-                        "operations={} duration={}t eut={} itemOutputs={} fluidOutputs={}",
-                controller, boundInput.getBoundRecipeMapName(), allocation.slot.getSlotIndex(), recipeDisplayName,
-                totalOperations, duration, eut, allocation.slot.getItemOutputs().size(),
-                allocation.slot.getFluidOutputs().size());
-    }
-
     @Override
     protected void modifyOverclockPre(@NotNull OCParams ocParams, @NotNull RecipePropertyStorage storage) {
         super.modifyOverclockPre(ocParams, storage);
-
-        // apply maintenance bonuses
         Tuple<Integer, Double> maintenanceValues = getMaintenanceValues();
-
-        // duration bonus
         if (maintenanceValues.getSecond() != 1.0) {
             ocParams.setDuration((int) Math.round(ocParams.duration() * maintenanceValues.getSecond()));
         }
@@ -2502,11 +1610,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     @Override
     protected void modifyOverclockPost(@NotNull OCResult ocResult, @NotNull RecipePropertyStorage storage) {
         super.modifyOverclockPost(ocResult, storage);
-
-        // apply maintenance penalties
         Tuple<Integer, Double> maintenanceValues = getMaintenanceValues();
-
-        // duration penalty
         if (maintenanceValues.getFirst() > 0) {
             ocResult.setDuration((int) (ocResult.duration() * (1 + 0.1 * maintenanceValues.getFirst())));
         }
@@ -2525,26 +1629,16 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 voltage = energyContainer.getOutputVoltage();
                 amperage = energyContainer.getOutputAmperage();
             }
-
-            if (amperage == 1) {
-                // amperage is 1 when the energy is not exactly on a tier
-
-                // the voltage for recipe search is always on tier, so take the closest lower tier
-                return GTValues.VOC[GTUtility.getFloorTierByVoltage(voltage)];
-            } else {
-                // amperage != 1 means the voltage is exactly on a tier
-                // ignore amperage, since only the voltage is relevant for recipe search
-                // amps are never > 3 in an EnergyContainerList
-                return voltage;
-            }
+            return amperage == 1 ? GTValues.VOC[GTUtility.getFloorTierByVoltage(voltage)] : voltage;
         }
         return Math.max(energyContainer.getInputVoltage(), energyContainer.getOutputVoltage());
     }
 
     @NotNull
     protected Tuple<Integer, Double> getMaintenanceValues() {
-        MultiblockWithDisplayBase displayBase = this.metaTileEntity instanceof MultiblockWithDisplayBase ?
-                (MultiblockWithDisplayBase) metaTileEntity : null;
+        MultiblockWithDisplayBase displayBase = this.metaTileEntity instanceof MultiblockWithDisplayBase
+                ? (MultiblockWithDisplayBase) metaTileEntity
+                : null;
         int numMaintenanceProblems = displayBase == null || !displayBase.hasMaintenanceMechanics() ||
                 !ConfigHolder.machines.enableMaintenance ? 0 : displayBase.getNumMaintenanceProblems();
         double durationMultiplier = 1.0D;
@@ -2555,72 +1649,20 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     }
 
     @Override
-    protected @NotNull RecipeExecutionContext createSingleExecutionContext(@Nullable Recipe recipe) {
-        if (activeCheckInventory != null || activeCheckFluids != null) {
-            int parallel = Math.max(1, parallelRecipesPerformed);
-            return RecipeExecutionContext.forSingle(
-                    recipe,
-                    parallel,
-                    Math.max(parallel, singleTotalOperations),
-                    progressTime,
-                    maxProgressTime,
-                    recipeEUt,
-                    singleRecipeExtraData,
-                    itemOutputs,
-                    fluidOutputs,
-                    activeCheckInventory != null ? activeCheckInventory : getInputInventory(),
-                    activeCheckFluids != null ? activeCheckFluids : getInputTank()
-            );
-        }
-        return super.createSingleExecutionContext(recipe);
-    }
-
-    @Override
-    protected boolean consumeSingleRecipeInputs(@NotNull Recipe recipe,
-                                                @NotNull IItemHandlerModifiable importInventory,
-                                                @NotNull IMultipleTankHandler importFluids) {
-        return inputTransaction.commit(recipe, importInventory, importFluids, 1, activeCommitColor);
-    }
-
-    @Override
     public boolean checkRecipe(@NotNull Recipe recipe) {
         IRecipeMapHolder holder = (IRecipeMapHolder) metaTileEntity;
         if (holder.checkRecipe(recipe, false)) {
-            IItemHandlerModifiable checkInv = activeCheckInventory != null ? activeCheckInventory : getInputInventory();
-            IMultipleTankHandler checkFluids = activeCheckFluids != null ? activeCheckFluids : getInputTank();
+            holder.checkRecipe(recipe, true);
             return checkDimensionRequirement(recipe) &&
-                    canStartConditions(recipe, checkInv, checkFluids);
+                    canStartConditions(recipe, resolveActiveInputInventory(), resolveActiveInputFluids());
         }
         return false;
-    }
-
-    protected boolean checkRecipeDiagnostic(@NotNull Recipe recipe,
-                                            @NotNull IItemHandlerModifiable importInventory,
-                                            @NotNull IMultipleTankHandler importFluids) {
-        this.activeCheckInventory = importInventory;
-        this.activeCheckFluids = importFluids;
-        try {
-            IRecipeMapHolder holder = (IRecipeMapHolder) metaTileEntity;
-            return holder.checkRecipe(recipe, false) &&
-                    checkDimensionRequirement(recipe) &&
-                    canStartConditions(recipe, importInventory, importFluids);
-        } finally {
-            this.activeCheckInventory = null;
-            this.activeCheckFluids = null;
-        }
     }
 
     protected boolean checkRecipe(@NotNull Recipe recipe,
                                   @NotNull IItemHandlerModifiable importInventory,
                                   @NotNull IMultipleTankHandler importFluids) {
-        this.activeCheckInventory = importInventory;
-        this.activeCheckFluids = importFluids;
-        try {
-            return checkRecipe(recipe);
-        } finally {
-            this.activeCheckInventory = null;
-            this.activeCheckFluids = null;
-        }
+        return runWithScopedInputs(importInventory, importFluids, () -> checkRecipe(recipe));
     }
 
     @Override
@@ -2640,16 +1682,12 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         if (crossRecipeSchedulerActive && crossRecipeScheduler != null) {
             compound.setTag("crossRecipeScheduler", crossRecipeScheduler.serializeNBT());
         }
-        inputTransaction.writeToNBT(compound);
         return compound;
     }
 
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
         super.deserializeNBT(compound);
-        this.hasSearchVoltageSnapshot = false;
-        clearPreservedAbortReason();
-        inputTransaction.readFromNBT(compound);
         this.crossRecipeSchedulerActive = compound.getBoolean("crossRecipeActive");
         if (crossRecipeSchedulerActive && compound.hasKey("crossRecipeScheduler")) {
             crossRecipeScheduler = new CrossRecipeParallelScheduler(getParallelLimit());
@@ -2658,11 +1696,8 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     }
 
     protected void performMufflerOperations() {
-        if (metaTileEntity instanceof MultiblockWithDisplayBase controller) {
-            // output muffler items
-            if (controller.hasMufflerMechanics()) {
-                controller.outputRecoveryItems(Math.max(parallelRecipesPerformed, 1));
-            }
+        if (metaTileEntity instanceof MultiblockWithDisplayBase controller && controller.hasMufflerMechanics()) {
+            controller.outputRecoveryItems(Math.max(parallelRecipesPerformed, 1));
         }
     }
 
@@ -2673,11 +1708,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         parallelRecipesPerformed = previousParallel;
     }
 
-    /**
-     * Only routes {@code IParallelableRecipeLogic#findParallelRecipe} between the legacy builder strategies, which
-     * all resolve to the same branch here. Whether the parallel scheduler runs at all is decided by
-     * {@link #usesParallelScheduler()} and {@link AbstractRecipeLogic#isCrossRecipeParallelEnabled()}.
-     */
     @Override
     @NotNull
     public ParallelLogicType getParallelLogicType() {
@@ -2686,10 +1716,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
     // ==================== Cross-Recipe Progress Display Overrides ====================
 
-    /**
-     * In cross-recipe mode, returns the display slot's progress time for external consumers
-     * (TOP, GUI progress bar, etc.) instead of the internal sentinel value (1).
-     */
     @Override
     public int getProgress() {
         if (crossRecipeSchedulerActive && crossRecipeScheduler != null && crossRecipeScheduler.hasActiveSlots()) {
@@ -2698,10 +1724,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         return super.getProgress();
     }
 
-    /**
-     * In cross-recipe mode, returns the display slot's max progress time for external consumers
-     * instead of the internal sentinel value (Integer.MAX_VALUE).
-     */
     @Override
     public int getMaxProgress() {
         if (crossRecipeSchedulerActive && crossRecipeScheduler != null && crossRecipeScheduler.hasActiveSlots()) {
@@ -2714,32 +1736,22 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     public long getMaxVoltage() {
         IEnergyContainer energyContainer = getEnergyContainer();
         if (!consumesEnergy()) {
-            // Generator Multiblocks
             long voltage = energyContainer.getOutputVoltage();
             long amperage = energyContainer.getOutputAmperage();
             if (energyContainer instanceof EnergyContainerList && amperage == 1) {
-                // Amperage is 1 when the energy is not exactly on a tier.
-                // The voltage for recipe search is always on tier, so take the closest lower tier.
-                // List check is done because single hatches will always be a "clean voltage," no need
-                // for any additional checks.
                 return GTValues.VOC[GTUtility.getFloorTierByVoltage(voltage)];
             }
             return voltage;
-        } else {
-            // Machine Multiblocks
-            if (energyContainer instanceof EnergyContainerList energyList) {
-                long highestVoltage = energyList.getHighestInputVoltage();
-                if (energyList.getNumHighestInputContainers() > 1) {
-                    // allow tier + 1 if there are multiple hatches present at the highest tier
-                    int tier = GTUtility.getTierByVoltage(highestVoltage);
-                    return GTValues.V[Math.min(tier + 1, GTValues.MAX)];
-                } else {
-                    return highestVoltage;
-                }
-            } else {
-                return energyContainer.getInputVoltage();
-            }
         }
+        if (energyContainer instanceof EnergyContainerList energyList) {
+            long highestVoltage = energyList.getHighestInputVoltage();
+            if (energyList.getNumHighestInputContainers() > 1) {
+                int tier = GTUtility.getTierByVoltage(highestVoltage);
+                return GTValues.V[Math.min(tier + 1, GTValues.MAX)];
+            }
+            return highestVoltage;
+        }
+        return energyContainer.getInputVoltage();
     }
 
     @Override
@@ -2749,23 +1761,24 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
     @Override
     protected void decreaseProgress(boolean energyShortage) {
-        // 备用电容：跳电时消耗一枚，保住配方（只把进度归零）
         if (energyShortage && ConfigHolder.machines.resetRecipeOnPowerLoss && protectRecipeOnPowerLoss()) {
             return;
         }
         super.decreaseProgress(energyShortage);
     }
 
-    /** 任意一个输入能源仓装了备用电容就从它消耗一枚，并把进度归零；同一次跳电只消耗一枚。 */
     private boolean protectRecipeOnPowerLoss() {
         if (this.progressTime == 0) {
-            return true; // 本次跳电已经保过（运行中的配方进度至少为 1）
+            return true;
         }
         if (!(metaTileEntity instanceof MultiblockControllerBase controller)) {
             return false;
         }
-        List<IEnergyContainer> hatches = new ArrayList<>(controller.getAbilities(MultiblockAbility.INPUT_ENERGY));
-        hatches.addAll(controller.getAbilities(MultiblockAbility.SUBSTATION_INPUT_ENERGY));
+        return consumeBackupCapacitor(controller.getAbilities(MultiblockAbility.INPUT_ENERGY)) ||
+                consumeBackupCapacitor(controller.getAbilities(MultiblockAbility.SUBSTATION_INPUT_ENERGY));
+    }
+
+    private boolean consumeBackupCapacitor(@NotNull List<IEnergyContainer> hatches) {
         for (IEnergyContainer container : hatches) {
             if (container instanceof IUpgradeSlots hatch &&
                     hatch.consumeUpgradeKit(UpgradeKitType.BACKUP_CAPACITOR)) {
@@ -2782,7 +1795,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     @Override
     public RecipeMap<?> getRecipeMap() {
         if (routedRecipeMap != null) return routedRecipeMap;
-        // if the multiblock has more than one RecipeMap, return the currently selected one
         return getConfiguredRecipeMap();
     }
 }

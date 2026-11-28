@@ -4,6 +4,7 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IMultiblockController;
+import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.pattern.FormedStructureView;
 import gregtech.api.pattern.MultiPiecePattern;
@@ -71,6 +72,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -87,6 +89,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     }
 
     private final Map<MultiblockAbility<Object>, AbilityInstances> multiblockAbilities = new HashMap<>();
+    private final IdentityHashMap<Object, MetaTileEntity> abilityOwners = new IdentityHashMap<>();
     private final List<IMultiblockPart> multiblockParts = new ArrayList<>();
     private final MultiblockStructureCheckScheduler structureCheckScheduler = new MultiblockStructureCheckScheduler();
 
@@ -884,6 +887,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         }
 
         this.multiblockParts.forEach(part -> part.removeFromMultiBlock(this));
+        this.abilityOwners.clear();
         projectStructureLifecycle(StructureLifecycleState.empty());
         if (structureRuntime != null) {
             structureRuntime.clearFormedState();
@@ -907,6 +911,28 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
 
     public <T> List<T> getAbilities(MultiblockAbility<T> ability) {
         return Collections.unmodifiableList(multiblockAbilities.getOrDefault(ability, AbilityInstances.EMPTY).cast());
+    }
+
+    /**
+     * Returns the multiblock part {@link MetaTileEntity} that registered {@code handler} during structure formation.
+     */
+    @Nullable
+    public MetaTileEntity getAbilityOwner(@Nullable Object handler) {
+        if (handler == null) return null;
+        MetaTileEntity owner = abilityOwners.get(handler);
+        Object cursor = handler;
+        while (owner == null && cursor instanceof IMultipleTankHandler.ITankEntry entry) {
+            Object delegate = entry.getDelegate();
+            if (delegate == cursor) break;
+            cursor = delegate;
+            owner = abilityOwners.get(cursor);
+        }
+        return owner;
+    }
+
+    void setAbilityOwners(@NotNull Map<Object, MetaTileEntity> owners) {
+        this.abilityOwners.clear();
+        this.abilityOwners.putAll(owners);
     }
 
     public List<IMultiblockPart> getMultiblockParts() {
