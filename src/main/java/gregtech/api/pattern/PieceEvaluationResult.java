@@ -2,6 +2,7 @@ package gregtech.api.pattern;
 
 import net.minecraft.util.math.BlockPos;
 
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
@@ -9,13 +10,17 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
-import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Immutable successful result for one compiled structure piece.
  */
 public final class PieceEvaluationResult {
+
+    private static final long FINGERPRINT_SEED = 0x9E3779B97F4A7C15L;
 
     public enum Status {
         ACTIVE_MATCHED,
@@ -41,7 +46,7 @@ public final class PieceEvaluationResult {
     private final StructureContribution contribution;
     private final long semanticFingerprint;
     @NotNull
-    private final Map<PieceDependencyAspect, Long> aspectFingerprints;
+    private final long[] aspectFingerprints;
 
     private PieceEvaluationResult(@NotNull StructurePiece piece,
                                   @NotNull Status status,
@@ -60,7 +65,7 @@ public final class PieceEvaluationResult {
         this.matcherPublication = matcherPublication;
         this.contribution = contribution;
         this.aspectFingerprints = computeAspectFingerprints();
-        this.semanticFingerprint = aspectFingerprints.get(PieceDependencyAspect.ANY_RESULT);
+        this.semanticFingerprint = aspectFingerprints[PieceDependencyAspect.ANY_RESULT.ordinal()];
     }
 
     @NotNull
@@ -178,43 +183,144 @@ public final class PieceEvaluationResult {
     }
 
     public long getAspectFingerprint(@NotNull PieceDependencyAspect aspect) {
-        Long value = aspectFingerprints.get(aspect);
-        return value == null ? semanticFingerprint : value;
+        return aspectFingerprints[aspect.ordinal()];
     }
 
-    private Map<PieceDependencyAspect, Long> computeAspectFingerprints() {
-        EnumMap<PieceDependencyAspect, Long> result = new EnumMap<>(PieceDependencyAspect.class);
-        long activation = fingerprint(status);
-        long center = fingerprint(status, resolvedCenter);
-        long repetitionsFingerprint = fingerprint(status, Arrays.hashCode(repetitions));
-        long contributionFingerprint = fingerprint(
-                status,
-                contribution.getRequirements().hashCode(),
-                contribution.getCounts().hashCode(),
-                contribution.getParts().hashCode(),
-                contribution.getAbilityCounts().hashCode(),
-                contribution.getAbilityParts().hashCode(),
-                contribution.getCountedAbilityParts().hashCode(),
-                contribution.getVariantActiveBlocks().hashCode(),
-                contribution.getTypedEmissions().hashCode());
-        long any = fingerprint(
-                activation, center, repetitionsFingerprint,
-                formedPositions.hashCode(), watchedPositions.hashCode(), contributionFingerprint);
-        result.put(PieceDependencyAspect.ACTIVATION, activation);
-        result.put(PieceDependencyAspect.CENTER, center);
-        result.put(PieceDependencyAspect.REPETITIONS, repetitionsFingerprint);
-        result.put(PieceDependencyAspect.CONTRIBUTION_VALUE, contributionFingerprint);
-        result.put(PieceDependencyAspect.CONTROLLER_STATE, contributionFingerprint);
-        result.put(PieceDependencyAspect.ANY_RESULT, any);
-        return result;
-    }
-
-    private static long fingerprint(@Nullable Object... values) {
-        long result = 1125899906842597L;
-        for (Object value : values) {
-            result = 31L * result + (value == null ? 0 : value.hashCode());
+    boolean aspectEquals(@NotNull PieceEvaluationResult other, @NotNull PieceDependencyAspect aspect) {
+        if (this == other) {
+            return true;
         }
+        if (getAspectFingerprint(aspect) != other.getAspectFingerprint(aspect)) {
+            return false;
+        }
+        return switch (aspect) {
+            case ACTIVATION -> status == other.status;
+            case CENTER -> status == other.status && Objects.equals(resolvedCenter, other.resolvedCenter);
+            case REPETITIONS -> status == other.status && Arrays.equals(repetitions, other.repetitions);
+            case CONTRIBUTION_VALUE, CONTROLLER_STATE ->
+                    status == other.status && contribution.semanticEquals(other.contribution);
+            case ANY_RESULT -> semanticallyEquals(other);
+        };
+    }
+
+    boolean semanticallyEquals(@NotNull PieceEvaluationResult other) {
+        if (this == other) {
+            return true;
+        }
+        return semanticFingerprint == other.semanticFingerprint
+                && piece == other.piece
+                && status == other.status
+                && Objects.equals(resolvedCenter, other.resolvedCenter)
+                && Arrays.equals(repetitions, other.repetitions)
+                && formedPositions.equals(other.formedPositions)
+                && watchedPositions.equals(other.watchedPositions)
+                && contribution.semanticEquals(other.contribution);
+    }
+
+    private long[] computeAspectFingerprints() {
+        long[] result = new long[PieceDependencyAspect.values().length];
+        long activation = mixInt(FINGERPRINT_SEED, status.ordinal());
+        long center = resolvedCenter == null
+                ? mixInt(activation, 0)
+                : mixLong(mixInt(activation, 1), resolvedCenter.toLong());
+        long repetitionsFingerprint = mixInt(activation, repetitions.length);
+        for (int rep : repetitions) {
+            repetitionsFingerprint = mixInt(repetitionsFingerprint, rep);
+        }
+        long contributionFingerprint = computeContributionFingerprint(activation, contribution);
+        long any = mixLong(activation, center);
+        any = mixLong(any, repetitionsFingerprint);
+        any = mixLong(any, hashLongSet(formedPositions));
+        any = mixLong(any, hashLongSet(watchedPositions));
+        any = mixLong(any, contributionFingerprint);
+
+        result[PieceDependencyAspect.ACTIVATION.ordinal()] = activation;
+        result[PieceDependencyAspect.CENTER.ordinal()] = center;
+        result[PieceDependencyAspect.REPETITIONS.ordinal()] = repetitionsFingerprint;
+        result[PieceDependencyAspect.CONTRIBUTION_VALUE.ordinal()] = contributionFingerprint;
+        result[PieceDependencyAspect.CONTROLLER_STATE.ordinal()] = contributionFingerprint;
+        result[PieceDependencyAspect.ANY_RESULT.ordinal()] = any;
         return result;
+    }
+
+    private static long computeContributionFingerprint(long seed, @NotNull StructureContribution contribution) {
+        long h = seed;
+        h = mixLong(h, hashMap(contribution.getRequirements()));
+        h = mixLong(h, hashMap(contribution.getCounts()));
+        h = mixLong(h, hashSet(contribution.getParts()));
+        h = mixLong(h, hashMap(contribution.getAbilityCounts()));
+        h = mixLong(h, hashMap(contribution.getAbilityParts()));
+        h = mixLong(h, hashMap(contribution.getCountedAbilityParts()));
+        h = mixLong(h, hashBlockPosList(contribution.getVariantActiveBlocks()));
+        h = mixLong(h, hashMap(contribution.getTypedEmissions()));
+        return h;
+    }
+
+    static long mix64(long z) {
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
+    }
+
+    static long mixLong(long acc, long value) {
+        return mix64(acc ^ mix64(value));
+    }
+
+    private static long mixInt(long acc, int value) {
+        return mixLong(acc, value & 0xFFFFFFFFL);
+    }
+
+    private static long hashLongSet(@NotNull LongSet set) {
+        if (set.isEmpty()) {
+            return FINGERPRINT_SEED;
+        }
+        long sum = 0L;
+        long xor = 0L;
+        LongIterator iterator = set.iterator();
+        while (iterator.hasNext()) {
+            long mixed = mix64(iterator.nextLong());
+            sum += mixed;
+            xor ^= mixed;
+        }
+        return mixLong(mixLong(mixInt(FINGERPRINT_SEED, set.size()), sum), xor);
+    }
+
+    private static long hashMap(@NotNull Map<?, ?> map) {
+        if (map.isEmpty()) {
+            return FINGERPRINT_SEED;
+        }
+        long sum = 0L;
+        long xor = 0L;
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            long entryHash = mixLong(
+                    mix64(Objects.hashCode(entry.getKey()) & 0xFFFFFFFFL),
+                    Objects.hashCode(entry.getValue()) & 0xFFFFFFFFL);
+            sum += entryHash;
+            xor ^= entryHash;
+        }
+        return mixLong(mixLong(mixInt(FINGERPRINT_SEED, map.size()), sum), xor);
+    }
+
+    private static long hashSet(@NotNull Set<?> set) {
+        if (set.isEmpty()) {
+            return FINGERPRINT_SEED;
+        }
+        long sum = 0L;
+        long xor = 0L;
+        for (Object item : set) {
+            long mixed = mix64(Objects.hashCode(item) & 0xFFFFFFFFL);
+            sum += mixed;
+            xor ^= mixed;
+        }
+        return mixLong(mixLong(mixInt(FINGERPRINT_SEED, set.size()), sum), xor);
+    }
+
+    private static long hashBlockPosList(@NotNull List<BlockPos> positions) {
+        long h = mixInt(FINGERPRINT_SEED, positions.size());
+        for (BlockPos pos : positions) {
+            h = mixLong(h, pos.toLong());
+        }
+        return h;
     }
 
     @NotNull

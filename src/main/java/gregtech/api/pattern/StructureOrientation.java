@@ -6,8 +6,6 @@ import net.minecraft.util.EnumFacing;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Objects;
-
 /**
  * Complete orientation state used by structure operations.
  */
@@ -121,7 +119,12 @@ public final class StructureOrientation {
 
     @Override
     public int hashCode() {
-        return Objects.hash(front, structureFront, up, flipped, allowsFlip);
+        int result = front.hashCode();
+        result = 31 * result + structureFront.hashCode();
+        result = 31 * result + up.hashCode();
+        result = 31 * result + Boolean.hashCode(flipped);
+        result = 31 * result + Boolean.hashCode(allowsFlip);
+        return result;
     }
 
     @Override

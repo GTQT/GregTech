@@ -3,9 +3,10 @@ package gregtech.api.pattern;
 import gregtech.api.metatileentity.multiblock.AbilityInstances;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
+import gregtech.api.pattern.casing.StructureChannelValues;
 import gregtech.api.pattern.element.FormedStructureMetadata;
 import gregtech.api.pattern.element.StructureDefinition;
-import gregtech.api.pattern.casing.StructureChannelValues;
 import gregtech.api.util.BlockInfo;
 
 import net.minecraft.util.math.BlockPos;
@@ -59,7 +60,7 @@ public final class StructureRuntime {
     @NotNull
     private Map<String, Integer> missingAbilities = Collections.emptyMap();
     @NotNull
-    private final StructureDirtyState dirtyState = new StructureDirtyState();
+    private final LinkedHashSet<String> pendingDirtyRoots = new LinkedHashSet<>();
     @NotNull
     private volatile StructureLifecycleState lifecycleState = StructureLifecycleState.empty();
     private volatile long lifecycleGeneration;
@@ -148,9 +149,12 @@ public final class StructureRuntime {
             @NotNull StructureOperationRequest request,
             @Nullable StructureDirtyPrecheck.Result detachedPrecheck) {
         StructureOrientation orientation = request.requireOrientation();
-        IncrementalFallback fallback = getIncrementalFallback(orientation, request.getController());
-        if (fallback.getReason() != null) {
-            return fallbackFromIncremental(request, fallback.getReason(), fallback.getDetail());
+        StructureIncrementalFallbackReason fallbackReason = getIncrementalFallbackReason(orientation);
+        if (fallbackReason != null) {
+            String detail = definition != null && definition.hasRuntimeDetector()
+                    ? "runtime detector requires a live full-box validation"
+                    : null;
+            return fallbackFromIncremental(request, fallbackReason, detail);
         }
         Set<String> dirtyRoots = consumeDirtyRoots(request.getController());
         if (dirtyRoots.isEmpty()) {
@@ -312,22 +316,26 @@ public final class StructureRuntime {
         this.committedGraph = graph;
         this.lifecycleState = this.lifecycleState.withCommittedGraph(graph);
         this.lifecycleGeneration++;
-        dirtyState.clear();
+        pendingDirtyRoots.clear();
     }
 
     public void clearCommittedGraph() {
         this.committedGraph = null;
         this.lifecycleState = this.lifecycleState.withCommittedGraph(null);
         this.lifecycleGeneration++;
-        dirtyState.clear();
+        pendingDirtyRoots.clear();
     }
 
     public boolean addDirtyRoots(@NotNull Iterable<String> pieceNames) {
-        return dirtyState.addRoots(pieceNames);
+        boolean changed = false;
+        for (String pieceName : pieceNames) {
+            changed |= pendingDirtyRoots.add(pieceName);
+        }
+        return changed;
     }
 
     public boolean addDirtyRoot(@NotNull String pieceName) {
-        return dirtyState.addRoot(pieceName);
+        return pendingDirtyRoots.add(pieceName);
     }
 
     public boolean markDirtyByPosition(long position) {
@@ -335,11 +343,11 @@ public final class StructureRuntime {
         if (graph == null) {
             return false;
         }
-        return dirtyState.addRoots(graph.getPositionIndex().getOwners(position));
+        return addDirtyRoots(graph.getPositionIndex().getOwners(position));
     }
 
-    public boolean hasPendingDirtyRoots(@Nullable gregtech.api.metatileentity.multiblock.MultiblockControllerBase controller) {
-        return !snapshotDirtyRoots(controller).isEmpty();
+    public boolean hasPendingDirtyRoots(@Nullable MultiblockControllerBase controller) {
+        return !pendingDirtyRoots.isEmpty() || !rootsForChangedExternalDependencies(controller).isEmpty();
     }
 
     /**
@@ -349,8 +357,7 @@ public final class StructureRuntime {
      * consumes the current root set again before publishing any state.
      */
     @Nullable
-    public StructureDirtyPrecheck createDirtyPrecheck(
-            @Nullable gregtech.api.metatileentity.multiblock.MultiblockControllerBase controller) {
+    public StructureDirtyPrecheck createDirtyPrecheck(@Nullable MultiblockControllerBase controller) {
         CommittedStructureGraph graph = getCommittedGraph();
         if (definition == null || definition.hasRuntimeDetector()
                 || graph == null || !definition.getEligibilityPlan().isEligible()) {
@@ -364,91 +371,47 @@ public final class StructureRuntime {
     }
 
     @NotNull
-    public Set<String> rootsForChangedExternalDependencies(
-            @Nullable gregtech.api.metatileentity.multiblock.MultiblockControllerBase controller) {
+    public Set<String> rootsForChangedExternalDependencies(@Nullable MultiblockControllerBase controller) {
         CommittedStructureGraph graph = getCommittedGraph();
         if (definition == null || graph == null) {
             return Collections.emptySet();
         }
         StructureEligibilityPlan plan = definition.getEligibilityPlan();
-        if (!plan.isEligible()) {
+        if (!plan.isEligible() || plan.getExternalDependencies().isEmpty()) {
             return Collections.emptySet();
         }
         StructureExternalDependencySnapshot current = plan.snapshotExternalDependencies(controller);
-        StructureExternalDependencySnapshot.ChangeSet changes =
-                current.changesFrom(graph.getExternalDependencySnapshot());
-        if (hasExternalDependencyFailures(graph.getExternalDependencySnapshot(), current, changes)) {
-            return allPieceRoots(plan);
-        }
-        return plan.rootsForExternalDependencyChanges(changes.getChangedKeys());
+        return plan.rootsForExternalDependencyChanges(
+                current.changedKeys(graph.getExternalDependencySnapshot()));
     }
 
     @Nullable
     public StructureIncrementalFallbackReason getIncrementalFallbackReason(
             @NotNull StructureOrientation orientation) {
-        return getIncrementalFallbackWithoutExternalState(orientation).getReason();
-    }
-
-    @Nullable
-    public StructureIncrementalFallbackReason getIncrementalFallbackReason(
-            @NotNull StructureOrientation orientation,
-            @Nullable gregtech.api.metatileentity.multiblock.MultiblockControllerBase controller) {
-        return getIncrementalFallback(orientation, controller).getReason();
-    }
-
-    @NotNull
-    private IncrementalFallback getIncrementalFallback(
-            @NotNull StructureOrientation orientation,
-            @Nullable gregtech.api.metatileentity.multiblock.MultiblockControllerBase controller) {
-        IncrementalFallback structuralFallback =
-                getIncrementalFallbackWithoutExternalState(orientation);
-        if (structuralFallback.getReason() != null) {
-            return structuralFallback;
-        }
-        StructureEligibilityPlan plan = definition.getEligibilityPlan();
-        CommittedStructureGraph graph = getCommittedGraph();
-        StructureExternalDependencySnapshot current =
-                plan.snapshotExternalDependencies(controller);
-        StructureExternalDependencySnapshot baseline =
-                graph.getExternalDependencySnapshot();
-        StructureExternalDependencySnapshot.ChangeSet changes =
-                current.changesFrom(baseline);
-        if (hasExternalDependencyFailures(baseline, current, changes)) {
-            return IncrementalFallback.of(
-                    StructureIncrementalFallbackReason.UNKNOWN_EXTERNAL_DEPENDENCY,
-                    describeExternalDependencyFailures(baseline, current, changes));
-        }
-        return IncrementalFallback.none();
-    }
-
-    @NotNull
-    private IncrementalFallback getIncrementalFallbackWithoutExternalState(
-            @NotNull StructureOrientation orientation) {
-        if (definition == null) {
-            return IncrementalFallback.of(
-                    StructureIncrementalFallbackReason.DEFINITION_NOT_ELIGIBLE, null);
-        }
-        if (definition.hasRuntimeDetector()) {
-            return IncrementalFallback.of(
-                    StructureIncrementalFallbackReason.DEFINITION_NOT_ELIGIBLE,
-                    "runtime detector requires a live full-box validation");
+        if (definition == null || definition.hasRuntimeDetector()) {
+            return StructureIncrementalFallbackReason.DEFINITION_NOT_ELIGIBLE;
         }
         StructureEligibilityPlan plan = definition.getEligibilityPlan();
         if (!plan.isEligible()) {
-            StructureIncrementalFallbackReason reason = plan.getFallbackReason() == null
+            return plan.getFallbackReason() == null
                     ? StructureIncrementalFallbackReason.DEFINITION_NOT_ELIGIBLE
                     : plan.getFallbackReason();
-            return IncrementalFallback.of(reason, null);
         }
         CommittedStructureGraph graph = getCommittedGraph();
         if (graph == null) {
-            return IncrementalFallback.of(StructureIncrementalFallbackReason.NO_BASELINE, null);
+            return StructureIncrementalFallbackReason.NO_BASELINE;
         }
         if (!graph.getOrientation().equals(orientation)) {
-            return IncrementalFallback.of(
-                    StructureIncrementalFallbackReason.ORIENTATION_CHANGED, null);
+            return StructureIncrementalFallbackReason.ORIENTATION_CHANGED;
         }
-        return IncrementalFallback.none();
+        return null;
+    }
+
+    @Nullable
+    public StructureIncrementalFallbackReason getIncrementalFallbackReason(
+            @NotNull StructureOrientation orientation,
+            @Nullable MultiblockControllerBase controller) {
+        return getIncrementalFallbackReason(orientation);
     }
 
     /**
@@ -485,7 +448,7 @@ public final class StructureRuntime {
         this.lifecycleGeneration++;
         this.missingAbilities = Collections.emptyMap();
         this.lastFailure = null;
-        dirtyState.clear();
+        pendingDirtyRoots.clear();
     }
 
     @NotNull
@@ -564,14 +527,14 @@ public final class StructureRuntime {
         this.committedGraph = null;
         this.lifecycleState = StructureLifecycleState.empty();
         this.lifecycleGeneration++;
-        dirtyState.clear();
+        pendingDirtyRoots.clear();
     }
 
     public String describeShape() {
         String path = definition != null
                 ? definition.hasRuntimeDetector() ? "runtime-detector" : "definition"
                 : template != null ? "v3-typed-single" : "v3-typed-pattern";
-        int pieces = multiPiecePattern == null ? 0 : multiPiecePattern.getPieceList().size();
+        int pieces = multiPiecePattern.getPieceList().size();
         boolean singleTemplate = template != null;
         return "path=" + path + ", singleTemplate=" + singleTemplate + ", pieces=" + pieces;
     }
@@ -582,34 +545,25 @@ public final class StructureRuntime {
     }
 
     @NotNull
-    private Set<String> consumeDirtyRoots(
-            @Nullable gregtech.api.metatileentity.multiblock.MultiblockControllerBase controller) {
-        LinkedHashSet<String> roots = new LinkedHashSet<>(dirtyState.consume());
-        CommittedStructureGraph graph = getCommittedGraph();
-        if (definition != null && graph != null) {
-            StructureEligibilityPlan plan = definition.getEligibilityPlan();
-            if (plan.isEligible()) {
-                StructureExternalDependencySnapshot current =
-                        plan.snapshotExternalDependencies(controller);
-                StructureExternalDependencySnapshot.ChangeSet changes =
-                        current.changesFrom(graph.getExternalDependencySnapshot());
-                if (hasExternalDependencyFailures(
-                        graph.getExternalDependencySnapshot(), current, changes)) {
-                    roots.addAll(allPieceRoots(plan));
-                } else {
-                    roots.addAll(plan.rootsForExternalDependencyChanges(
-                            changes.getChangedKeys()));
-                }
-            }
+    private Set<String> consumeDirtyRoots(@Nullable MultiblockControllerBase controller) {
+        Set<String> externalRoots = rootsForChangedExternalDependencies(controller);
+        if (pendingDirtyRoots.isEmpty()) {
+            return externalRoots;
         }
+        LinkedHashSet<String> roots = new LinkedHashSet<>(pendingDirtyRoots);
+        pendingDirtyRoots.clear();
+        roots.addAll(externalRoots);
         return Collections.unmodifiableSet(roots);
     }
 
     @NotNull
-    private Set<String> snapshotDirtyRoots(
-            @Nullable gregtech.api.metatileentity.multiblock.MultiblockControllerBase controller) {
-        LinkedHashSet<String> roots = new LinkedHashSet<>(dirtyState.snapshot());
-        roots.addAll(rootsForChangedExternalDependencies(controller));
+    private Set<String> snapshotDirtyRoots(@Nullable MultiblockControllerBase controller) {
+        Set<String> externalRoots = rootsForChangedExternalDependencies(controller);
+        if (pendingDirtyRoots.isEmpty()) {
+            return externalRoots;
+        }
+        LinkedHashSet<String> roots = new LinkedHashSet<>(pendingDirtyRoots);
+        roots.addAll(externalRoots);
         return Collections.unmodifiableSet(roots);
     }
 
@@ -641,72 +595,5 @@ public final class StructureRuntime {
         }
         return checkActiveGraph(request)
                 .withTraceContext("active-graph-fallback", fallbackDetail);
-    }
-
-    @NotNull
-    private static Set<String> allPieceRoots(@NotNull StructureEligibilityPlan plan) {
-        return Collections.unmodifiableSet(new LinkedHashSet<>(plan.getGraph().getPieceNames()));
-    }
-
-    private static boolean hasExternalDependencyFailures(
-            @NotNull StructureExternalDependencySnapshot baseline,
-            @NotNull StructureExternalDependencySnapshot current,
-            @NotNull StructureExternalDependencySnapshot.ChangeSet changes) {
-        return baseline.hasFailures() || current.hasFailures() || changes.hasFailures();
-    }
-
-    @NotNull
-    private static String describeExternalDependencyFailures(
-            @NotNull StructureExternalDependencySnapshot baseline,
-            @NotNull StructureExternalDependencySnapshot current,
-            @NotNull StructureExternalDependencySnapshot.ChangeSet changes) {
-        StringBuilder builder = new StringBuilder("external dependency diagnostics");
-        if (baseline.hasFailures()) {
-            builder.append("; committed=").append(baseline.describeFailures());
-        }
-        if (current.hasFailures()) {
-            builder.append("; current=").append(current.describeFailures());
-        }
-        if (changes.hasFailures()) {
-            builder.append("; comparison=").append(changes.describeFailures());
-        }
-        return builder.toString();
-    }
-
-    private static final class IncrementalFallback {
-
-        @Nullable
-        private final StructureIncrementalFallbackReason reason;
-        @Nullable
-        private final String detail;
-
-        @NotNull
-        private static IncrementalFallback none() {
-            return new IncrementalFallback(null, null);
-        }
-
-        @NotNull
-        private static IncrementalFallback of(
-                @NotNull StructureIncrementalFallbackReason reason,
-                @Nullable String detail) {
-            return new IncrementalFallback(reason, detail);
-        }
-
-        private IncrementalFallback(
-                @Nullable StructureIncrementalFallbackReason reason,
-                @Nullable String detail) {
-            this.reason = reason;
-            this.detail = detail;
-        }
-
-        @Nullable
-        private StructureIncrementalFallbackReason getReason() {
-            return reason;
-        }
-
-        @Nullable
-        private String getDetail() {
-            return detail;
-        }
     }
 }

@@ -86,6 +86,10 @@ public class BlockWorldState {
         }
     }
 
+    public void restoreError(@Nullable PatternError error) {
+        this.error = error;
+    }
+
     @Nullable
     public StructureMatchSession getSession() {
         return session;

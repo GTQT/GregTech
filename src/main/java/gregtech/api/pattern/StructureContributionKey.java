@@ -200,6 +200,23 @@ public final class StructureContributionKey<E, A> {
         return this == other || id.equals(other.id) && schemaToken.equals(other.schemaToken);
     }
 
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof StructureContributionKey)) {
+            return false;
+        }
+        StructureContributionKey<?, ?> other = (StructureContributionKey<?, ?>) obj;
+        return id.equals(other.id) && schemaToken.equals(other.schemaToken);
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * id.hashCode() + schemaToken.hashCode();
+    }
+
     @Nullable
     A identity() {
         A value = identity.get();

@@ -1,5 +1,7 @@
 package gregtech.api.pattern;
 
+import gregtech.api.util.GTLog;
+
 import net.minecraft.entity.player.EntityPlayer;
 import org.jetbrains.annotations.NotNull;
 
@@ -44,8 +46,10 @@ public final class StructureItemSourceRegistry {
                 if (source.isLinked(player)) {
                     return true;
                 }
-            } catch (RuntimeException ignored) {
-                // A misbehaving integration must not break structure previews or builds.
+            } catch (RuntimeException e) {
+                GTLog.logger.error(
+                        "External StructureItemSource {} threw in isLinked for player {}",
+                        source.getClass().getName(), player.getName(), e);
             }
         }
         return false;

@@ -27,21 +27,20 @@ final class StructureSnapshotOperationService {
     @NotNull
     StructureSnapshotResult checkSnapshot(@NotNull StructureOperationRequest request) {
         request.requireKind(StructureOperationRequest.Kind.SNAPSHOT_CHECK);
-        StructureOperationRuntime runtime = context.runtime();
         StructureDefinition<?> definition = context.definition();
         if (definition != null
                 && !definition.supportsElementCapability(StructureElementCapability.SNAPSHOT_MATCH)) {
             return StructureSnapshotResult.capabilityUnsupported()
-                    .withDiagnostics(runtime.diagnostics(request.getEvaluationOperation()));
+                    .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
         }
-        if (definition == null && !StructureOperationContext.supportsSnapshotMatch(runtime.pattern)) {
+        if (definition == null && !StructureOperationContext.supportsSnapshotMatch(context.pattern())) {
             return StructureSnapshotResult.capabilityUnsupported()
-                    .withDiagnostics(runtime.diagnostics(request.getEvaluationOperation()));
+                    .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
         }
         return checkSnapshotTyped(
                 request.requireSnapshot(), request.requireControllerPos(),
                 request.requireOrientation(), request.getController())
-                .withDiagnostics(runtime.diagnostics(request.getEvaluationOperation()));
+                .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
     }
 
     @NotNull
@@ -66,9 +65,8 @@ final class StructureSnapshotOperationService {
             @NotNull BlockPos controllerPos,
             @NotNull StructureOrientation orientation,
             @Nullable MultiblockControllerBase controller) {
-        StructureOperationRuntime runtimeView = context.runtime();
-        MultiPiecePattern pattern = runtimeView.pattern;
-        PieceRuntimes transientRuntimes = runtimeView.newCandidateRuntimes();
+        MultiPiecePattern pattern = context.pattern();
+        PieceRuntimes transientRuntimes = context.newCandidateRuntimes();
         StructureMatchSession session = pattern.createMatchSession();
         session.setControllerContext(controller);
         Map<String, int[]> pieceRepeats = new HashMap<>();

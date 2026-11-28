@@ -18,9 +18,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -805,14 +803,13 @@ public class RepeatGroupPiece extends StructurePiece {
         // back to its static baseOffset.
         runtime.cacheFormedReps(reps);
         StructureBuildResult.Builder result = StructureBuildResult.builder();
-        RepeatIterationResult iteration = iterate(
-                RepeatIterationRequest.of(controllerOrigin, orientation, prior, channelValues), reps);
-
-        for (StructureCellTraversal traversal : iteration.getTraversals()) {
+        BlockPos pieceCenter = getCenterPos(controllerOrigin, orientation, prior);
+        visitRepeatOffsets(reps, local -> {
             result.merge(state.autoBuildAtWithResult(player, controller,
-                    traversal,
+                    traversal(pieceCenter, orientation, local),
                     channelValues, abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock));
-        }
+            return true;
+        });
         return result.build();
     }
 
@@ -843,14 +840,13 @@ public class RepeatGroupPiece extends StructurePiece {
         PieceRuntimeState state = runtime.getState();
         runtime.cacheFormedReps(reps);
         StructureHintResult.Builder result = StructureHintResult.builder();
-        RepeatIterationResult iteration = iterate(
-                RepeatIterationRequest.of(controllerOrigin, orientation, prior, channelValues), reps);
-
-        for (StructureCellTraversal traversal : iteration.getTraversals()) {
+        BlockPos pieceCenter = getCenterPos(controllerOrigin, orientation, prior);
+        visitRepeatOffsets(reps, local -> {
             result.merge(state.spawnHintsAtWithResult(
-                    world, controller, traversal,
+                    world, controller, traversal(pieceCenter, orientation, local),
                     channelValues, triggerStack));
-        }
+            return true;
+        });
         return result.build();
     }
 
@@ -860,26 +856,6 @@ public class RepeatGroupPiece extends StructurePiece {
                                                     @NotNull int[] localOffset) {
         return StructureCellTraversal.at(pieceCenter, orientation)
                 .withLocalOffset(localOffset[0], localOffset[1], localOffset[2]);
-    }
-
-    @NotNull
-    public RepeatIterationResult iterate(@NotNull RepeatIterationRequest request) {
-        return iterate(request, resolveRepetitions(request.getChannelValues()));
-    }
-
-    @NotNull
-    public RepeatIterationResult iterate(@NotNull RepeatIterationRequest request,
-                                         @NotNull int[] repetitions) {
-        BlockPos pieceCenter = getCenterPos(
-                request.getControllerOrigin(), request.getOrientation(), request.getPrior());
-        List<StructureCellTraversal> traversals = new ArrayList<>();
-        boolean completed = visitRepeatOffsets(repetitions, local -> {
-            traversals.add(traversal(pieceCenter, request.getOrientation(), local));
-            return true;
-        });
-        return completed
-                ? RepeatIterationResult.completed(repetitions, traversals)
-                : RepeatIterationResult.stopped(repetitions, traversals);
     }
 
     boolean visitRepeatOffsets(@NotNull int[] reps,

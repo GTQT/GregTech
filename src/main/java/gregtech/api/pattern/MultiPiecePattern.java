@@ -418,11 +418,11 @@ public class MultiPiecePattern {
                 }
                 StructureFailureTrace failure = createActiveGraphFailureTrace(
                         controller, controllerPos, orientation, piece.getName(),
-                        describeCell(runtime.getState().getError()), activePieceDepth(piece),
+                        StructureFailureTrace.describeCell(runtime.getState().getError()), activePieceDepth(piece),
                         "Active piece '" + piece.getName() + "' failed pattern check",
                         runtime.getState().getError(), runtime.getState().getMissingAbilities(),
                         session.copyOperationState().getAbilityCounts(),
-                        classifyError(runtime.getState().getError(), runtime.getState().getMissingAbilities()));
+                        StructureFailureTrace.classifyError(runtime.getState().getError(), runtime.getState().getMissingAbilities()));
                 return ActiveGraphCheckResult.failure(failure,
                         runtime.getState().getMissingAbilities(),
                         session.copyOperationState().getAbilityCounts(),
@@ -493,7 +493,7 @@ public class MultiPiecePattern {
             @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
             @Nullable String pieceName,
             @Nullable BlockPos errorPos) {
-        return traceBuilder(controller, controllerPos, orientation)
+        return StructureFailureTrace.builderFor(controller, controllerPos, orientation)
                 .path("active-graph")
                 .operation("CHECK")
                 .result(kind.getTraceName())
@@ -524,7 +524,7 @@ public class MultiPiecePattern {
             @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities,
             @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
             @NotNull StructureFailureTrace.Kind kind) {
-        StructureFailureTrace.Builder builder = traceBuilder(controller, controllerPos, orientation)
+        StructureFailureTrace.Builder builder = StructureFailureTrace.builderFor(controller, controllerPos, orientation)
                 .path("active-graph")
                 .operation("CHECK")
                 .result(kind.getTraceName())
@@ -542,46 +542,6 @@ public class MultiPiecePattern {
                     .actual(message);
         }
         return builder.build();
-    }
-
-    @NotNull
-    private static StructureFailureTrace.Builder traceBuilder(
-            @Nullable MultiblockControllerBase controller,
-            @NotNull BlockPos controllerPos,
-            @NotNull StructureOrientation orientation) {
-        StructureFailureTrace.Builder builder = new StructureFailureTrace.Builder(
-                controller == null ? "unknown" : controller.getMetaName(), controllerPos)
-                .orientation(orientation);
-        if (controller != null) {
-            builder.formed(controller.isStructureFormed());
-        }
-        return builder;
-    }
-
-    @NotNull
-    private static StructureFailureTrace.Kind classifyError(
-            @Nullable PatternError error,
-            @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities) {
-        if (!missingAbilities.isEmpty()) {
-            return StructureFailureTrace.Kind.MISSING_ABILITY;
-        }
-        if (error instanceof CountLimitError) {
-            return StructureFailureTrace.Kind.COUNT_LIMIT;
-        }
-        return StructureFailureTrace.Kind.BLOCK_MISMATCH;
-    }
-
-    @Nullable
-    private static String describeCell(@Nullable PatternError error) {
-        if (error == null) {
-            return null;
-        }
-        try {
-            BlockPos pos = error.getPos();
-            return pos == null ? null : pos.toString();
-        } catch (RuntimeException ignored) {
-            return null;
-        }
     }
 
     private int activePieceDepth(@NotNull StructurePiece piece) {

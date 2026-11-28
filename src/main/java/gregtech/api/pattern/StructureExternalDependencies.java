@@ -114,7 +114,11 @@ public final class StructureExternalDependencies {
 
         @Override
         public int hashCode() {
-            return Objects.hash(modeValue, controllable, workingEnabled, generation);
+            int result = Objects.hashCode(modeValue);
+            result = 31 * result + Boolean.hashCode(controllable);
+            result = 31 * result + Boolean.hashCode(workingEnabled);
+            result = 31 * result + Long.hashCode(generation);
+            return result;
         }
 
         @Override
@@ -194,7 +198,7 @@ public final class StructureExternalDependencies {
 
         @Override
         public int hashCode() {
-            return Objects.hash(generation, value);
+            return 31 * Long.hashCode(generation) + Objects.hashCode(value);
         }
 
         @Override

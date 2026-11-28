@@ -359,11 +359,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     private static String getFailurePosition(@Nullable StructureFailureTrace failure, @Nullable PatternError error) {
         BlockPos position = failure == null ? null : failure.getErrorPos();
         if (position == null && error != null) {
-            try {
-                position = error.getPos();
-            } catch (RuntimeException ignored) {
-                // Third-party preview entries can expose an incomplete PatternError.
-            }
+            position = error.getPos();
         }
         return position == null ? "" : "[X:" + position.getX() + " Y:" + position.getY() +
                 " Z:" + position.getZ() + "]";
@@ -374,14 +370,10 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         if (error == null) {
             return "";
         }
-        try {
-            for (List<ItemStack> group : error.getCandidates()) {
-                if (group != null && !group.isEmpty() && !group.get(0).isEmpty()) {
-                    return group.get(0).getDisplayName();
-                }
+        for (List<ItemStack> group : error.getCandidates()) {
+            if (group != null && !group.isEmpty() && !group.get(0).isEmpty()) {
+                return group.get(0).getDisplayName();
             }
-        } catch (RuntimeException ignored) {
-            // Keep the legacy UI usable even when a third-party block has an invalid preview entry.
         }
         return "";
     }

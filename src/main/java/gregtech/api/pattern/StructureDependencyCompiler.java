@@ -91,17 +91,7 @@ public final class StructureDependencyCompiler {
             return;
         }
 
-        Set<StructureDependency> dependencies;
-        try {
-            dependencies = condition.dependencies();
-        } catch (RuntimeException e) {
-            fail(fallback, diagnostics, StructureIncrementalFallbackReason.OPAQUE_CONDITION,
-                    "Piece '" + piece.getName()
-                            + "' condition threw while declaring dependencies: "
-                            + e.getClass().getSimpleName());
-            return;
-        }
-
+        Set<StructureDependency> dependencies = condition.dependencies();
         if (dependencies == null) {
             fail(fallback, diagnostics, StructureIncrementalFallbackReason.OPAQUE_CONDITION,
                     "Piece '" + piece.getName() + "' condition returned null dependencies");
@@ -179,19 +169,7 @@ public final class StructureDependencyCompiler {
                                         + x + "," + y + "," + z);
                         continue;
                     }
-                    boolean explicitContract;
-                    try {
-                        explicitContract = element.hasExplicitIncrementalContract();
-                    } catch (RuntimeException e) {
-                        fail(fallback, diagnostics, StructureIncrementalFallbackReason.OPAQUE_ELEMENT,
-                                "Piece '" + piece.getName() + "' element "
-                                        + element.getClass().getName()
-                                        + " threw while declaring explicit incremental contract at "
-                                        + x + "," + y + "," + z + ": "
-                                        + e.getClass().getSimpleName());
-                        continue;
-                    }
-                    if (!explicitContract) {
+                    if (!element.hasExplicitIncrementalContract()) {
                         fail(fallback, diagnostics, StructureIncrementalFallbackReason.OPAQUE_ELEMENT,
                                 "Piece '" + piece.getName() + "' has direct element "
                                         + element.getClass().getName()
@@ -199,18 +177,7 @@ public final class StructureDependencyCompiler {
                                         + x + "," + y + "," + z);
                         continue;
                     }
-                    StructureIncrementalSupport support;
-                    try {
-                        support = element.getIncrementalSupport();
-                    } catch (RuntimeException e) {
-                        fail(fallback, diagnostics, StructureIncrementalFallbackReason.OPAQUE_ELEMENT,
-                                "Piece '" + piece.getName() + "' element "
-                                        + element.getClass().getName()
-                                        + " threw while declaring incremental support at "
-                                        + x + "," + y + "," + z + ": "
-                                        + e.getClass().getSimpleName());
-                        continue;
-                    }
+                    StructureIncrementalSupport support = element.getIncrementalSupport();
                     if (support == null) {
                         fail(fallback, diagnostics, StructureIncrementalFallbackReason.OPAQUE_ELEMENT,
                                 "Piece '" + piece.getName() + "' element "
@@ -226,18 +193,7 @@ public final class StructureDependencyCompiler {
                                         + " at " + x + "," + y + "," + z);
                         continue;
                     }
-                    Set<StructureDependency> dependencies;
-                    try {
-                        dependencies = element.getDependencies();
-                    } catch (RuntimeException e) {
-                        fail(fallback, diagnostics, StructureIncrementalFallbackReason.OPAQUE_ELEMENT,
-                                "Piece '" + piece.getName() + "' element "
-                                        + element.getClass().getName()
-                                        + " threw while declaring dependencies at "
-                                        + x + "," + y + "," + z + ": "
-                                        + e.getClass().getSimpleName());
-                        continue;
-                    }
+                    Set<StructureDependency> dependencies = element.getDependencies();
                     if (dependencies == null) {
                         fail(fallback, diagnostics, StructureIncrementalFallbackReason.OPAQUE_ELEMENT,
                                 "Piece '" + piece.getName() + "' element "

@@ -6,6 +6,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -180,24 +181,19 @@ public final class StructureFailureReport {
     }
 
     /**
-     * Read the expected-block alternatives from the live pattern error, but only while it still
-     * points at the reported cell. A mismatching position means the shared block-state buffer has
-     * been recycled by a later check, so its preview describes another place.
+     * Read the expected-block alternatives from the snapshotted pattern error.
      */
     @NotNull
     private static List<List<ItemStack>> candidateGroups(@Nullable PatternError error,
                                                          @Nullable BlockPos errorPos) {
-        if (error == null) return Collections.emptyList();
-        try {
-            if (errorPos != null && !errorPos.equals(error.getPos())) {
-                return Collections.emptyList();
-            }
-            List<List<ItemStack>> groups = error.getCandidates();
-            return groups == null ? Collections.emptyList() : groups;
-        } catch (RuntimeException ignored) {
-            // Third-party preview entries can expose an incomplete PatternError.
+        if (error == null) {
             return Collections.emptyList();
         }
+        BlockPos capturedPos = error.getPos();
+        if (errorPos != null && capturedPos != null && !errorPos.equals(capturedPos)) {
+            return Collections.emptyList();
+        }
+        return error.getCandidates();
     }
 
     @NotNull
@@ -255,24 +251,21 @@ public final class StructureFailureReport {
         if (!world.isBlockLoaded(pos)) {
             return null;
         }
-        try {
-            IBlockState state = world.getBlockState(pos);
-            TileEntity tileEntity = world.getTileEntity(pos);
-            if (tileEntity instanceof IGregTechTileEntity) {
-                MetaTileEntity metaTileEntity = ((IGregTechTileEntity) tileEntity).getMetaTileEntity();
-                if (metaTileEntity != null) {
-                    ItemStack stackForm = metaTileEntity.getStackForm();
-                    if (!stackForm.isEmpty()) {
-                        return describeStack(stackForm, state);
-                    }
+        IBlockState state = world.getBlockState(pos);
+        TileEntity tileEntity = world.getTileEntity(pos);
+        if (tileEntity instanceof IGregTechTileEntity) {
+            MetaTileEntity metaTileEntity = ((IGregTechTileEntity) tileEntity).getMetaTileEntity();
+            if (metaTileEntity != null) {
+                ItemStack stackForm = metaTileEntity.getStackForm();
+                if (!stackForm.isEmpty()) {
+                    return describeStack(stackForm, state);
                 }
             }
-            return describeStack(new ItemStack(Item.getItemFromBlock(state.getBlock()), 1,
-                    state.getBlock().damageDropped(state)), state);
-        } catch (RuntimeException ignored) {
-            // A foreign block can expose an incomplete state or drop table.
-            return null;
         }
+        Item item = Item.getItemFromBlock(state.getBlock());
+        ItemStack stack = item == Items.AIR ? ItemStack.EMPTY
+                : new ItemStack(item, 1, state.getBlock().damageDropped(state));
+        return describeStack(stack, state);
     }
 
     @NotNull
@@ -298,12 +291,7 @@ public final class StructureFailureReport {
         if (failure != null && failure.getErrorPos() != null) {
             return failure.getErrorPos();
         }
-        if (error == null) return null;
-        try {
-            return error.getPos();
-        } catch (RuntimeException ignored) {
-            return null;
-        }
+        return error == null ? null : error.getPos();
     }
 
     @NotNull

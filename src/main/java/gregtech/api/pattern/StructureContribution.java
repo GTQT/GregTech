@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -79,10 +80,30 @@ public final class StructureContribution {
         }
 
         boolean isCompatibleWith(@NotNull Requirement other) {
-            return ability == other.ability
+            return Objects.equals(ability, other.ability)
                     && min == other.min
                     && max == other.max
                     && scope == other.scope;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof Requirement)) {
+                return false;
+            }
+            return isCompatibleWith((Requirement) obj);
+        }
+
+        @Override
+        public int hashCode() {
+            int result = Objects.hashCode(ability);
+            result = 31 * result + min;
+            result = 31 * result + max;
+            result = 31 * result + scope.hashCode();
+            return result;
         }
 
         @NotNull
@@ -112,37 +133,73 @@ public final class StructureContribution {
     private final Map<StructureContributionKey<?, ?>, List<?>> typedEmissions;
 
     private StructureContribution(@NotNull Builder builder) {
-        this.requirements = Collections.unmodifiableMap(new LinkedHashMap<>(builder.requirements));
-        this.counts = Collections.unmodifiableMap(new LinkedHashMap<>(builder.counts));
-        this.parts = Collections.unmodifiableSet(new LinkedHashSet<>(builder.parts));
-        this.abilityCounts = Collections.unmodifiableMap(new LinkedHashMap<>(builder.abilityCounts));
+        this.requirements = immutableMap(builder.requirements);
+        this.counts = immutableMap(builder.counts);
+        this.parts = immutableSet(builder.parts);
+        this.abilityCounts = immutableMap(builder.abilityCounts);
 
-        Map<MultiblockAbility<?>, Set<IMultiblockPart>> copiedAbilityParts = new LinkedHashMap<>();
-        for (Map.Entry<MultiblockAbility<?>, Set<IMultiblockPart>> entry : builder.abilityParts.entrySet()) {
-            copiedAbilityParts.put(
-                    entry.getKey(),
-                    Collections.unmodifiableSet(new LinkedHashSet<>(entry.getValue())));
+        if (builder.abilityParts.isEmpty()) {
+            this.abilityParts = Collections.emptyMap();
+        } else {
+            Map<MultiblockAbility<?>, Set<IMultiblockPart>> copiedAbilityParts =
+                    new LinkedHashMap<>(builder.abilityParts.size());
+            for (Map.Entry<MultiblockAbility<?>, Set<IMultiblockPart>> entry : builder.abilityParts.entrySet()) {
+                copiedAbilityParts.put(entry.getKey(), immutableSet(entry.getValue()));
+            }
+            this.abilityParts = Collections.unmodifiableMap(copiedAbilityParts);
         }
-        this.abilityParts = Collections.unmodifiableMap(copiedAbilityParts);
-        Map<Object, Set<IMultiblockPart>> copiedCountedParts = new LinkedHashMap<>();
-        for (Map.Entry<Object, Set<IMultiblockPart>> entry :
-                builder.countedAbilityParts.entrySet()) {
-            copiedCountedParts.put(
-                    entry.getKey(),
-                    Collections.unmodifiableSet(new LinkedHashSet<>(entry.getValue())));
+        if (builder.countedAbilityParts.isEmpty()) {
+            this.countedAbilityParts = Collections.emptyMap();
+        } else {
+            Map<Object, Set<IMultiblockPart>> copiedCountedParts =
+                    new LinkedHashMap<>(builder.countedAbilityParts.size());
+            for (Map.Entry<Object, Set<IMultiblockPart>> entry : builder.countedAbilityParts.entrySet()) {
+                copiedCountedParts.put(entry.getKey(), immutableSet(entry.getValue()));
+            }
+            this.countedAbilityParts = Collections.unmodifiableMap(copiedCountedParts);
         }
-        this.countedAbilityParts = Collections.unmodifiableMap(copiedCountedParts);
-        this.variantActiveBlocks =
-                Collections.unmodifiableList(new ArrayList<>(builder.variantActiveBlocks));
+        this.variantActiveBlocks = immutableList(builder.variantActiveBlocks);
 
-        Map<StructureContributionKey<?, ?>, List<?>> copiedEmissions = new LinkedHashMap<>();
-        for (Map.Entry<StructureContributionKey<?, ?>, List<Object>> entry :
-                builder.typedEmissions.entrySet()) {
-            copiedEmissions.put(
-                    entry.getKey(),
-                    Collections.unmodifiableList(new ArrayList<>(entry.getValue())));
+        if (builder.typedEmissions.isEmpty()) {
+            this.typedEmissions = Collections.emptyMap();
+        } else {
+            Map<StructureContributionKey<?, ?>, List<?>> copiedEmissions =
+                    new LinkedHashMap<>(builder.typedEmissions.size());
+            for (Map.Entry<StructureContributionKey<?, ?>, List<Object>> entry :
+                    builder.typedEmissions.entrySet()) {
+                copiedEmissions.put(entry.getKey(), immutableList(entry.getValue()));
+            }
+            this.typedEmissions = Collections.unmodifiableMap(copiedEmissions);
         }
-        this.typedEmissions = Collections.unmodifiableMap(copiedEmissions);
+    }
+
+    @NotNull
+    private static <K, V> Map<K, V> immutableMap(@NotNull Map<K, V> source) {
+        return source.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(new LinkedHashMap<>(source));
+    }
+
+    @NotNull
+    private static <T> Set<T> immutableSet(@NotNull Set<T> source) {
+        return source.isEmpty() ? Collections.emptySet() : Collections.unmodifiableSet(new LinkedHashSet<>(source));
+    }
+
+    @NotNull
+    private static <T> List<T> immutableList(@NotNull List<T> source) {
+        return source.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(source));
+    }
+
+    boolean semanticEquals(@NotNull StructureContribution other) {
+        if (this == other) {
+            return true;
+        }
+        return requirements.equals(other.requirements)
+                && counts.equals(other.counts)
+                && parts.equals(other.parts)
+                && abilityCounts.equals(other.abilityCounts)
+                && abilityParts.equals(other.abilityParts)
+                && countedAbilityParts.equals(other.countedAbilityParts)
+                && variantActiveBlocks.equals(other.variantActiveBlocks)
+                && typedEmissions.equals(other.typedEmissions);
     }
 
     @NotNull

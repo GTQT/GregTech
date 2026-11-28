@@ -41,6 +41,7 @@ dependencies {
     //Lombook
     compileOnly("org.projectlombok:lombok:1.18.34")
     annotationProcessor("org.projectlombok:lombok:1.18.34")
+    testImplementation("org.mockito:mockito-core:4.11.0")
     // Published dependencies
     implementation rfg.deobf("curse.maven:codechicken-lib-1-8-242818:2779848")
 
