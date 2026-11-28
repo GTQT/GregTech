@@ -14,7 +14,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Programmable circuit wrapper using NBT tag "targetItem".
@@ -69,40 +68,32 @@ public class ProgrammableCircuit implements IItemBehaviour {
     }
 
     @NotNull
-    public static Optional<ItemStack> getWrappedItem(@NotNull ItemStack circuitStack) {
-        try {
-            NBTTagCompound circuitTag = circuitStack.getTagCompound();
-            if (circuitTag == null || !circuitTag.hasKey(TAG_TARGET_ITEM, Constants.NBT.TAG_COMPOUND)) {
-                return Optional.empty();
-            }
-
-            NBTTagCompound itemTag = circuitTag.getCompoundTag(TAG_TARGET_ITEM).copy();
-
-            // In 1.12, ItemStack NBT id must be string resource location.
-            String stringId = itemTag.getString(TAG_STRING_ID);
-            if (!stringId.isEmpty()) {
-                itemTag.setString("id", stringId);
-            } else if (!itemTag.hasKey("id", Constants.NBT.TAG_STRING)) {
-                Item item = null;
-                if (itemTag.hasKey("id", Constants.NBT.TAG_INT)) {
-                    item = Item.getItemById(itemTag.getInteger("id"));
-                } else if (itemTag.hasKey("id", Constants.NBT.TAG_SHORT)) {
-                    item = Item.getItemById(itemTag.getShort("id"));
-                }
-                if (item != null && item.getRegistryName() != null) {
-                    itemTag.setString("id", item.getRegistryName().toString());
-                }
-            }
-
-            ItemStack result = new ItemStack(itemTag);
-            if (result.isEmpty()) {
-                return Optional.empty();
-            }
-            return Optional.of(result);
-        } catch (Exception e) {
-            e.printStackTrace();
-            return Optional.empty();
+    public static ItemStack getWrappedItem(@NotNull ItemStack circuitStack) {
+        NBTTagCompound circuitTag = circuitStack.getTagCompound();
+        if (circuitTag == null || !circuitTag.hasKey(TAG_TARGET_ITEM, Constants.NBT.TAG_COMPOUND)) {
+            return ItemStack.EMPTY;
         }
+
+        NBTTagCompound itemTag = circuitTag.getCompoundTag(TAG_TARGET_ITEM).copy();
+
+        // In 1.12, ItemStack NBT id must be string resource location.
+        String stringId = itemTag.getString(TAG_STRING_ID);
+        if (!stringId.isEmpty()) {
+            itemTag.setString("id", stringId);
+        } else if (!itemTag.hasKey("id", Constants.NBT.TAG_STRING)) {
+            Item item = null;
+            if (itemTag.hasKey("id", Constants.NBT.TAG_INT)) {
+                item = Item.getItemById(itemTag.getInteger("id"));
+            } else if (itemTag.hasKey("id", Constants.NBT.TAG_SHORT)) {
+                item = Item.getItemById(itemTag.getShort("id"));
+            }
+            if (item != null && item.getRegistryName() != null) {
+                itemTag.setString("id", item.getRegistryName().toString());
+            }
+        }
+
+        ItemStack result = new ItemStack(itemTag);
+        return result.isEmpty() ? ItemStack.EMPTY : result;
     }
 
     public static boolean hasWrappedItem(@NotNull ItemStack circuitStack) {
@@ -113,10 +104,9 @@ public class ProgrammableCircuit implements IItemBehaviour {
 
     @Override
     public void addInformation(ItemStack stack, List<String> lines) {
-        Optional<ItemStack> wrapped = getWrappedItem(stack);
-        if (wrapped.isPresent()) {
-            ItemStack wrappedStack = wrapped.get();
-            lines.add(I18n.format("metaitem.programmable_circuit.wrapped", wrappedStack.getDisplayName()));
+        ItemStack wrapped = getWrappedItem(stack);
+        if (!wrapped.isEmpty()) {
+            lines.add(I18n.format("metaitem.programmable_circuit.wrapped", wrapped.getDisplayName()));
         } else {
             lines.add(I18n.format("metaitem.programmable_circuit.empty"));
         }

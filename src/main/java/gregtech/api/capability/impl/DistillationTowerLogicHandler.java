@@ -153,6 +153,7 @@ public class DistillationTowerLogicHandler {
                 tower.invalidateStructure();
                 this.setOrderedFluidOutputs(new ObjectArrayList<>());
                 this.setFluidTanks(new FluidTankList(false));
+                return;
             }
         }
         this.setOrderedFluidOutputs(orderedHandlerList);

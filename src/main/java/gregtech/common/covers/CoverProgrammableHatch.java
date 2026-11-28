@@ -27,8 +27,6 @@ import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
 import gregtech.common.items.behaviors.ProgrammableCircuit;
 
-import java.util.Optional;
-
 /**
  * 可编程覆盖板。
  * 检测输入总线中的可编程电路，从 NBT 中读取被包裹的物品，
@@ -78,8 +76,10 @@ public class CoverProgrammableHatch extends CoverBase implements CoverWithUI, IT
 
             if (ProgrammableCircuit.hasWrappedItem(itemStack)) {
                 // 有包裹物品：解包并设置到虚拟电路槽
-                Optional<ItemStack> wrappedItem = ProgrammableCircuit.getWrappedItem(itemStack);
-                wrappedItem.ifPresent(configurable::setGhostCustomStack);
+                ItemStack wrappedItem = ProgrammableCircuit.getWrappedItem(itemStack);
+                if (!wrappedItem.isEmpty()) {
+                    configurable.setGhostCustomStack(wrappedItem);
+                }
             } else {
                 // 空白可编程电路：重置虚拟电路槽为空
                 configurable.setGhostCustomStack(ItemStack.EMPTY);

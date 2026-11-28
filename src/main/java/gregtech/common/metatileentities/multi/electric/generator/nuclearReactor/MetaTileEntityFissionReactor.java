@@ -98,8 +98,8 @@ import com.cleanroommc.modularui.widgets.ProgressWidget;
 import com.cleanroommc.modularui.widgets.SliderWidget;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.ToggleButton;
-import it.unimi.dsi.fastutil.Hash;
-import it.unimi.dsi.fastutil.objects.Object2BooleanOpenCustomHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -750,6 +750,10 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         return list;
     }
 
+    static long packColumnXZ(int x, int z) {
+        return (((long) x) << 32) | (z & 0xFFFFFFFFL);
+    }
+
     protected void performMeltdownEffects() {
         this.unlockAll();
         StructureRuntime structureRuntime = getStructureRuntime();
@@ -758,24 +762,11 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         }
         Map<BlockPos, BlockInfo> cache = structureRuntime.iterateSingle(
                 StructureOperationRequest.iterate(getWorld(), getPos(), StructureOrientation.fromController(this), this));
-        Map<BlockPos, Boolean> meltsDown = new Object2BooleanOpenCustomHashMap<>(
-                new Hash.Strategy<>() {
-
-                    @Override
-                    public int hashCode(BlockPos o) {
-                        return o.getX() << 16 + o.getZ();
-                    }
-
-                    @Override
-                    public boolean equals(BlockPos a, BlockPos b) {
-                        if (a == null || b == null) {
-                            return false;
-                        }
-                        return a.getX() == b.getX() && a.getZ() == b.getZ();
-                    }
-                });
+        LongSet meltedColumns = new LongOpenHashSet();
+        List<BlockPos> meltOrigins = new ArrayList<>();
         cache.forEach((pos, info) -> {
-            if (meltsDown.containsKey(pos) && meltsDown.get(pos)) { // Already melted; not worrying about if it was
+            long columnKey = packColumnXZ(pos.getX(), pos.getZ());
+            if (meltedColumns.contains(columnKey)) { // Already melted; not worrying about if it was
                 // above or not
                 return;
             }
@@ -787,11 +778,11 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
                     chance = 1;
                 }
             }
-            if (getWorld().rand.nextInt(chance) == 0) {
-                meltsDown.put(pos, true);
+            if (getWorld().rand.nextInt(chance) == 0 && meltedColumns.add(columnKey)) {
+                meltOrigins.add(pos);
             }
         });
-        for (BlockPos immutPos : meltsDown.keySet()) {
+        for (BlockPos immutPos : meltOrigins) {
             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(immutPos);
             while (pos.getY() >= this.getPos().getY() - this.heightBottom) {
                 this.getWorld().setBlockState(pos, Materials.Corium.getFluid().getBlock().getDefaultState());

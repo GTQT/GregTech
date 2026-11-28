@@ -133,9 +133,8 @@ public class ProgrammingToolkit implements ItemUIFactory, IItemBehaviour, IItemC
         normalized.setCount(1);
 
         if (MetaItems.PROGRAMMABLE_CIRCUIT != null && MetaItems.PROGRAMMABLE_CIRCUIT.isItemEqual(normalized)) {
-            return ProgrammableCircuit.getWrappedItem(normalized)
-                    .map(ItemStack::copy)
-                    .orElse(ItemStack.EMPTY);
+            ItemStack wrapped = ProgrammableCircuit.getWrappedItem(normalized);
+            return wrapped.isEmpty() ? ItemStack.EMPTY : wrapped.copy();
         }
         return normalized;
     }

@@ -1,6 +1,5 @@
 package gregtech.common.mui.widget.workbench;
 
-import gregtech.api.util.ItemStackHashStrategy;
 import gregtech.client.utils.RenderUtil;
 import gregtech.common.metatileentities.workbench.CraftingChainSolver;
 import gregtech.common.metatileentities.workbench.CraftingRecipeLogic;
@@ -36,13 +35,13 @@ import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import com.google.common.collect.Lists;
+import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenCustomHashMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -123,12 +122,8 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
 
         // ==================== 合成链缺失材料同步 ====================
         private static final int CHAIN_SOLVE_INTERVAL = 10;
-        private final ItemStackHashStrategy missingStrategy = ItemStackHashStrategy.builder()
-                .compareItem(true)
-                .compareMetadata(true)
-                .build();
         /** 服务端：上一次同步的缺失材料缓存，用于变化检测 */
-        private Map<ItemStack, Integer> cachedMissingItems = new LinkedHashMap<>();
+        private Map<ItemStack, Integer> cachedMissingItems = Collections.emptyMap();
         /** 客户端：从服务端同步过来的缺失材料列表 */
         @SideOnly(Side.CLIENT)
         private Map<ItemStack, Integer> clientMissingItems;
@@ -175,7 +170,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             tickSinceLastSolve = 0;
 
             Map<ItemStack, Integer> currentMissing = solveChainMissingItems();
-            if (init || !missingMapsEqual(cachedMissingItems, currentMissing)) {
+            if (init || !CraftingChainSolver.missingMapsEqual(cachedMissingItems, currentMissing)) {
                 cachedMissingItems = currentMissing;
                 syncToClient(SYNC_CHAIN_MISSING, buf -> {
                     buf.writeVarInt(currentMissing.size());
@@ -206,26 +201,6 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                     recipeLogic::countItemInInventory);
 
             return result.missingItems;
-        }
-
-        /**
-         * 比较两个缺失材料 Map 是否相同（忽略 Map 实例引用）。
-         */
-        private boolean missingMapsEqual(Map<ItemStack, Integer> a, Map<ItemStack, Integer> b) {
-            if (a.size() != b.size()) return false;
-            for (var entryA : a.entrySet()) {
-                boolean found = false;
-                for (var entryB : b.entrySet()) {
-                    if (missingStrategy.equals(entryA.getKey(), entryB.getKey())) {
-                        if (entryA.getValue().equals(entryB.getValue())) {
-                            found = true;
-                        }
-                        break;
-                    }
-                }
-                if (!found) return false;
-            }
-            return true;
         }
 
         /**
@@ -405,7 +380,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                 getSyncManager().setCursorItem(NetworkUtils.readItemStack(buf));
             } else if (id == SYNC_CHAIN_MISSING) {
                 int size = buf.readVarInt();
-                Map<ItemStack, Integer> missing = new LinkedHashMap<>();
+                Object2IntLinkedOpenCustomHashMap<ItemStack> missing = CraftingChainSolver.createMissingItemsMap();
                 for (int i = 0; i < size; i++) {
                     ItemStack stack = NetworkUtils.readItemStack(buf);
                     int count = buf.readVarInt();

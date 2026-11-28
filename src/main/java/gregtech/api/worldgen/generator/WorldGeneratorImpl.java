@@ -29,15 +29,11 @@ public class WorldGeneratorImpl implements IWorldGenerator {
         try {
             generateInternal(world, selfGridX, selfGridZ, chunkX, chunkZ, random);
         } finally {
-            closeQuietly(heightScope);
-        }
-    }
-
-    private static void closeQuietly(AutoCloseable scope) {
-        try {
-            scope.close();
-        } catch (Exception ignored) {
-            // restoring the previous height scope must never fail world generation
+            try {
+                heightScope.close();
+            } catch (Exception e) {
+                throw new IllegalStateException("Failed to restore FFD extended worldgen height scope", e);
+            }
         }
     }
 

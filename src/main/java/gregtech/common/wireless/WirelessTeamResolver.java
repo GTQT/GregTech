@@ -6,9 +6,9 @@ import gregtech.integration.ftb.utility.FTBTeamHelper;
 import com.feed_the_beast.ftblib.lib.data.ForgeTeam;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Resolves a player UUID to a canonical network UUID.
@@ -27,7 +27,7 @@ public final class WirelessTeamResolver {
      * Admin override map: playerUUID -> forced networkUUID.
      * Persisted in WirelessEnergySavedData.
      */
-    private static final Map<UUID, UUID> overrideMap = new ConcurrentHashMap<>();
+    private static final Map<UUID, UUID> overrideMap = new HashMap<>();
 
     private WirelessTeamResolver() {}
 

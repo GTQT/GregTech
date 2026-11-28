@@ -52,7 +52,7 @@ public final class TrolleyHelper {
 
         NBTTagCompound stored = new NBTTagCompound();
         stored.setString(TrolleyData.REGISTRY_NAME, mte.metaTileEntityId.toString());
-        NBTUtil.writeBlockState(stored, world.getBlockState(pos));
+        stored.setTag(TrolleyData.BLOCK_STATE, NBTUtil.writeBlockState(new NBTTagCompound(), world.getBlockState(pos)));
         stored.setTag(TrolleyData.BLOCK_ENTITY_NBT, blockEntityNbt);
         stored.setString(TrolleyData.DISPLAY_KEY, mte.getMetaName() + ".name");
         TrolleyData.store(trolley, stored);
@@ -155,15 +155,11 @@ public final class TrolleyHelper {
 
     private static IBlockState resolveState(ItemStack trolley, Block block, MetaTileEntity sample) {
         IBlockState state = block.getDefaultState();
-        NBTTagCompound stored = TrolleyData.getStored(trolley);
-        if (stored != null && stored.hasKey(TrolleyData.BLOCK_STATE, 10)) {
-            try {
-                IBlockState saved = NBTUtil.readBlockState(stored.getCompoundTag(TrolleyData.BLOCK_STATE));
-                if (saved != null && saved.getBlock() == block) {
-                    state = saved;
-                }
-            } catch (RuntimeException e) {
-                GTLog.logger.warn("Invalid stored BlockState for trolley, falling back to the default state.", e);
+        NBTTagCompound stateTag = TrolleyData.getBlockStateTag(TrolleyData.getStored(trolley));
+        if (stateTag != null) {
+            IBlockState saved = NBTUtil.readBlockState(stateTag);
+            if (saved.getBlock() == block) {
+                state = saved;
             }
         }
         return state.withProperty(BlockMachine.OPAQUE, sample.isOpaqueCube());
