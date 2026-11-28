@@ -1,9 +1,9 @@
 package gregtech.client.renderer.handler.multiblock;
 
+import gregtech.api.GregTechAPI;
 import gregtech.client.renderer.handler.GhostBlockRenderer;
 import gregtech.common.items.behaviors.MultiblockToolBehavior;
-import gregtech.common.network.NetworkHandler;
-import gregtech.common.network.multiblock.SwitchMultiblockToolModePacket;
+import gregtech.core.network.packets.PacketMultiblockMover;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
@@ -12,17 +12,21 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.lwjgl.input.Keyboard;
 
+@SideOnly(Side.CLIENT)
 public final class MultiblockToolModeKeyHandler {
+
     private static final KeyBinding SWITCH_MODE = new KeyBinding(
             "gregtech.key.multiblock_tool.switch_mode", Keyboard.KEY_M, "key.categories.gregtech");
     private static boolean initialized;
 
     private MultiblockToolModeKeyHandler() {}
 
-    public static synchronized void init() {
+    public static void init() {
         if (initialized) return;
         ClientRegistry.registerKeyBinding(SWITCH_MODE);
         MinecraftForge.EVENT_BUS.register(new MultiblockToolModeKeyHandler());
@@ -44,7 +48,7 @@ public final class MultiblockToolModeKeyHandler {
                 continue;
             }
             GhostBlockRenderer.resetGhostRender();
-            NetworkHandler.INSTANCE.sendToServer(new SwitchMultiblockToolModePacket(hand));
+            GregTechAPI.networkHandler.sendToServer(PacketMultiblockMover.Server.switchMode(hand));
         }
     }
 }

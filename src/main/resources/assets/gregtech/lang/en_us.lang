@@ -1508,8 +1508,6 @@ gregtech.multiblock_mover.error.no_session=No active multiblock move session
 gregtech.multiblock_mover.error.invalid_session=Invalid mover session
 gregtech.multiblock_mover.error.move_failed=Move failed, source structure has been restored
 gregtech.multiblock_mover.error.rollback_failed=Move and rollback failed, please contact an admin and check logs
-gregtech.multiblock_mover.error.journal_failed=Failed to create rollback journal, world has not changed
-gregtech.multiblock_mover.error.adapter_failed=Tile entity move adapter failed, please check server logs
 gregtech.multiblock_mover.error.no_energy=Mover has insufficient energy, requires %s EU
 gregtech.multiblock_mover.error.rotation_disabled=Multiblock rotation is not enabled on this server
 gregtech.multiblock_mover.error.rotation_unsupported=Structure contains tile entities, covers, or directional states that cannot be safely rotated
@@ -1517,8 +1515,8 @@ gregtech.multiblock_mover.error.rotation_collision=Duplicate block coordinates o
 gregtech.multiblock_mover.error.rotation_unsafe_state=Block directional states or tile entity data cannot be safely round-trip rotated
 
 metaitem.tool.multiblock_tool.name=Multiblock Universal Tool
-gregtech.multiblock_tool.current_mode=Current mode: %s
-gregtech.multiblock_tool.switch_hint=Press 'M' to switch mode; Press 'R'/'Shift+R' to rotate in Move mode
+gregtech.multiblock_tool.current_mode=§bCurrent mode: %s
+gregtech.multiblock_tool.switch_hint=§7Press 'M' to switch mode; Press 'R'/'Shift+R' to rotate in Move mode
 gregtech.multiblock_tool.mode.project=Preview/Build
 gregtech.multiblock_tool.mode.remove=Remove
 gregtech.multiblock_tool.mode.move=Move
@@ -10434,27 +10432,6 @@ gregtech.armor.resistance.electric=§eElectric Resistance: §f%s
 gregtech.armor.resistance.chemical=§dChemical Resistance: §f%s
 gregtech.armor.durability=§7Durability: §f%d/%d
 gregtech.machines.steam.amount=§7Steam: §f%s/%s L
-
-commands.gregtech.mover.usage=/gt mover <list|info|restore|discard|adapters|permissions|performance> [transaction UUID|clear]
-commands.gregtech.mover.invalid_id=Invalid transaction UUID
-commands.gregtech.mover.not_found=Recovery journal not found
-commands.gregtech.mover.unsupported_version=Unsupported recovery journal version
-commands.gregtech.mover.wrong_dimension=Recovery dimension is not loaded or does not match
-commands.gregtech.mover.chunk_unloaded=All affected chunks must be loaded before recovery
-commands.gregtech.mover.read_failed=Could not read the recovery journal; inspect the server log
-commands.gregtech.mover.restore_failed=Recovery failed; the journal was retained
-commands.gregtech.mover.list=Pending multiblock mover recovery journals: %s
-commands.gregtech.mover.entry=%s | DIM %s | %s -> %s | %s positions
-commands.gregtech.mover.info=Transaction %s | player %s | DIM %s | %s -> %s | %s positions | rotation %s° | %s
-commands.gregtech.mover.restored=Restored transaction %s (%s positions)
-commands.gregtech.mover.discarded=Discarded recovery journal %s
-commands.gregtech.mover.adapters=Registered block entity movement adapters: %s
-commands.gregtech.mover.permissions=Registered multiblock movement permission checkers: %s
-commands.gregtech.mover.registry_entry= - %s
-commands.gregtech.mover.adapter_entry= - %s | rotatable: %s
-commands.gregtech.mover.performance_summary=Mover performance samples %s/128 | success %s | failure %s | rollback %s | total avg/P95/max = %s/%s/%s ms
-commands.gregtech.mover.performance_stages=Average stages: selection capture %s | commit capture %s | validation %s | world snapshot %s | journal %s | commit %s | rollback %s ms
-commands.gregtech.mover.performance_cleared=Cleared %s mover performance samples
 
 # Structure Channels
 gregtech.structure_channel.heating_coil=Heating Coil Tier

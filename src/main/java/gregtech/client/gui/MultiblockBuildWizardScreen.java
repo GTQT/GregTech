@@ -1,5 +1,6 @@
 package gregtech.client.gui;
 
+import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.pattern.AbilityGroupLimit;
 import gregtech.api.pattern.MultiPiecePattern;
@@ -7,13 +8,10 @@ import gregtech.api.pattern.StructureExclusions;
 import gregtech.api.pattern.StructurePiece;
 import gregtech.api.pattern.casing.GTStructureChannels;
 import gregtech.client.gui.gl.GDraw;
-import gregtech.common.network.NetworkHandler;
-import gregtech.common.network.multiblock.CPacketDismantleStructure;
-import gregtech.common.network.multiblock.CPacketEncodeStructure;
-import gregtech.common.network.multiblock.CPacketEvaluateStructureBuild;
-import gregtech.common.network.multiblock.CPacketExecuteStructureBuild;
-import gregtech.common.network.multiblock.SPacketStructureBuildBill;
-import gregtech.common.network.multiblock.SPacketStructureBuildResult;
+import gregtech.core.network.packets.PacketStructureBuildRequest;
+import gregtech.core.network.packets.PacketStructureBuildResponse;
+import gregtech.core.network.packets.PacketStructureBuildResponse.BillSnapshot;
+import gregtech.core.network.packets.PacketStructureBuildResponse.BuildResultSnapshot;
 import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper;
 import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.AbilityCountControl;
 
@@ -42,10 +40,35 @@ import java.util.Set;
  *
  * <p>Layout: 18 px rows, 14 px control height, 5 px popup padding and a 168 px content column. The screen is
  * read-only; the server resolves material consumption and reports missing stacks through
- * {@link SPacketStructureBuildResult}.
+ * {@link PacketStructureBuildResponse}.
  */
 @SideOnly(Side.CLIENT)
 public class MultiblockBuildWizardScreen extends GuiScreen {
+
+    private static volatile BillSnapshot pendingBill;
+    private static volatile BuildResultSnapshot pendingBuildResult;
+
+    public static void onBillReceived(@NotNull BillSnapshot bill) {
+        pendingBill = bill;
+    }
+
+    public static void onBuildResultReceived(@NotNull BuildResultSnapshot result) {
+        pendingBuildResult = result;
+    }
+
+    @Nullable
+    private static BillSnapshot takeBill() {
+        BillSnapshot snapshot = pendingBill;
+        pendingBill = null;
+        return snapshot;
+    }
+
+    @Nullable
+    private static BuildResultSnapshot takeBuildResult() {
+        BuildResultSnapshot snapshot = pendingBuildResult;
+        pendingBuildResult = null;
+        return snapshot;
+    }
 
     private static final int PANEL_WIDTH = 178;
     private static final int CONTENT_WIDTH = 168;
@@ -88,7 +111,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
     private String abilityPopupKey;
     private int billRequestId;
     @Nullable
-    private SPacketStructureBuildBill.Snapshot bill;
+    private BillSnapshot bill;
     private boolean requireComplete;
     private boolean noHatch;
     private boolean useNetworkStock = true;
@@ -134,7 +157,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
             return;
         }
         billRequestId++;
-        NetworkHandler.INSTANCE.sendToServer(new CPacketEvaluateStructureBuild(
+        GregTechAPI.networkHandler.sendToServer(PacketStructureBuildRequest.evaluate(
                 wrapper.getControllerPos(), billRequestId,
                 wrapper.copyPreviewChannels(), wrapper.copyCellOverrides(), useNetworkStock));
     }
@@ -466,7 +489,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
             return false;
         }
         if (wrapper.hasWorldController()) {
-            NetworkHandler.INSTANCE.sendToServer(new CPacketEncodeStructure(wrapper.getControllerPos(),
+            GregTechAPI.networkHandler.sendToServer(PacketStructureBuildRequest.encode(wrapper.getControllerPos(),
                     wrapper.copyPreviewChannels(), wrapper.copyCellOverrides(), useNetworkStock));
         }
         return true;
@@ -701,8 +724,8 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
         if (!wrapper.hasWorldController()) {
             return;
         }
-        NetworkHandler.INSTANCE.sendToServer(
-                new CPacketDismantleStructure(wrapper.getControllerPos()));
+        GregTechAPI.networkHandler.sendToServer(
+                PacketStructureBuildRequest.dismantle(wrapper.getControllerPos()));
         resultText = I18n.format("gregtech.multiblock.build_wizard.demolish_pending");
         resultColor = 0xFF6A6A6A;
     }
@@ -848,7 +871,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
     @Override
     public void updateScreen() {
         super.updateScreen();
-        SPacketStructureBuildBill.Snapshot polledBill = SPacketStructureBuildBill.takeBill();
+        BillSnapshot polledBill = takeBill();
         if (polledBill != null && polledBill.getRequestId() == billRequestId) {
             bill = polledBill;
             int previousMax = scrollMax;
@@ -857,7 +880,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
                 scroll = Math.max(0, Math.min(scroll, scrollMax));
             }
         }
-        SPacketStructureBuildResult.Snapshot snapshot = SPacketStructureBuildResult.takeSnapshot();
+        BuildResultSnapshot snapshot = takeBuildResult();
         if (snapshot != null && buildSent) {
             buildSent = false;
             missing = snapshot.getMissingItems();
@@ -894,7 +917,7 @@ public class MultiblockBuildWizardScreen extends GuiScreen {
         resultText = "";
         placedCells = 0;
         handledByController = false;
-        NetworkHandler.INSTANCE.sendToServer(new CPacketExecuteStructureBuild(wrapper.getControllerPos(),
+        GregTechAPI.networkHandler.sendToServer(PacketStructureBuildRequest.execute(wrapper.getControllerPos(),
                 wrapper.copyPreviewChannels(), wrapper.copyCellOverrides(), useNetworkStock));
     }
 

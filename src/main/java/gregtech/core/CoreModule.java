@@ -51,7 +51,6 @@ import gregtech.common.command.CommandHand;
 import gregtech.common.command.CommandRecipeCheck;
 import gregtech.common.command.CommandShaders;
 import gregtech.common.command.CommandStructureTrace;
-import gregtech.common.command.MultiblockMoverRecoveryCommand;
 import gregtech.common.command.material.CommandMaterial;
 import gregtech.common.command.wireless.CommandWireless;
 import gregtech.common.covers.CoverBehaviors;
@@ -74,10 +73,13 @@ import gregtech.core.network.packets.PacketClipboardNBTUpdate;
 import gregtech.core.network.packets.PacketClipboardUIWidgetUpdate;
 import gregtech.core.network.packets.PacketFluidVeinList;
 import gregtech.core.network.packets.PacketKeysPressed;
+import gregtech.core.network.packets.PacketMultiblockMover;
 import gregtech.core.network.packets.PacketNotifyCapeChange;
 import gregtech.core.network.packets.PacketPluginSynced;
 import gregtech.core.network.packets.PacketRecoverMTE;
 import gregtech.core.network.packets.PacketReloadShaders;
+import gregtech.core.network.packets.PacketStructureBuildRequest;
+import gregtech.core.network.packets.PacketStructureBuildResponse;
 import gregtech.core.network.packets.PacketToolbeltSelectionChange;
 import gregtech.core.network.packets.PacketUIClientAction;
 import gregtech.core.network.packets.PacketUIOpen;
@@ -277,6 +279,10 @@ public class CoreModule implements IGregTechModule {
         GregTechAPI.networkHandler.registerPacket(MachineBlockHighlighter.PacketMachineHighlight.class);
         GregTechAPI.networkHandler.registerPacket(PacketToolbeltSelectionChange.Server.class);
         GregTechAPI.networkHandler.registerPacket(PacketToolbeltSelectionChange.Client.class);
+        GregTechAPI.networkHandler.registerPacket(PacketMultiblockMover.Server.class);
+        GregTechAPI.networkHandler.registerPacket(PacketMultiblockMover.Client.class);
+        GregTechAPI.networkHandler.registerPacket(PacketStructureBuildRequest.class);
+        GregTechAPI.networkHandler.registerPacket(PacketStructureBuildResponse.class);
     }
 
     @Override
@@ -370,7 +376,6 @@ public class CoreModule implements IGregTechModule {
         GregTechAPI.commandManager.addCommand(new CommandRecipeCheck());
         GregTechAPI.commandManager.addCommand(new CommandShaders());
         GregTechAPI.commandManager.addCommand(new CommandStructureTrace());
-        GregTechAPI.commandManager.addCommand(new MultiblockMoverRecoveryCommand());
         GregTechAPI.commandManager.addCommand(new CommandWireless());
         CapesRegistry.load();
     }
@@ -405,6 +410,8 @@ public class CoreModule implements IGregTechModule {
     public void serverStopped(FMLServerStoppedEvent event) {
         VirtualEnderRegistry.clearMaps();
         CapesRegistry.clearMaps();
+        MoverSessionManager.INSTANCE.clearAll();
+        PacketStructureBuildRequest.clearAllCooldowns();
         gregtech.api.metatileentity.multiblock.AsyncStructureChecker.getInstance().stop();
     }
 }
