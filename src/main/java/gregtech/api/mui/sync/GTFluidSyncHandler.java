@@ -71,12 +71,12 @@ public class GTFluidSyncHandler extends SyncHandler {
             syncToClient(UPDATE_AMOUNT, buffer -> buffer.writeInt(current.amount));
         } else if (!isPhantom() && canLockFluid() &&
                 !GTUtility.areFluidStacksEqual(this.phantomFluid, this.lockedFluid.get())) {
-                    this.phantomFluid = this.lockedFluid.get();
-                    sync(LOCK_FLUID, buffer -> {
-                        buffer.writeBoolean(this.isLocked.getAsBoolean());
-                        NetworkUtils.writeFluidStack(buffer, this.phantomFluid);
-                    });
-                }
+            this.phantomFluid = this.lockedFluid.get();
+            sync(LOCK_FLUID, buffer -> {
+                buffer.writeBoolean(this.isLocked.getAsBoolean());
+                NetworkUtils.writeFluidStack(buffer, this.phantomFluid);
+            });
+        }
     }
 
     public void lockFluid(FluidStack stack) {
@@ -255,6 +255,10 @@ public class GTFluidSyncHandler extends SyncHandler {
 
         if (!GTUtility.isEmpty(tankFluid)) {
             tooltip.addLine(KeyUtil.fluid(tankFluid));
+
+            if (showAmountInTooltip()) {
+                tooltip.addLine(IKey.lang("gregtech.fluid.amount", tankFluid.amount, getCapacity()));
+            }
 
             FluidTooltipUtil.handleFluidTooltip(tooltip, tankFluid);
 

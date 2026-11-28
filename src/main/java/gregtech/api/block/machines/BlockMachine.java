@@ -16,10 +16,9 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.metatileentity.registry.MTERegistry;
 import gregtech.api.pipenet.IBlockAppearance;
 import gregtech.api.util.GTUtility;
-import gregtech.api.util.Mods;
 import gregtech.client.renderer.handler.MetaTileEntityRenderer;
 import gregtech.common.creativetab.GTCreativeTabs;
-import gregtech.common.items.MetaItems;
+import gregtech.common.items.behaviors.spray.AbstractSprayBehavior;
 import gregtech.integration.ctm.IFacadeWrapper;
 
 import net.minecraft.block.Block;
@@ -212,7 +211,12 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
         MetaTileEntity metaTileEntity = getMetaTileEntity(world, pos);
         if (metaTileEntity == null)
             return ItemStack.EMPTY;
-        return metaTileEntity.getStackForm();
+        ItemStack itemStack = metaTileEntity.getStackForm();
+        NBTTagCompound tagCompound = new NBTTagCompound();
+        metaTileEntity.writeItemStackData(tagCompound);
+        if (!tagCompound.isEmpty())
+            itemStack.setTagCompound(tagCompound);
+        return itemStack;
     }
 
     @Override
@@ -257,9 +261,10 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
     public boolean recolorBlock(@NotNull World world, @NotNull BlockPos pos, @NotNull EnumFacing side,
                                 @NotNull EnumDyeColor color) {
         MetaTileEntity metaTileEntity = getMetaTileEntity(world, pos);
-        if (metaTileEntity == null || metaTileEntity.getPaintingColor() == color.colorValue)
+        if (metaTileEntity == null || metaTileEntity.getPaintingColor() == color.colorValue) {
             return false;
-        metaTileEntity.setPaintingColor(color.colorValue);
+        }
+        metaTileEntity.setPaintingColor(color.colorValue, side);
         return true;
     }
 
@@ -298,11 +303,9 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
                 removed.forEach(mteTag::removeTag);
             }
         }
-        MetaTileEntity metaTileEntity = holder.setMetaTileEntity(sampleMetaTileEntity, mteTag);
+        MetaTileEntity metaTileEntity = holder.setMetaTileEntity(sampleMetaTileEntity, mteTag,
+                mteTag == null ? stackTag : null);
         if (mteTag == null) {
-            if (stackTag != null && !stackTag.isEmpty())
-                metaTileEntity.initFromItemStackData(stackTag);
-
             if (metaTileEntity.isValidFrontFacing(EnumFacing.UP)) {
                 metaTileEntity.setFrontFacing(EnumFacing.getDirectionFromEntityLiving(pos, placer));
             } else {
@@ -319,22 +322,9 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
                 }
             }
         }
-        if (Mods.AppliedEnergistics2.isModLoaded()) {
-            if (metaTileEntity.getProxy() != null) {
-                metaTileEntity.getProxy().setOwner((EntityPlayer) placer);
-            }
-        }
-
         // Color machines on place if holding spray can in off-hand
-        if (placer instanceof EntityPlayer) {
-            ItemStack offhand = placer.getHeldItemOffhand();
-            for (int i = 0; i < EnumDyeColor.values().length; i++) {
-                if (offhand.isItemEqual(MetaItems.SPRAY_CAN_DYES[i].getStackForm())) {
-                    MetaItems.SPRAY_CAN_DYES[i].getBehaviours().get(0).onItemUse((EntityPlayer) placer, worldIn,
-                            pos, EnumHand.OFF_HAND, EnumFacing.UP, 0, 0, 0);
-                    break;
-                }
-            }
+        if (placer instanceof EntityPlayer player) {
+            AbstractSprayBehavior.handleExternalSpray(player, EnumHand.OFF_HAND, worldIn, pos, EnumFacing.UP);
         }
 
         metaTileEntity.onPlacement(placer);
@@ -550,6 +540,11 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
             if (cover instanceof IFacadeCover facadeCover) {
                 return facadeCover.getVisualState();
             }
+        }
+        // CTM: check if machine declares a casing state for connected textures
+        if (metaTileEntity != null) {
+            IBlockState casing = metaTileEntity.getCasingBlock();
+            if (casing != null) return casing;
         }
         return world.getBlockState(pos);
     }

@@ -44,6 +44,7 @@ import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
+import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.drawable.DynamicDrawable;
 import com.cleanroommc.modularui.factory.GuiData;
 import com.cleanroommc.modularui.factory.SidedPosGuiData;
@@ -54,8 +55,10 @@ import com.cleanroommc.modularui.utils.MouseData;
 import com.cleanroommc.modularui.value.sync.EnumSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.value.sync.StringSyncValue;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -77,6 +80,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     protected ManualImportExportMode manualImportExportMode = ManualImportExportMode.DISABLED;
     protected final ItemFilterContainer itemFilterContainer;
     protected int itemsLeftToTransferLastSecond;
+    private int updateTime = 5;
     private CoverableItemHandlerWrapper itemHandlerWrapper;
     protected boolean isWorkingAllowed = true;
 
@@ -166,7 +170,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
                 this.itemsLeftToTransferLastSecond -= totalTransferred;
             }
         }
-        if (timer % 20 == 0) {
+        if (timer % updateTime == 0) {
             this.itemsLeftToTransferLastSecond = transferRate;
         }
     }
@@ -498,7 +502,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        var panel = GTGuis.createPanel(this, 176, 192 + 18);
+        var panel = GTGuis.createPanel(this, 176, 228);
 
         getItemFilterContainer().setMaxTransferSize(getMaxStackSize());
 
@@ -522,15 +526,22 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
         EnumSyncValue<DistributionMode> distributionMode = new EnumSyncValue<>(DistributionMode.class,
                 this::getDistributionMode, this::setDistributionMode);
 
+        IntSyncValue updateTime = new IntSyncValue(this::getUpdateTime, this::setUpdateTime);
+        StringSyncValue formattedUpdateTime = new StringSyncValue(updateTime::getStringValue,
+                updateTime::setStringValue);
+
         guiSyncManager.syncValue("manual_io", manualIOmode);
         guiSyncManager.syncValue("conveyor_mode", conveyorMode);
         guiSyncManager.syncValue("distribution_mode", distributionMode);
+        guiSyncManager.syncValue("update_time", updateTime);
 
         if (createThroughputRow())
             column.child(Flow.row().coverChildrenHeight()
                     .marginBottom(2).widthRel(1f)
                     .child(new ButtonWidget<>()
                             .left(0).width(18)
+                            .tooltip(tooltip -> tooltip
+                                    .addLine(IKey.lang("减少每次传输的物品/流体量")))
                             .onMousePressed(mouseButton -> {
                                 int val = throughput.getValue() - getIncrementValue(MouseData.create(mouseButton));
                                 throughput.setValue(val, true, true);
@@ -546,12 +557,48 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
                             .background(GTGuiTextures.DISPLAY))
                     .child(new ButtonWidget<>()
                             .right(0).width(18)
+                            .tooltip(tooltip -> tooltip
+                                    .addLine(IKey.lang("增大每次传输的物品/流体量")))
                             .onMousePressed(mouseButton -> {
                                 int val = throughput.getValue() + getIncrementValue(MouseData.create(mouseButton));
                                 throughput.setValue(val, true, true);
                                 return true;
                             })
                             .onUpdateListener(w -> w.overlay(createAdjustOverlay(true)))));
+
+        if (createUpdateTimeRow())
+            column.child(Flow.row().coverChildrenHeight()
+                    .marginBottom(2).widthRel(1f)
+                    .child(new ButtonWidget<>()
+                            .left(0).width(18)
+                            .tooltip(tooltip -> tooltip
+                                    .addLine(IKey.lang("减小更新触发时间间隔")))
+                            .onMousePressed(mouseButton -> {
+                                updateTime.setValue(MathHelper.clamp(
+                                        updateTime.getValue() - getIncrementValue(MouseData.create(mouseButton)), 1,
+                                        100));
+                                return true;
+                            })
+                            .onUpdateListener(w -> w.overlay(createAdjustOverlay(false))))
+                    .child(new TextFieldWidget()
+                            .left(18).right(18)
+                            .setTextColor(Color.WHITE.darker(1))
+                            .setNumbers(1, 100)
+                            .value(formattedUpdateTime)
+                            .background(GTGuiTextures.DISPLAY)
+                           )
+                    .child(new ButtonWidget<>()
+                            .right(0).width(18)
+                            .tooltip(tooltip -> tooltip
+                                    .addLine(IKey.lang("增大更新触发时间间隔")))
+                            .onMousePressed(mouseButton -> {
+                                updateTime.setValue(MathHelper.clamp(
+                                        updateTime.getValue() + getIncrementValue(MouseData.create(mouseButton)), 1,
+                                        100));
+                                return true;
+                            })
+                            .onUpdateListener(w -> w.overlay(createAdjustOverlay(true))))
+            );
 
         if (createFilterRow())
             column.child(getItemFilterContainer().initUI(data, guiSyncManager));
@@ -587,6 +634,14 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
         return column;
     }
 
+    public int getUpdateTime() {
+        return this.updateTime;
+    }
+
+    protected void setUpdateTime(int i) {
+        this.updateTime = i;
+    }
+
     protected boolean createThroughputRow() {
         return true;
     }
@@ -596,6 +651,10 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     }
 
     protected boolean createManualIOModeRow() {
+        return true;
+    }
+
+    protected boolean createUpdateTimeRow() {
         return true;
     }
 
@@ -634,6 +693,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     public void writeInitialSyncData(@NotNull PacketBuffer packetBuffer) {
         super.writeInitialSyncData(packetBuffer);
         packetBuffer.writeInt(transferRate);
+        packetBuffer.writeInt(updateTime);
         packetBuffer.writeByte(conveyorMode.ordinal());
         packetBuffer.writeByte(distributionMode.ordinal());
         packetBuffer.writeByte(manualImportExportMode.ordinal());
@@ -644,6 +704,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     public void readInitialSyncData(@NotNull PacketBuffer packetBuffer) {
         super.readInitialSyncData(packetBuffer);
         this.transferRate = packetBuffer.readInt();
+        this.updateTime = packetBuffer.readInt();
         this.conveyorMode = ConveyorMode.VALUES[packetBuffer.readByte()];
         this.distributionMode = DistributionMode.VALUES[packetBuffer.readByte()];
         this.manualImportExportMode = ManualImportExportMode.VALUES[packetBuffer.readByte()];
@@ -654,6 +715,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     public void writeToNBT(@NotNull NBTTagCompound tagCompound) {
         super.writeToNBT(tagCompound);
         tagCompound.setInteger("TransferRate", transferRate);
+        tagCompound.setInteger("UpdateTime", updateTime);
         tagCompound.setInteger("ConveyorMode", conveyorMode.ordinal());
         tagCompound.setInteger("DistributionMode", distributionMode.ordinal());
         tagCompound.setBoolean("WorkingAllowed", isWorkingAllowed);
@@ -665,6 +727,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
         this.transferRate = tagCompound.getInteger("TransferRate");
+        this.updateTime = tagCompound.getInteger("UpdateTime");
         this.conveyorMode = ConveyorMode.VALUES[tagCompound.getInteger("ConveyorMode")];
         this.distributionMode = DistributionMode.VALUES[tagCompound.getInteger("DistributionMode")];
         this.isWorkingAllowed = tagCompound.getBoolean("WorkingAllowed");

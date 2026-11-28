@@ -33,8 +33,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.function.Consumer;
 
 public class ScrollableTextWidget extends Widget<ScrollableTextWidget>
-                                  implements IRichTextBuilder<ScrollableTextWidget>, Interactable, IViewport,
-                                  RecipeViewerIngredientProvider {
+        implements IRichTextBuilder<ScrollableTextWidget>, Interactable, IViewport,
+                   RecipeViewerIngredientProvider {
 
     private final RichText text = new RichText();
     private Consumer<IRichTextBuilder<?>> builder;

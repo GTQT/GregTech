@@ -43,7 +43,6 @@ import com.cleanroommc.modularui.value.BoolValue;
 import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
-import com.cleanroommc.modularui.value.sync.SyncHandlers;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.ScrollingTextWidget;
@@ -51,6 +50,7 @@ import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.ToggleButton;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
+import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -63,13 +63,8 @@ import java.util.function.Supplier;
 import static gregtech.api.capability.GregtechDataCodes.*;
 
 public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity implements IQuantumStorage<T>,
-                                                  IActiveOutputSide {
+                                                                                        IActiveOutputSide {
 
-    /** not synced, server only. lazily initialized from pos */
-    private WeakReference<IQuantumController> controller = new WeakReference<>(null);
-
-    /** synced, server and client */
-    private BlockPos controllerPos;
     protected static final String IS_VOIDING = "IsVoiding";
     protected static final String INPUT_FROM_OUTPUT = "AllowInputFromOutputSide";
     protected static final String INPUT_FROM_OUTPUT_FLUID = "AllowInputFromOutputSideF";
@@ -78,12 +73,15 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     protected static final String IS_LOCKED = "IsLocked";
     protected static final String HAS_CONTROLLER = "HasController";
     protected static final String CONTROLLER_POS = "ControllerPos";
-
     protected EnumFacing outputFacing;
     protected boolean voiding = false;
     protected boolean autoOutput;
     protected boolean allowInputFromOutputSide = false;
     protected boolean locked = false;
+    /** not synced, server only. lazily initialized from pos */
+    private WeakReference<IQuantumController> controller = new WeakReference<>(null);
+    /** synced, server and client */
+    private BlockPos controllerPos;
 
     public MetaTileEntityQuantumStorage(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -225,13 +223,13 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
                 .coverChildren()
                 .child(new ItemSlot()
                         .background(GTGuiTextures.SLOT, GTGuiTextures.IN_SLOT_OVERLAY)
-                        .slot(SyncHandlers.itemSlot(importHandler, 0)
+                        .slot(new ModularSlot(importHandler, 0)
                                 .accessibility(true, true)
                                 .singletonSlotGroup(200))
                         .marginRight(18))
                 .child(new ItemSlot()
                         .background(GTGuiTextures.SLOT, GTGuiTextures.OUT_SLOT_OVERLAY)
-                        .slot(SyncHandlers.itemSlot(exportHandler, 0)
+                        .slot(new ModularSlot(exportHandler, 0)
                                 .accessibility(false, true)));
     }
 
@@ -286,7 +284,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
                         .crossAxisAlignment(Alignment.CrossAxis.START)
                         .coverChildren()
                         .child(IKey.lang("gregtech.creative." +
-                                (isTank ? "tank.mbpc" : "chest.ipc"))
+                                        (isTank ? "tank.mbpc" : "chest.ipc"))
                                 .asWidget()
                                 .marginBottom(2))
                         .child(new TextFieldWidget()
@@ -309,7 +307,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
                         .pos(7, 101)
                         .size(162, 20)
                         .overlay(IKey.lang(() -> String.format("gregtech.creative.activity.%s",
-                                isActive.getBoolValue() ? "on" : "off"))
+                                        isActive.getBoolValue() ? "on" : "off"))
                                 .color(Color.WHITE.main))
                         .value(new BooleanSyncValue(isActive::getBoolValue, value -> {
                             isActive.setBoolValue(value);
@@ -358,6 +356,28 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
             writeCustomData(UPDATE_OUTPUT_FACING, buf -> buf.writeByte(outputFacing.getIndex()));
             markDirty();
         }
+    }
+
+    // ---- IActiveOutputSide：量子储罐系只有单一输出面，两个通道都指向它 ----
+
+    @Override
+    public EnumFacing getOutputFacingItems() {
+        return getOutputFacing();
+    }
+
+    @Override
+    public EnumFacing getOutputFacingFluids() {
+        return getOutputFacing();
+    }
+
+    @Override
+    public void setOutputFacingItems(EnumFacing facing) {
+        setOutputFacing(facing);
+    }
+
+    @Override
+    public void setOutputFacingFluids(EnumFacing facing) {
+        setOutputFacing(facing);
     }
 
     public boolean isAutoOutputItems() {

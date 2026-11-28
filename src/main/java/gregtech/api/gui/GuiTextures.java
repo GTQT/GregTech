@@ -381,6 +381,8 @@ public class GuiTextures {
             .fullImage("textures/gui/progress_bar/progress_bar_slice.png");
     public static final SteamTexture PROGRESS_BAR_SOLAR_STEAM = SteamTexture
             .fullImage("textures/gui/progress_bar/progress_bar_solar_%s.png");
+    public static final TextureArea PROGRESS_BAR_UNLOCK = TextureArea
+            .fullImage("textures/gui/progress_bar/progress_bar_unlock.png");
     public static final TextureArea PROGRESS_BAR_UNPACKER = TextureArea
             .fullImage("textures/gui/progress_bar/progress_bar_unpacker.png");
     public static final TextureArea PROGRESS_BAR_WIREMILL = TextureArea
@@ -515,6 +517,12 @@ public class GuiTextures {
             .fullImage("textures/gui/widget/fusion_reactor_mk2_title.png");
     public static final TextureArea FUSION_REACTOR_MK3_TITLE = TextureArea
             .fullImage("textures/gui/widget/fusion_reactor_mk3_title.png");
+    public static final TextureArea FUSION_REACTOR_MK4_TITLE = TextureArea
+            .fullImage("textures/gui/widget/fusion_reactor_mk4_title.png");
+    public static final TextureArea FUSION_REACTOR_MK5_TITLE = TextureArea
+            .fullImage("textures/gui/widget/fusion_reactor_mk5_title.png");
+    public static final TextureArea FUSION_REACTOR_MK6_TITLE = TextureArea
+            .fullImage("textures/gui/widget/fusion_reactor_mk6_title.png");
     public static final TextureArea FUSION_REACTOR_DIAGRAM = TextureArea
             .fullImage("textures/gui/widget/fusion_reactor_diagram.png");
     public static final TextureArea FUSION_REACTOR_LEGEND = TextureArea

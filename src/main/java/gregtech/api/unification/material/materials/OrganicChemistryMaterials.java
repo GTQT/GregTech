@@ -19,7 +19,7 @@ public class OrganicChemistryMaterials {
                 .polymer()
                 .liquid(new FluidBuilder().temperature(900))
                 .color(0xDCDCDC)
-                .flags(GENERATE_GEAR, GENERATE_RING, GENERATE_FOIL)
+                .flags(GENERATE_GEAR, GENERATE_RING, GENERATE_FOIL, GENERATE_BOLT_SCREW)
                 .components(Carbon, 2, Hydrogen, 6, Oxygen, 1, Silicon, 1)
                 .build()
                 .setFormula("Si(CH3)2O", true);
@@ -49,7 +49,7 @@ public class OrganicChemistryMaterials {
                 .polymer()
                 .liquid(new FluidBuilder().temperature(1000))
                 .color(0x211A18).iconSet(SHINY)
-                .flags(GENERATE_FOIL, GENERATE_RING)
+                .flags(GENERATE_GEAR, GENERATE_RING, GENERATE_FOIL, GENERATE_BOLT_SCREW)
                 .components(Carbon, 20, Hydrogen, 26)
                 .build()
                 .setFormula("(C4H6)3C8H8", true);
@@ -65,7 +65,7 @@ public class OrganicChemistryMaterials {
                 .polymer()
                 .liquid(new FluidBuilder().temperature(600))
                 .color(0xA07A10)
-                .flags(STD_METAL)
+                .flags(GENERATE_PLATE)
                 .components(Carbon, 6, Hydrogen, 4, Oxygen, 1)
                 .build();
 
@@ -73,7 +73,7 @@ public class OrganicChemistryMaterials {
                 .polymer()
                 .liquid(new FluidBuilder().temperature(373))
                 .color(0xD7E6E6)
-                .flags(EXT_METAL, GENERATE_FOIL)
+                .flags(GENERATE_FOIL)
                 .components(Carbon, 2, Hydrogen, 3, Chlorine, 1)
                 .itemPipeProperties(512, 4)
                 .build();
@@ -82,7 +82,7 @@ public class OrganicChemistryMaterials {
                 .polymer()
                 .liquid(new FluidBuilder().temperature(500))
                 .color(0xAA8800)
-                .flags(EXT_METAL, GENERATE_FOIL)
+                .flags(GENERATE_FOIL)
                 .components(Carbon, 6, Hydrogen, 4, Sulfur, 1)
                 .build();
 
@@ -116,14 +116,13 @@ public class OrganicChemistryMaterials {
                 .color(0xC8C8C8)
                 .flags(GENERATE_FOIL)
                 .components(Carbon, 2, Hydrogen, 4)
-                .fluidPipeProperties(370, 60, true)
+                .fluidPipeProperties(450, 80, true)
                 .build();
 
         Epoxy = Material.builder(1013, gregtechId("epoxy"))
                 .polymer(1)
                 .liquid(new FluidBuilder().temperature(400))
                 .color(0xC88C14)
-                .flags(STD_METAL)
                 .components(Carbon, 21, Hydrogen, 25, Chlorine, 1, Oxygen, 5)
                 .build();
 
@@ -133,7 +132,7 @@ public class OrganicChemistryMaterials {
                 .polymer(1)
                 .liquid(new FluidBuilder().temperature(493))
                 .color(0x323232)
-                .flags(STD_METAL, GENERATE_FOIL)
+                .flags(GENERATE_FOIL)
                 .components(Carbon, 6, Hydrogen, 11, Nitrogen, 1, Oxygen, 1)
                 .build();
 
@@ -141,7 +140,7 @@ public class OrganicChemistryMaterials {
                 .polymer(1)
                 .liquid(new FluidBuilder().temperature(600))
                 .color(0x646464)
-                .flags(STD_METAL, GENERATE_FRAME, GENERATE_FOIL)
+                .flags(GENERATE_FRAME, GENERATE_FOIL,GENERATE_RING)
                 .components(Carbon, 2, Fluorine, 4)
                 .fluidPipeProperties(600, 100, true, true, false, false)
                 .build();
@@ -149,12 +148,19 @@ public class OrganicChemistryMaterials {
         Sugar = Material.builder(1017, gregtechId("sugar"))
                 .gem(1)
                 .color(0xFAFAFA).iconSet(FINE)
-                .flags(DISABLE_DECOMPOSITION)
                 .components(Carbon, 6, Hydrogen, 12, Oxygen, 6)
+                .flags(DISABLE_DECOMPOSITION)
                 .build();
 
         Methane = Material.builder(1018, gregtechId("methane"))
-                .gas(new FluidBuilder().translation("gregtech.fluid.gas_generic"))
+                .gas(new FluidBuilder()
+                        .translation("gregtech.fluid.gas_generic"))
+                .liquid(new FluidBuilder()
+                        .block()
+                        .temperature(111)
+                        .color(0x88AAFF)
+                        .name("liquid_methane")
+                        .translation("gregtech.fluid.liquid_generic"))
                 .color(0xFF0078)
                 .components(Carbon, 1, Hydrogen, 4)
                 .build();
@@ -280,7 +286,7 @@ public class OrganicChemistryMaterials {
                 .build();
 
         Dimethylamine = Material.builder(1037, gregtechId("dimethylamine"))
-                .gas()
+                .gas(new FluidBuilder().attribute(FluidAttributes.BASE))
                 .color(0x554469)
                 .flags(DISABLE_DECOMPOSITION)
                 .components(Carbon, 2, Hydrogen, 7, Nitrogen, 1)
@@ -387,30 +393,28 @@ public class OrganicChemistryMaterials {
                 .components(Carbon, 1, Hydrogen, 4, Oxygen, 1)
                 .build();
 
-        // FREE ID 1053
-
-        Ethanol = Material.builder(1054, gregtechId("ethanol"))
+        Ethanol = Material.builder(1053, gregtechId("ethanol"))
                 .liquid(new FluidBuilder().customStill().alternativeName("bio.ethanol"))
                 .color(0xFC4C04)
                 .flags(DISABLE_DECOMPOSITION)
                 .components(Carbon, 2, Hydrogen, 6, Oxygen, 1)
                 .build();
 
-        Toluene = Material.builder(1055, gregtechId("toluene"))
+        Toluene = Material.builder(1054, gregtechId("toluene"))
                 .liquid(new FluidBuilder().customStill())
                 .color(0x712400)
                 .flags(DISABLE_DECOMPOSITION)
                 .components(Carbon, 7, Hydrogen, 8)
                 .build();
 
-        DiphenylIsophtalate = Material.builder(1056, gregtechId("diphenyl_isophthalate"))
+        DiphenylIsophtalate = Material.builder(1055, gregtechId("diphenyl_isophthalate"))
                 .fluid()
                 .color(0x246E57)
                 .flags(DISABLE_DECOMPOSITION)
                 .components(Carbon, 20, Hydrogen, 14, Oxygen, 4)
                 .build();
 
-        PhthalicAcid = Material.builder(1057, gregtechId("phthalic_acid"))
+        PhthalicAcid = Material.builder(1056, gregtechId("phthalic_acid"))
                 .liquid(new FluidBuilder().attribute(FluidAttributes.ACID))
                 .color(0xD1D1D1)
                 .flags(DISABLE_DECOMPOSITION)
@@ -418,7 +422,7 @@ public class OrganicChemistryMaterials {
                 .build()
                 .setFormula("C6H4(CO2H)2", true);
 
-        Dimethylbenzene = Material.builder(1058, gregtechId("dimethylbenzene"))
+        Dimethylbenzene = Material.builder(1057, gregtechId("dimethylbenzene"))
                 .fluid()
                 .color(0x669C40)
                 .flags(DISABLE_DECOMPOSITION)
@@ -426,7 +430,7 @@ public class OrganicChemistryMaterials {
                 .build()
                 .setFormula("C6H4(CH3)2", true);
 
-        Diaminobenzidine = Material.builder(1059, gregtechId("diaminobenzidine"))
+        Diaminobenzidine = Material.builder(1058, gregtechId("diaminobenzidine"))
                 .fluid()
                 .color(0x337D59)
                 .flags(DISABLE_DECOMPOSITION)
@@ -434,7 +438,7 @@ public class OrganicChemistryMaterials {
                 .build()
                 .setFormula("(C6H3(NH2)2)2", true);
 
-        Dichlorobenzidine = Material.builder(1060, gregtechId("dichlorobenzidine"))
+        Dichlorobenzidine = Material.builder(1059, gregtechId("dichlorobenzidine"))
                 .fluid()
                 .color(0xA1DEA6)
                 .flags(DISABLE_DECOMPOSITION)
@@ -442,32 +446,48 @@ public class OrganicChemistryMaterials {
                 .build()
                 .setFormula("(C6H3Cl(NH2))2", true);
 
-        Nitrochlorobenzene = Material.builder(1061, gregtechId("nitrochlorobenzene"))
+        Nitrochlorobenzene = Material.builder(1060, gregtechId("nitrochlorobenzene"))
                 .fluid()
                 .color(0x8FB51A)
                 .flags(DISABLE_DECOMPOSITION)
                 .components(Carbon, 6, Hydrogen, 4, Chlorine, 1, Nitrogen, 1, Oxygen, 2)
                 .build();
 
-        Chlorobenzene = Material.builder(1062, gregtechId("chlorobenzene"))
+        Chlorobenzene = Material.builder(1061, gregtechId("chlorobenzene"))
                 .fluid()
                 .color(0x326A3E)
                 .flags(DISABLE_DECOMPOSITION)
                 .components(Carbon, 6, Hydrogen, 5, Chlorine, 1)
                 .build();
 
-        Octane = Material.builder(1063, gregtechId("octane"))
+        Octane = Material.builder(1062, gregtechId("octane"))
                 .fluid()
                 .flags(DISABLE_DECOMPOSITION)
                 .color(0x8A0A09)
                 .components(Carbon, 8, Hydrogen, 18)
                 .build();
 
-        EthylTertButylEther = Material.builder(1064, gregtechId("ethyl_tertbutyl_ether"))
+        AntiKnockAgent = Material.builder(1063, gregtechId("anti_knock_agent"))
                 .fluid()
                 .flags(DISABLE_DECOMPOSITION)
                 .color(0xB15C06)
                 .components(Carbon, 6, Hydrogen, 14, Oxygen, 1)
+                .build();
+
+        // MTBE反应混合物（丁烯）
+        MTBEReactionMixtureButene = new Material.Builder(1064, gregtechId("mtbe_reaction_mixture_butene"))
+                .fluid()
+                .flags(DISABLE_DECOMPOSITION)
+                .color(0xFFFFFF)
+                .components(Carbon, 5, Hydrogen, 12, Oxygen, 1)
+                .build();
+
+        // MTBE反应混合物（丁烷）
+        MTBEReactionMixtureButane = new Material.Builder(1065, gregtechId("mtbe_reaction_mixture_butane"))
+                .fluid()
+                .flags(DISABLE_DECOMPOSITION)
+                .color(0xFFFFFF)
+                .components(Carbon, 5, Hydrogen, 14, Oxygen, 1)
                 .build();
 
         Ethylbenzene = Material.builder(1066, gregtechId("ethylbenzene"))
@@ -489,6 +509,7 @@ public class OrganicChemistryMaterials {
                 .color(0x000000).iconSet(SHINY)
                 .flags(GENERATE_GEAR, GENERATE_RING, GENERATE_FOIL, GENERATE_BOLT_SCREW)
                 .components(Carbon, 5, Hydrogen, 8)
+                .fluidPipeProperties(370, 60, true)
                 .build();
 
         Cyclohexane = Material.builder(1069, gregtechId("cyclohexane"))

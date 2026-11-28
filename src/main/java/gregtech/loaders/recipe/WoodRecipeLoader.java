@@ -3,6 +3,7 @@ package gregtech.loaders.recipe;
 import gregtech.api.GTValues;
 import gregtech.api.GregTechAPI;
 import gregtech.api.recipes.ModHandler;
+import gregtech.api.recipes.RecipeMaps;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.Materials;
 import gregtech.api.unification.ore.OrePrefix;
@@ -14,12 +15,10 @@ import gregtech.common.ConfigHolder;
 import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.blocks.wood.BlockGregPlanks;
 import gregtech.common.items.MetaItems;
-import gregtech.loaders.WoodTypeEntry;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.crafting.FurnaceRecipes;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fml.common.registry.GameRegistry;
@@ -39,7 +38,7 @@ public class WoodRecipeLoader {
 
     private static List<WoodTypeEntry> DEFAULT_ENTRIES;
 
-    private static List<WoodTypeEntry> getDefaultEntries() {
+    public static List<WoodTypeEntry> getDefaultEntries() {
         if (DEFAULT_ENTRIES == null) {
             final String mcModId = "minecraft";
             return DEFAULT_ENTRIES = Arrays.asList(
@@ -267,22 +266,10 @@ public class WoodRecipeLoader {
                     GTUtility.copy(ConfigHolder.recipes.nerfWoodCrafting ? 4 : 6, entry.planks),
                     "s", "L", 'L', entry.log.copy());
 
-            // log -> plank cutting
-            CUTTER_RECIPES.recipeBuilder()
-                    .inputs(entry.log.copy())
-                    .outputs(GTUtility.copy(6, entry.planks))
-                    .output(dust, Wood, 2)
-                    .duration(200)
-                    .EUt(VA[ULV])
-                    .buildAndRegister();
-
             // log -> charcoal furnace recipe removal, if enabled
             if (ConfigHolder.recipes.harderCharcoalRecipe) {
                 if (entry.removeCharcoalRecipe) {
-                    final ItemStack outputStack = FurnaceRecipes.instance().getSmeltingResult(entry.log);
-                    if (outputStack.getItem() == Items.COAL && outputStack.getItemDamage() == 1) {
-                        ModHandler.removeFurnaceSmelting(entry.log);
-                    }
+                    ModHandler.removeFurnaceSmelting(entry.log);
                 }
             } else {
                 if (entry.addCharcoalRecipe) {
@@ -361,13 +348,6 @@ public class WoodRecipeLoader {
             if (ConfigHolder.recipes.hardWoodRecipes && entry.slabRecipeName != null) {
                 ModHandler.removeRecipeByName(new ResourceLocation(entry.modid, entry.slabRecipeName));
             }
-
-            // plank -> slab cutting
-            CUTTER_RECIPES.recipeBuilder()
-                    .inputs(entry.planks.copy())
-                    .outputs(GTUtility.copy(2, entry.slab))
-                    .duration(200).EUt(VA[ULV])
-                    .buildAndRegister();
         }
 
         // fence
@@ -471,6 +451,263 @@ public class WoodRecipeLoader {
                     .circuitMeta(15)
                     .duration(100).EUt(4).buildAndRegister();
         }
+
+        // log -> planks cutting
+        if (entry.log.isEmpty()) return;
+        RecipeMaps.SAWMILL_RECIPES.recipeBuilder()
+                .inputs(GTUtility.copy(1, entry.log))
+                .outputs(GTUtility.copy(6, entry.planks))
+                .output(dust, Materials.Wood, 4)
+                .duration(100).EUt(VA[ULV])
+                .buildAndRegister();
+
+        // planks -> slab cutting
+        if (entry.slab.isEmpty()) return;
+        RecipeMaps.SAWMILL_RECIPES.recipeBuilder()
+                .inputs(GTUtility.copy(1, entry.planks))
+                .outputs(GTUtility.copy(2, entry.slab))
+                .output(dust, Materials.Wood, 1)
+                .duration(100).EUt(VA[ULV])
+                .buildAndRegister();
+    }
+    public static void registerWoodTypeRecipe(@NotNull String prefix, @NotNull WoodTypeEntry entry) {
+        final String name = entry.woodName;
+
+        if (entry.planks.isEmpty()) {
+            throw new IllegalStateException("Could not find planks form of WoodTypeEntry '" + name + "'.");
+        }
+
+        // log-associated recipes
+        if (!entry.log.isEmpty()) {
+            // nerf regular log -> plank crafting, if enabled
+            boolean hasPlanksRecipe = entry.planksRecipeName != null;
+
+            // nerf regular log -> plank crafting, if enabled
+            if (ConfigHolder.recipes.nerfWoodCrafting) {
+                if (hasPlanksRecipe) {
+                    ModHandler.removeRecipeByName(new ResourceLocation(entry.modid, entry.planksRecipeName));
+                    ModHandler.removeRecipeByName(new ResourceLocation(entry.modid, "fireproof_"+entry.planksRecipeName));
+                }
+                ModHandler.addShapelessRecipe(hasPlanksRecipe ? prefix + "_" + entry.planksRecipeName : prefix + "_" + name + "_planks",
+                        GTUtility.copy(2, entry.planks), entry.log.copy());
+            } else {
+                if (!hasPlanksRecipe) {
+                    ModHandler.addShapelessRecipe(prefix + "_" + name + "_planks", GTUtility.copy(4, entry.planks), entry.log.copy());
+                }
+            }
+
+            // log -> plank saw crafting
+            ModHandler.addShapedRecipe(prefix + "_" + name + "_planks_saw",
+                    GTUtility.copy(ConfigHolder.recipes.nerfWoodCrafting ? 4 : 6, entry.planks),
+                    "s", "L", 'L', entry.log.copy());
+
+            // log -> charcoal furnace recipe removal, if enabled
+            if (ConfigHolder.recipes.harderCharcoalRecipe) {
+                if (entry.removeCharcoalRecipe) {
+                    ModHandler.removeFurnaceSmelting(entry.log);
+                }
+            } else {
+                if (entry.addCharcoalRecipe) {
+                    GameRegistry.addSmelting(MetaBlocks.RUBBER_LOG, new ItemStack(Items.COAL, 1, 1), 0.15F);
+                }
+            }
+        }
+
+        // door
+        if (!entry.door.isEmpty()) {
+            final boolean hasDoorRecipe = entry.doorRecipeName != null;
+            if (ConfigHolder.recipes.hardWoodRecipes) {
+                // hard plank -> door crafting
+                if (hasDoorRecipe) {
+                    ModHandler.removeRecipeByName(new ResourceLocation(entry.modid, entry.doorRecipeName));
+                }
+                ModHandler.addShapedRecipe(hasDoorRecipe ? prefix + "_" + entry.doorRecipeName : prefix + "_" + name + "_door",
+                        entry.door.copy(),
+                        "PTd", "PRS", "PPs",
+                        'P', entry.planks.copy(),
+                        'T', new ItemStack(Blocks.TRAPDOOR),
+                        'R', new UnificationEntry(ring, Materials.Iron),
+                        'S', new UnificationEntry(screw, Materials.Iron));
+
+                // plank -> door assembling
+                RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
+                        .inputs(new ItemStack(Blocks.TRAPDOOR))
+                        .inputs(GTUtility.copy(4, entry.planks))
+                        .fluidInputs(Materials.Iron.getFluid(GTValues.L / 9))
+                        .outputs(entry.door.copy())
+                        .duration(400).EUt(4).buildAndRegister();
+            } else {
+                if (!hasDoorRecipe) {
+                    ModHandler.addShapedRecipe(prefix + "_" + name + "_door", GTUtility.copy(3, entry.door),
+                            "PP", "PP", "PP",
+                            'P', entry.planks.copy());
+                }
+
+                RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
+                        .inputs(GTUtility.copy(6, entry.planks))
+                        .outputs(GTUtility.copy(3, entry.door))
+                        .circuitMeta(6)
+                        .duration(600).EUt(4)
+                        .buildAndRegister();
+            }
+        }
+
+        // stairs
+        if (!entry.stairs.isEmpty()) {
+            if (entry.stairsRecipeName != null) {
+                ModHandler.removeRecipeByName(new ResourceLocation(entry.modid, entry.stairsRecipeName));
+            }
+            ModHandler.addShapedRecipe(prefix + "_" + name + "_stairs", GTUtility.copy(4, entry.stairs),
+                    "P  ", "PP ", "PPP",
+                    'P', entry.planks.copy());
+
+            // plank -> stairs assembling
+            RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
+                    .inputs(GTUtility.copy(6, entry.planks))
+                    .outputs(GTUtility.copy(4, entry.stairs))
+                    .circuitMeta(7)
+                    .EUt(1).duration(100).buildAndRegister();
+        }
+
+        // slab
+        if (!entry.slab.isEmpty()) {
+            if (entry.addSlabCraftingRecipe && !ConfigHolder.recipes.hardWoodRecipes) {
+                ModHandler.addShapedRecipe(prefix + "_" + name + "_slab", GTUtility.copy(6, entry.slab),
+                        "PPP", 'P', entry.planks.copy());
+            }
+
+            // plank -> slab crafting
+            ModHandler.addShapedRecipe(prefix + "_" + name + "_slab_saw", GTUtility.copy(2, entry.slab),
+                    "sS", 'S', entry.planks.copy());
+
+            if (ConfigHolder.recipes.hardWoodRecipes && entry.slabRecipeName != null) {
+                ModHandler.removeRecipeByName(new ResourceLocation(entry.modid, entry.slabRecipeName));
+            }
+        }
+
+        // fence
+        if (!entry.fence.isEmpty()) {
+            final boolean hasFenceRecipe = entry.fenceRecipeName != null;
+            if (ConfigHolder.recipes.hardWoodRecipes) {
+                // hard plank -> fence crafting
+                if (hasFenceRecipe) {
+                    ModHandler.removeRecipeByName(new ResourceLocation(entry.modid, entry.fenceRecipeName));
+                }
+
+                ModHandler.addShapedRecipe(hasFenceRecipe ? prefix + "_" + entry.fenceRecipeName : prefix + "_" + name + "_fence",
+                        entry.fence.copy(),
+                        "PSP", "PSP", "PSP",
+                        'P', entry.planks.copy(),
+                        'S', entry.getStick());
+            } else {
+                if (!hasFenceRecipe) {
+                    ModHandler.addShapedRecipe(prefix + "_" + name + "_fence", GTUtility.copy(3, entry.fence),
+                            "PSP", "PSP",
+                            'P', entry.planks.copy(),
+                            'S', entry.getStick());
+                }
+            }
+
+            // plank -> fence assembling
+            RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
+                    .inputs(entry.planks.copy())
+                    .outputs(entry.fence.copy())
+                    .circuitMeta(1)
+                    .duration(100).EUt(4)
+                    .buildAndRegister();
+        }
+
+        // fence gate
+        if (!entry.fenceGate.isEmpty()) {
+            final boolean hasFenceGateRecipe = entry.fenceGateRecipeName != null;
+            if (ConfigHolder.recipes.hardWoodRecipes) {
+                // hard plank -> fence gate crafting
+                if (hasFenceGateRecipe) {
+                    ModHandler.removeRecipeByName(new ResourceLocation(entry.modid, entry.fenceGateRecipeName));
+                }
+
+                ModHandler.addShapedRecipe(
+                        hasFenceGateRecipe ? prefix + "_" + entry.fenceGateRecipeName : prefix + "_" + name + "_fence_gate",
+                        entry.fenceGate.copy(),
+                        "F F", "SPS", "SPS",
+                        'P', entry.planks.copy(),
+                        'S', entry.getStick(),
+                        'F', new ItemStack(Items.FLINT));
+
+                ModHandler.addShapedRecipe(prefix + "_" + name + "_fence_gate_screws", GTUtility.copy(2, entry.fenceGate),
+                        "IdI", "SPS", "SPS",
+                        'P', entry.planks,
+                        'S', entry.getStick(),
+                        'I', new UnificationEntry(screw, Materials.Iron));
+            } else {
+                if (!hasFenceGateRecipe) {
+                    ModHandler.addShapedRecipe(prefix + "_" + name + "_fence_gate", entry.fenceGate.copy(),
+                            "SPS", "SPS",
+                            'P', entry.planks.copy(),
+                            'S', entry.getStick());
+                }
+            }
+
+            // plank -> fence gate assembling
+            RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
+                    .inputs(GTUtility.copy(2, entry.planks))
+                    .input(entry.getStick().toString(), 2)
+                    .outputs(entry.fenceGate.copy())
+                    .circuitMeta(2)
+                    .duration(100).EUt(4).buildAndRegister();
+        }
+
+        // boat
+        if (!entry.boat.isEmpty()) {
+            final boolean hasBoatRecipe = entry.boatRecipeName != null;
+            if (ConfigHolder.recipes.hardWoodRecipes) {
+                if (!entry.slab.isEmpty()) {
+                    // hard plank -> boat crafting
+                    if (hasBoatRecipe) {
+                        ModHandler.removeRecipeByName(new ResourceLocation(entry.modid, entry.boatRecipeName));
+                    }
+
+                    ModHandler.addShapedRecipe(hasBoatRecipe ? prefix + "_" + entry.boatRecipeName : prefix + "_" + name + "_boat",
+                            entry.boat.copy(),
+                            "PHP", "PkP", "SSS",
+                            'P', entry.planks.copy(),
+                            'S', entry.slab.copy(),
+                            'H', new ItemStack(Items.WOODEN_SHOVEL));
+                }
+            } else {
+                if (!hasBoatRecipe) {
+                    ModHandler.addShapedRecipe(prefix + "_" + name + "_boat", entry.boat.copy(),
+                            "P P", "PPP",
+                            'P', entry.planks.copy());
+                }
+            }
+
+            // plank -> boat assembling
+            RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
+                    .inputs(GTUtility.copy(5, entry.planks))
+                    .outputs(entry.boat.copy())
+                    .circuitMeta(15)
+                    .duration(100).EUt(4).buildAndRegister();
+        }
+
+
+        // log -> planks cutting
+        if (entry.log.isEmpty()) return;
+        RecipeMaps.SAWMILL_RECIPES.recipeBuilder()
+                .inputs(GTUtility.copy(1, entry.log))
+                .outputs(GTUtility.copy(6, entry.planks))
+                .output(dust, Materials.Wood, 4)
+                .duration(100).EUt(VA[ULV])
+                .buildAndRegister();
+
+        // planks -> slab cutting
+        if (entry.slab.isEmpty()) return;
+        RecipeMaps.SAWMILL_RECIPES.recipeBuilder()
+                .inputs(GTUtility.copy(1, entry.planks))
+                .outputs(GTUtility.copy(2, entry.slab))
+                .output(dust, Materials.Wood, 1)
+                .duration(100).EUt(VA[ULV])
+                .buildAndRegister();
     }
 
     /**
@@ -629,17 +866,17 @@ public class WoodRecipeLoader {
 
         // Sugar to Charcoal
         PYROLYSE_RECIPES.recipeBuilder().circuitMeta(1)
-                .input(dust, Sugar, 23)
+                .input(dust, Sugar, 24)
                 .output(dust, Charcoal, 12)
-                .fluidOutputs(Water.getFluid(1500))
+                .fluidOutputs(Water.getFluid(6000))
                 .duration(320).EUt(64)
                 .buildAndRegister();
 
         PYROLYSE_RECIPES.recipeBuilder().circuitMeta(2)
-                .input(dust, Sugar, 23)
+                .input(dust, Sugar, 24)
                 .fluidInputs(Nitrogen.getFluid(500))
                 .output(dust, Charcoal, 12)
-                .fluidOutputs(Water.getFluid(1500))
+                .fluidOutputs(Water.getFluid(6000))
                 .duration(160).EUt(96)
                 .buildAndRegister();
 
@@ -692,5 +929,69 @@ public class WoodRecipeLoader {
                 .fluidOutputs(CoalTar.getFluid(4000))
                 .duration(320).EUt(96)
                 .buildAndRegister();
+    }
+
+    public static void registerTree(ItemStack sapling, ItemStack log, ItemStack leaves, ItemStack fruit) {
+        // 原木配方：不同工具产出不同数量
+        TREE_GROWTH_RECIPES.recipeBuilder()
+                .inputs(sapling)
+                .notConsumable("toolAxe")
+                .outputs(log)
+                .EUt(32)
+                .duration(200)
+                .buildAndRegister();
+
+        TREE_GROWTH_RECIPES.recipeBuilder()
+                .inputs(sapling)
+                .notConsumable("toolSaw")
+                .outputs(log)
+                .EUt(32)
+                .duration(200)
+                .buildAndRegister();
+
+        TREE_GROWTH_RECIPES.recipeBuilder()
+                .inputs(sapling)
+                .notConsumable("toolBuzzsaw")
+                .outputs(GTUtility.copy(2, log))
+                .EUt(32)
+                .duration(200)
+                .buildAndRegister();
+
+        TREE_GROWTH_RECIPES.recipeBuilder()
+                .inputs(sapling)
+                .notConsumable("toolChainsaw")
+                .outputs(GTUtility.copy(4, log))
+                .EUt(32)
+                .duration(200)
+                .buildAndRegister();
+
+        // 树苗配方：剪刀 -> 4个同种树苗
+        TREE_GROWTH_RECIPES.recipeBuilder()
+                .inputs(sapling)
+                .notConsumable("toolShears")
+                .outputs(GTUtility.copy(4, sapling))
+                .EUt(32)
+                .duration(200)
+                .buildAndRegister();
+
+        // 树叶配方：剪线钳 -> 4个同种树叶
+        TREE_GROWTH_RECIPES.recipeBuilder()
+                .inputs(sapling)
+                .notConsumable("toolWireCutter")
+                .outputs(GTUtility.copy(4, leaves))
+                .EUt(32)
+                .duration(200)
+                .buildAndRegister();
+
+        // 果实配方：小刀 -> 果实
+        if (fruit != null) {
+            TREE_GROWTH_RECIPES.recipeBuilder()
+                    .inputs(sapling)
+                    .notConsumable("toolKnife")
+                    .outputs(GTUtility.copy(4, fruit))
+                    .EUt(32)
+                    .duration(200)
+                    .buildAndRegister();
+        }
     }
 }

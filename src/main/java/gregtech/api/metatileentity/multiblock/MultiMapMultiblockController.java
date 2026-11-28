@@ -6,20 +6,16 @@ import gregtech.api.capability.IMultipleRecipeMaps;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIFactory;
 import gregtech.api.mui.GTGuiTextures;
-import gregtech.api.pattern.TraceabilityPredicate;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.util.GTUtility;
 
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
-import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -29,13 +25,13 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.widgets.CycleButtonWidget;
 import org.apache.commons.lang3.ArrayUtils;
-import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.NotNull;
 
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
-@SuppressWarnings("unused")
 public abstract class MultiMapMultiblockController extends RecipeMapMultiblockController
-                                                   implements IMultipleRecipeMaps {
+        implements IMultipleRecipeMaps {
 
     // array of possible recipes, specific to each multi - used when the multi has multiple RecipeMaps
     private final RecipeMap<?>[] recipeMaps;
@@ -77,18 +73,22 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
     }
 
     @Override
+    public int getRecipeMapIndex() {
+        return recipeMapIndex;
+    }
+
+    @Override
     public void setRecipeMapIndex(int index) {
+        int previousIndex = this.recipeMapIndex;
         this.recipeMapIndex = index;
         if (!getWorld().isRemote) {
             writeCustomData(GregtechDataCodes.RECIPE_MAP_INDEX, buf -> buf.writeByte(index));
             recipeMapWorkable.forceRecipeRecheck();
             markDirty();
+            if (previousIndex != index) {
+                notifyStructureConfigChanged();
+            }
         }
-    }
-
-    @Override
-    public int getRecipeMapIndex() {
-        return recipeMapIndex;
     }
 
     @Override
@@ -96,49 +96,22 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
         return getAvailableRecipeMaps()[recipeMapIndex];
     }
 
+    @NotNull
     @Override
-    public TraceabilityPredicate autoAbilities(boolean checkEnergyIn, boolean checkMaintenance, boolean checkItemIn,
-                                               boolean checkItemOut, boolean checkFluidIn, boolean checkFluidOut,
-                                               boolean checkMuffler) {
-        boolean checkedItemIn = false, checkedItemOut = false, checkedFluidIn = false, checkedFluidOut = false;
-
-        TraceabilityPredicate predicate = super.autoAbilities(checkMaintenance, checkMuffler)
-                .or(checkEnergyIn ? abilities(MultiblockAbility.INPUT_ENERGY).setMinGlobalLimited(1)
-                        .setMaxGlobalLimited(3).setPreviewCount(1) : new TraceabilityPredicate());
-
-        for (RecipeMap<?> recipeMap : getAvailableRecipeMaps()) {
-            if (!checkedItemIn && checkItemIn) {
-                if (recipeMap.getMaxInputs() > 0) {
-                    checkedItemIn = true;
-                    predicate = predicate.or(abilities(MultiblockAbility.IMPORT_ITEMS).setPreviewCount(1));
-                }
-            }
-            if (!checkedItemOut && checkItemOut) {
-                if (recipeMap.getMaxOutputs() > 0) {
-                    checkedItemOut = true;
-                    predicate = predicate.or(abilities(MultiblockAbility.EXPORT_ITEMS).setPreviewCount(1));
-                }
-            }
-            if (!checkedFluidIn && checkFluidIn) {
-                if (recipeMap.getMaxFluidInputs() > 0) {
-                    checkedFluidIn = true;
-                    predicate = predicate.or(abilities(MultiblockAbility.IMPORT_FLUIDS).setPreviewCount(1));
-                }
-            }
-            if (!checkedFluidOut && checkFluidOut) {
-                if (recipeMap.getMaxFluidOutputs() > 0) {
-                    checkedFluidOut = true;
-                    predicate = predicate.or(abilities(MultiblockAbility.EXPORT_FLUIDS).setPreviewCount(1));
-                }
-            }
-        }
-        return predicate;
+    @SuppressWarnings("unchecked")
+    protected Object getStructureConfigDependencyValue() {
+        Map<String, Object> values = new LinkedHashMap<>(
+                (Map<String, Object>) super.getStructureConfigDependencyValue());
+        RecipeMap<?> currentRecipeMap = getCurrentRecipeMap();
+        values.put("recipeMapIndex", recipeMapIndex);
+        values.put("currentRecipeMap", currentRecipeMap == null ? null : currentRecipeMap.getUnlocalizedName());
+        return values;
     }
 
     @Override
     protected MultiblockUIFactory createUIFactory() {
         return super.createUIFactory()
-                .createFlexButton((guiData, syncManager) -> {
+                .createGcymButton((guiData, syncManager) -> {
                     RecipeMap<?>[] recipeMaps = getAvailableRecipeMaps();
                     if (ArrayUtils.getLength(recipeMaps) <= 1) return null;
 
@@ -147,14 +120,12 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
                     return new CycleButtonWidget()
                             .overlay(GTGuiTextures.BUTTON_MULTI_MAP)
                             .background(GTGuiTextures.BUTTON)
-                            // TODO find out why this needs to be called
                             .disableHoverBackground()
                             .value(activeMapIndex)
                             .length(recipeMaps.length)
                             .tooltipBuilder(t -> {
                                 RecipeMap<?> map = recipeMaps[activeMapIndex.getIntValue()];
-                                t.addLine(IKey.lang("gregtech.multiblock.multiple_recipemaps.value",
-                                        map.getTranslationKey()));
+                                t.addLine(IKey.lang("gregtech.multiblock.multiple_recipemaps.value", IKey.lang(map.getTranslationKey())));
                             });
                 });
     }
@@ -166,18 +137,13 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
                 .addEnergyUsageLine(this.getEnergyContainer())
                 .addEnergyTierLine(GTUtility.getTierByVoltage(recipeMapWorkable.getMaxVoltage()))
                 .addParallelsLine(recipeMapWorkable.getParallelLimit())
-                .addWorkingStatusLine()
-                .addProgressLine(recipeMapWorkable.getProgress(), recipeMapWorkable.getMaxProgress())
-                .addRecipeOutputLine(recipeMapWorkable);
+                .addWorkingStatusLine();
+
+        // Cross-recipe parallel display (synced via builder to prevent client/server buffer desync)
+        builder.addCrossRecipeOrProgressDisplay(recipeMapWorkable);
     }
 
     @Override
-    public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
-        super.addInformation(stack, player, tooltip, advanced);
-        if (recipeMaps.length == 1) return;
-        tooltip.add(I18n.format("gregtech.multiblock.multiple_recipemaps_recipes.tooltip", this.recipeMapsToString()));
-    }
-
     @SideOnly(Side.CLIENT)
     public String recipeMapsToString() {
         StringBuilder recipeMapsString = new StringBuilder();
@@ -231,5 +197,10 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
             return GregtechTileCapabilities.CAPABILITY_MULTIPLE_RECIPEMAPS.cast(this);
         }
         return capabilityResult;
+    }
+
+    @Override
+    public boolean isBatchAllowed() {
+        return true;
     }
 }

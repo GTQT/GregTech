@@ -24,6 +24,8 @@ import static gregtech.api.unification.material.Materials.Glue;
 import static gregtech.api.unification.material.info.MaterialFlags.NO_SMASHING;
 import static gregtech.api.unification.ore.OrePrefix.plate;
 import static gregtech.api.unification.ore.OrePrefix.plateDouble;
+import static gregtech.api.util.Mods.Names.GTQT_CORE;
+import static net.minecraftforge.fml.common.Loader.isModLoaded;
 
 public class PipeRecipeHandler {
 
@@ -34,8 +36,7 @@ public class PipeRecipeHandler {
         OrePrefix.pipeLargeFluid.addProcessingHandler(PropertyKey.FLUID_PIPE, PipeRecipeHandler::processPipeLarge);
         OrePrefix.pipeHugeFluid.addProcessingHandler(PropertyKey.FLUID_PIPE, PipeRecipeHandler::processPipeHuge);
 
-        OrePrefix.pipeQuadrupleFluid.addProcessingHandler(PropertyKey.FLUID_PIPE,
-                PipeRecipeHandler::processPipeQuadruple);
+        OrePrefix.pipeQuadrupleFluid.addProcessingHandler(PropertyKey.FLUID_PIPE, PipeRecipeHandler::processPipeQuadruple);
         OrePrefix.pipeNonupleFluid.addProcessingHandler(PropertyKey.FLUID_PIPE, PipeRecipeHandler::processPipeNonuple);
 
         OrePrefix.pipeTinyItem.addProcessingHandler(PropertyKey.ITEM_PIPE, PipeRecipeHandler::processPipeTiny);
@@ -62,13 +63,15 @@ public class PipeRecipeHandler {
         else if (pipePrefix == OrePrefix.pipeHugeRestrictive) unrestrictive = OrePrefix.pipeHugeItem;
         else return;
 
-        RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
-                .input(unrestrictive, material)
-                .input(OrePrefix.ring, Materials.Iron, 2)
-                .output(pipePrefix, material)
-                .duration(20)
-                .EUt(VA[ULV])
-                .buildAndRegister();
+        if(!isModLoaded(GTQT_CORE)) {
+            RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(unrestrictive, material)
+                    .input(OrePrefix.ring, Materials.Iron, 2)
+                    .output(pipePrefix, material)
+                    .duration(20)
+                    .EUt(VA[ULV])
+                    .buildAndRegister();
+        }
 
         ModHandler.addShapedRecipe(
                 CaseFormat.UPPER_CAMEL.to(CaseFormat.LOWER_UNDERSCORE, pipePrefix.toString()) + "_" +
@@ -375,6 +378,14 @@ public class PipeRecipeHandler {
                 .duration(30)
                 .EUt(VA[ULV])
                 .buildAndRegister();
+
+        RecipeMaps.UNPACKER_RECIPES.recipeBuilder()
+                .inputs(quadPipe)
+                .circuitMeta(4)
+                .outputs(GTUtility.copy(4, smallPipe))
+                .duration(30)
+                .EUt(VA[ULV])
+                .buildAndRegister();
     }
 
     private static void processPipeNonuple(OrePrefix pipePrefix, Material material, FluidPipeProperties property) {
@@ -388,6 +399,14 @@ public class PipeRecipeHandler {
                 .inputs(GTUtility.copy(9, smallPipe))
                 .circuitMeta(9)
                 .outputs(nonuplePipe)
+                .duration(40)
+                .EUt(VA[ULV])
+                .buildAndRegister();
+
+        RecipeMaps.UNPACKER_RECIPES.recipeBuilder()
+                .inputs(nonuplePipe)
+                .circuitMeta(9)
+                .outputs(GTUtility.copy(9, smallPipe))
                 .duration(40)
                 .EUt(VA[ULV])
                 .buildAndRegister();

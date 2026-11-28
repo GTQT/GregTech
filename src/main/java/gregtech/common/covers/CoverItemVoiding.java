@@ -73,11 +73,12 @@ public class CoverItemVoiding extends CoverConveyor {
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        return super.buildUI(guiData, guiSyncManager, settings).height(192 - 22);
+        return super.buildUI(guiData, guiSyncManager, settings).height(210 - 22);
     }
 
     @Override
     protected Flow createUI(GuiData data, PanelSyncManager guiSyncManager) {
+        // noinspection DuplicatedCode
         BooleanSyncValue isWorking = new BooleanSyncValue(this::isWorkingEnabled, this::setWorkingEnabled);
 
         return super.createUI(data, guiSyncManager)

@@ -16,6 +16,8 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 
 @ApiStatus.Internal
@@ -32,6 +34,7 @@ public class RecipeMapFluidCanner extends RecipeMap<SimpleRecipeBuilder> {
     public Recipe findRecipe(long voltage, List<ItemStack> inputs, List<FluidStack> fluidInputs, boolean exactVoltage) {
         Recipe recipe = super.findRecipe(voltage, inputs, fluidInputs, exactVoltage);
         if (recipe != null) return recipe;
+        if (exactVoltage ? voltage != 4 : voltage < 4) return null;
 
         for (ItemStack input : inputs) {
             if (input != null && input != ItemStack.EMPTY &&
@@ -83,4 +86,5 @@ public class RecipeMapFluidCanner extends RecipeMap<SimpleRecipeBuilder> {
         }
         return null;
     }
+
 }

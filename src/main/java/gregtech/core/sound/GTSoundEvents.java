@@ -25,6 +25,7 @@ public class GTSoundEvents {
     public static SoundEvent ASSEMBLER;
     public static SoundEvent COMPRESSOR;
     public static SoundEvent REPLICATOR;
+    public static SoundEvent RECYCLE;
     public static SoundEvent CUT;
     public static SoundEvent COOLING;
     public static SoundEvent MINER;
@@ -43,6 +44,7 @@ public class GTSoundEvents {
     public static SoundEvent WRENCH_TOOL;
     public static SoundEvent MORTAR_TOOL;
     public static SoundEvent SOFT_MALLET_TOOL;
+    public static SoundEvent TREE_TAP_TOOL;
 
     // Record Sounds
     public static SoundEvent SUS_RECORD;
@@ -69,6 +71,7 @@ public class GTSoundEvents {
         ELECTROLYZER = soundManager.registerSound("tick.electrolyzer");
         MIXER = soundManager.registerSound("tick.mixer");
         REPLICATOR = soundManager.registerSound("tick.replicator");
+        RECYCLE = soundManager.registerSound("tick.recycle");
         ARC = soundManager.registerSound("tick.arc");
         BOILER = soundManager.registerSound("tick.boiler");
         FURNACE = soundManager.registerSound("tick.furnace");
@@ -85,6 +88,7 @@ public class GTSoundEvents {
 
         WRENCH_TOOL = soundManager.registerSound("use.wrench");
         SOFT_MALLET_TOOL = soundManager.registerSound("use.soft_hammer");
+        TREE_TAP_TOOL = soundManager.registerSound("use.tree_tap");
         DRILL_TOOL = soundManager.registerSound("use.drill");
         PLUNGER_TOOL = soundManager.registerSound("use.plunger");
         FILE_TOOL = soundManager.registerSound("use.file");

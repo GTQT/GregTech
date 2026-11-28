@@ -9,22 +9,32 @@ import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.IWorkable;
 import gregtech.api.metatileentity.MTETrait;
 import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.metatileentity.multiblock.CleanroomType;
-import gregtech.api.metatileentity.multiblock.ICleanroomProvider;
-import gregtech.api.metatileentity.multiblock.ICleanroomReceiver;
+import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
+import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.metatileentity.multiblock.ParallelLogicType;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeBuilder;
 import gregtech.api.recipes.RecipeMap;
+import gregtech.api.recipes.chance.boost.ChanceBoostFunction;
+import gregtech.api.recipes.chance.output.ChancedOutput;
+import gregtech.api.recipes.chance.output.ChancedOutputList;
+import gregtech.api.recipes.chance.output.ChancedOutputLogic;
 import gregtech.api.recipes.logic.IParallelableRecipeLogic;
+import gregtech.api.recipes.logic.IRecipeCondition;
 import gregtech.api.recipes.logic.OCParams;
 import gregtech.api.recipes.logic.OCResult;
+import gregtech.api.recipes.logic.ParallelLogic;
+import gregtech.api.recipes.logic.RecipeConditionRegistry;
+import gregtech.api.recipes.logic.RecipeExecutionContext;
 import gregtech.api.recipes.properties.RecipePropertyStorage;
-import gregtech.api.recipes.properties.impl.CleanroomProperty;
 import gregtech.api.recipes.properties.impl.DimensionProperty;
 import gregtech.api.util.GTLog;
+import gregtech.api.util.GTQTUtility;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.OverlayedFluidHandler;
+import gregtech.api.util.OverlayedItemHandler;
 import gregtech.common.ConfigHolder;
 
 import net.minecraft.item.ItemStack;
@@ -38,6 +48,7 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
+import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.MustBeInvokedByOverriders;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -45,61 +56,193 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Function;
 
 import static gregtech.api.GTValues.ULV;
 import static gregtech.api.recipes.logic.OverclockingLogic.*;
 
-public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable, IParallelableRecipeLogic {
+public abstract class AbstractRecipeLogic extends MTETrait
+        implements IWorkable, IParallelableRecipeLogic, AccessorAbstractRecipeLogic {
 
     private static final String ALLOW_OVERCLOCKING = "AllowOverclocking";
     private static final String OVERCLOCK_VOLTAGE = "OverclockVoltage";
-
-    private final RecipeMap<?> recipeMap;
-
-    private double euDiscount = -1;
-    private double speedBonus = -1;
-
-    protected Recipe previousRecipe;
-    private boolean allowOverclocking = true;
-    protected int parallelRecipesPerformed;
-    private long overclockVoltage;
     private final OCParams ocParams = new OCParams();
     private final OCResult ocResult = new OCResult();
 
+    /**
+     * @return the overclock result object used by this recipe logic
+     */
+    @NotNull
+    protected OCResult getOcResult() {
+        return ocResult;
+    }
+    public RecipeMap<?> recipeMap;
+    public int progressTime;
+    protected Recipe previousRecipe;
+    protected Recipe showRecipes;
+    protected int parallelRecipesPerformed;
+    protected int singleTotalOperations = 1;
     protected boolean canRecipeProgress = true;
-
-    protected int progressTime;
     protected int maxProgressTime;
     protected long recipeEUt;
     @NotNull
     protected List<FluidStack> fluidOutputs = Collections.emptyList();
     @NotNull
     protected List<ItemStack> itemOutputs = Collections.emptyList();
-
     protected boolean isActive;
     protected boolean workingEnabled = true;
     protected boolean hasNotEnoughEnergy;
+    protected boolean isPaused;
     protected boolean wasActiveAndNeedsUpdate;
     protected boolean isOutputsFull;
     protected boolean invalidInputsForRecipes;
-
     protected boolean hasPerfectOC;
+    protected String whyFailed = "";
+    private double euDiscount = -1;
+    private double euEfficiency = 1;
+    private double speedBonus = -1;
+    private boolean allowOverclocking = true;
+    private long overclockVoltage;
+    private boolean enableBatch = false;
+    private boolean lockRecipe = false;
+    private boolean overflowMode = false;
+    private boolean lackEnergyWarning = false;
+
+    private final List<IRecipeCondition> recipeConditions = new ArrayList<>();
+    protected NBTTagCompound singleRecipeExtraData = new NBTTagCompound();
+    @Nullable
+    private transient IItemHandlerModifiable activePreparationInventory;
+    @Nullable
+    private transient IMultipleTankHandler activePreparationFluids;
+    private transient int lastSubTickMultiplier = 1;
+    private transient int pendingSingleOperations = 1;
 
     /**
-     * DO NOT use the parallelLimit field directly, EVER
-     * use {@link AbstractRecipeLogic#setParallelLimit(int)} instead
+     * DO NOT use the parallelLimit field directly, EVER use {@link AbstractRecipeLogic#setParallelLimit(int)} instead
      */
     private int parallelLimit = 1;
+    /**
+     * DO NOT use the threadLimit field directly, EVER use {@link AbstractRecipeLogic#setThreadLimit(int)} instead
+     */
+    private int threadLimit = 1;
+    /**
+     * List of non-chanced item outputs.The actual non-chanced item outputs are taken from the item outputs saved list,
+     * taking the first n elements.
+     */
+    private int nonChancedItemAmt = 0;
+    /**
+     * Map of chanced item outputs to their boosted chance, for this recipe.
+     */
+    private List<Pair<ItemStack, Integer>> chancedItemOutputs = null;
+    /**
+     * Number of non-chanced fluid outputs. The actual non-chanced fluid outputs are taken from the fluid outputs saved
+     * list, taking the first n elements.
+     */
+    private int nonChancedFluidAmt = 0;
+    /**
+     * Map of chanced item outputs to their boosted chance, for this recipe.
+     */
+    private List<Pair<FluidStack, Integer>> chancedFluidOutputs = null;
 
     public AbstractRecipeLogic(MetaTileEntity tileEntity, RecipeMap<?> recipeMap) {
-        super(tileEntity);
-        this.recipeMap = recipeMap;
+        this(tileEntity, recipeMap, false);
     }
 
     public AbstractRecipeLogic(MetaTileEntity tileEntity, RecipeMap<?> recipeMap, boolean hasPerfectOC) {
         super(tileEntity);
         this.recipeMap = recipeMap;
         this.hasPerfectOC = hasPerfectOC;
+        RecipeConditionRegistry.attachDefaults(this);
+    }
+
+    public void setProgressTime(int progressTime) {
+        this.progressTime = progressTime;
+    }
+
+    public boolean isCanRecipeProgress() {
+        return canRecipeProgress;
+    }
+
+    public void setCanRecipeProgress(boolean canRecipeProgress) {
+        this.canRecipeProgress = canRecipeProgress;
+    }
+
+    public void setRecipeEUt(long recipeEUt) {
+        this.recipeEUt = recipeEUt;
+    }
+
+    public void setFluidOutputs(@NotNull List<FluidStack> fluidOutputs) {
+        this.fluidOutputs = fluidOutputs;
+    }
+
+    public void setItemOutputs(@NotNull List<ItemStack> itemOutputs) {
+        this.itemOutputs = itemOutputs;
+    }
+
+    public String getWhyFailed() {
+        return whyFailed;
+    }
+
+    public void setWhyFailed(String whyFailed) {
+        this.whyFailed = whyFailed;
+    }
+
+    public long getOverclockVoltage() {
+        return overclockVoltage;
+    }
+
+    public void setOverclockVoltage(long overclockVoltage) {
+        this.overclockVoltage = overclockVoltage;
+    }
+
+    public void setNonChancedItemAmt(int nonChancedItemAmt) {
+        this.nonChancedItemAmt = nonChancedItemAmt;
+    }
+
+    public void setChancedItemOutputs(List<Pair<ItemStack, Integer>> chancedItemOutputs) {
+        this.chancedItemOutputs = chancedItemOutputs;
+    }
+
+    public void setNonChancedFluidAmt(int nonChancedFluidAmt) {
+        this.nonChancedFluidAmt = nonChancedFluidAmt;
+    }
+
+    public void setChancedFluidOutputs(List<Pair<FluidStack, Integer>> chancedFluidOutputs) {
+        this.chancedFluidOutputs = chancedFluidOutputs;
+    }
+
+    /**
+     * @param tanks the tanks to check
+     * @return the minimum fluid capacity of the tanks
+     */
+    protected static int getMinTankCapacity(@NotNull IMultipleTankHandler tanks) {
+        if (tanks.getTanks() == 0) {
+            return 0;
+        }
+        int result = Integer.MAX_VALUE;
+        for (IFluidTank fluidTank : tanks.getFluidTanks()) {
+            result = Math.min(fluidTank.getCapacity(), result);
+        }
+        return result;
+    }
+
+    /**
+     * @param stackA the first stack to check
+     * @param stackB the second stack to check
+     * @return true if both ItemStacks are equal
+     */
+    protected static boolean areItemStacksEqual(@NotNull ItemStack stackA, @NotNull ItemStack stackB) {
+        return (stackA.isEmpty() && stackB.isEmpty()) ||
+                (ItemStack.areItemsEqual(stackA, stackB) &&
+                        ItemStack.areItemStackTagsEqual(stackA, stackB));
+    }
+
+    public List<ItemStack> getItemOutputs() {
+        return itemOutputs;
+    }
+
+    public List<FluidStack> getFluidOutputs() {
+        return fluidOutputs;
     }
 
     /**
@@ -135,6 +278,7 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      * @return true if the energy can/was drained, otherwise false
      */
     protected boolean drawEnergy(long recipeEUt, boolean simulate) {
+        recipeEUt = appendEfficiency(recipeEUt);
         // this should be the ONLY time eut is negative!
         if (consumesEnergy()) recipeEUt = -recipeEUt;
         long resultEnergy = getEnergyStored() + recipeEUt;
@@ -152,7 +296,6 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     /**
-     *
      * @return the maximum voltage the machine can use/handle for parallel recipe creation
      */
     protected long getMaxParallelVoltage() {
@@ -177,13 +320,49 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      * @return the fluid inventory to input fluids from
      */
     protected IMultipleTankHandler getInputTank() {
+        //检查总成，如果有合并流体
+        if (metaTileEntity instanceof MultiblockControllerBase multiblock) {
+            List<IItemHandlerModifiable> itemHandlers = multiblock.getAbilities(MultiblockAbility.IMPORT_ITEMS);
+            List<IMultipleTankHandler> inputFluids = new ArrayList<>();
+            boolean allowMerge = metaTileEntity.getImportFluids().allowSameFluidFill();
+            inputFluids.add(metaTileEntity.getImportFluids());
+            // 遍历所有物品总线，检查是否是 DualHandler
+            for (IItemHandlerModifiable bus : itemHandlers) {
+                if (bus instanceof IMultipleTankHandler dualHandler) {
+                    // 将 DualHandler 的流体槽添加到总列表中
+                    inputFluids.add(dualHandler);
+                }
+            }
+            return GTQTUtility.mergeTankHandlers(inputFluids, allowMerge);
+        }
+
         return metaTileEntity.getImportFluids();
+    }
+
+    public IMultipleTankHandler inputTank() {
+        return getInputTank();
     }
 
     /**
      * @return the fluid inventory to output fluids to
      */
     protected IMultipleTankHandler getOutputTank() {
+        //检查总成，如果有合并流体
+        if (metaTileEntity instanceof MultiblockControllerBase multiblock) {
+            List<IItemHandlerModifiable> itemHandlers = multiblock.getAbilities(MultiblockAbility.EXPORT_ITEMS);
+            List<IMultipleTankHandler> outputFluids = new ArrayList<>();
+            boolean allowMerge = metaTileEntity.getExportFluids().allowSameFluidFill();
+            outputFluids.add(metaTileEntity.getExportFluids());
+            // 遍历所有物品总线，检查是否是 DualHandler
+            for (IItemHandlerModifiable bus : itemHandlers) {
+                if (bus instanceof IMultipleTankHandler dualHandler) {
+                    // 将 DualHandler 的流体槽添加到总列表中
+                    outputFluids.add(dualHandler);
+                }
+            }
+            return GTQTUtility.mergeTankHandlers(outputFluids, allowMerge);
+        }
+
         return metaTileEntity.getExportFluids();
     }
 
@@ -217,7 +396,7 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     public void update() {
         World world = getMetaTileEntity().getWorld();
         if (world != null && !world.isRemote) {
-            if (workingEnabled) {
+            if (shouldWorking()) {
                 if (getMetaTileEntity().getOffsetTimer() % 20 == 0)
                     this.canRecipeProgress = canProgressRecipe();
 
@@ -236,11 +415,14 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
         }
     }
 
+    public boolean shouldWorking() {
+        return workingEnabled;
+    }
+
     /**
      * DO NOT use the recipeMap field directly, EVER
      * <p>
-     * This can be null due to Processing Array logic.
-     * Normally this should never be null.
+     * This can be null due to Processing Array logic. Normally this should never be null.
      *
      * @return the current RecipeMap of the logic
      */
@@ -249,6 +431,8 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     public RecipeMap<?> getRecipeMap() {
         return this.recipeMap;
     }
+
+    public void setRecipeMap(RecipeMap<?> recipeMap) {this.recipeMap = recipeMap;}
 
     /**
      * Can be null if a recipe has not yet been run
@@ -260,10 +444,37 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
         return previousRecipe;
     }
 
+    public Recipe getShowRecipes() {
+        return showRecipes;
+    }
+
+    /**
+     * Resets cached invalidation state for inputs when outputs or recipe lock states change.
+     */
+    protected void resetInvalidatedInputs() {
+        this.invalidInputsForRecipes = false;
+    }
+
+    /**
+     * Wakes up recipe search when an external machine condition or auxiliary hatch state changes,
+     * without resetting color-channel round-robin rotation.
+     */
+    public void notifyConditionInputChanged() {
+        resetInvalidatedInputs();
+    }
+
     /**
      * @return true if recipes should be searched for
      */
     protected boolean shouldSearchForRecipes() {
+        // When outputs change (e.g. output bus cleared), reset the input invalidation flag.
+        // This fixes the case where a recipe was found but outputs were full, causing
+        // invalidInputsForRecipes to be set. Without this reset, clearing the output bus
+        // alone would never trigger a new recipe search — the player would have to
+        // also re-insert input items to unblock the search.
+        if (hasNotifiedOutputs()) {
+            resetInvalidatedInputs();
+        }
         return canWorkWithInputs() && canFitNewOutputs();
     }
 
@@ -303,7 +514,9 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      */
     protected boolean canWorkWithInputs() {
         // if the inputs were bad last time, check if they've changed before trying to find a new recipe.
-        if (this.invalidInputsForRecipes && !hasNotifiedInputs()) return false;
+        if (this.invalidInputsForRecipes && !hasNotifiedInputs()) {
+            return false;
+        }
 
         // the change in inputs (especially by removal of ingredient by the player) might change the current valid
         // recipe.
@@ -329,6 +542,11 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     @Override
     public void invalidateOutputs() {
         this.isOutputsFull = true;
+        whyFailed = "输出仓已满，产物无法继续输出（清空或设置销毁产物）";
+    }
+
+    public int getParallelRecipesPerformed() {
+        return parallelRecipesPerformed;
     }
 
     /**
@@ -341,31 +559,145 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
         this.parallelRecipesPerformed = amount;
     }
 
-    public int getParallelRecipesPerformed() {
-        return parallelRecipesPerformed;
+    public void addRecipeCondition(@NotNull IRecipeCondition condition) {
+        if (!recipeConditions.contains(condition)) {
+            recipeConditions.add(condition);
+        }
+    }
+
+    @NotNull
+    public List<IRecipeCondition> getRecipeConditions() {
+        return Collections.unmodifiableList(recipeConditions);
+    }
+
+    @NotNull
+    protected RecipeExecutionContext createSingleExecutionContext() {
+        return createSingleExecutionContext(showRecipes != null ? showRecipes : previousRecipe);
+    }
+
+    @NotNull
+    protected RecipeExecutionContext createSingleExecutionContext(@Nullable Recipe recipe) {
+        int parallel = Math.max(1, parallelRecipesPerformed);
+        int totalOps = Math.max(parallel, singleTotalOperations);
+        IItemHandlerModifiable inputs = activePreparationInventory != null ?
+                activePreparationInventory : getInputInventory();
+        IMultipleTankHandler fluids = activePreparationFluids != null ?
+                activePreparationFluids : getInputTank();
+        return RecipeExecutionContext.forSingle(
+                recipe,
+                parallel,
+                totalOps,
+                progressTime,
+                maxProgressTime,
+                recipeEUt,
+                singleRecipeExtraData,
+                itemOutputs,
+                fluidOutputs,
+                inputs,
+                fluids);
     }
 
     /**
      * Update the current running recipe's progress
      * <p>
-     * Also handles consuming running energy by default
+     * Also handles consuming running energy and recipe conditions by default
      * </p>
      */
     protected void updateRecipeProgress() {
-        if (canRecipeProgress && drawEnergy(recipeEUt, true)) {
-            drawEnergy(recipeEUt, false);
-            // as recipe starts with progress on 1 this has to be > only not => to compensate for it
-            if (++progressTime > maxProgressTime) {
-                completeRecipe();
+        boolean hasConditions = !recipeConditions.isEmpty();
+        RecipeExecutionContext ctx = hasConditions ? createSingleExecutionContext() : null;
+        List<IRecipeCondition> failedConditions = null;
+        if (hasConditions) {
+            for (IRecipeCondition cond : recipeConditions) {
+                cond.beginTick();
             }
+            for (IRecipeCondition cond : recipeConditions) {
+                if (!cond.testTick(ctx)) {
+                    if (failedConditions == null) {
+                        failedConditions = new ArrayList<>(1);
+                    }
+                    failedConditions.add(cond);
+                }
+            }
+            if (failedConditions == null) {
+                for (IRecipeCondition cond : recipeConditions) {
+                    cond.reserveTick(ctx);
+                }
+            }
+        }
+        boolean conditionsOk = failedConditions == null;
+        if (!canRecipeProgress && conditionsOk) {
+            this.canRecipeProgress = canProgressRecipe();
+        }
+
+        // Phase 1: Condition failure takes precedence over energy draw (aligned with CrossRecipeParallelScheduler)
+        if (!conditionsOk) {
+            boolean pause = false;
+            for (IRecipeCondition cond : failedConditions) {
+                if (cond.onTickFailed(ctx, false) == IRecipeCondition.TickFailureAction.PAUSE) {
+                    pause = true;
+                }
+            }
+            this.isPaused = true;
+            if (!pause) {
+                decreaseProgress(false);
+            }
+            return;
+        }
+
+        // Phase 2: Energy draw & non-condition progress check
+        boolean energyOk = drawEnergy(recipeEUt, true);
+        if (canRecipeProgress && energyOk) {
+            this.isPaused = false;
+            if (!this.whyFailed.isEmpty()) {
+                this.whyFailed = "";
+            }
+            drawEnergy(recipeEUt, false);
+            if (ctx != null) {
+                for (IRecipeCondition cond : recipeConditions) {
+                    cond.consumeTick(ctx);
+                }
+            }
+            advanceRecipeProgress();
             if (this.hasNotEnoughEnergy && getEnergyInputPerSecond() > 19L * recipeEUt) {
                 this.hasNotEnoughEnergy = false;
             }
-        } else if (recipeEUt > 0) {
-            // only set hasNotEnoughEnergy if this recipe is consuming recipe
-            // generators always have enough energy
-            this.hasNotEnoughEnergy = true;
-            decreaseProgress();
+        } else {
+            boolean energyShortage = !energyOk && recipeEUt > 0;
+            if (energyShortage) {
+                // only set hasNotEnoughEnergy if this recipe is consuming recipe
+                // generators always have enough energy
+                this.hasNotEnoughEnergy = true;
+                if (this.isPaused) {
+                    this.whyFailed = "";
+                }
+            }
+            if (energyShortage || (!canRecipeProgress && recipeEUt > 0)) {
+                boolean pause = false;
+                if (ctx != null && energyShortage) {
+                    for (IRecipeCondition cond : recipeConditions) {
+                        if (!cond.handlesEnergyShortage()) continue;
+                        if (cond.onTickFailed(ctx, true) == IRecipeCondition.TickFailureAction.PAUSE) {
+                            pause = true;
+                        }
+                    }
+                }
+                this.isPaused = pause || !energyShortage;
+                if (!pause) {
+                    decreaseProgress(energyShortage);
+                }
+            }
+        }
+    }
+
+    /**
+     * Advances the active single-recipe progress after energy draw and {@link IRecipeCondition#consumeTick}
+     * have succeeded for the current tick, completing the recipe once {@link #maxProgressTime} is exceeded.
+     */
+    protected void advanceRecipeProgress() {
+        // as recipe starts with progress on 1 this has to be > only not => to compensate for it
+        if (++progressTime > maxProgressTime) {
+            completeRecipe();
         }
     }
 
@@ -373,6 +705,35 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      * Decrease the recipe progress time in the case that some state was not right, like available EU to drain.
      */
     protected void decreaseProgress() {
+        decreaseProgress(false);
+    }
+
+    /**
+     * Decrease the recipe progress time in the case that some state was not right, like available EU to drain.
+     *
+     * @param energyShortage 进度损失是否由"电量不够"造成（而不是热量/算力等其它资源）
+     */
+    protected void decreaseProgress(boolean energyShortage) {
+        // 是否销毁配方
+        boolean shouldResetRecipe = ConfigHolder.machines.resetRecipeOnPowerLoss;
+        boolean shouldNotify = energyShortage && lackEnergyWarning &&
+                (shouldResetRecipe || metaTileEntity.getOffsetTimer() % 200 == 0);
+
+        if (shouldNotify) {
+            metaTileEntity.noticePlayer(
+                    "[断电提醒]位于" + metaTileEntity.getPos() + "的" + metaTileEntity.getStackForm().getDisplayName() +
+                            "结构发生跳电！！！");
+        }
+
+        if (shouldResetRecipe) {
+            invalidate();
+            return;
+        }
+
+        // Keep progressTime at 1 so update() and NBT serialization preserve the active recipe until conditions recover.
+        this.progressTime = 1;
+
+        /*
         // if current progress value is greater than 2, decrement it by 2
         if (progressTime >= 2) {
             if (ConfigHolder.machines.recipeProgressLowEnergy) {
@@ -381,19 +742,32 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
                 this.progressTime = Math.max(1, progressTime - 2);
             }
         }
+         */
     }
 
     /**
-     * @return true if the recipe can progress, otherwise false
+     * Compatibility hook for legacy subclasses that override {@link #updateRecipeProgress()}
+     * directly and poll {@link #canRecipeProgress} instead of delegating to {@link IRecipeCondition}.
+     *
+     * @return true if the active recipe can progress, otherwise false
      */
     protected boolean canProgressRecipe() {
-        if (previousRecipe == null) return true;
-        return checkCleanroomRequirement(previousRecipe);
+        if (progressTime <= 0 || recipeConditions.isEmpty()) {
+            return true;
+        }
+        RecipeExecutionContext ctx = createSingleExecutionContext();
+        for (IRecipeCondition condition : recipeConditions) {
+            if (!condition.checksLegacyProgress()) continue;
+            if (!condition.testTick(ctx)) {
+                condition.onTickFailed(ctx, false);
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
-     * Force the workable to search for new recipes.
-     * This can be performance intensive. Use sparingly.
+     * Force the workable to search for new recipes. This can be performance intensive. Use sparingly.
      */
     public void forceRecipeRecheck() {
         this.previousRecipe = null;
@@ -405,26 +779,36 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      */
     protected void trySearchNewRecipe() {
         long maxVoltage = getMaxVoltage();
-        Recipe currentRecipe;
+        Recipe currentRecipe = null;
         IItemHandlerModifiable importInventory = getInputInventory();
         IMultipleTankHandler importFluids = getInputTank();
 
-        // see if the last recipe we used still works
+        // 检查上一个配方是否仍然有效
         if (checkPreviousRecipe()) {
             currentRecipe = this.previousRecipe;
-            // If there is no active recipe, then we need to find one.
-        } else {
+        }
+
+        // 如果上一个配方不存在，则尝试从配方列表中寻找
+        if (currentRecipe == null) {
             currentRecipe = findRecipe(maxVoltage, importInventory, importFluids);
         }
+
         // If a recipe was found, then inputs were valid. Cache found recipe.
         if (currentRecipe != null) {
             this.previousRecipe = currentRecipe;
+        } else {
+            // If no recipe was found, then inputs were invalid.
+            this.invalidInputsForRecipes = true;
+            whyFailed = getLockedRecipe() != null ? "无法运行锁定的配方" : "NoneRecipes";
+            return;
         }
-        this.invalidInputsForRecipes = (currentRecipe == null);
 
         // proceed if we have a usable recipe.
-        if (currentRecipe != null && checkRecipe(currentRecipe)) {
+        if (checkRecipe(currentRecipe)) {
             prepareRecipe(currentRecipe);
+        } else {
+            if(whyFailed.isEmpty())
+                whyFailed = "配方的特殊条件不满足（例如温度，算力等额外条件）";
         }
     }
 
@@ -433,6 +817,8 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      */
     protected boolean checkPreviousRecipe() {
         if (this.previousRecipe == null) return false;
+        RecipeMap<?> map = getRecipeMap();
+        if (map == null || !isRecipeMapValid(map) || !map.ownsRecipe(this.previousRecipe)) return false;
         if (this.previousRecipe.getEUt() > this.getMaxVoltage()) return false;
         return this.previousRecipe.matches(false, getInputInventory(), getInputTank());
     }
@@ -444,28 +830,23 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      * @return true if the recipe is allowed to be used, else false
      */
     public boolean checkRecipe(@NotNull Recipe recipe) {
-        return checkCleanroomRequirement(recipe) && checkDimensionRequirement(recipe);
+        return checkDimensionRequirement(recipe)
+                && canStartConditions(recipe, getInputInventory(), getInputTank());
     }
 
     /**
-     * @param recipe the recipe to check
-     * @return if the cleanroom requirement is met
+     * Checks all registered {@link IRecipeCondition} instances for whether {@code recipe}
+     * can start with the given input handlers.
      */
-    protected boolean checkCleanroomRequirement(@NotNull Recipe recipe) {
-        CleanroomType requiredType = recipe.getProperty(CleanroomProperty.getInstance(), null);
-        if (requiredType == null) return true;
-
-        MetaTileEntity mte = getMetaTileEntity();
-        if (mte instanceof ICleanroomReceiver receiver) {
-            if (ConfigHolder.machines.cleanMultiblocks && mte instanceof IMultiblockController) return true;
-
-            ICleanroomProvider cleanroomProvider = receiver.getCleanroom();
-            if (cleanroomProvider == null) return false;
-
-            return cleanroomProvider.isClean() && cleanroomProvider.checkCleanroomType(requiredType);
+    protected boolean canStartConditions(@NotNull Recipe recipe,
+                                         @NotNull IItemHandlerModifiable importInventory,
+                                         @NotNull IMultipleTankHandler importFluids) {
+        for (IRecipeCondition condition : recipeConditions) {
+            if (!condition.canStart(recipe, importInventory, importFluids)) {
+                return false;
+            }
         }
-
-        return false;
+        return true;
     }
 
     protected boolean checkDimensionRequirement(@NotNull Recipe recipe) {
@@ -473,7 +854,11 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
         if (list == null) {
             return true;
         }
-        return list.checkDimension(this.getMetaTileEntity().getWorld().provider.getDimension());
+        if (list.checkDimension(this.getMetaTileEntity().getWorld().provider.getDimension())) {
+            return true;
+        }
+        whyFailed = "当前配方需要特定的维度!";
+        return false;
     }
 
     /**
@@ -494,6 +879,18 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
                                  IMultipleTankHandler inputFluidInventory) {
         recipe = Recipe.trimRecipeOutputs(recipe, getRecipeMap(), metaTileEntity.getItemOutputLimit(),
                 metaTileEntity.getFluidOutputLimit());
+        if (recipe == null) {
+            whyFailed = "配方输出数量超过机器限制（物品输出槽:" + metaTileEntity.getItemOutputLimit() +
+                    ", 流体输出槽:" + metaTileEntity.getFluidOutputLimit() + "）";
+            return false;
+        }
+
+        if (!canStartConditions(recipe, inputInventory, inputFluidInventory)) {
+            if (whyFailed.isEmpty()) {
+                whyFailed = "配方的特殊条件不满足（例如温度，算力等额外条件）";
+            }
+            return false;
+        }
 
         // apply EU/speed discount (if any) before parallel
         if (euDiscount > 0 || speedBonus > 0) { // if-statement to avoid unnecessarily creating RecipeBuilder object
@@ -513,23 +910,58 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
         }
 
         // Pass in the trimmed recipe to the parallel logic
-        recipe = findParallelRecipe(
-                recipe,
-                inputInventory,
-                inputFluidInventory,
-                getOutputInventory(),
-                getOutputTank(),
-                getMaxParallelVoltage(),
-                getParallelLimit());
+        int effectiveParallelLimit = Math.min(
+                getEffectiveParallelLimit(recipe, inputInventory, inputFluidInventory),
+                Math.max(1, getMaxRecipeOperations(recipe)));
+        setParallelRecipesPerformed(0);
+        if (effectiveParallelLimit > 1) {
+            int fluidCap = limitFluidOutputParallel(recipe, getOutputTank(), effectiveParallelLimit,
+                    metaTileEntity.canVoidRecipeFluidOutputs());
+            effectiveParallelLimit = fluidCap == 0 ? 1 : Math.min(effectiveParallelLimit, fluidCap);
+        }
+        if (effectiveParallelLimit > 1) {
+            Recipe originalRecipe = recipe;
+            recipe = findParallelRecipe(
+                    recipe,
+                    inputInventory,
+                    inputFluidInventory,
+                    getOutputInventory(),
+                    getOutputTank(),
+                    getMaxParallelVoltage(),
+                    effectiveParallelLimit);
+            if (recipe == null) {
+                whyFailed = "无法进行并行处理，按无并行继续流程！";
+                setParallelRecipesPerformed(0);
+                recipe = originalRecipe;
+            }
+        }
 
         if (recipe != null) {
             recipe = setupAndConsumeRecipeInputs(recipe, inputInventory, inputFluidInventory);
             if (recipe != null) {
-                setupRecipe(recipe);
+                this.activePreparationInventory = inputInventory;
+                this.activePreparationFluids = inputFluidInventory;
+                try {
+                    setupRecipe(recipe);
+                } finally {
+                    this.activePreparationInventory = null;
+                    this.activePreparationFluids = null;
+                }
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Returns the effective parallel limit for the given candidate recipe and input handlers.
+     * Defaults to {@link #getParallelLimit()}; subclasses may override to enforce per-recipe
+     * parallel caps or bonuses consistently across both single-recipe and scheduler execution.
+     */
+    public int getEffectiveParallelLimit(@NotNull Recipe recipe,
+                                         @NotNull IItemHandlerModifiable inputs,
+                                         @NotNull IMultipleTankHandler fluidInputs) {
+        return getParallelLimit();
     }
 
     /**
@@ -559,7 +991,7 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
 
     /**
      * Set the parallel limit
-     * 
+     *
      * @param amount the amount to set
      */
     public void setParallelLimit(int amount) {
@@ -567,13 +999,43 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     /**
-     * Sets an EU/t discount to apply to a machine when running recipes.<br>
-     * This does NOT affect recipe lookup voltage, even if the discount drops it to a lower voltage tier.<br>
-     * This discount is applied pre-parallel/pre-overclock.
+     * DO NOT use the threadLimit field directly, EVER
      *
-     * @param discount The discount, must be greater than 0 and less than 1.
-     *                 If discount == 0.75, then the recipe will only require 75% of the listed power to run.
-     *                 If discount is > 1, then the recipe will require more than the listed power to run.
+     * @return the current thread limit of the logic
+     */
+    public int getThreadLimit() {
+        return threadLimit;
+    }
+
+    /**
+     * Set the thread limit
+     *
+     * @param amount the amount to set
+     */
+    public void setThreadLimit(int amount) {
+        threadLimit = Math.max(1, amount);
+    }
+
+    /**
+     * Whether cross-recipe parallel is enabled: the slot count is unbounded and the parallel budget is
+     * distributed elastically between the different recipes according to the available inputs.
+     * <p>
+     * Disabled by default, which caps the machine at a single recipe per thread. Override this in the
+     * machine's own recipe logic to opt in.
+     *
+     * @return true if recipes may share the parallel budget across more slots than the thread limit
+     */
+    public boolean isCrossRecipeParallelEnabled() {
+        return false;
+    }
+
+    /**
+     * Sets an EU/t discount to apply to a machine when running recipes.<br> This does NOT affect recipe lookup voltage,
+     * even if the discount drops it to a lower voltage tier.<br> This discount is applied pre-parallel/pre-overclock.
+     *
+     * @param discount The discount, must be greater than 0 and less than 1. If discount == 0.75, then the recipe will
+     *                 only require 75% of the listed power to run. If discount is > 1, then the recipe will require
+     *                 more than the listed power to run.
      *                 <strong>Be careful as this may not always be possible within the EU/t maximums of the machine!
      *                 </strong>
      */
@@ -593,19 +1055,31 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     /**
-     * Sets a speed multiplier to apply to a machine when running recipes.<br>
-     * This discount is applied pre-parallel/pre-overclock.
+     * 获取当前设置的能源效率值
      *
-     * @param bonus The bonus, must be greater than 0.
-     *              If bonus == 0.2, then the recipe will be 20% of the normal duration.
-     *              If bonus is > 1, then the recipe will be slower than the normal duration.
+     * @return 当前能源效率值
      */
-    public void setSpeedBonus(double bonus) {
-        if (bonus <= 0) {
-            GTLog.logger.warn("Cannot set speed bonus for recipe logic to {}, bonus must be > 0", bonus);
-            return;
-        }
-        speedBonus = bonus;
+    public double getEnergyEfficiency() {
+        return euEfficiency;
+    }
+
+    /**
+     * 设置能源效率值
+     *
+     * @param efficiency 能源效率值，用于调整能耗计算
+     */
+    public void setEnergyEfficiency(double efficiency) {
+        euEfficiency = efficiency;
+    }
+
+    /**
+     * 根据能源效率值调整配方的EU能耗
+     *
+     * @param recipeEUt 原始配方EU能耗值
+     * @return 应用能源效率调整后的EU能耗值
+     */
+    public long appendEfficiency(long recipeEUt) {
+        return (long) (recipeEUt * getEnergyEfficiency());
     }
 
     /**
@@ -616,32 +1090,74 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     /**
+     * Sets a speed multiplier to apply to a machine when running recipes.<br> This discount is applied
+     * pre-parallel/pre-overclock.
+     *
+     * @param bonus The bonus, must be greater than 0. If bonus == 0.2, then the recipe will be 20% of the normal
+     *              duration. If bonus is > 1, then the recipe will be slower than the normal duration.
+     */
+    public void setSpeedBonus(double bonus) {
+        if (bonus <= 0) {
+            GTLog.logger.warn("Cannot set speed bonus for recipe logic to {}, bonus must be > 0", bonus);
+            return;
+        }
+        speedBonus = bonus;
+    }
+
+    /**
      * @return the parallel logic type to use for recipes
      */
     @Override
     @NotNull
     public ParallelLogicType getParallelLogicType() {
-        return ParallelLogicType.MULTIPLY;
+        return ParallelLogicType.CROSS_RECIPE;
     }
 
     /**
-     * @param tanks the tanks to check
-     * @return the minimum fluid capacity of the tanks
+     * @return the currently locked recipe if recipe lock is enabled and a recipe has been captured, else {@code null}
      */
-    protected static int getMinTankCapacity(@NotNull IMultipleTankHandler tanks) {
-        if (tanks.getTanks() == 0) {
-            return 0;
+    @Nullable
+    protected Recipe getLockedRecipe() {
+        return isRecipeLockEnable() ? this.previousRecipe : null;
+    }
+
+    /**
+     * Matches the currently locked recipe against the given {@link RecipeMap}, voltage ceiling, and inputs.
+     */
+    @Nullable
+    protected Recipe matchLockedRecipe(@Nullable RecipeMap<?> recipeMap, long maxVoltage,
+                                       @NotNull IItemHandlerModifiable inputs,
+                                       @NotNull IMultipleTankHandler fluidInputs) {
+        Recipe locked = getLockedRecipe();
+        if (locked == null || recipeMap == null || !isRecipeMapValid(recipeMap)) {
+            return null;
         }
-        int result = Integer.MAX_VALUE;
-        for (IFluidTank fluidTank : tanks.getFluidTanks()) {
-            result = Math.min(fluidTank.getCapacity(), result);
+        if (!recipeMap.ownsRecipe(locked)) {
+            return null;
         }
-        return result;
+        if (locked.getEUt() <= maxVoltage && locked.matches(false, inputs, fluidInputs)) {
+            return locked;
+        }
+        return null;
+    }
+
+    /**
+     * @return whether {@code recipe} is eligible for batch processing
+     */
+    protected boolean canBatchRecipe(@NotNull Recipe recipe) {
+        return true;
+    }
+
+    /**
+     * @return hard upper bound on total operations (parallel × sub-tick × batch) for a single execution/slot
+     */
+    protected int getMaxRecipeOperations(@NotNull Recipe recipe) {
+        return Integer.MAX_VALUE;
     }
 
     /**
      * Find a recipe using inputs
-     * 
+     *
      * @param maxVoltage  the maximum voltage the recipe can have
      * @param inputs      the item inputs used to search for the recipe
      * @param fluidInputs the fluid inputs used to search for the recipe
@@ -651,9 +1167,13 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     protected Recipe findRecipe(long maxVoltage, IItemHandlerModifiable inputs, IMultipleTankHandler fluidInputs) {
         RecipeMap<?> map = getRecipeMap();
         if (map == null || !isRecipeMapValid(map)) {
+            whyFailed = "非法的配方列表";
             return null;
         }
 
+        if (getLockedRecipe() != null) {
+            return matchLockedRecipe(map, maxVoltage, inputs, fluidInputs);
+        }
         return map.findRecipe(maxVoltage, inputs, fluidInputs);
     }
 
@@ -663,17 +1183,6 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      */
     public boolean isRecipeMapValid(@NotNull RecipeMap<?> recipeMap) {
         return true;
-    }
-
-    /**
-     * @param stackA the first stack to check
-     * @param stackB the second stack to check
-     * @return true if both ItemStacks are equal
-     */
-    protected static boolean areItemStacksEqual(@NotNull ItemStack stackA, @NotNull ItemStack stackB) {
-        return (stackA.isEmpty() && stackB.isEmpty()) ||
-                (ItemStack.areItemsEqual(stackA, stackB) &&
-                        ItemStack.areItemStackTagsEqual(stackA, stackB));
     }
 
     /**
@@ -703,39 +1212,87 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      * @param importInventory The inventory that the recipe should be consumed from. Used mainly for Distinct bus
      *                        implementation for multiblocks to specify a specific bus, or for addons to use external
      *                        inventories.
-     * @param importFluids    The tanks that the recipe should be consumed from Used currently in addons to use
-     *                        external tanks.
+     * @param importFluids    The tanks that the recipe should be consumed from Used currently in addons to use external
+     *                        tanks.
      * @return the recipe if the setup is successful, null if the setup is not successful
      */
     protected final @Nullable Recipe setupAndConsumeRecipeInputs(@NotNull Recipe recipe,
                                                                  @NotNull IItemHandlerModifiable importInventory,
                                                                  @NotNull IMultipleTankHandler importFluids) {
         calculateOverclock(recipe);
-
         modifyOverclockPost(ocResult, recipe.propertyStorage());
 
+        int maxOps = Math.max(1, getMaxRecipeOperations(recipe));
+        int currentOps = Math.max(1, parallelRecipesPerformed);
+        this.lastSubTickMultiplier = 1;
+
+        // 执行并行处理（TOC），将单次配方扩展为多次并行执行
         if (ocResult.parallel() > 1) {
-            recipe = subTickOC(ocResult, recipe, importInventory, importFluids);
-            if (recipe == null) {
-                invalidateInputs();
-                return null;
+            int allowedSubTick = Math.min(ocResult.parallel(), Math.max(1, maxOps / currentOps));
+            if (allowedSubTick < ocResult.parallel()) {
+                ocResult.setParallel(allowedSubTick <= 1 ? 0 : allowedSubTick);
+                long cappedParallelEUt = allowedSubTick > 0 && ocResult.eut() > Long.MAX_VALUE / allowedSubTick ?
+                        Long.MAX_VALUE : ocResult.eut() * allowedSubTick;
+                ocResult.setParallelEUt(cappedParallelEUt);
+            }
+            if (allowedSubTick > 1) {
+                recipe = subTickOC(ocResult, recipe, importInventory, importFluids);
+                if (recipe == null) {
+                    invalidateInputs();
+                    whyFailed = "并行处理失败，输入材料、输出空间或电压不足，无法执行多次配方";
+                    return null;
+                }
+                currentOps = (int) Math.min(Integer.MAX_VALUE,
+                        (long) currentOps * Math.max(1, this.lastSubTickMultiplier));
+                this.lastSubTickMultiplier = 1;
             }
         }
 
+        // 执行批处理，将配方输入/输出/时长等比缩放，使总耗时趋近128 tick
+        this.pendingSingleOperations = currentOps;
+        if (enableBatch && canBatchRecipe(recipe) && currentOps < maxOps) {
+            int preBatchDuration = ocResult.duration();
+            Recipe batchedRecipe = batchProcessing(ocResult, recipe, importInventory, importFluids);
+            if (batchedRecipe != recipe) {
+                recipe = batchedRecipe;
+                if (preBatchDuration > 0) {
+                    int batchApplied = Math.max(1, ocResult.duration() / preBatchDuration);
+                    currentOps = (int) Math.min(Integer.MAX_VALUE, (long) currentOps * batchApplied);
+                }
+            }
+        }
+
+        // 检查电力是否满足配方需求
         if (!hasEnoughPower(ocResult.eut(), ocResult.duration())) {
             ocResult.reset();
+            whyFailed = "电力不足，无法满足当前配方的运行需求";
             return null;
         }
 
-        if (checkOutputSpaceItems(recipe, getOutputInventory()) && checkOutputSpaceFluids(recipe, getOutputTank())) {
+        // 验证输出空间并消费输入
+        if (checkOutputSpaceItems(recipe, getOutputInventory()) &&
+                checkOutputSpaceFluids(recipe, getOutputTank())) {
             this.isOutputsFull = false;
-            if (recipe.matches(true, importInventory, importFluids)) {
+            if (consumeSingleRecipeInputs(recipe, importInventory, importFluids)) {
+                this.singleTotalOperations = currentOps;
                 this.metaTileEntity.addNotifiedInput(importInventory);
                 return recipe;
+            } else {
+                whyFailed = "配方匹配失败：输入可能被共用仓口的机器取走";
+                return null;
             }
         }
-
         return null;
+    }
+
+    /**
+     * Consumes the inputs for a single (potentially parallelized) recipe execution.
+     * Subclasses may override this hook to customize consumption (e.g. catalyst protection).
+     */
+    protected boolean consumeSingleRecipeInputs(@NotNull Recipe recipe,
+                                                @NotNull IItemHandlerModifiable importInventory,
+                                                @NotNull IMultipleTankHandler importFluids) {
+        return recipe.matches(true, importInventory, importFluids);
     }
 
     /**
@@ -749,6 +1306,7 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
         if (!metaTileEntity.canVoidRecipeItemOutputs() &&
                 !GTTransferUtils.addItemsToItemHandler(exportInventory, true, recipe.getAllItemOutputs())) {
             this.isOutputsFull = true;
+            whyFailed = "当前物品输出条件无法满足配方需求";
             return false;
         }
         return true;
@@ -762,11 +1320,147 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     protected boolean checkOutputSpaceFluids(@NotNull Recipe recipe, @NotNull IMultipleTankHandler exportFluids) {
         // We have already trimmed fluid outputs at this time
         if (!metaTileEntity.canVoidRecipeFluidOutputs() &&
-                !GTTransferUtils.addFluidsToFluidHandler(exportFluids, true, recipe.getAllFluidOutputs())) {
+                !checkOutputFluidSpace(recipe.getAllFluidOutputs(), exportFluids)) {
             this.isOutputsFull = true;
+            whyFailed = "当前流体输出条件无法满足配方需求";
             return false;
         }
         return true;
+    }
+
+    /**
+     * Unified fluid output simulation hook shared between single-recipe execution and {@code CrossRecipeParallelScheduler}.
+     */
+    protected boolean checkOutputFluidSpace(@NotNull List<FluidStack> fluids,
+                                            @NotNull IMultipleTankHandler exportFluids) {
+        return GTTransferUtils.addFluidsToFluidHandler(exportFluids, true, fluids);
+    }
+
+    /**
+     * Unified fluid output commit hook shared between single-recipe execution and {@code CrossRecipeParallelScheduler}.
+     */
+    protected void commitFluidOutputs(@NotNull List<FluidStack> fluids,
+                                      @NotNull IMultipleTankHandler exportFluids) {
+        GTTransferUtils.addFluidsToFluidHandler(exportFluids, false, fluids);
+    }
+
+    /**
+     * Unified parallel fluid output capacity hook. Override for custom fluid output routing (e.g. Distillation Towers).
+     */
+    protected int limitFluidOutputParallel(@NotNull Recipe recipe,
+                                           @NotNull IMultipleTankHandler exportFluids,
+                                           int maxParallel,
+                                           boolean voidFluids) {
+        if (maxParallel <= 0) return 0;
+        if (voidFluids || (recipe.getFluidOutputs().isEmpty() &&
+                recipe.getChancedFluidOutputs().getChancedEntries().isEmpty())) {
+            return maxParallel;
+        }
+        return ParallelLogic.limitParallelByFluids(recipe, new OverlayedFluidHandler(exportFluids), maxParallel);
+    }
+
+    /**
+     * Unified parallel output capacity check combining items and custom-routed fluids.
+     */
+    protected int limitOutputParallel(@NotNull Recipe recipe,
+                                      @NotNull IItemHandlerModifiable exportInventory,
+                                      @NotNull IMultipleTankHandler exportFluids,
+                                      int maxParallel,
+                                      boolean voidItems,
+                                      boolean voidFluids) {
+        if (maxParallel <= 0) return 0;
+        if (voidItems && voidFluids) {
+            return maxParallel;
+        }
+        int itemLimit = maxParallel;
+        if (!voidItems && (!recipe.getOutputs().isEmpty() ||
+                !recipe.getChancedOutputs().getChancedEntries().isEmpty())) {
+            itemLimit = ParallelLogic.limitParallelByItems(recipe, new OverlayedItemHandler(exportInventory),
+                    maxParallel);
+            if (itemLimit == 0) {
+                return 0;
+            }
+        }
+        int fluidLimit = limitFluidOutputParallel(recipe, exportFluids, itemLimit, voidFluids);
+        return Math.min(itemLimit, fluidLimit);
+    }
+
+    /**
+     * Batch process a recipe to increase output while keeping duration within 128 ticks.
+     *
+     * @param ocResult        the result of the overclock
+     * @param recipe          the recipe to batch process
+     * @param importInventory the input item inventory
+     * @param importFluids    the input fluid inventory
+     * @return the batch processed recipe if successful, otherwise the original recipe
+     */
+    protected @NotNull Recipe batchProcessing(@NotNull OCResult ocResult, @NotNull Recipe recipe,
+                                              @NotNull IItemHandlerModifiable importInventory,
+                                              @NotNull IMultipleTankHandler importFluids) {
+        if (!canBatchRecipe(recipe)) {
+            return recipe;
+        }
+        RecipeMap<?> map = getRecipeMap();
+        if (map == null) {
+            return recipe;
+        }
+
+        int baseDuration = ocResult.duration();
+
+        if (baseDuration <= 0 || baseDuration > 64) {
+            return recipe;
+        }
+
+        int maxOps = Math.max(1, getMaxRecipeOperations(recipe));
+        int opsCap = Math.max(1, maxOps / Math.max(1, pendingSingleOperations));
+        int maxMultiplier = Math.min((int) Math.floor(128.0 / baseDuration), opsCap);
+        if (maxMultiplier <= 1) {
+            return recipe;
+        }
+
+        int outputCap = limitOutputParallel(recipe, getOutputInventory(), getOutputTank(), maxMultiplier,
+                metaTileEntity.canVoidRecipeItemOutputs(), metaTileEntity.canVoidRecipeFluidOutputs());
+        maxMultiplier = Math.min(maxMultiplier, outputCap);
+        if (maxMultiplier <= 1) {
+            return recipe;
+        }
+
+        int minMultiplier = 1;
+        int bestMultiplier = 1;
+
+        // Find the maximum feasible batch multiplier using binary search
+        while (minMultiplier <= maxMultiplier) {
+            int midMultiplier = minMultiplier + (maxMultiplier - minMultiplier) / 2;
+            RecipeBuilder<?> batchBuilder = new RecipeBuilder<>(recipe, map)
+                    .batch(recipe, midMultiplier, baseDuration);
+            Recipe batchedRecipe = batchBuilder.build().getResult();
+
+            if (batchedRecipe != null && batchedRecipe.matches(false, importInventory, importFluids)) {
+                // Current multiplier is feasible, try larger multiplier
+                bestMultiplier = midMultiplier;
+                minMultiplier = midMultiplier + 1;
+            } else {
+                // Current multiplier is not feasible, try smaller multiplier
+                maxMultiplier = midMultiplier - 1;
+            }
+        }
+
+        if (bestMultiplier <= 1) {
+            return recipe;
+        }
+
+        // 构建最终批处理配方
+        RecipeBuilder<?> batchBuilder = new RecipeBuilder<>(recipe, map)
+                .batch(recipe, bestMultiplier, baseDuration);
+        Recipe resultRecipe = batchBuilder.build().getResult();
+
+        if (resultRecipe != null) {
+            // Modify OC result duration
+            ocResult.setDuration(ocResult.duration() * bestMultiplier);
+            return resultRecipe;
+        }
+
+        return recipe;
     }
 
     /**
@@ -796,24 +1490,34 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
             return recipe;
         }
 
+        int fluidParallelCap = limitFluidOutputParallel(r, getOutputTank(), ocResult.parallel(),
+                metaTileEntity.canVoidRecipeFluidOutputs());
+        if (fluidParallelCap <= 1) {
+            this.lastSubTickMultiplier = 1;
+            return recipe;
+        }
+
         RecipeBuilder<?> builder = findMultipliedParallelRecipe(map, r, importInventory, importFluids,
-                getOutputInventory(), getOutputTank(), ocResult.parallel(), ocResult.parallelEUt(),
-                getMetaTileEntity());
+                getOutputInventory(), getOutputTank(), Math.min(ocResult.parallel(), fluidParallelCap),
+                ocResult.parallelEUt(), getMetaTileEntity());
 
         if (builder == null) {
             return null;
         }
 
         if (builder.getParallel() == 0) {
+            this.lastSubTickMultiplier = 1;
             return recipe;
         }
 
+        this.lastSubTickMultiplier = Math.max(1, builder.getParallel());
         ocResult.setEut(builder.getEUt());
         r = builder.EUt(builder.getEUt())
                 .build()
                 .getResult();
 
         if (r == null) {
+            this.lastSubTickMultiplier = 1;
             return recipe;
         }
 
@@ -829,7 +1533,10 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
         if (eut >= 0) {
             // Power Consumption case
             // ensure it can run for at least 8 ticks. Arbitrary value, but should prevent instant failures
-            return getEnergyStored() >= (eut << 3);
+            //return getEnergyStored() >= (eut << 3);
+
+            //why 8tick
+            return getEnergyStored() >= eut;
         } else {
             // Power Generation case
             // Return true if we can fit at least 1A of energy into the energy output
@@ -945,6 +1652,21 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     /**
+     * Creates an array of Voltage Names that the machine/multiblock can overclock to. Since this is for use with the
+     * customizable overclock button, all tiers up to {@link AbstractRecipeLogic#getMaxVoltage()} are allowed, since the
+     * button is initialized to this value.
+     *
+     * @return a String array of the voltage names allowed to be used for overclocking
+     */
+    public String[] getAvailableOverclockingTiers() {
+        final int maxTier = getOverclockForTier(getMaxVoltage());
+        final String[] result = new String[maxTier + 1];
+        result[0] = "gregtech.gui.overclock.off";
+        if (maxTier >= 0) System.arraycopy(GTValues.VNF, 1, result, 1, maxTier);
+        return result;
+    }
+
+    /**
      * sets up the recipe to be run
      *
      * @param recipe the recipe to run
@@ -952,11 +1674,19 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     @MustBeInvokedByOverriders
     protected void setupRecipe(@NotNull Recipe recipe) {
         this.progressTime = 1;
+        this.canRecipeProgress = true;
+        this.isPaused = false;
+        whyFailed = "";
         setMaxProgress(ocResult.duration());
         this.recipeEUt = ocResult.eut();
+        this.showRecipes = recipe;
 
         int recipeTier = GTUtility.getTierByVoltage(recipe.getEUt());
         int machineTier = getOverclockForTier(getMaximumOverclockVoltage());
+
+        if (metaTileEntity instanceof MultiblockWithDisplayBase multiblockWithDisplayBase) {
+            multiblockWithDisplayBase.setRecoveryItems(recipe.getMufflerDustList());
+        }
 
         RecipeMap<?> map = getRecipeMap();
         if (map != null) {
@@ -964,12 +1694,38 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
                     .copyFluidList(recipe.getResultFluidOutputs(recipeTier, machineTier, map));
             this.itemOutputs = GTUtility
                     .copyStackList(recipe.getResultItemOutputs(recipeTier, machineTier, map));
+        } else {
+            this.fluidOutputs = new ArrayList<>();
+            this.itemOutputs = new ArrayList<>();
         }
 
         if (this.wasActiveAndNeedsUpdate) {
             this.wasActiveAndNeedsUpdate = false;
         } else {
             this.setActive(true);
+        }
+
+        // At this point, recipe outputs are already trimmed (in prepareRecipe), so we can use the actual values
+        nonChancedItemAmt = recipe.getOutputs().size();
+        nonChancedFluidAmt = recipe.getFluidOutputs().size();
+
+        if (map != null) {
+            chancedItemOutputs = fillChancedOutputsMap(recipe.getChancedOutputs(), map.getChanceFunction(),
+                    recipeTier, machineTier);
+            chancedFluidOutputs = fillChancedOutputsMap(recipe.getChancedFluidOutputs(),
+                    map.getChanceFunction(),
+                    recipeTier, machineTier);
+        } else {
+            chancedItemOutputs = null;
+            chancedFluidOutputs = null;
+        }
+
+        this.singleRecipeExtraData = new NBTTagCompound();
+        if (!recipeConditions.isEmpty()) {
+            RecipeExecutionContext ctx = createSingleExecutionContext(recipe);
+            for (IRecipeCondition condition : recipeConditions) {
+                condition.onRecipeStart(ctx);
+            }
         }
     }
 
@@ -978,15 +1734,30 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      */
     protected void completeRecipe() {
         outputRecipeOutputs();
+        if (!recipeConditions.isEmpty()) {
+            RecipeExecutionContext ctx = createSingleExecutionContext();
+            for (IRecipeCondition condition : recipeConditions) {
+                condition.onRecipeComplete(ctx);
+            }
+        }
         this.progressTime = 0;
         setMaxProgress(0);
         this.recipeEUt = 0;
         this.fluidOutputs = Collections.emptyList();
         this.itemOutputs = Collections.emptyList();
         this.hasNotEnoughEnergy = false;
+        this.canRecipeProgress = true;
+        this.isPaused = false;
         this.wasActiveAndNeedsUpdate = true;
         this.parallelRecipesPerformed = 0;
+        this.singleTotalOperations = 1;
         this.ocResult.reset();
+        this.singleRecipeExtraData = new NBTTagCompound();
+
+        nonChancedItemAmt = 0;
+        chancedItemOutputs = null;
+        nonChancedFluidAmt = 0;
+        chancedFluidOutputs = null;
     }
 
     /**
@@ -994,7 +1765,7 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
      */
     protected void outputRecipeOutputs() {
         GTTransferUtils.addItemsToItemHandler(getOutputInventory(), false, itemOutputs);
-        GTTransferUtils.addFluidsToFluidHandler(getOutputTank(), false, fluidOutputs);
+        commitFluidOutputs(fluidOutputs, getOutputTank());
     }
 
     /**
@@ -1015,28 +1786,8 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     /**
-     * @return the current recipe's EU/t
-     */
-    public long getRecipeEUt() {
-        return recipeEUt;
-    }
-
-    /**
-     * @return the current recipe's EU/t for TOP/Waila/Tricorder
-     */
-    public long getInfoProviderEUt() {
-        return getRecipeEUt();
-    }
-
-    /**
-     * @return the previous recipe's duration
-     */
-    public int getPreviousRecipeDuration() {
-        return getPreviousRecipe() == null ? 0 : getPreviousRecipe().getDuration();
-    }
-
-    /**
-     * sets the amount of ticks of running time to finish the recipe
+     * sets the amount of ticks of running time to finish the recipe 所有附属设备禁止使用setMaxProgress修改配方时间（有批处理功能的情况下）！！！
+     * 请使用modifyOverclockPost方法代替！！！
      *
      * @param maxProgress the amount of ticks to set
      */
@@ -1046,29 +1797,28 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     /**
-     * Set the workable as active or inactive
-     *
-     * @param active true to set active, false to set inactive
+     * @return the current recipe's EU/t
      */
-    protected void setActive(boolean active) {
-        if (this.isActive != active) {
-            this.isActive = active;
-            metaTileEntity.markDirty();
-            World world = metaTileEntity.getWorld();
-            if (world != null && !world.isRemote) {
-                writeCustomData(GregtechDataCodes.WORKABLE_ACTIVE, buf -> buf.writeBoolean(active));
-            }
-        }
+    public long getRecipeEUt() {
+        return recipeEUt;
     }
 
-    @Override
-    public void setWorkingEnabled(boolean workingEnabled) {
-        this.workingEnabled = workingEnabled;
-        metaTileEntity.markDirty();
-        World world = metaTileEntity.getWorld();
-        if (world != null && !world.isRemote) {
-            writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
-        }
+    /**
+     * @return the current recipe's EU/t for TOP/Tricorder
+     */
+    public long getInfoProviderEUt() {
+        return isWorking() ? getRecipeEUt() : 0L;
+    }
+
+    public boolean isPaused() {
+        return isPaused;
+    }
+
+    /**
+     * @return the previous recipe's duration
+     */
+    public int getPreviousRecipeDuration() {
+        return getPreviousRecipe() == null ? 0 : getPreviousRecipe().getDuration();
     }
 
     /**
@@ -1084,15 +1834,123 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     @Override
+    public void setWorkingEnabled(boolean workingEnabled) {
+        this.workingEnabled = workingEnabled;
+        metaTileEntity.markDirty();
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
+            writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
+        }
+    }
+
+    public boolean isBatchEnable() {
+        return enableBatch;
+    }
+
+    public void setBatchEnable(boolean enable) {
+        enableBatch = enable;
+        metaTileEntity.markDirty();
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
+            writeCustomData(GregtechDataCodes.WORKING_BATCH, buf -> buf.writeBoolean(enableBatch));
+        }
+    }
+
+    public boolean isRecipeLockEnable() {
+        return lockRecipe;
+    }
+
+    public void setRecipeLockEnable(boolean enable) {
+        boolean changed = this.lockRecipe != enable;
+        lockRecipe = enable;
+        if (changed) {
+            resetInvalidatedInputs();
+        }
+        metaTileEntity.markDirty();
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
+            writeCustomData(GregtechDataCodes.WORKING_RECIPE_LOCK, buf -> buf.writeBoolean(lockRecipe));
+        }
+    }
+
+    public boolean isOverflowMode() {
+        return overflowMode;
+    }
+
+    public void setOverflowMode(boolean enable) {
+        overflowMode = enable;
+        metaTileEntity.markDirty();
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
+            writeCustomData(GregtechDataCodes.OVERFLOW_MODE, buf -> buf.writeBoolean(overflowMode));
+        }
+    }
+
+    public boolean isEnergyLackWarningEnable() {
+        return lackEnergyWarning;
+    }
+
+    public void setEnergyLackWarningEnable(boolean enable) {
+        lackEnergyWarning = enable;
+        metaTileEntity.markDirty();
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
+            writeCustomData(GregtechDataCodes.LACK_ENERGY_WARNING, buf -> buf.writeBoolean(lackEnergyWarning));
+        }
+    }
+
+    /**
+     * Copies the player-configured toggles from another logic instance, leaving recipe progress untouched. Any code
+     * that hands this logic's role to a freshly created instance must call this, otherwise the swap silently resets
+     * batch mode, recipe lock and the other button states back to their defaults.
+     *
+     * @param other the logic whose configuration is kept
+     */
+    public void copyUserSettingsFrom(@NotNull AbstractRecipeLogic other) {
+        if (other == this) return;
+        this.workingEnabled = other.workingEnabled;
+        this.enableBatch = other.enableBatch;
+        this.lockRecipe = other.lockRecipe;
+        this.overflowMode = other.overflowMode;
+        this.lackEnergyWarning = other.lackEnergyWarning;
+        // Assigned directly rather than through setAllowOverclocking, which would also rewrite overclockVoltage.
+        this.allowOverclocking = other.allowOverclocking;
+        metaTileEntity.markDirty();
+    }
+
+    @Override
     public boolean isActive() {
         return isActive;
+    }
+
+    /**
+     * Set the workable as active or inactive
+     *
+     * @param active true to set active, false to set inactive
+     */
+    public void setActive(boolean active) {
+        if (this.isActive != active) {
+            this.isActive = active;
+            metaTileEntity.markDirty();
+            World world = metaTileEntity.getWorld();
+            if (world != null && !world.isRemote) {
+                writeCustomData(GregtechDataCodes.WORKABLE_ACTIVE, buf -> buf.writeBoolean(active));
+            }
+        }
     }
 
     /**
      * @return true if the workable is actively working
      */
     public boolean isWorking() {
-        return isActive && !hasNotEnoughEnergy && workingEnabled;
+        return isActive && !hasNotEnoughEnergy && !isPaused && workingEnabled;
+    }
+
+    /**
+     * @return Whether Overclocking is allowed for the current machine/multiblock
+     */
+    public boolean isAllowOverclocking() {
+        return allowOverclocking;
     }
 
     /**
@@ -1107,26 +1965,6 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     /**
-     * @return Whether Overclocking is allowed for the current machine/multiblock
-     */
-    public boolean isAllowOverclocking() {
-        return allowOverclocking;
-    }
-
-    /**
-     * Sets the maximum voltage that the machine is allowed to overclock to.
-     * If the passed tier is ULV, overclocking for this machine is disabled.
-     *
-     * @param overclockVoltage The maximum voltage that the machine can overclock to. This must correspond to a
-     *                         voltage tier in <B>GTValues.V</>
-     */
-    public void setMaximumOverclockVoltage(final long overclockVoltage) {
-        this.overclockVoltage = overclockVoltage;
-        // Overclocking is not allowed if the passed voltage is <= LV
-        this.allowOverclocking = (overclockVoltage > GTValues.V[GTValues.LV]);
-    }
-
-    /**
      * @return The maximum voltage the machine/multiblock can overclock to
      */
     public long getMaximumOverclockVoltage() {
@@ -1134,22 +1972,79 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     }
 
     /**
+     * Sets the maximum voltage that the machine is allowed to overclock to. If the passed tier is ULV, overclocking for
+     * this machine is disabled.
+     *
+     * @param overclockVoltage The maximum voltage that the machine can overclock to. This must correspond to a voltage
+     *                         tier in <B>GTValues.V</>
+     */
+    public void setMaximumOverclockVoltage(final long overclockVoltage) {
+        this.overclockVoltage = overclockVoltage;
+        // Overclocking is not allowed if the passed voltage is ULV
+        this.allowOverclocking = (overclockVoltage != GTValues.V[GTValues.ULV]);
+        metaTileEntity.markDirty();
+    }
+
+    /**
+     * This is needed as CycleButtonWidget requires an IntSupplier, without making an Enum of tiers.
+     *
+     * @return The current Tier for the voltage the machine is allowed to overclock to
+     */
+    public int getOverclockTier() {
+        // If we do not allow overclocking, return ULV tier
+        if (!isAllowOverclocking()) {
+            return GTValues.ULV;
+        }
+
+        // This will automatically handle ULV, and return 0
+        return getOverclockForTier(this.overclockVoltage);
+    }
+
+    /**
+     * Sets the maximum Tier that the machine/multiblock is allowed to overclock to. This is used for the Overclock
+     * button in Machine GUIs. This is needed as CycleButtonWidget requires an Int Supplier, without making an Enum of
+     * tiers.
+     *
+     * @param tier The maximum tier the multiblock/machine can overclock to
+     */
+    public void setOverclockTier(final int tier) {
+        setMaximumOverclockVoltage(GTValues.V[tier]);
+    }
+
+    /**
      * Used to reset cached values in the Recipe Logic on events such as multiblock structure deformation
      */
     @MustBeInvokedByOverriders
     public void invalidate() {
+        if (!recipeConditions.isEmpty()) {
+            RecipeExecutionContext ctx = progressTime > 0 ? createSingleExecutionContext() : null;
+            for (IRecipeCondition condition : recipeConditions) {
+                condition.onInvalidate(ctx);
+            }
+        }
         previousRecipe = null;
         progressTime = 0;
         maxProgressTime = 0;
         recipeEUt = 0;
-        fluidOutputs = Collections.emptyList();
-        itemOutputs = Collections.emptyList();
+        this.fluidOutputs = Collections.emptyList();
+        this.itemOutputs = Collections.emptyList();
         parallelRecipesPerformed = 0;
+        singleTotalOperations = 1;
         isOutputsFull = false;
         invalidInputsForRecipes = false;
+        hasNotEnoughEnergy = false;
+        canRecipeProgress = true;
+        isPaused = false;
         this.ocResult.reset();
+        this.singleRecipeExtraData = new NBTTagCompound();
         setActive(false); // this marks dirty for us
     }
+
+    /*
+      From <a href=
+      "https://github.com/Nomi-CEu/Nomi-Labs/blob/main/src/main/java/com/nomiceu/nomilabs/mixin/gregtech/AbstractRecipeLogicMixin.java">NomiLabs</a>.
+     */
+    //
 
     @Override
     public void receiveCustomData(int dataId, @NotNull PacketBuffer buf) {
@@ -1159,6 +2054,15 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
         } else if (dataId == GregtechDataCodes.WORKING_ENABLED) {
             this.workingEnabled = buf.readBoolean();
             getMetaTileEntity().scheduleRenderUpdate();
+        } else if (dataId == GregtechDataCodes.WORKING_BATCH) {
+            this.enableBatch = buf.readBoolean();
+            getMetaTileEntity().scheduleRenderUpdate();
+        } else if (dataId == GregtechDataCodes.WORKING_RECIPE_LOCK) {
+            this.lockRecipe = buf.readBoolean();
+            getMetaTileEntity().scheduleRenderUpdate();
+        } else if (dataId == GregtechDataCodes.OVERFLOW_MODE) {
+            this.overflowMode = buf.readBoolean();
+            getMetaTileEntity().scheduleRenderUpdate();
         }
     }
 
@@ -1166,18 +2070,30 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
     public void writeInitialSyncData(@NotNull PacketBuffer buf) {
         buf.writeBoolean(this.isActive);
         buf.writeBoolean(this.workingEnabled);
+        buf.writeBoolean(this.enableBatch);
+        buf.writeBoolean(this.lockRecipe);
+        buf.writeBoolean(this.overflowMode);
     }
 
     @Override
     public void receiveInitialSyncData(@NotNull PacketBuffer buf) {
         this.isActive = buf.readBoolean();
         this.workingEnabled = buf.readBoolean();
+        this.enableBatch = buf.readBoolean();
+        this.lockRecipe = buf.readBoolean();
+        this.overflowMode = buf.readBoolean();
     }
 
     @NotNull
     @Override
     public NBTTagCompound serializeNBT() {
         NBTTagCompound compound = new NBTTagCompound();
+        //compound.setInteger("parallelRecipesPerformed",this.parallelRecipesPerformed);
+        //compound.setInteger("parallelLimit",this.parallelLimit);
+        compound.setBoolean("Batch", enableBatch);
+        compound.setBoolean("LockRecipe", lockRecipe);
+        compound.setBoolean("overflowMode", overflowMode);
+        compound.setBoolean("lackEnergyWarning", lackEnergyWarning);
         compound.setBoolean("WorkEnabled", workingEnabled);
         compound.setBoolean("CanRecipeProgress", canRecipeProgress);
         compound.setBoolean(ALLOW_OVERCLOCKING, allowOverclocking);
@@ -1186,6 +2102,7 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
             compound.setInteger("Progress", progressTime);
             compound.setInteger("MaxProgress", maxProgressTime);
             compound.setLong("RecipeEUt", this.recipeEUt);
+            compound.setInteger("SingleTotalOperations", this.singleTotalOperations);
             NBTTagList itemOutputsList = new NBTTagList();
             for (ItemStack itemOutput : itemOutputs) {
                 itemOutputsList.appendTag(itemOutput.writeToNBT(new NBTTagCompound()));
@@ -1196,22 +2113,44 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
             }
             compound.setTag("ItemOutputs", itemOutputsList);
             compound.setTag("FluidOutputs", fluidOutputsList);
+            if (!singleRecipeExtraData.isEmpty()) {
+                compound.setTag("singleRecipeExtraData", singleRecipeExtraData.copy());
+            }
         }
+        if (progressTime <= 0) return compound;
+        compound.setInteger("nonChancedItemAmt", nonChancedItemAmt);
+        compound.setInteger("nonChancedFluidAmt", nonChancedFluidAmt);
+
+        addChancedToTag(compound, "chancedItemOutputs", chancedItemOutputs,
+                (entry) -> entry.getKey().writeToNBT(new NBTTagCompound()), Pair::getValue);
+        addChancedToTag(compound, "chancedFluidOutputs", chancedFluidOutputs,
+                (entry) -> entry.getKey().writeToNBT(new NBTTagCompound()), Pair::getValue);
         return compound;
     }
 
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
+        //this.parallelRecipesPerformed = compound.getInteger("parallelRecipesPerformed");
+        //this.parallelLimit = compound.getInteger("parallelLimit");
+        this.enableBatch = compound.getBoolean("Batch");
+        this.lockRecipe = compound.getBoolean("LockRecipe");
+        this.overflowMode = compound.getBoolean("overflowMode");
+        this.lackEnergyWarning = compound.getBoolean("lackEnergyWarning");
         this.workingEnabled = compound.getBoolean("WorkEnabled");
         this.canRecipeProgress = compound.getBoolean("CanRecipeProgress");
         this.progressTime = compound.getInteger("Progress");
         this.allowOverclocking = compound.getBoolean(ALLOW_OVERCLOCKING);
         this.overclockVoltage = compound.getLong(OVERCLOCK_VOLTAGE);
         this.isActive = false;
+        this.hasNotEnoughEnergy = false;
+        this.isPaused = false;
         if (progressTime > 0) {
             this.isActive = true;
             this.maxProgressTime = compound.getInteger("MaxProgress");
             this.recipeEUt = Math.abs(compound.getLong("RecipeEUt"));
+            this.singleTotalOperations = compound.hasKey("SingleTotalOperations", Constants.NBT.TAG_INT) ?
+                    Math.max(1, compound.getInteger("SingleTotalOperations")) :
+                    Math.max(1, parallelRecipesPerformed);
             NBTTagList itemOutputsList = compound.getTagList("ItemOutputs", Constants.NBT.TAG_COMPOUND);
             this.itemOutputs = new ArrayList<>(itemOutputsList.tagCount());
             for (int i = 0; i < itemOutputsList.tagCount(); i++) {
@@ -1222,6 +2161,95 @@ public abstract class AbstractRecipeLogic extends MTETrait implements IWorkable,
             for (int i = 0; i < fluidOutputsList.tagCount(); i++) {
                 this.fluidOutputs.add(FluidStack.loadFluidStackFromNBT(fluidOutputsList.getCompoundTagAt(i)));
             }
+            this.singleRecipeExtraData = compound.hasKey("singleRecipeExtraData", Constants.NBT.TAG_COMPOUND) ?
+                    compound.getCompoundTag("singleRecipeExtraData").copy() : new NBTTagCompound();
+        } else {
+            this.canRecipeProgress = true;
+            this.singleTotalOperations = 1;
+            this.singleRecipeExtraData = new NBTTagCompound();
+        }
+
+        if (progressTime <= 0) return;
+
+        nonChancedItemAmt = compound.getInteger("nonChancedItemAmt");
+        nonChancedFluidAmt = compound.getInteger("nonChancedFluidAmt");
+
+        NBTTagList items = compound.getTagList("chancedItemOutputs", Constants.NBT.TAG_COMPOUND);
+        chancedItemOutputs = new ArrayList<>();
+        for (var item : items) {
+            var tag = (NBTTagCompound) item;
+            chancedItemOutputs.add(Pair.of(new ItemStack(tag), tag.getInteger("chance")));
+        }
+
+        NBTTagList fluids = compound.getTagList("chancedFluidOutputs", Constants.NBT.TAG_COMPOUND);
+        chancedFluidOutputs = new ArrayList<>();
+        for (var fluid : fluids) {
+            var tag = (NBTTagCompound) fluid;
+            chancedFluidOutputs
+                    .add(Pair.of(FluidStack.loadFluidStackFromNBT(tag), tag.getInteger("chance")));
         }
     }
+
+    @Override
+    public boolean isValidForOutputTOP() {
+        return getEUt() >= 0 && getRecipeMap() != null;
+    }
+
+    @Override
+    public long getEUt() {
+        return recipeEUt;
+    }
+
+    @Override
+    public int getNonChancedItemAmt() {
+        return nonChancedItemAmt;
+    }
+
+    @Override
+    public List<Pair<ItemStack, Integer>> getChancedItemOutputs() {
+        if (chancedItemOutputs == null) {
+            return new ArrayList<>();
+        }
+        return chancedItemOutputs;
+    }
+
+    @Override
+    public int getNonChancedFluidAmt() {
+        return nonChancedFluidAmt;
+    }
+
+    @Override
+    public List<Pair<FluidStack, Integer>> getChancedFluidOutputs() {
+        if (chancedFluidOutputs == null) {
+            return new ArrayList<>();
+        }
+        return chancedFluidOutputs;
+    }
+
+    private <T> List<Pair<T, Integer>> fillChancedOutputsMap(ChancedOutputList<T, ? extends ChancedOutput<T>> list,
+                                                             ChanceBoostFunction function, int recipeTier,
+                                                             int machineTier) {
+        List<Pair<T, Integer>> result = new ArrayList<>();
+        if (list.getChancedEntries().isEmpty()) return result;
+
+        for (var entry : list.getChancedEntries()) {
+            result.add(Pair.of(entry.getIngredient(), Math.min(ChancedOutputLogic.getMaxChancedValue(),
+                    ChancedOutputLogic.getChance(entry, function, recipeTier, machineTier))));
+        }
+        return result;
+    }
+
+    private <T> void addChancedToTag(NBTTagCompound nbt, String key, List<T> list,
+                                     Function<T, NBTTagCompound> createTag, Function<T, Integer> getChance) {
+        if (list == null) return;
+
+        var entries = new NBTTagList();
+        for (var entry : list) {
+            NBTTagCompound tag = createTag.apply(entry);
+            tag.setInteger("chance", getChance.apply(entry));
+            entries.appendTag(tag);
+        }
+        nbt.setTag(key, entries);
+    }
+
 }

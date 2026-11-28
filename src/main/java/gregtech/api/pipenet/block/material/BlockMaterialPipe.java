@@ -32,7 +32,7 @@ import java.util.*;
 public abstract class BlockMaterialPipe<
         PipeType extends Enum<PipeType> & IPipeType<NodeDataType> & IMaterialPipeType<NodeDataType>, NodeDataType,
         WorldPipeNetType extends WorldPipeNet<NodeDataType, ? extends PipeNet<NodeDataType>>>
-                                       extends BlockPipe<PipeType, NodeDataType, WorldPipeNetType> {
+        extends BlockPipe<PipeType, NodeDataType, WorldPipeNetType> {
 
     protected final PipeType pipeType;
     protected final Map<Material, NodeDataType> enabledMaterials;

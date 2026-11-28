@@ -1,9 +1,10 @@
 package gregtech.api.capability;
 
+import com.cleanroommc.modularui.drawable.UITexture;
+
+import gregtech.api.gui.resources.TextureArea;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTGuiTextures;
-
-import com.cleanroommc.modularui.drawable.UITexture;
 
 public interface IHPCAComponentHatch {
 

@@ -1,7 +1,14 @@
 package gregtech.api.capability.impl;
 
 import gregtech.api.GTValues;
-import gregtech.api.capability.*;
+import gregtech.api.capability.FeCompat;
+import gregtech.api.capability.GregtechCapabilities;
+import gregtech.api.capability.GregtechDataCodes;
+import gregtech.api.capability.IElectricItem;
+import gregtech.api.capability.IEnergyContainer;
+import gregtech.api.items.metaitem.stats.IUpgradeKit;
+import gregtech.api.items.metaitem.stats.UpgradeKitType;
+import gregtech.api.metatileentity.IUpgradeSlots;
 import gregtech.api.metatileentity.MTETrait;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.util.GTUtility;
@@ -40,6 +47,10 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
     private Predicate<EnumFacing> sideOutputCondition;
 
     protected long amps = 0;
+
+    private boolean gridDisconnected = false;
+    private int[] fuseBaseline;
+    private boolean gridUpdatePending = false;
 
     public EnergyContainerHandler(MetaTileEntity tileEntity, long maxCapacity, long maxInputVoltage,
                                   long maxInputAmperage, long maxOutputVoltage, long maxOutputAmperage) {
@@ -98,12 +109,18 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
     public NBTTagCompound serializeNBT() {
         NBTTagCompound compound = new NBTTagCompound();
         compound.setLong("EnergyStored", energyStored);
+        compound.setBoolean("GridDisconnected", gridDisconnected);
+        if (fuseBaseline != null) {
+            compound.setIntArray("FuseBaseline", fuseBaseline);
+        }
         return compound;
     }
 
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
         this.energyStored = compound.getLong("EnergyStored");
+        this.gridDisconnected = compound.getBoolean("GridDisconnected");
+        this.fuseBaseline = compound.hasKey("FuseBaseline") ? compound.getIntArray("FuseBaseline") : null;
         notifyEnergyListener(true);
     }
 
@@ -119,7 +136,7 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
             energyOutputPerSec += this.energyStored - energyStored;
         }
         this.energyStored = energyStored;
-        if (!metaTileEntity.getWorld().isRemote) {
+        if (metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
             metaTileEntity.markDirty();
             notifyEnergyListener(false);
         }
@@ -131,17 +148,12 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
         }
     }
 
-    public boolean dischargeOrRechargeEnergyContainers(IItemHandlerModifiable itemHandler, int slotIndex) {
-        ItemStack stackInSlot = itemHandler.getStackInSlot(slotIndex);
-        if (stackInSlot.isEmpty()) { // no stack to charge/discharge
-            return false;
-        }
-
-        IElectricItem electricItem = stackInSlot.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+    public boolean dischargeOrRechargeEnergyContainers(ItemStack stack) {
+        IElectricItem electricItem = stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (electricItem != null) {
             return handleElectricItem(electricItem);
         } else if (ConfigHolder.compat.energy.nativeEUToFE) {
-            IEnergyStorage energyStorage = stackInSlot.getCapability(CapabilityEnergy.ENERGY, null);
+            IEnergyStorage energyStorage = stack.getCapability(CapabilityEnergy.ENERGY, null);
             if (energyStorage != null) {
                 return handleForgeEnergyItem(energyStorage);
             }
@@ -191,6 +203,15 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
         amps = 0;
         if (getMetaTileEntity().getWorld().isRemote)
             return;
+        if (gridUpdatePending) {
+            gridUpdatePending = false;
+            notifyGridNeighbors();
+        }
+        if (gridDisconnected && hasNewFuse()) {
+            gridDisconnected = false;
+            fuseBaseline = null;
+            notifyGridNeighbors();
+        }
         if (metaTileEntity.getOffsetTimer() % 20 == 0) {
             lastEnergyOutputPerSec = energyOutputPerSec;
             lastEnergyInputPerSec = energyInputPerSec;
@@ -224,12 +245,12 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
 
     @Override
     public long acceptEnergyFromNetwork(EnumFacing side, long voltage, long amperage) {
+        if (gridDisconnected) return 0;
         if (amps >= getInputAmperage()) return 0;
         long canAccept = getEnergyCapacity() - getEnergyStored();
         if (voltage > 0L && (side == null || inputsEnergy(side))) {
-            if (voltage > getInputVoltage()) {
-                metaTileEntity.doExplosion(GTUtility.getExplosionPower(voltage));
-                return Math.min(amperage, getInputAmperage() - amps);
+            if (voltage > getMaxSafeInputVoltage()) {
+                return onOverVoltage(voltage, amperage);
             }
             if (canAccept >= voltage) {
                 long amperesAccepted = Math.min(canAccept / voltage, Math.min(amperage, getInputAmperage() - amps));
@@ -243,6 +264,93 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
         return 0;
     }
 
+    /**
+     * 该容器硬件上允许接收的最高电压：超过它的网络包会引发爆炸。
+     *
+     * <p>
+     * 默认与 {@link #getInputVoltage()} 相同。可调能源仓会覆写它，让可调电压只作为对外的声明/节流，
+     * 而不改变仓室本身按等级具备的耐压能力。
+     */
+    protected long getMaxSafeInputVoltage() {
+        return getInputVoltage();
+    }
+
+    /**
+     * 输入电压超过硬件耐压时的处理：原本直接爆炸。
+     *
+     * <p>
+     * 现在先看机器升级槽里的保险丝（{@link IUpgradeSlots} + {@link UpgradeKitType#FUSE}）：
+     * 有就熔断一枚、断开电网输入并提示玩家；没有保险丝就照旧爆炸并"吞掉"这一包能量。
+     * 断开后不再接收任何电能，直到重新装入一枚保险丝（见 {@link #update()}）。
+     *
+     * @param voltage  超过耐压的输入电压
+     * @param amperage 网络本次想要输入的电流
+     * @return 本次接受的电流量
+     */
+    protected long onOverVoltage(long voltage, long amperage) {
+        if (!tryBlowFuse()) {
+            return explodeForOverVoltage(voltage, amperage);
+        }
+        return 0L;
+    }
+
+    private boolean tryBlowFuse() {
+        if (!(metaTileEntity instanceof IUpgradeSlots slots) ||
+                !slots.consumeUpgradeKit(UpgradeKitType.FUSE)) {
+            return false;
+        }
+        gridDisconnected = true;
+        fuseBaseline = captureFuseCounts();
+        gridUpdatePending = true;
+        metaTileEntity.noticePlayer("[电压过载]位于" + metaTileEntity.getPos() + "的" +
+                metaTileEntity.getStackForm().getDisplayName() + "输入过压，保险丝熔断并断开电网连接");
+        return true;
+    }
+
+    private void notifyGridNeighbors() {
+        metaTileEntity.getWorld().notifyNeighborsOfStateChange(metaTileEntity.getPos(),
+                metaTileEntity.getWorld().getBlockState(metaTileEntity.getPos()).getBlock(), true);
+    }
+
+    private int[] captureFuseCounts() {
+        if (!(metaTileEntity instanceof IUpgradeSlots slots)) {
+            return null;
+        }
+        IItemHandlerModifiable inventory = slots.getUpgradeInventory();
+        int[] counts = new int[inventory.getSlots()];
+        for (int slot = 0; slot < counts.length; slot++) {
+            counts[slot] = countFuses(inventory.getStackInSlot(slot));
+        }
+        return counts;
+    }
+
+    private boolean hasNewFuse() {
+        if (!(metaTileEntity instanceof IUpgradeSlots slots)) {
+            return false;
+        }
+        IItemHandlerModifiable inventory = slots.getUpgradeInventory();
+        if (fuseBaseline == null) {
+            fuseBaseline = captureFuseCounts();
+            return false;
+        }
+        int slotsToCheck = Math.min(inventory.getSlots(), fuseBaseline.length);
+        for (int slot = 0; slot < slotsToCheck; slot++) {
+            if (countFuses(inventory.getStackInSlot(slot)) > fuseBaseline[slot]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int countFuses(ItemStack stack) {
+        return IUpgradeKit.getTypeOf(stack) == UpgradeKitType.FUSE ? stack.getCount() : 0;
+    }
+
+    private long explodeForOverVoltage(long voltage, long amperage) {
+        metaTileEntity.doExplosion(GTUtility.getExplosionPower(voltage));
+        return Math.min(amperage, getInputAmperage() - amps);
+    }
+
     @Override
     public long getEnergyCapacity() {
         return this.maxCapacity;
@@ -250,7 +358,7 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
 
     @Override
     public boolean inputsEnergy(EnumFacing side) {
-        return !outputsEnergy(side) && getInputVoltage() > 0 &&
+        return !gridDisconnected && !outputsEnergy(side) && getInputVoltage() > 0 &&
                 (sideInputCondition == null || sideInputCondition.test(side));
     }
 

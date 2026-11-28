@@ -2,10 +2,13 @@ package gregtech.loaders.recipe.chemistry;
 
 import gregtech.api.unification.material.Material;
 
+import net.minecraftforge.fml.common.Loader;
+
 import static gregtech.api.GTValues.*;
 import static gregtech.api.recipes.RecipeMaps.*;
 import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.ore.OrePrefix.dust;
+import static gregtech.api.util.Mods.Names.GTQT_TEST;
 
 public class PetrochemRecipes {
 
@@ -27,37 +30,39 @@ public class PetrochemRecipes {
         lightlyCrack(RefineryGas, LightlyHydroCrackedGas, LightlySteamCrackedGas);
         severelyCrack(RefineryGas, SeverelyHydroCrackedGas, SeverelySteamCrackedGas);
 
-        DISTILLATION_RECIPES.recipeBuilder()
-                .fluidInputs(Oil.getFluid(50))
-                .fluidOutputs(SulfuricHeavyFuel.getFluid(15))
-                .fluidOutputs(SulfuricLightFuel.getFluid(50))
-                .fluidOutputs(SulfuricNaphtha.getFluid(20))
-                .fluidOutputs(SulfuricGas.getFluid(60))
-                .duration(20).EUt(96).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            DISTILLATION_RECIPES.recipeBuilder()
+                    .fluidInputs(Oil.getFluid(50))
+                    .fluidOutputs(SulfuricHeavyFuel.getFluid(15))
+                    .fluidOutputs(SulfuricLightFuel.getFluid(50))
+                    .fluidOutputs(SulfuricNaphtha.getFluid(20))
+                    .fluidOutputs(SulfuricGas.getFluid(60))
+                    .duration(20).EUt(96).buildAndRegister();
 
-        DISTILLATION_RECIPES.recipeBuilder()
-                .fluidInputs(OilLight.getFluid(150))
-                .fluidOutputs(SulfuricHeavyFuel.getFluid(10))
-                .fluidOutputs(SulfuricLightFuel.getFluid(20))
-                .fluidOutputs(SulfuricNaphtha.getFluid(30))
-                .fluidOutputs(SulfuricGas.getFluid(240))
-                .duration(20).EUt(96).buildAndRegister();
+            DISTILLATION_RECIPES.recipeBuilder()
+                    .fluidInputs(OilLight.getFluid(150))
+                    .fluidOutputs(SulfuricHeavyFuel.getFluid(10))
+                    .fluidOutputs(SulfuricLightFuel.getFluid(20))
+                    .fluidOutputs(SulfuricNaphtha.getFluid(30))
+                    .fluidOutputs(SulfuricGas.getFluid(240))
+                    .duration(20).EUt(96).buildAndRegister();
 
-        DISTILLATION_RECIPES.recipeBuilder()
-                .fluidInputs(OilHeavy.getFluid(100))
-                .fluidOutputs(SulfuricHeavyFuel.getFluid(250))
-                .fluidOutputs(SulfuricLightFuel.getFluid(45))
-                .fluidOutputs(SulfuricNaphtha.getFluid(15))
-                .fluidOutputs(SulfuricGas.getFluid(60))
-                .duration(20).EUt(288).buildAndRegister();
+            DISTILLATION_RECIPES.recipeBuilder()
+                    .fluidInputs(OilHeavy.getFluid(100))
+                    .fluidOutputs(SulfuricHeavyFuel.getFluid(250))
+                    .fluidOutputs(SulfuricLightFuel.getFluid(45))
+                    .fluidOutputs(SulfuricNaphtha.getFluid(15))
+                    .fluidOutputs(SulfuricGas.getFluid(60))
+                    .duration(20).EUt(288).buildAndRegister();
 
-        DISTILLATION_RECIPES.recipeBuilder()
-                .fluidInputs(RawOil.getFluid(100))
-                .fluidOutputs(SulfuricHeavyFuel.getFluid(10))
-                .fluidOutputs(SulfuricLightFuel.getFluid(50))
-                .fluidOutputs(SulfuricNaphtha.getFluid(150))
-                .fluidOutputs(SulfuricGas.getFluid(60))
-                .duration(20).EUt(96).buildAndRegister();
+            DISTILLATION_RECIPES.recipeBuilder()
+                    .fluidInputs(RawOil.getFluid(100))
+                    .fluidOutputs(SulfuricHeavyFuel.getFluid(10))
+                    .fluidOutputs(SulfuricLightFuel.getFluid(50))
+                    .fluidOutputs(SulfuricNaphtha.getFluid(150))
+                    .fluidOutputs(SulfuricGas.getFluid(60))
+                    .duration(20).EUt(96).buildAndRegister();
+        }
 
         desulfurizationRecipes();
         distillationRecipes();
@@ -65,35 +70,35 @@ public class PetrochemRecipes {
     }
 
     private static void desulfurizationRecipes() {
-        CHEMICAL_RECIPES.recipeBuilder()
+        DESULFURIZATION_RECIPES.recipeBuilder()
                 .fluidInputs(SulfuricHeavyFuel.getFluid(8000))
                 .fluidInputs(Hydrogen.getFluid(2000))
                 .fluidOutputs(HydrogenSulfide.getFluid(1000))
                 .fluidOutputs(HeavyFuel.getFluid(8000))
                 .duration(160).EUt(VA[LV]).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
+        DESULFURIZATION_RECIPES.recipeBuilder()
                 .fluidInputs(SulfuricLightFuel.getFluid(12000))
                 .fluidInputs(Hydrogen.getFluid(2000))
                 .fluidOutputs(HydrogenSulfide.getFluid(1000))
                 .fluidOutputs(LightFuel.getFluid(12000))
                 .duration(160).EUt(VA[LV]).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
+        DESULFURIZATION_RECIPES.recipeBuilder()
                 .fluidInputs(SulfuricNaphtha.getFluid(12000))
                 .fluidInputs(Hydrogen.getFluid(2000))
                 .fluidOutputs(HydrogenSulfide.getFluid(1000))
                 .fluidOutputs(Naphtha.getFluid(12000))
                 .duration(160).EUt(VA[LV]).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
+        DESULFURIZATION_RECIPES.recipeBuilder()
                 .fluidInputs(SulfuricGas.getFluid(16000))
                 .fluidInputs(Hydrogen.getFluid(2000))
                 .fluidOutputs(HydrogenSulfide.getFluid(1000))
                 .fluidOutputs(RefineryGas.getFluid(16000))
                 .duration(160).EUt(VA[LV]).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
+        DESULFURIZATION_RECIPES.recipeBuilder()
                 .fluidInputs(NaturalGas.getFluid(16000))
                 .fluidInputs(Hydrogen.getFluid(2000))
                 .fluidOutputs(HydrogenSulfide.getFluid(1000))
@@ -422,7 +427,7 @@ public class PetrochemRecipes {
                 .duration(32).EUt(24).buildAndRegister();
     }
 
-    private static void lightlyCrack(Material raw, Material hydroCracked, Material steamCracked) {
+    public static void lightlyCrack(Material raw, Material hydroCracked, Material steamCracked) {
         CRACKING_RECIPES.recipeBuilder()
                 .circuitMeta(1)
                 .fluidInputs(raw.getFluid(1000))
@@ -430,29 +435,15 @@ public class PetrochemRecipes {
                 .fluidOutputs(hydroCracked.getFluid(1000))
                 .duration(80).EUt(VA[MV]).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
-                .circuitMeta(1)
-                .fluidInputs(raw.getFluid(500))
-                .fluidInputs(Hydrogen.getFluid(1000))
-                .fluidOutputs(hydroCracked.getFluid(250))
-                .duration(80).EUt(30).buildAndRegister();
-
         CRACKING_RECIPES.recipeBuilder()
                 .circuitMeta(1)
                 .fluidInputs(raw.getFluid(1000))
                 .fluidInputs(Steam.getFluid(1000))
                 .fluidOutputs(steamCracked.getFluid(1000))
                 .duration(80).EUt(240).buildAndRegister();
-
-        CHEMICAL_RECIPES.recipeBuilder()
-                .circuitMeta(1)
-                .fluidInputs(raw.getFluid(1000))
-                .fluidInputs(Steam.getFluid(1000))
-                .fluidOutputs(steamCracked.getFluid(500))
-                .duration(160).duration(VA[LV]).buildAndRegister();
     }
 
-    private static void moderatelyCrack(Material raw, Material hydroCracked, Material steamCracked) {
+    public static void moderatelyCrack(Material raw, Material hydroCracked, Material steamCracked) {
         CRACKING_RECIPES.recipeBuilder()
                 .circuitMeta(2)
                 .fluidInputs(raw.getFluid(1000))
@@ -460,29 +451,15 @@ public class PetrochemRecipes {
                 .fluidOutputs(hydroCracked.getFluid(1000))
                 .duration(120).EUt(180).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
-                .circuitMeta(2)
-                .fluidInputs(raw.getFluid(500))
-                .fluidInputs(Hydrogen.getFluid(2000))
-                .fluidOutputs(hydroCracked.getFluid(250))
-                .duration(60).EUt(VA[LV]).buildAndRegister();
-
         CRACKING_RECIPES.recipeBuilder()
                 .circuitMeta(2)
                 .fluidInputs(raw.getFluid(1000))
                 .fluidInputs(Steam.getFluid(1000))
                 .fluidOutputs(steamCracked.getFluid(1000))
                 .duration(120).EUt(360).buildAndRegister();
-
-        CHEMICAL_RECIPES.recipeBuilder()
-                .circuitMeta(2)
-                .fluidInputs(raw.getFluid(1000))
-                .fluidInputs(Steam.getFluid(1000))
-                .fluidOutputs(steamCracked.getFluid(500))
-                .duration(240).EUt(VA[LV]).buildAndRegister();
     }
 
-    private static void severelyCrack(Material raw, Material hydroCracked, Material steamCracked) {
+    public static void severelyCrack(Material raw, Material hydroCracked, Material steamCracked) {
         CRACKING_RECIPES.recipeBuilder()
                 .circuitMeta(2)
                 .fluidInputs(raw.getFluid(1000))
@@ -490,25 +467,11 @@ public class PetrochemRecipes {
                 .fluidOutputs(hydroCracked.getFluid(1000))
                 .duration(160).EUt(240).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
-                .circuitMeta(2)
-                .fluidInputs(raw.getFluid(500))
-                .fluidInputs(Hydrogen.getFluid(3000))
-                .fluidOutputs(hydroCracked.getFluid(250))
-                .duration(160).EUt(VA[LV]).buildAndRegister();
-
         CRACKING_RECIPES.recipeBuilder()
                 .circuitMeta(3)
                 .fluidInputs(raw.getFluid(1000))
                 .fluidInputs(Steam.getFluid(1000))
                 .fluidOutputs(steamCracked.getFluid(1000))
                 .duration(160).EUt(VA[HV]).buildAndRegister();
-
-        CHEMICAL_RECIPES.recipeBuilder()
-                .circuitMeta(3)
-                .fluidInputs(raw.getFluid(1000))
-                .fluidInputs(Steam.getFluid(1000))
-                .fluidOutputs(steamCracked.getFluid(500))
-                .duration(240).EUt(VA[LV]).buildAndRegister();
     }
 }

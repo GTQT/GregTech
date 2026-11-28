@@ -72,11 +72,12 @@ public class CoverFluidVoiding extends CoverPump {
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        return super.buildUI(guiData, guiSyncManager, settings).height(192 - 22);
+        return super.buildUI(guiData, guiSyncManager, settings).height(188);
     }
 
     @Override
     protected Flow createUI(GuiData data, PanelSyncManager syncManager) {
+        // noinspection DuplicatedCode
         BooleanSyncValue isWorking = new BooleanSyncValue(this::isWorkingEnabled, this::setWorkingEnabled);
 
         return super.createUI(data, syncManager)

@@ -32,6 +32,7 @@ public class GTGuiTextures {
         public static final String PRIMITIVE_BACKGROUND = id("primitive_bg");
 
         public static final String STANDARD_SLOT = id("standard_slot");
+        public static final String DARK_SLOT = id("dark_slot");
         public static final String BRONZE_SLOT = id("bronze_slot");
         public static final String STEEL_SLOT = id("steel_slot");
         public static final String PRIMITIVE_SLOT = id("primitive_slot");
@@ -63,6 +64,8 @@ public class GTGuiTextures {
             "textures/gui/icon/gregtech_logo_blinking_yellow.png", 17, 34, 60);
     public static final IDrawable GREGTECH_LOGO_BLINKING_RED = animated(
             "textures/gui/icon/gregtech_logo_blinking_red.png", 17, 34, 36);
+    public static final UITexture GREGTECH_LOGO_BRONZE = fullImage("textures/gui/base/logo_bronze");
+    public static final UITexture GREGTECH_LOGO_STEEL = fullImage("textures/gui/base/logo_steel");
 
     public static final UITexture INDICATOR_NO_ENERGY = fullImage("textures/gui/base/indicator_no_energy.png");
     public static final UITexture INDICATOR_NO_STEAM_BRONZE = fullImage(
@@ -71,10 +74,14 @@ public class GTGuiTextures {
             "textures/gui/base/indicator_no_steam_steel.png");
     public static final UITexture TANK_ICON = fullImage("textures/gui/base/tank_icon.png");
 
+    // STEAM GAUGE
+    public static final UITexture STEAM_GAUGE_BG_BRONZE = fullImage("textures/gui/background/steam_dial_bronze.png");
+    public static final UITexture STEAM_GAUGE_BG_STEEL = fullImage("textures/gui/background/steam_dial_steel.png");
+
     // BACKGROUNDS
     public static final UITexture BACKGROUND = UITexture.builder()
             .location(GTValues.MODID, "textures/gui/base/background.png")
-            .imageSize(176, 166)
+            .imageSize(16, 16)
             .adaptable(3)
             .name(IDs.STANDARD_BACKGROUND)
             .canApplyTheme()
@@ -82,32 +89,31 @@ public class GTGuiTextures {
 
     public static final UITexture BACKGROUND_POPUP = UITexture.builder()
             .location(GTValues.MODID, "textures/gui/base/background_popup.png")
-            .imageSize(195, 136)
+            .imageSize(16, 16)
             .adaptable(4)
             .name(IDs.COVER_BACKGROUND)
             .canApplyTheme()
             .build();
 
-    // todo BORDERED/BOXED backgrounds will not be ported, if possible
-
     public static final UITexture BACKGROUND_BRONZE = UITexture.builder()
             .location(GTValues.MODID, "textures/gui/base/background_bronze.png")
-            .imageSize(176, 166)
+            .imageSize(16, 16)
             .adaptable(3)
             .name(IDs.BRONZE_BACKGROUND)
             .build();
 
     public static final UITexture BACKGROUND_STEEL = UITexture.builder()
             .location(GTValues.MODID, "textures/gui/base/background_steel.png")
-            .imageSize(176, 166)
+            .imageSize(16, 16)
             .adaptable(3)
             .name(IDs.STEEL_BACKGROUND)
             .build();
 
     // todo move to textures/gui/base
     public static final UITexture BACKGROUND_PRIMITIVE = UITexture.builder()
+            // main color 826b51
             .location(GTValues.MODID, "textures/gui/primitive/primitive_background.png")
-            .imageSize(176, 166)
+            .imageSize(16, 16)
             .adaptable(3)
             .name(IDs.PRIMITIVE_BACKGROUND)
             .build();
@@ -146,6 +152,13 @@ public class GTGuiTextures {
             "textures/gui/widget/fusion_reactor_mk2_title.png");
     public static final UITexture FUSION_REACTOR_MK3_TITLE = fullImage(
             "textures/gui/widget/fusion_reactor_mk3_title.png");
+    public static final UITexture FUSION_REACTOR_MK4_TITLE = fullImage(
+            "textures/gui/widget/fusion_reactor_mk4_title.png");
+    public static final UITexture FUSION_REACTOR_MK5_TITLE = fullImage(
+            "textures/gui/widget/fusion_reactor_mk5_title.png");
+    public static final UITexture FUSION_REACTOR_MK6_TITLE = fullImage(
+            "textures/gui/widget/fusion_reactor_mk6_title.png");
+
     public static final UITexture FUSION_DIAGRAM = fullImage("textures/gui/widget/fusion_reactor_diagram.png");
     public static final UITexture FUSION_LEGEND = fullImage("textures/gui/widget/fusion_reactor_legend.png");
     public static final UITexture FUSION_PROGRESS = fullImage("textures/gui/progress_bar/fusion_diagram/stitched.png");
@@ -156,6 +169,14 @@ public class GTGuiTextures {
             .imageSize(18, 18)
             .adaptable(1)
             .name(IDs.STANDARD_SLOT)
+            .canApplyTheme()
+            .build();
+
+    public static final UITexture SLOT_DARK = new UITexture.Builder()
+            .location(GTValues.MODID, "textures/gui/base/slot_dark.png")
+            .imageSize(18, 18)
+            .adaptable(1)
+            .name(IDs.DARK_SLOT)
             .canApplyTheme()
             .build();
 
@@ -242,11 +263,11 @@ public class GTGuiTextures {
             18, 18 * 2, 18, 18, ColorType.DEFAULT);
 
     public static final UITexture[] TRANSFER_MODE_OVERLAY = slice("textures/gui/overlay/transfer_mode_overlay.png",
-            18, 18 * 3, 18, 18, ColorType.DEFAULT);
+            18, 18 * 4, 18, 18, ColorType.DEFAULT);
 
     public static final UITexture[] FLUID_TRANSFER_MODE_OVERLAY = slice(
             "textures/gui/overlay/fluid_transfer_mode_overlay.png",
-            18, 18 * 3, 18, 18, ColorType.DEFAULT);
+            18, 18 * 4, 18, 18, ColorType.DEFAULT);
 
     public static final UITexture[] DISTRIBUTION_MODE_OVERLAY = slice(
             "textures/gui/widget/button_distribution_mode.png",
@@ -265,8 +286,10 @@ public class GTGuiTextures {
             18, 36, 18, 18, ColorType.DEFAULT);
 
     public static final UITexture MENU_OVERLAY = fullImage("textures/gui/overlay/menu_overlay.png");
-
+    public static final UITexture BUTTON_EXPORT_FACE = fullImage("textures/gui/overlay/button_export_face.png");
+    public static final UITexture BUTTON_OVERCLOCK = fullImage("textures/gui/widget/button_overclock.png");
     public static final UITexture RECIPE_LOCK = fullImage("textures/gui/widget/lock.png");
+    public static final UITexture RECIPE_LOCK_WHITE = fullImage("textures/gui/widget/lock_white.png");
     public static final UITexture PRIMITIVE_FURNACE_OVERLAY = fullImage(
             "textures/gui/primitive/overlay_primitive_furnace.png");
     public static final UITexture PRIMITIVE_DUST_OVERLAY = fullImage(
@@ -290,7 +313,34 @@ public class GTGuiTextures {
     public static final UITexture FLUID_LOCK_OVERLAY = fullImage("textures/gui/widget/button_lock.png",
             ColorType.DEFAULT);
 
+    public static final UITexture ITEM_SIDE_SELECTION_BACK = fullImage("textures/gui/widget/item/side_selection_back.png",
+            ColorType.DEFAULT);
+    public static final UITexture ITEM_SIDE_SELECTION_DOWN = fullImage("textures/gui/widget/item/side_selection_down.png",
+            ColorType.DEFAULT);
+    public static final UITexture ITEM_SIDE_SELECTION_UP = fullImage("textures/gui/widget/item/side_selection_up.png",
+            ColorType.DEFAULT);
+    public static final UITexture ITEM_SIDE_SELECTION_LEFT = fullImage("textures/gui/widget/item/side_selection_left.png",
+            ColorType.DEFAULT);
+    public static final UITexture ITEM_SIDE_SELECTION_RIGHT = fullImage("textures/gui/widget/item/side_selection_right.png",
+            ColorType.DEFAULT);
+
+    public static final UITexture FLUID_SIDE_SELECTION_BACK = fullImage("textures/gui/widget/item/side_selection_back.png",
+            ColorType.DEFAULT);
+    public static final UITexture FLUID_SIDE_SELECTION_DOWN = fullImage("textures/gui/widget/item/side_selection_down.png",
+            ColorType.DEFAULT);
+    public static final UITexture FLUID_SIDE_SELECTION_UP = fullImage("textures/gui/widget/item/side_selection_up.png",
+            ColorType.DEFAULT);
+    public static final UITexture FLUID_SIDE_SELECTION_LEFT = fullImage("textures/gui/widget/item/side_selection_left.png",
+            ColorType.DEFAULT);
+    public static final UITexture FLUID_SIDE_SELECTION_RIGHT = fullImage("textures/gui/widget/item/side_selection_right.png",
+            ColorType.DEFAULT);
+
     // todo bronze/steel/primitive fluid slots?
+    public static final UITexture TERMINAL_FRAME = fullImage("textures/gui/terminal/terminal_frame.png");
+    public static final UITexture HOME_BUTTON = fullImage("textures/gui/terminal/home_button.png");
+    public static final UITexture HOME_BUTTON_HOVER = fullImage("textures/gui/terminal/home_button_hover.png");
+    public static final UITexture CAPES_APP_ICON = fullImage("textures/gui/terminal/capes/icon.png");
+
 
     // SLOT OVERLAYS
     public static final UITexture ATOMIC_OVERLAY_1 = fullImage("textures/gui/overlay/atomic_overlay_1.png",
@@ -368,6 +418,11 @@ public class GTGuiTextures {
             ColorType.DEFAULT);
     public static final UITexture FILTER_SETTINGS_OVERLAY = fullImage(
             "textures/gui/overlay/filter_settings_overlay.png");
+    public static final UITexture OVERLAY_THREAD = fullImage(
+            "textures/gui/overlay/thread_overlay.png");
+    public static final UITexture OVERLAY_PARALLEL = fullImage(
+            "textures/gui/overlay/parallel_overlay.png");
+
     public static final UITexture FURNACE_OVERLAY_1 = fullImage("textures/gui/overlay/furnace_overlay_1.png",
             ColorType.DEFAULT);
     public static final UITexture FURNACE_OVERLAY_2 = fullImage("textures/gui/overlay/furnace_overlay_2.png",
@@ -435,6 +490,8 @@ public class GTGuiTextures {
             ColorType.DEFAULT);
     public static final UITexture STRING_SLOT_OVERLAY = fullImage("textures/gui/overlay/string_slot_overlay.png",
             ColorType.DEFAULT);
+    public static final UITexture STRING_SLOT_OVERLAY_2 = fullImage("textures/gui/overlay/string_slot_overlay_2.png",
+            ColorType.DEFAULT);
     public static final UITexture TOOL_SLOT_OVERLAY = fullImage("textures/gui/overlay/tool_slot_overlay.png",
             ColorType.DEFAULT);
     public static final UITexture TURBINE_OVERLAY = fullImage("textures/gui/overlay/turbine_overlay.png",
@@ -457,6 +514,11 @@ public class GTGuiTextures {
             ColorType.DEFAULT);
     public static final UITexture RESEARCH_STATION_OVERLAY = fullImage(
             "textures/gui/overlay/research_station_overlay.png", ColorType.DEFAULT);
+    public static final UITexture DISH_OVERLAY = fullImage("textures/gui/overlay/dish_overlay.png",
+            ColorType.DEFAULT);
+    public static final UITexture FOIL_OVERLAY = fullImage("textures/gui/overlay/foil_overlay.png",
+            ColorType.DEFAULT);
+
 
     // Texture Areas
     public static final UITexture[] BUTTON_FLUID = slice("textures/blocks/cover/cover_interface_fluid_button.png", 18,
@@ -530,6 +592,12 @@ public class GTGuiTextures {
             .build();
 
     // BUTTON OVERLAYS
+    public static final UITexture PROXY_OVERLAY = fullImage("textures/gui/widget/proxy_overlay.png");
+    public static final UITexture EXPORT_OVERLAY = fullImage("textures/gui/widget/pattern_export.png");
+    public static final UITexture BUTTON_DUAL_OUTPUT = fullImage("textures/gui/widget/button_dual_output_overlay.png");
+    public static final UITexture BUTTON_DUAL_COLLAPSE = fullImage("textures/gui/widget/button_dual_collapse_overlay.png");
+    public static final UITexture PATTERN_OVERLAY = fullImage("textures/gui/overlay/pattern_overlay.png",  ColorType.DEFAULT);
+    public static final UITexture EXTRA_SLOT_OVERLAY = fullImage("textures/gui/overlay/extra_slot.png",  ColorType.DEFAULT);
 
     public static final UITexture BUTTON_ITEM_OUTPUT = fullImage("textures/gui/widget/button_item_output_overlay.png");
     public static final UITexture BUTTON_FLUID_OUTPUT = fullImage(
@@ -549,6 +617,8 @@ public class GTGuiTextures {
      * 1 = ON <br />
      */
     public static final UITexture[] BUTTON_POWER = slice("textures/gui/widget/button_power.png", 18, 36, 18, 18,
+            ColorType.DEFAULT);
+    public static final UITexture[] SOUND_STATE = slice("textures/gui/widget/button_sound_state.png", 18, 36, 18, 18,
             ColorType.DEFAULT);
 
     public static final UITexture BUTTON_POWER_DETAIL = fullImage("textures/gui/widget/button_power_detail.png");
@@ -570,6 +640,47 @@ public class GTGuiTextures {
      */
     public static final UITexture[] OVERLAY_DISTINCT_BUSES = slice("textures/gui/widget/button_distinct_buses.png", 18,
             36, 18, 18);
+
+    public static final UITexture[] OVERLAY_ITEM_EXPORT = slice("textures/gui/widget/button_item_export.png",
+            18, 36, 18, 18);
+
+    public static final UITexture[] OVERLAY_FLUID_EXPORT = slice("textures/gui/widget/button_fluid_export.png",
+            18, 36, 18, 18);
+
+    public static final UITexture[] OVERLAY_ITEM_EXPORT_IMPORT = slice("textures/gui/widget/overlay_item_export_import.png",
+            18, 36, 18, 18);
+
+    public static final UITexture[] OVERLAY_FLUID_EXPORT_IMPORT = slice("textures/gui/widget/overlay_fluid_export_import.png",
+            18, 36, 18, 18);
+
+    /**
+     * 0 = OFF <br />
+     * 1 = OUTPUT <br />
+     * 2 = AUTO OUTPUT
+     */
+    public static final UITexture[] IO_CONFIG_ITEM_MODES = slice(
+            "textures/gui/icon/io_config/output_config_item_modes.png", 36, 108, 36, 36, ColorType.DEFAULT);
+
+    /**
+     * 0 = OFF <br />
+     * 1 = OUTPUT <br />
+     * 2 = AUTO OUTPUT
+     */
+    public static final UITexture[] IO_CONFIG_FLUID_MODES = slice(
+            "textures/gui/icon/io_config/output_config_fluid_modes.png", 36, 108, 36, 36, ColorType.DEFAULT);
+
+    public static final UITexture IO_CONFIG_COVER_SETTINGS = fullImage(
+            "textures/gui/icon/io_config/cover_settings.png", ColorType.DEFAULT);
+
+    public static final UITexture[] OVERLAY_BATCH = slice("textures/gui/widget/button_batch.png",
+            18, 36, 18, 18);
+    public static final UITexture[] OVERLAY_RECIPE_LOCK = slice("textures/gui/widget/button_recipe_lock.png",
+            18, 36, 18, 18);
+    public static final UITexture[] OVERLAY_LACK_ENERGY = slice("textures/gui/widget/button_lack_energy.png",
+            18, 36, 18, 18);
+    public static final UITexture[] OVERLAY_OVER_FLOW = slice("textures/gui/widget/button_over_flow.png",
+            18, 36, 18, 18);
+    public static final UITexture BUTTON_STRUCTURE = fullImage("textures/gui/widget/button_structure.png",  ColorType.DEFAULT);
 
     public static final UITexture OVERLAY_NO_FLEX = fullImage("textures/gui/widget/button_no_flex.png");
     public static final UITexture BUTTON_MULTI_MAP = fullImage("textures/gui/widget/button_multi_map.png",
@@ -665,6 +776,9 @@ public class GTGuiTextures {
     public static final UITexture PROGRESS_BAR_WIREMILL = progressBar(
             "textures/gui/progress_bar/progress_bar_wiremill.png", ColorType.DEFAULT);
 
+    public static final UITexture PROGRESS_BAR_CHISEL = progressBar(
+            "textures/gui/progress_bar/progress_bar_chisel.png", ColorType.DEFAULT);
+
     // more custom progress bars
     // MULTIBLOCK BARS
     // todo these boiler empty bars can probably be replaced by using a resized steam slot texture
@@ -722,26 +836,52 @@ public class GTGuiTextures {
             "textures/gui/progress_bar/progress_bar_turbine_rotor_durability.png", 62, 14);
     public static final UITexture PROGRESS_BAR_FLUID_RIG_DEPLETION = progressBar(
             "textures/gui/progress_bar/progress_bar_fluid_rig_depletion.png", 190, 14);
-
+    public static final UITexture PROGRESS_BAR_HEAT_TEMP = progressBar(
+            "textures/gui/progress_bar/progress_bar_heat_temp.png", 190, 14);
     // MISC
+    // ME hatch/bus
+    public static final UITexture NUMBER_BACKGROUND = fullImage("textures/gui/widget/number_background.png");
+    public static final UITexture CONFIG_ARROW = fullImage("textures/gui/widget/config_arrow.png");
+    public static final UITexture CONFIG_ARROW_DARK = fullImage("textures/gui/widget/config_arrow_dark.png");
+    public static final UITexture SELECT_BOX = fullImage("textures/gui/widget/select_box.png");
+    public static final UITexture BUTTON_AUTO_PULL = fullImage("textures/gui/widget/button_me_auto_pull.png");
+    public static final UITexture ARROW_DOUBLE = fullImage("textures/gui/widget/arrow_double.png");
+    public static final UITexture ARROW_OPPOSITE = fullImage("textures/gui/widget/opposite_arrows.png");
+    public static final UITexture[] AUTO_PULL = slice("textures/gui/widget/button_me_auto_pull.png",
+            16, 32, 16, 16, ColorType.DEFAULT);
 
+    public static final UITexture RGB_GRADIENT = fullImage("textures/gui/widget/rgb_gradient.png");
+
+    public static final UITexture MAINTENANCE_ICON = fullImage("textures/gui/widget/button_maintenance.png",
+            ColorType.DEFAULT);
+
+    public static final UITexture SPEAKER_ICON = fullImage("textures/gui/widget/speaker.png");
     public static void init() {/**/}
 
-    private static UITexture fullImage(String path) {
+    public static UITexture fullImage(String path) {
         return fullImage(path, null);
     }
 
-    private static UITexture fullImage(String path, @Nullable ColorType colorType) {
+    public static UITexture fullImage(String path, @Nullable ColorType colorType) {
         return UITexture.fullImage(GTValues.MODID, path, colorType);
     }
 
+    /** 加载 {@code path_0 .. path_(count-1)} 这一组同尺寸按钮纹理 */
+    public static UITexture[] buttonSet(String path, int count) {
+        UITexture[] textures = new UITexture[count];
+        for (int i = 0; i < count; i++) {
+            textures[i] = fullImage(path + "_" + i);
+        }
+        return textures;
+    }
+
     @SuppressWarnings("SameParameterValue")
-    private static UITexture[] slice(String path, int imageWidth, int imageHeight, int sliceWidth, int sliceHeight) {
+    public static UITexture[] slice(String path, int imageWidth, int imageHeight, int sliceWidth, int sliceHeight) {
         return slice(path, imageWidth, imageHeight, sliceWidth, sliceHeight, null);
     }
 
     @SuppressWarnings("SameParameterValue")
-    private static UITexture[] slice(String path, int imageWidth, int imageHeight, int sliceWidth, int sliceHeight,
+    public static UITexture[] slice(String path, int imageWidth, int imageHeight, int sliceWidth, int sliceHeight,
                                      @Nullable ColorType colorType) {
         if (imageWidth % sliceWidth != 0 || imageHeight % sliceHeight != 0)
             throw new IllegalArgumentException("Slice height and slice width must divide the image evenly!");
@@ -763,37 +903,37 @@ public class GTGuiTextures {
         return slices;
     }
 
-    private static UITexture[] slice(String path, int imageWidth, int imageHeight) {
+    public static UITexture[] slice(String path, int imageWidth, int imageHeight) {
         return slice(path, imageWidth, imageHeight, null);
     }
 
-    private static UITexture[] slice(String path, int imageWidth, int imageHeight, @Nullable ColorType colorType) {
+    public static UITexture[] slice(String path, int imageWidth, int imageHeight, @Nullable ColorType colorType) {
         int sliceSize = Math.min(imageWidth, imageHeight);
         return slice(path, imageWidth, imageHeight, sliceSize, sliceSize, colorType);
     }
 
-    private static IDrawable animated(String path, int imageWidth, int imageHeight, int rate) {
+    public static IDrawable animated(String path, int imageWidth, int imageHeight, int rate) {
         return dynamic(slice(path, imageWidth, imageHeight, null), rate);
     }
 
-    private static IDrawable animated(String path, int imageWidth, int imageHeight, @Nullable ColorType colorType,
+    public static IDrawable animated(String path, int imageWidth, int imageHeight, @Nullable ColorType colorType,
                                       int rate) {
         return dynamic(slice(path, imageWidth, imageHeight, colorType), rate);
     }
 
-    private static UITexture progressBar(String path) {
+    public static UITexture progressBar(String path) {
         return progressBar(path, 20, 40);
     }
 
-    private static UITexture progressBar(String path, @Nullable ColorType colorType) {
+    public static UITexture progressBar(String path, @Nullable ColorType colorType) {
         return progressBar(path, 20, 40, colorType);
     }
 
-    private static UITexture progressBar(String path, int width, int height) {
+    public static UITexture progressBar(String path, int width, int height) {
         return progressBar(path, width, height, null);
     }
 
-    private static UITexture progressBar(String path, int width, int height, @Nullable ColorType colorType) {
+    public static UITexture progressBar(String path, int width, int height, @Nullable ColorType colorType) {
         return new UITexture.Builder()
                 .location(GTValues.MODID, path)
                 .imageSize(width, height)
@@ -824,4 +964,215 @@ public class GTGuiTextures {
             }
         };
     }
+
+    // region Godforge Textures
+
+    public static final UITexture BACKGROUND_GLOW_ORANGE = fullImage("textures/gui/background/orange_glow");
+    public static final UITexture BACKGROUND_GLOW_PURPLE = fullImage("textures/gui/background/purple_glow");
+    public static final UITexture BACKGROUND_GLOW_BLUE = fullImage("textures/gui/background/blue_glow");
+    public static final UITexture BACKGROUND_GLOW_GREEN = fullImage("textures/gui/background/green_glow");
+    public static final UITexture BACKGROUND_GLOW_RED = fullImage("textures/gui/background/red_glow");
+    public static final UITexture BACKGROUND_GLOW_WHITE = fullImage("textures/gui/background/white_glow");
+    public static final UITexture BACKGROUND_GLOW_WHITE_HALF = fullImage("textures/gui/background/white_glow_half");
+    public static final UITexture BACKGROUND_GLOW_RAINBOW = fullImage("textures/gui/background/rainbow_glow");
+    public static final UITexture BACKGROUND_SPACE = fullImage("textures/gui/background/space");
+
+    public static final UITexture PROGRESSBAR_GODFORGE_PLASMA = progressBar(
+        "textures/gui/progressbar/godforge_plasma.png", 20, 40);
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_BACKGROUND = progressBar(
+        "textures/gui/progressbar/godforge_progressbar_background.png", 20, 40);
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_BLUE = progressBar(
+        "textures/gui/progressbar/godforge_progressbar_blue.png", 20, 40);
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_RED = progressBar(
+        "textures/gui/progressbar/godforge_progressbar_red.png", 20, 40);
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_PURPLE = progressBar(
+        "textures/gui/progressbar/godforge_progressbar_purple.png", 20, 40);
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_RAINBOW = progressBar(
+        "textures/gui/progressbar/godforge_progressbar_rainbow.png", 20, 40);
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_BLUE_INVERTED = progressBar(
+        "textures/gui/progressbar/godforge_progressbar_blue_inverted.png", 20, 40);
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_RED_INVERTED = progressBar(
+        "textures/gui/progressbar/godforge_progressbar_red_inverted.png", 20, 40);
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_PURPLE_INVERTED = progressBar(
+        "textures/gui/progressbar/godforge_progressbar_purple_inverted.png", 20, 40);
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_RAINBOW_INVERTED = progressBar(
+        "textures/gui/progressbar/godforge_progressbar_rainbow_inverted.png", 20, 40);
+
+    public static final UITexture TT_OVERLAY_BUTTON_POWER_SWITCH_ON = fullImage(
+        "textures/gui/overlay_button/power_switch_on");
+    public static final UITexture TT_OVERLAY_BUTTON_POWER_SWITCH_OFF = fullImage(
+        "textures/gui/overlay_button/power_switch_off");
+    public static final UITexture TT_OVERLAY_BUTTON_POWER_SWITCH_DISABLED = fullImage(
+        "textures/gui/overlay_button/power_switch_disabled");
+    public static final UITexture TT_OVERLAY_BUTTON_ARROW_BLUE_UP = fullImage(
+        "textures/gui/overlay_button/arrow_blue_up");
+    public static final UITexture TT_OVERLAY_BUTTON_BATTERY_ON = fullImage(
+        "textures/gui/overlay_button/battery_on");
+    public static final UITexture TT_OVERLAY_BUTTON_BATTERY_OFF = fullImage(
+        "textures/gui/overlay_button/battery_off");
+    public static final UITexture TT_OVERLAY_BUTTON_FLAG = fullImage("textures/gui/overlay_button/flag");
+    public static final UITexture TT_OVERLAY_BUTTON_HEART = fullImage("textures/gui/overlay_button/heart");
+    public static final UITexture TT_OVERLAY_BUTTON_RAINBOW_SPIRAL = fullImage(
+        "textures/gui/overlay_button/rainbow_spiral");
+    public static final UITexture TT_OVERLAY_BUTTON_STATISTICS = fullImage(
+        "textures/gui/overlay_button/statistics");
+    public static final UITexture TT_OVERLAY_BUTTON_HEAT_ON = fullImage(
+        "textures/gui/overlay_button/heat_on");
+    public static final UITexture TT_OVERLAY_BUTTON_HEAT_OFF = fullImage(
+        "textures/gui/overlay_button/heat_off");
+    public static final UITexture TT_OVERLAY_BUTTON_INPUT_SEPARATION = fullImage(
+        "textures/gui/overlay_button/input_separation_on");
+    public static final UITexture TT_OVERLAY_BUTTON_INPUT_SEPARATION_OFF = fullImage(
+        "textures/gui/overlay_button/input_separation_off");
+    public static final UITexture TT_OVERLAY_BUTTON_BATCH_MODE = fullImage(
+        "textures/gui/overlay_button/batch_mode_on");
+    public static final UITexture TT_OVERLAY_BUTTON_BATCH_MODE_OFF = fullImage(
+        "textures/gui/overlay_button/batch_mode_off");
+    public static final UITexture TT_OVERLAY_BUTTON_LOAF_MODE = fullImage(
+        "textures/gui/overlay_button/loaf_mode_on");
+    public static final UITexture TT_OVERLAY_BUTTON_LOAF_MODE_OFF = fullImage(
+        "textures/gui/overlay_button/loaf_mode_off");
+    public static final UITexture TT_OVERLAY_BUTTON_RECIPE_LOCKED = fullImage(
+        "textures/gui/overlay_button/recipe_locked");
+    public static final UITexture TT_OVERLAY_BUTTON_RECIPE_UNLOCKED = fullImage(
+        "textures/gui/overlay_button/recipe_unlocked");
+    public static final UITexture TT_OVERLAY_BUTTON_VOIDING_OFF = fullImage(
+        "textures/gui/overlay_button/voiding_disabled");
+    public static final UITexture TT_OVERLAY_BUTTON_VOIDING_ITEMS = fullImage(
+        "textures/gui/overlay_button/voiding_items");
+    public static final UITexture TT_OVERLAY_BUTTON_VOIDING_FLUIDS = fullImage(
+        "textures/gui/overlay_button/voiding_fluids");
+    public static final UITexture TT_OVERLAY_BUTTON_VOIDING_BOTH = fullImage(
+        "textures/gui/overlay_button/voiding_both");
+    public static final UITexture TT_OVERLAY_BUTTON_STRUCTURE_CHECK = fullImage(
+        "textures/gui/overlay_button/structure_check_on");
+    public static final UITexture TT_OVERLAY_BUTTON_STRUCTURE_CHECK_OFF = fullImage(
+        "textures/gui/overlay_button/structure_check_off");
+    public static final UITexture TT_OVERLAY_BUTTON_FURNACE_MODE = fullImage(
+        "textures/gui/overlay_button/furnace_mode_on");
+    public static final UITexture TT_OVERLAY_BUTTON_FURNACE_MODE_OFF = fullImage(
+        "textures/gui/overlay_button/furnace_mode_off");
+    public static final UITexture TT_OVERLAY_BUTTON_POWER_PANEL = fullImage(
+        "textures/gui/overlay_button/power_panel");
+    public static final UITexture TT_OVERLAY_CYCLIC_BLUE = fullImage("textures/gui/overlay_button/cyclic_blue");
+    public static final UITexture TT_OVERLAY_EJECTION_LOCKED = fullImage(
+        "textures/gui/overlay_button/eject_disabled");
+    public static final UITexture TT_OVERLAY_EJECTION_ON = fullImage("textures/gui/overlay_button/eject");
+
+    public static final UITexture TT_BUTTON_CELESTIAL_32x32 = fullImage("textures/gui/button/celestial");
+
+    public static final UITexture PICTURE_GODFORGE_LOGO = fullImage("textures/gui/picture/gorge_logo");
+    public static final UITexture PICTURE_GODFORGE_MILESTONE_CHARGE = fullImage(
+        "textures/gui/picture/milestone_charge");
+    public static final UITexture PICTURE_GODFORGE_MILESTONE_CONVERSION = fullImage(
+        "textures/gui/picture/milestone_conversion");
+    public static final UITexture PICTURE_GODFORGE_MILESTONE_CATALYST = fullImage(
+        "textures/gui/picture/milestone_catalyst");
+    public static final UITexture PICTURE_GODFORGE_MILESTONE_COMPOSITION = fullImage(
+        "textures/gui/picture/milestone_composition");
+    public static final UITexture PICTURE_GODFORGE_THANKS = fullImage(
+        "textures/gui/picture/thanks");
+    public static final UITexture PICTURE_GODFORGE_MILESTONE_CHARGE_GLOW = fullImage(
+        "textures/gui/picture/milestone_charge_glow");
+    public static final UITexture PICTURE_GODFORGE_MILESTONE_CONVERSION_GLOW = fullImage(
+        "textures/gui/picture/milestone_conversion_glow");
+    public static final UITexture PICTURE_GODFORGE_MILESTONE_CATALYST_GLOW = fullImage(
+        "textures/gui/picture/milestone_catalyst_glow");
+    public static final UITexture PICTURE_GODFORGE_MILESTONE_COMPOSITION_GLOW = fullImage(
+        "textures/gui/picture/milestone_composition_glow");
+
+    public static final UITexture CLOSE_BUTTON_HOLLOW = fullImage("textures/gui/button/transparent_x_10x10");
+    public static final UITexture GODFORGE_SOUND_ON = fullImage("textures/gui/overlay_button/sound_on");
+    public static final UITexture GODFORGE_SOUND_OFF = fullImage("textures/gui/overlay_button/sound_off");
+
+    public static final UITexture BUTTON_OUTLINE_HOLLOW = fullImage("textures/gui/button/transparent_16x16");
+    public static final UITexture BUTTON_OUTLINE_HOLLOW_PRESSED = fullImage("textures/gui/button/transparent_pressed_16x16");
+    public static final UITexture BUTTON_STANDARD = BUTTON_OUTLINE_HOLLOW;
+    public static final UITexture BUTTON_STANDARD_PRESSED = BUTTON_OUTLINE_HOLLOW_PRESSED;
+    public static final UITexture UNSELECTED_OPTION = fullImage("textures/gui/picture/unselected_option");
+    public static final UITexture BACKGROUND_TEXT_FIELD = fullImage("textures/gui/background/screen_blue");
+    public static final UITexture PICTURE_INFO = fullImage("textures/gui/picture/information_round");
+    public static final UITexture RACK_LARGE = fullImage("textures/gui/picture/rack_large");
+    public static final UITexture BACKGROUND_STAR = fullImage("textures/gui/background/star");
+    public static final UITexture BACKGROUND_STANDARD = UITexture.builder()
+        .location(GTValues.MODID, "gui/background/singleblock_default")
+        .imageSize(176, 166)
+        .adaptable(4)
+        .canApplyTheme()
+        .build();
+    public static final UITexture BUTTON_SPACE_32x16 = fullImage("textures/gui/button/standard_16x16");
+    public static final UITexture BUTTON_SPACE_PRESSED_32x16 = fullImage("textures/gui/button/standard_light_16x16");
+    public static final UITexture BUTTON_BOXED_CHECKMARK_18x18 = fullImage("textures/gui/button/boxed_checkmark");
+    public static final UITexture BUTTON_BOXED_EXCLAMATION_POINT_18x18 = fullImage(
+        "textures/gui/button/boxed_exclamation_point");
+    public static final UITexture BUTTON_STANDARD_DISABLED = UITexture.builder()
+        .location(GTValues.MODID, "gui/button/standard_disabled")
+        .imageSize(18, 18)
+        .adaptable(1)
+        .canApplyTheme()
+        .build();
+
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_BLUE = fullImage(
+        "textures/gui/picture/connector_blue");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_BLUE_OPAQUE = fullImage(
+        "textures/gui/picture/connector_blue_opaque");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_RED = fullImage(
+        "textures/gui/picture/connector_red");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_RED_OPAQUE = fullImage(
+        "textures/gui/picture/connector_red_opaque");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_PURPLE = fullImage(
+        "textures/gui/picture/connector_purple");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_PURPLE_OPAQUE = fullImage(
+        "textures/gui/picture/connector_purple_opaque");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_ORANGE = fullImage(
+        "textures/gui/picture/connector_orange");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_ORANGE_OPAQUE = fullImage(
+        "textures/gui/picture/connector_orange_opaque");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_GREEN = fullImage(
+        "textures/gui/picture/connector_green");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_GREEN_OPAQUE = fullImage(
+        "textures/gui/picture/connector_green_opaque");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_RAINBOW = fullImage(
+        "textures/gui/picture/rainbow_square");
+    public static final UITexture PICTURE_UPGRADE_CONNECTOR_RAINBOW_OPAQUE = fullImage(
+        "textures/gui/picture/rainbow_square");
+
+    // 自动工作台 (移植自 GT5-Unofficial)
+    public static final UITexture PICTURE_WORKBENCH_CIRCLE = fullImage("textures/gui/picture/workbench_circle");
+    public static final UITexture PICTURE_ARROW_WHITE_DOWN = fullImage("textures/gui/picture/arrow_white_down");
+    public static final UITexture[] OVERLAY_BUTTON_THROUGHPUT = buttonSet("textures/gui/overlay_button/throughput", 4);
+    public static final UITexture[] OVERLAY_BUTTON_MODE = buttonSet("textures/gui/overlay_button/mode", 10);
+
+    public static final UITexture PICTURE_OVERLAY_BLUE = UITexture.builder()
+        .location(GTValues.MODID, "gui/picture/overlay_blue")
+        .nonOpaque()
+        .build();
+    public static final UITexture PICTURE_OVERLAY_GREEN = UITexture.builder()
+        .location(GTValues.MODID, "gui/picture/overlay_green")
+        .nonOpaque()
+        .build();
+    public static final UITexture PICTURE_OVERLAY_ORANGE = UITexture.builder()
+        .location(GTValues.MODID, "gui/picture/overlay_orange")
+        .nonOpaque()
+        .build();
+    public static final UITexture PICTURE_OVERLAY_PURPLE = UITexture.builder()
+        .location(GTValues.MODID, "gui/picture/overlay_purple")
+        .nonOpaque()
+        .build();
+    public static final UITexture PICTURE_OVERLAY_RED = UITexture.builder()
+        .location(GTValues.MODID, "gui/picture/overlay_red")
+        .nonOpaque()
+        .build();
+    public static final UITexture SLOT_OUTLINE_GREEN = PICTURE_OVERLAY_GREEN;
+
+    public static final UITexture GREEN_CHECKMARK_11x9 = fullImage("textures/gui/picture/green_checkmark");
+    public static final UITexture OVERLAY_BUTTON_CHECKMARK = GREEN_CHECKMARK_11x9;
+    public static final UITexture OVERLAY_BUTTON_CROSS = BUTTON_CROSS;
+
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_ORANGE = PROGRESSBAR_GODFORGE_MILESTONE_RED;
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_GREEN = PROGRESSBAR_GODFORGE_MILESTONE_BLUE;
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_ORANGE_INVERTED = PROGRESSBAR_GODFORGE_MILESTONE_RED_INVERTED;
+    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_GREEN_INVERTED = PROGRESSBAR_GODFORGE_MILESTONE_BLUE_INVERTED;
+
+    // endregion
 }

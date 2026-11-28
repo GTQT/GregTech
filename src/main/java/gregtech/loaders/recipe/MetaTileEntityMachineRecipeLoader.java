@@ -10,9 +10,11 @@ import gregtech.api.recipes.ingredients.GTRecipeOreInput;
 import gregtech.api.unification.stack.UnificationEntry;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.Mods;
+import gregtech.common.pipelike.laser.LaserPipeType;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fml.common.Loader;
 
 import static gregtech.api.GTValues.*;
 import static gregtech.api.recipes.RecipeMaps.ASSEMBLER_RECIPES;
@@ -20,10 +22,11 @@ import static gregtech.api.recipes.RecipeMaps.ASSEMBLY_LINE_RECIPES;
 import static gregtech.api.unification.material.MarkerMaterials.Tier;
 import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.ore.OrePrefix.*;
-import static gregtech.common.blocks.MetaBlocks.LD_FLUID_PIPE;
-import static gregtech.common.blocks.MetaBlocks.LD_ITEM_PIPE;
+import static gregtech.api.util.Mods.Names.GTQT_TEST;
+import static gregtech.common.blocks.MetaBlocks.*;
 import static gregtech.common.items.MetaItems.*;
 import static gregtech.common.metatileentities.MetaTileEntities.*;
+import static gregtech.api.util.MaterialHelper.*;
 
 public class MetaTileEntityMachineRecipeLoader {
 
@@ -36,214 +39,67 @@ public class MetaTileEntityMachineRecipeLoader {
         registerHatchBusRecipe(EV, FLUID_IMPORT_HATCH[EV], FLUID_EXPORT_HATCH[EV], ALUMINIUM_DRUM.getStackForm());
         registerHatchBusRecipe(IV, FLUID_IMPORT_HATCH[IV], FLUID_EXPORT_HATCH[IV], STAINLESS_STEEL_DRUM.getStackForm());
         registerHatchBusRecipe(LuV, FLUID_IMPORT_HATCH[LuV], FLUID_EXPORT_HATCH[LuV], TITANIUM_DRUM.getStackForm());
-        registerHatchBusRecipe(ZPM, FLUID_IMPORT_HATCH[ZPM], FLUID_EXPORT_HATCH[ZPM],
-                TUNGSTENSTEEL_DRUM.getStackForm());
-        registerHatchBusRecipe(UV, FLUID_IMPORT_HATCH[UV], FLUID_EXPORT_HATCH[UV], QUANTUM_TANK[0].getStackForm());
-        registerHatchBusRecipe(UHV, FLUID_IMPORT_HATCH[UHV], FLUID_EXPORT_HATCH[UHV], QUANTUM_TANK[1].getStackForm());
+        registerHatchBusRecipe(ZPM, FLUID_IMPORT_HATCH[ZPM], FLUID_EXPORT_HATCH[ZPM], TUNGSTENSTEEL_DRUM.getStackForm());
+        registerHatchBusRecipe(UV, FLUID_IMPORT_HATCH[UV], FLUID_EXPORT_HATCH[UV], RHODIUM_PLATED_PALLADIUM_DRUM.getStackForm());
+        registerHatchBusRecipe(UHV, FLUID_IMPORT_HATCH[UHV], FLUID_EXPORT_HATCH[UHV], NAQUADAH_ALLOY_DRUM.getStackForm());
 
-        // Quadruple Fluid Input Hatches
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[EV])
-                .input(pipeQuadrupleFluid, Titanium)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_IMPORT_HATCH[EV])
-                .duration(300).EUt(VA[EV]).buildAndRegister();
+        for (int i = 0; i < 9; i++) {
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(FLUID_IMPORT_HATCH[i])
+                    .input(pipeQuadrupleFluid, Pipe.get(i))
+                    .fluidInputs(Plastic.get(i).getFluid(L * 4))
+                    .circuitMeta(4)
+                    .output(QUADRUPLE_IMPORT_HATCH[i])
+                    .duration(300).EUt(VA[i]).buildAndRegister();
 
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[IV])
-                .input(pipeQuadrupleFluid, TungstenSteel)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_IMPORT_HATCH[IV])
-                .duration(300).EUt(VA[IV]).buildAndRegister();
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(FLUID_IMPORT_HATCH[i])
+                    .input(pipeNonupleFluid, Pipe.get(i))
+                    .fluidInputs(Plastic.get(i).getFluid(L * 9))
+                    .circuitMeta(9)
+                    .output(NONUPLE_IMPORT_HATCH[i])
+                    .duration(600).EUt(VA[i]).buildAndRegister();
 
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[LuV])
-                .input(pipeQuadrupleFluid, NiobiumTitanium)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_IMPORT_HATCH[LuV])
-                .duration(300).EUt(VA[LuV]).buildAndRegister();
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(FLUID_IMPORT_HATCH[i])
+                    .input(pipeQuadrupleFluid, Pipe.get(i),4)
+                    .fluidInputs(Plastic.get(i).getFluid(L * 16))
+                    .circuitMeta(16)
+                    .output(SIXTEEN_IMPORT_HATCH[i])
+                    .duration(1200).EUt(VA[i]).buildAndRegister();
 
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[ZPM])
-                .input(pipeQuadrupleFluid, Iridium)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_IMPORT_HATCH[ZPM])
-                .duration(300).EUt(VA[ZPM]).buildAndRegister();
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(FLUID_EXPORT_HATCH[i])
+                    .input(pipeQuadrupleFluid, Pipe.get(i))
+                    .fluidInputs(Plastic.get(i).getFluid(L * 4))
+                    .circuitMeta(4)
+                    .output(QUADRUPLE_EXPORT_HATCH[i])
+                    .duration(300).EUt(VA[i]).buildAndRegister();
 
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[UV])
-                .input(pipeQuadrupleFluid, Naquadah)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_IMPORT_HATCH[UV])
-                .duration(300).EUt(VA[UV]).buildAndRegister();
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(FLUID_EXPORT_HATCH[i])
+                    .input(pipeNonupleFluid, Pipe.get(i))
+                    .fluidInputs(Plastic.get(i).getFluid(L * 9))
+                    .circuitMeta(9)
+                    .output(NONUPLE_EXPORT_HATCH[i])
+                    .duration(600).EUt(VA[i]).buildAndRegister();
 
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[UHV])
-                .input(pipeQuadrupleFluid, Neutronium)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_IMPORT_HATCH[UHV])
-                .duration(300).EUt(VA[UV]).buildAndRegister();
-
-        // Nonuple Fluid Input Hatches
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[EV])
-                .input(pipeNonupleFluid, Titanium)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_IMPORT_HATCH[EV])
-                .duration(600).EUt(VA[EV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[IV])
-                .input(pipeNonupleFluid, TungstenSteel)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_IMPORT_HATCH[IV])
-                .duration(600).EUt(VA[IV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[LuV])
-                .input(pipeNonupleFluid, NiobiumTitanium)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_IMPORT_HATCH[LuV])
-                .duration(600).EUt(VA[LuV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[ZPM])
-                .input(pipeNonupleFluid, Iridium)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_IMPORT_HATCH[ZPM])
-                .duration(600).EUt(VA[ZPM]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[UV])
-                .input(pipeNonupleFluid, Naquadah)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_IMPORT_HATCH[UV])
-                .duration(600).EUt(VA[UV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_IMPORT_HATCH[UHV])
-                .input(pipeNonupleFluid, Neutronium)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_IMPORT_HATCH[UHV])
-                .duration(600).EUt(VA[UV]).buildAndRegister();
-
-        // Quadruple Fluid Output Hatches
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[EV])
-                .input(pipeQuadrupleFluid, Titanium)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_EXPORT_HATCH[EV])
-                .duration(300).EUt(VA[EV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[IV])
-                .input(pipeQuadrupleFluid, TungstenSteel)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_EXPORT_HATCH[IV])
-                .duration(300).EUt(VA[IV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[LuV])
-                .input(pipeQuadrupleFluid, NiobiumTitanium)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_EXPORT_HATCH[LuV])
-                .duration(300).EUt(VA[LuV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[ZPM])
-                .input(pipeQuadrupleFluid, Iridium)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_EXPORT_HATCH[ZPM])
-                .duration(300).EUt(VA[ZPM]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[UV])
-                .input(pipeQuadrupleFluid, Naquadah)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_EXPORT_HATCH[UV])
-                .duration(300).EUt(VA[UV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[UHV])
-                .input(pipeQuadrupleFluid, Neutronium)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 4))
-                .circuitMeta(4)
-                .output(QUADRUPLE_EXPORT_HATCH[UHV])
-                .duration(300).EUt(VA[UV]).buildAndRegister();
-
-        // Nonuple Fluid Output Hatches
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[EV])
-                .input(pipeNonupleFluid, Titanium)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_EXPORT_HATCH[EV])
-                .duration(600).EUt(VA[EV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[IV])
-                .input(pipeNonupleFluid, TungstenSteel)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_EXPORT_HATCH[IV])
-                .duration(600).EUt(VA[IV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[LuV])
-                .input(pipeNonupleFluid, NiobiumTitanium)
-                .fluidInputs(Polytetrafluoroethylene.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_EXPORT_HATCH[LuV])
-                .duration(600).EUt(VA[LuV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[ZPM])
-                .input(pipeNonupleFluid, Iridium)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_EXPORT_HATCH[ZPM])
-                .duration(600).EUt(VA[ZPM]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[UV])
-                .input(pipeNonupleFluid, Naquadah)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_EXPORT_HATCH[UV])
-                .duration(600).EUt(VA[UV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(FLUID_EXPORT_HATCH[UHV])
-                .input(pipeNonupleFluid, Neutronium)
-                .fluidInputs(Polybenzimidazole.getFluid(L * 9))
-                .circuitMeta(9)
-                .output(NONUPLE_EXPORT_HATCH[UHV])
-                .duration(600).EUt(VA[UV]).buildAndRegister();
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(FLUID_EXPORT_HATCH[i])
+                    .input(pipeQuadrupleFluid, Pipe.get(i),4)
+                    .fluidInputs(Plastic.get(i).getFluid(L * 16))
+                    .circuitMeta(16)
+                    .output(SIXTEEN_EXPORT_HATCH[i])
+                    .duration(1200).EUt(VA[i]).buildAndRegister();
+        }
 
         // Reservoir Hatch
         ASSEMBLER_RECIPES.recipeBuilder()
-                .input(COVER_INFINITE_WATER)
-                .input(FLUID_IMPORT_HATCH[EV])
-                .input(ELECTRIC_PUMP_EV)
+                .input(COVER_INFINITE_WATER_EV)
+                .input(FLUID_IMPORT_HATCH[LuV])
+                .input(ELECTRIC_PUMP_LuV)
                 .output(RESERVOIR_HATCH)
-                .duration(300).EUt(VA[EV]).buildAndRegister();
+                .duration(300).EUt(VA[LuV]).buildAndRegister();
 
         // Item Buses
         registerHatchBusRecipe(ULV, ITEM_IMPORT_BUS[ULV], ITEM_EXPORT_BUS[ULV], OreDictNames.chestWood.toString());
@@ -254,8 +110,8 @@ public class MetaTileEntityMachineRecipeLoader {
         registerHatchBusRecipe(IV, ITEM_IMPORT_BUS[IV], ITEM_EXPORT_BUS[IV], STAINLESS_STEEL_CRATE.getStackForm());
         registerHatchBusRecipe(LuV, ITEM_IMPORT_BUS[LuV], ITEM_EXPORT_BUS[LuV], TITANIUM_CRATE.getStackForm());
         registerHatchBusRecipe(ZPM, ITEM_IMPORT_BUS[ZPM], ITEM_EXPORT_BUS[ZPM], TUNGSTENSTEEL_CRATE.getStackForm());
-        registerHatchBusRecipe(UV, ITEM_IMPORT_BUS[UV], ITEM_EXPORT_BUS[UV], QUANTUM_CHEST[0].getStackForm());
-        registerHatchBusRecipe(UHV, ITEM_IMPORT_BUS[UHV], ITEM_EXPORT_BUS[UHV], QUANTUM_CHEST[1].getStackForm());
+        registerHatchBusRecipe(UV, ITEM_IMPORT_BUS[UV], ITEM_EXPORT_BUS[UV], RHODIUM_PLATED_PALLADIUM_CRATE.getStackForm());
+        registerHatchBusRecipe(UHV, ITEM_IMPORT_BUS[UHV], ITEM_EXPORT_BUS[UHV], NAQUADAH_ALLOY_CRATE.getStackForm());
 
         // Laser Hatches
         registerLaserRecipes();
@@ -337,10 +193,10 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(circuit, Tier.LuV)
                 .input(VOLTAGE_COIL_LuV, 2)
                 .fluidInputs(SodiumPotassium.getFluid(6000))
-                .fluidInputs(SolderingAlloy.getFluid(720))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(720))
                 .output(ENERGY_OUTPUT_HATCH[LuV])
                 .scannerResearch(b -> b
-                        .researchStack(ENERGY_OUTPUT_HATCH[IV])
+                        .researchStack(ENERGY_OUTPUT_HATCH[IV].getStackForm())
                         .EUt(VA[EV]))
                 .duration(400).EUt(VA[LuV]).buildAndRegister();
 
@@ -351,11 +207,11 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(circuit, Tier.ZPM)
                 .input(VOLTAGE_COIL_ZPM, 2)
                 .fluidInputs(SodiumPotassium.getFluid(8000))
-                .fluidInputs(SolderingAlloy.getFluid(1440))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(1440))
                 .output(ENERGY_OUTPUT_HATCH[ZPM])
                 .stationResearch(b -> b
-                        .researchStack(ENERGY_OUTPUT_HATCH[LuV])
-                        .CWUt(8))
+                        .researchStack(ENERGY_OUTPUT_HATCH[LuV].getStackForm())
+                        .CWUt(CWT[IV]))
                 .duration(600).EUt(VA[ZPM]).buildAndRegister();
 
         ASSEMBLY_LINE_RECIPES.recipeBuilder()
@@ -365,28 +221,30 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(circuit, Tier.UV)
                 .input(VOLTAGE_COIL_UV, 2)
                 .fluidInputs(SodiumPotassium.getFluid(10000))
-                .fluidInputs(SolderingAlloy.getFluid(2880))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(2880))
                 .output(ENERGY_OUTPUT_HATCH[UV])
                 .stationResearch(b -> b
-                        .researchStack(ENERGY_OUTPUT_HATCH[ZPM])
-                        .CWUt(64)
+                        .researchStack(ENERGY_OUTPUT_HATCH[ZPM].getStackForm())
+                        .CWUt(CWT[ZPM])
                         .EUt(VA[ZPM]))
                 .duration(800).EUt(VA[UV]).buildAndRegister();
 
-        ASSEMBLY_LINE_RECIPES.recipeBuilder()
-                .input(HULL[UHV])
-                .input(spring, Europium, 4)
-                .input(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT, 2)
-                .input(circuit, Tier.UHV)
-                .input(wireGtDouble, RutheniumTriniumAmericiumNeutronate, 2)
-                .fluidInputs(SodiumPotassium.getFluid(12000))
-                .fluidInputs(SolderingAlloy.getFluid(5760))
-                .output(ENERGY_OUTPUT_HATCH[UHV])
-                .stationResearch(b -> b
-                        .researchStack(ENERGY_OUTPUT_HATCH[UV])
-                        .CWUt(128)
-                        .EUt(VA[UV]))
-                .duration(1000).EUt(VA[UHV]).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            ASSEMBLY_LINE_RECIPES.recipeBuilder()
+                    .input(HULL[UHV])
+                    .input(spring, Europium, 4)
+                    .input(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT, 2)
+                    .input(circuit, Tier.UHV)
+                    .input(wireGtDouble, RutheniumTriniumAmericiumNeutronate, 2)
+                    .fluidInputs(SodiumPotassium.getFluid(12000))
+                    .fluidInputs(HighGradeSolderingAlloy.getFluid(5760))
+                    .output(ENERGY_OUTPUT_HATCH[UHV])
+                    .stationResearch(b -> b
+                            .researchStack(ENERGY_OUTPUT_HATCH[UV].getStackForm())
+                            .CWUt(CWT[UV])
+                            .EUt(VA[UV]))
+                    .duration(1000).EUt(VA[UHV]).buildAndRegister();
+        }
 
         // Energy Input Hatches
 
@@ -465,10 +323,10 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(circuit, Tier.LuV)
                 .input(VOLTAGE_COIL_LuV, 2)
                 .fluidInputs(SodiumPotassium.getFluid(6000))
-                .fluidInputs(SolderingAlloy.getFluid(720))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(720))
                 .output(ENERGY_INPUT_HATCH[LuV])
                 .scannerResearch(b -> b
-                        .researchStack(ENERGY_INPUT_HATCH[IV])
+                        .researchStack(ENERGY_INPUT_HATCH[IV].getStackForm())
                         .EUt(VA[EV]))
                 .duration(400).EUt(VA[LuV]).buildAndRegister();
 
@@ -479,11 +337,11 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(circuit, Tier.ZPM)
                 .input(VOLTAGE_COIL_ZPM, 2)
                 .fluidInputs(SodiumPotassium.getFluid(8000))
-                .fluidInputs(SolderingAlloy.getFluid(1440))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(1440))
                 .output(ENERGY_INPUT_HATCH[ZPM])
                 .stationResearch(b -> b
-                        .researchStack(ENERGY_INPUT_HATCH[LuV])
-                        .CWUt(8))
+                        .researchStack(ENERGY_INPUT_HATCH[LuV].getStackForm())
+                        .CWUt(CWT[IV]))
                 .duration(600).EUt(VA[ZPM]).buildAndRegister();
 
         ASSEMBLY_LINE_RECIPES.recipeBuilder()
@@ -493,31 +351,32 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(circuit, Tier.UV)
                 .input(VOLTAGE_COIL_UV, 2)
                 .fluidInputs(SodiumPotassium.getFluid(10000))
-                .fluidInputs(SolderingAlloy.getFluid(2880))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(2880))
                 .output(ENERGY_INPUT_HATCH[UV])
                 .stationResearch(b -> b
-                        .researchStack(ENERGY_INPUT_HATCH[ZPM])
-                        .CWUt(64)
+                        .researchStack(ENERGY_INPUT_HATCH[ZPM].getStackForm())
+                        .CWUt(CWT[ZPM])
                         .EUt(VA[ZPM]))
                 .duration(800).EUt(VA[UV]).buildAndRegister();
 
-        ASSEMBLY_LINE_RECIPES.recipeBuilder()
-                .input(HULL[UHV])
-                .input(cableGtSingle, Europium, 4)
-                .input(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT, 2)
-                .input(circuit, Tier.UHV)
-                .input(wireGtDouble, RutheniumTriniumAmericiumNeutronate, 2)
-                .fluidInputs(SodiumPotassium.getFluid(12000))
-                .fluidInputs(SolderingAlloy.getFluid(5760))
-                .output(ENERGY_INPUT_HATCH[UHV])
-                .stationResearch(b -> b
-                        .researchStack(ENERGY_INPUT_HATCH[UV])
-                        .CWUt(128)
-                        .EUt(VA[UV]))
-                .duration(1000).EUt(VA[UHV]).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            ASSEMBLY_LINE_RECIPES.recipeBuilder()
+                    .input(HULL[UHV])
+                    .input(cableGtSingle, Europium, 4)
+                    .input(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT, 2)
+                    .input(circuit, Tier.UHV)
+                    .input(wireGtDouble, RutheniumTriniumAmericiumNeutronate, 2)
+                    .fluidInputs(SodiumPotassium.getFluid(12000))
+                    .fluidInputs(HighGradeSolderingAlloy.getFluid(5760))
+                    .output(ENERGY_INPUT_HATCH[UHV])
+                    .stationResearch(b -> b
+                            .researchStack(ENERGY_INPUT_HATCH[UV].getStackForm())
+                            .CWUt(CWT[UV])
+                            .EUt(VA[UV]))
+                    .duration(1000).EUt(VA[UHV]).buildAndRegister();
+        }
 
         // Power Transformers
-
         ASSEMBLER_RECIPES.recipeBuilder()
                 .input(HI_AMP_TRANSFORMER[ULV])
                 .input(ELECTRIC_PUMP_LV)
@@ -618,479 +477,70 @@ public class MetaTileEntityMachineRecipeLoader {
                 .duration(200).EUt(VA[UV]).buildAndRegister();
 
         // 4A Energy Hatches
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[ULV])
-                .input(wireGtQuadruple, Lead, 2)
-                .input(plate, WroughtIron, 2)
-                .output(ENERGY_INPUT_HATCH_4A[ULV])
-                .duration(100).EUt(2).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[LV])
-                .input(wireGtQuadruple, Tin, 2)
-                .input(plate, Steel, 2)
-                .output(ENERGY_INPUT_HATCH_4A[LV])
-                .duration(100).EUt(VA[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[MV])
-                .input(wireGtQuadruple, Copper, 2)
-                .input(plate, Aluminium, 2)
-                .output(ENERGY_INPUT_HATCH_4A[MV])
-                .duration(100).EUt(VA[LV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[HV])
-                .input(wireGtQuadruple, Gold, 2)
-                .input(plate, StainlessSteel, 2)
-                .output(ENERGY_INPUT_HATCH_4A[HV])
-                .duration(100).EUt(VA[MV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[EV])
-                .input(wireGtQuadruple, Aluminium, 2)
-                .input(plate, Titanium, 2)
-                .output(ENERGY_INPUT_HATCH_4A[EV])
-                .duration(100).EUt(VA[HV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[IV])
-                .input(wireGtQuadruple, Tungsten, 2)
-                .input(plate, TungstenSteel, 2)
-                .output(ENERGY_INPUT_HATCH_4A[IV])
-                .duration(100).EUt(VA[EV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[LuV])
-                .input(wireGtQuadruple, NiobiumTitanium, 2)
-                .input(plate, RhodiumPlatedPalladium, 2)
-                .output(ENERGY_INPUT_HATCH_4A[LuV])
-                .duration(100).EUt(VA[IV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[ZPM])
-                .input(wireGtQuadruple, VanadiumGallium, 2)
-                .input(plate, NaquadahAlloy, 2)
-                .output(ENERGY_INPUT_HATCH_4A[ZPM])
-                .duration(100).EUt(VA[LuV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[UV])
-                .input(wireGtQuadruple, YttriumBariumCuprate, 2)
-                .input(plate, Darmstadtium, 2)
-                .output(ENERGY_INPUT_HATCH_4A[UV])
-                .duration(100).EUt(VA[ZPM]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_INPUT_HATCH[UHV])
-                .input(wireGtQuadruple, Europium, 2)
-                .input(plate, Neutronium, 2)
-                .output(ENERGY_INPUT_HATCH_4A[UHV])
-                .duration(100).EUt(VA[UV]).buildAndRegister();
+        for (int i = 0; i < 10; i++) {
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(ENERGY_INPUT_HATCH[i])
+                    .input(wireGtQuadruple, Cable.get(i), 2)
+                    .input(plate, Plate.get(i), 2)
+                    .output(ENERGY_INPUT_HATCH_4A[i])
+                    .duration(100).EUt(VA[ULV + i]).buildAndRegister();
+        }
 
         // 16A Energy Hatches
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[ULV])
-                .input(ENERGY_INPUT_HATCH_4A[ULV])
-                .input(wireGtOctal, Lead, 2)
-                .input(plate, WroughtIron, 4)
-                .output(ENERGY_INPUT_HATCH_16A[ULV])
-                .duration(200).EUt(VH[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[LV])
-                .input(ENERGY_INPUT_HATCH_4A[LV])
-                .input(wireGtOctal, Tin, 2)
-                .input(plate, Steel, 4)
-                .output(ENERGY_INPUT_HATCH_16A[LV])
-                .duration(200).EUt(VA[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[MV])
-                .input(ENERGY_INPUT_HATCH_4A[MV])
-                .input(wireGtOctal, Copper, 2)
-                .input(plate, Aluminium, 4)
-                .output(ENERGY_INPUT_HATCH_16A[MV])
-                .duration(200).EUt(VA[LV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[HV])
-                .input(ENERGY_INPUT_HATCH_4A[HV])
-                .input(wireGtOctal, Gold, 2)
-                .input(plate, StainlessSteel, 4)
-                .output(ENERGY_INPUT_HATCH_16A[HV])
-                .duration(200).EUt(VA[MV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[EV])
-                .input(ENERGY_INPUT_HATCH_4A[EV])
-                .input(wireGtOctal, Aluminium, 2)
-                .input(plate, Titanium, 4)
-                .output(ENERGY_INPUT_HATCH_16A[EV])
-                .duration(200).EUt(VA[HV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[IV])
-                .input(ENERGY_INPUT_HATCH_4A[IV])
-                .input(wireGtOctal, Tungsten, 2)
-                .input(plate, TungstenSteel, 4)
-                .output(ENERGY_INPUT_HATCH_16A[IV])
-                .duration(200).EUt(VA[EV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[LuV])
-                .input(ENERGY_INPUT_HATCH_4A[LuV])
-                .input(wireGtOctal, NiobiumTitanium, 2)
-                .input(plate, RhodiumPlatedPalladium, 4)
-                .output(ENERGY_INPUT_HATCH_16A[LuV])
-                .duration(200).EUt(VA[IV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[ZPM])
-                .input(ENERGY_INPUT_HATCH_4A[ZPM])
-                .input(wireGtOctal, VanadiumGallium, 2)
-                .input(plate, NaquadahAlloy, 4)
-                .output(ENERGY_INPUT_HATCH_16A[ZPM])
-                .duration(200).EUt(VA[LuV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[UV])
-                .input(ENERGY_INPUT_HATCH_4A[UV])
-                .input(wireGtOctal, YttriumBariumCuprate, 2)
-                .input(plate, Darmstadtium, 4)
-                .output(ENERGY_INPUT_HATCH_16A[UV])
-                .duration(200).EUt(VA[ZPM]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(HI_AMP_TRANSFORMER[UV])
-                .input(ENERGY_INPUT_HATCH_4A[UHV], 2)
-                .input(wireGtOctal, Europium, 2)
-                .input(plate, Neutronium, 4)
-                .output(ENERGY_INPUT_HATCH_16A[UHV])
-                .duration(200).EUt(VA[UV]).buildAndRegister();
+        for (int i = 0; i < 10; i++) {
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(TRANSFORMER[i])
+                    .input(ENERGY_INPUT_HATCH_4A[i])
+                    .input(wireGtOctal, Cable.get(i), 2)
+                    .input(plate, Plate.get(i), 4)
+                    .output(ENERGY_INPUT_HATCH_16A[i])
+                    .duration(200).EUt(VA[ULV + i]).buildAndRegister();
+        }
 
         // 64A Substation Energy Hatches
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[ULV])
-                .input(ENERGY_INPUT_HATCH_16A[ULV])
-                .input(wireGtHex, Lead, 2)
-                .input(plate, WroughtIron, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[ULV])
-                .duration(400).EUt(VH[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[LV])
-                .input(ENERGY_INPUT_HATCH_16A[LV])
-                .input(wireGtHex, Tin, 2)
-                .input(plate, Steel, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[LV])
-                .duration(400).EUt(VA[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[MV])
-                .input(ENERGY_INPUT_HATCH_16A[MV])
-                .input(wireGtHex, Copper, 2)
-                .input(plate, Aluminium, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[MV])
-                .duration(400).EUt(VA[LV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[HV])
-                .input(ENERGY_INPUT_HATCH_16A[HV])
-                .input(wireGtHex, Gold, 2)
-                .input(plate, StainlessSteel, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[HV])
-                .duration(400).EUt(VA[MV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[EV])
-                .input(ENERGY_INPUT_HATCH_16A[EV])
-                .input(wireGtHex, Aluminium, 2)
-                .input(plate, Titanium, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[EV])
-                .duration(400).EUt(VA[HV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[IV])
-                .input(ENERGY_INPUT_HATCH_16A[IV])
-                .input(wireGtHex, Tungsten, 2)
-                .input(plate, TungstenSteel, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[IV])
-                .duration(400).EUt(VA[EV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[LuV])
-                .input(ENERGY_INPUT_HATCH_16A[LuV])
-                .input(wireGtHex, NiobiumTitanium, 2)
-                .input(plate, RhodiumPlatedPalladium, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[LuV])
-                .duration(400).EUt(VA[IV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[ZPM])
-                .input(ENERGY_INPUT_HATCH_16A[ZPM])
-                .input(wireGtHex, VanadiumGallium, 2)
-                .input(plate, NaquadahAlloy, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[ZPM])
-                .duration(400).EUt(VA[LuV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[UV])
-                .input(ENERGY_INPUT_HATCH_16A[UV])
-                .input(wireGtHex, YttriumBariumCuprate, 2)
-                .input(plate, Darmstadtium, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[UV])
-                .duration(400).EUt(VA[ZPM]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[UV])
-                .input(ENERGY_INPUT_HATCH_16A[UHV])
-                .input(wireGtHex, Europium, 2)
-                .input(plate, Neutronium, 6)
-                .output(SUBSTATION_ENERGY_INPUT_HATCH[UHV])
-                .duration(400).EUt(VA[UV]).buildAndRegister();
+        for (int i = 0; i < 10; i++) {
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(POWER_TRANSFORMER[i])
+                    .input(ENERGY_INPUT_HATCH_16A[i])
+                    .input(wireGtHex, Cable.get(i), 2)
+                    .input(plate, Plate.get(i), 6)
+                    .output(SUBSTATION_ENERGY_INPUT_HATCH[i])
+                    .duration(400).EUt(VA[ULV + i]).buildAndRegister();
+        }
 
         // 4A Dynamo Hatches
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_OUTPUT_HATCH[ULV])
-                .input(wireGtQuadruple, Lead, 2)
-                .input(plate, WroughtIron, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[ULV])
-                .duration(100).EUt(VH[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_OUTPUT_HATCH[LV])
-                .input(wireGtQuadruple, Tin, 2)
-                .input(plate, Steel, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[LV])
-                .duration(100).EUt(VA[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_OUTPUT_HATCH[MV])
-                .input(wireGtQuadruple, Copper, 2)
-                .input(plate, Aluminium, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[MV])
-                .duration(100).EUt(VA[LV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_OUTPUT_HATCH[HV])
-                .input(wireGtQuadruple, Gold, 2)
-                .input(plate, StainlessSteel, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[HV])
-                .duration(100).EUt(VA[MV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_OUTPUT_HATCH[EV])
-                .input(wireGtQuadruple, Aluminium, 2)
-                .input(plate, Titanium, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[EV])
-                .duration(100).EUt(VA[HV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_OUTPUT_HATCH[IV])
-                .input(wireGtQuadruple, Tungsten, 2)
-                .input(plate, TungstenSteel, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[IV])
-                .duration(100).EUt(VA[EV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_OUTPUT_HATCH[LuV])
-                .input(wireGtQuadruple, NiobiumTitanium, 2)
-                .input(plate, RhodiumPlatedPalladium, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[LuV])
-                .duration(100).EUt(VA[IV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[ZPM])
-                .input(ENERGY_OUTPUT_HATCH[ZPM])
-                .input(wireGtQuadruple, VanadiumGallium, 2)
-                .input(plate, NaquadahAlloy, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[ZPM])
-                .duration(100).EUt(VA[LuV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_OUTPUT_HATCH[UV])
-                .input(wireGtQuadruple, YttriumBariumCuprate, 2)
-                .input(plate, Darmstadtium, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[UV])
-                .duration(100).EUt(VA[ZPM]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(ENERGY_OUTPUT_HATCH[UHV])
-                .input(wireGtQuadruple, Europium, 2)
-                .input(plate, Neutronium, 2)
-                .output(ENERGY_OUTPUT_HATCH_4A[UHV])
-                .duration(100).EUt(VA[UV]).buildAndRegister();
+        for (int i = 0; i < 10; i++) {
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(ENERGY_OUTPUT_HATCH[i])
+                    .input(wireGtQuadruple, Cable.get(i), 2)
+                    .input(plate, Plate.get(i), 2)
+                    .output(ENERGY_OUTPUT_HATCH_4A[i])
+                    .duration(100).EUt(VA[ULV + i]).buildAndRegister();
+        }
 
         // 16A Dynamo Hatches
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[ULV])
-                .input(ENERGY_OUTPUT_HATCH_4A[ULV])
-                .input(wireGtOctal, Lead, 2)
-                .input(plate, WroughtIron, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[LuV])
-                .duration(200).EUt(VH[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[LV])
-                .input(ENERGY_OUTPUT_HATCH_4A[LV])
-                .input(wireGtOctal, Tin, 2)
-                .input(plate, Steel, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[LV])
-                .duration(200).EUt(VA[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[MV])
-                .input(ENERGY_OUTPUT_HATCH_4A[MV])
-                .input(wireGtOctal, Copper, 2)
-                .input(plate, Aluminium, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[MV])
-                .duration(200).EUt(VA[LV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[HV])
-                .input(ENERGY_OUTPUT_HATCH_4A[HV])
-                .input(wireGtOctal, Gold, 2)
-                .input(plate, StainlessSteel, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[HV])
-                .duration(200).EUt(VA[MV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[EV])
-                .input(ENERGY_OUTPUT_HATCH_4A[EV])
-                .input(wireGtOctal, Aluminium, 2)
-                .input(plate, Titanium, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[EV])
-                .duration(200).EUt(VA[HV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[IV])
-                .input(ENERGY_OUTPUT_HATCH_4A[IV])
-                .input(wireGtOctal, Tungsten, 2)
-                .input(plate, TungstenSteel, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[IV])
-                .duration(200).EUt(VA[EV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[LuV])
-                .input(ENERGY_OUTPUT_HATCH_4A[LuV])
-                .input(wireGtOctal, NiobiumTitanium, 2)
-                .input(plate, RhodiumPlatedPalladium, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[LuV])
-                .duration(200).EUt(VA[IV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[ZPM])
-                .input(ENERGY_OUTPUT_HATCH_4A[ZPM])
-                .input(wireGtOctal, VanadiumGallium, 2)
-                .input(plate, NaquadahAlloy, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[ZPM])
-                .duration(200).EUt(VA[LuV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(TRANSFORMER[UV])
-                .input(ENERGY_OUTPUT_HATCH_4A[UV])
-                .input(wireGtOctal, YttriumBariumCuprate, 2)
-                .input(plate, Darmstadtium, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[UV])
-                .duration(200).EUt(VA[ZPM]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(HI_AMP_TRANSFORMER[UV])
-                .input(ENERGY_OUTPUT_HATCH_4A[UHV])
-                .input(wireGtOctal, Europium, 2)
-                .input(plate, Neutronium, 4)
-                .output(ENERGY_OUTPUT_HATCH_16A[UHV])
-                .duration(200).EUt(VA[UV]).buildAndRegister();
+        for (int i = 0; i < 10; i++) {
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(TRANSFORMER[i])
+                    .input(ENERGY_OUTPUT_HATCH_4A[i])
+                    .input(wireGtOctal, Cable.get(i), 2)
+                    .input(plate, Plate.get(i), 4)
+                    .output(ENERGY_OUTPUT_HATCH_16A[i])
+                    .duration(200).EUt(VA[ULV + i]).buildAndRegister();
+        }
 
         // 64A Substation Dynamo Hatches
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[ULV])
-                .input(ENERGY_OUTPUT_HATCH_16A[ULV])
-                .input(wireGtHex, Lead, 2)
-                .input(plate, WroughtIron, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[ULV])
-                .duration(400).EUt(VH[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[LV])
-                .input(ENERGY_OUTPUT_HATCH_16A[LV])
-                .input(wireGtHex, Tin, 2)
-                .input(plate, Steel, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[LV])
-                .duration(400).EUt(VA[ULV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[MV])
-                .input(ENERGY_OUTPUT_HATCH_16A[MV])
-                .input(wireGtHex, Copper, 2)
-                .input(plate, Aluminium, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[MV])
-                .duration(400).EUt(VA[LV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[HV])
-                .input(ENERGY_OUTPUT_HATCH_16A[HV])
-                .input(wireGtHex, Gold, 2)
-                .input(plate, StainlessSteel, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[HV])
-                .duration(400).EUt(VA[MV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[EV])
-                .input(ENERGY_OUTPUT_HATCH_16A[EV])
-                .input(wireGtHex, Aluminium, 2)
-                .input(plate, Titanium, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[EV])
-                .duration(400).EUt(VA[HV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[IV])
-                .input(ENERGY_OUTPUT_HATCH_16A[IV])
-                .input(wireGtHex, Tungsten, 2)
-                .input(plate, TungstenSteel, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[IV])
-                .duration(400).EUt(VA[EV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[LuV])
-                .input(ENERGY_OUTPUT_HATCH_16A[LuV])
-                .input(wireGtHex, NiobiumTitanium, 2)
-                .input(plate, RhodiumPlatedPalladium, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[LuV])
-                .duration(400).EUt(VA[IV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[ZPM])
-                .input(ENERGY_OUTPUT_HATCH_16A[ZPM])
-                .input(wireGtHex, VanadiumGallium, 2)
-                .input(plate, NaquadahAlloy, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[ZPM])
-                .duration(400).EUt(VA[LuV]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[UV])
-                .input(ENERGY_OUTPUT_HATCH_16A[UV])
-                .input(wireGtHex, YttriumBariumCuprate, 2)
-                .input(plate, Darmstadtium, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[UV])
-                .duration(400).EUt(VA[ZPM]).buildAndRegister();
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(POWER_TRANSFORMER[UV])
-                .input(ENERGY_OUTPUT_HATCH_16A[UHV])
-                .input(wireGtHex, Europium, 2)
-                .input(plate, Neutronium, 6)
-                .output(SUBSTATION_ENERGY_OUTPUT_HATCH[UHV])
-                .duration(400).EUt(VA[UV]).buildAndRegister();
+        for (int i = 0; i < 10; i++) {
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(POWER_TRANSFORMER[i])
+                    .input(ENERGY_OUTPUT_HATCH_16A[i])
+                    .input(wireGtHex, Cable.get(i), 2)
+                    .input(plate, Plate.get(i), 6)
+                    .output(SUBSTATION_ENERGY_OUTPUT_HATCH[i])
+                    .duration(400).EUt(VA[ULV + i]).buildAndRegister();
+        }
 
         // Maintenance Hatch
-
         ASSEMBLER_RECIPES.recipeBuilder()
                 .input(HULL[LV])
                 .circuitMeta(8)
@@ -1205,63 +655,9 @@ public class MetaTileEntityMachineRecipeLoader {
                 .output(LD_FLUID_PIPE, 64)
                 .duration(600).EUt(24).buildAndRegister();
 
-        // ME Parts
-
-        if (Mods.AppliedEnergistics2.isModLoaded()) {
-
-            ItemStack fluidInterface = Mods.AppliedEnergistics2.getItem("fluid_interface");
-            ItemStack normalInterface = Mods.AppliedEnergistics2.getItem("interface");
-            ItemStack accelerationCard = Mods.AppliedEnergistics2.getItem("material", 30, 2);
-
-            ASSEMBLER_RECIPES.recipeBuilder()
-                    .input(FLUID_EXPORT_HATCH[EV])
-                    .inputs(fluidInterface.copy())
-                    .inputs(accelerationCard.copy())
-                    .output(FLUID_EXPORT_HATCH_ME)
-                    .duration(300).EUt(VA[HV]).buildAndRegister();
-
-            ASSEMBLER_RECIPES.recipeBuilder()
-                    .input(FLUID_IMPORT_HATCH[EV])
-                    .inputs(fluidInterface.copy())
-                    .inputs(accelerationCard.copy())
-                    .output(FLUID_IMPORT_HATCH_ME)
-                    .duration(300).EUt(VA[HV]).buildAndRegister();
-
-            ASSEMBLER_RECIPES.recipeBuilder()
-                    .input(ITEM_EXPORT_BUS[EV])
-                    .inputs(normalInterface.copy())
-                    .inputs(accelerationCard.copy())
-                    .output(ITEM_EXPORT_BUS_ME)
-                    .duration(300).EUt(VA[HV]).buildAndRegister();
-
-            ASSEMBLER_RECIPES.recipeBuilder()
-                    .input(ITEM_IMPORT_BUS[EV])
-                    .inputs(normalInterface.copy())
-                    .inputs(accelerationCard.copy())
-                    .output(ITEM_IMPORT_BUS_ME)
-                    .duration(300).EUt(VA[HV]).buildAndRegister();
-
-            ASSEMBLER_RECIPES.recipeBuilder()
-                    .input(ITEM_IMPORT_BUS[IV])
-                    .inputs(normalInterface.copy())
-                    .input(CONVEYOR_MODULE_IV)
-                    .input(SENSOR_IV)
-                    .inputs(GTUtility.copy(4, accelerationCard))
-                    .output(STOCKING_BUS_ME)
-                    .duration(300).EUt(VA[IV]).buildAndRegister();
-
-            ASSEMBLER_RECIPES.recipeBuilder()
-                    .input(FLUID_IMPORT_HATCH[IV])
-                    .inputs(fluidInterface.copy())
-                    .input(ELECTRIC_PUMP_IV)
-                    .input(SENSOR_IV)
-                    .inputs(GTUtility.copy(4, accelerationCard))
-                    .output(STOCKING_HATCH_ME)
-                    .duration(300).EUt(VA[IV]).buildAndRegister();
-        }
     }
 
-    private static void registerHatchBusRecipe(int tier, MetaTileEntity inputBus, MetaTileEntity outputBus,
+    public static void registerHatchBusRecipe(int tier, MetaTileEntity inputBus, MetaTileEntity outputBus,
                                                Object extraInput) {
         GTRecipeInput extra;
         if (extraInput instanceof ItemStack stack) {
@@ -1346,7 +742,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .fluidInputs(Polybenzimidazole.getFluid(pbiAmount))
                 .circuitMeta(1)
                 .output(inputBus)
-                .withRecycling()
+                .withItemRecycling()
                 .duration(300).EUt(VA[Math.min(GTValues.UV, tier)]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1355,7 +751,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .fluidInputs(Polybenzimidazole.getFluid(pbiAmount))
                 .circuitMeta(2)
                 .output(outputBus)
-                .withRecycling()
+                .withItemRecycling()
                 .duration(300).EUt(VA[Math.min(GTValues.UV, tier)]).buildAndRegister();
     }
 
@@ -1376,6 +772,15 @@ public class MetaTileEntityMachineRecipeLoader {
 
     // TODO clean this up with a CraftingComponent rework
     private static void registerLaserRecipes() {
+        // Laser Passthrough Hatch
+        ASSEMBLER_RECIPES.recipeBuilder()
+                .input(HULL[IV])
+                .input(LASER_PIPES[LaserPipeType.NORMAL.ordinal()])
+                .input(lens, Diamond)
+                .circuitMeta(4)
+                .output(PASSTHROUGH_HATCH_LASER)
+                .duration(300).EUt(VA[IV]).buildAndRegister();
+
         // 256A Laser Source Hatches
         ASSEMBLER_RECIPES.recipeBuilder()
                 .input(HULL[IV])
@@ -1384,7 +789,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_IV)
                 .input(cableGtSingle, Platinum, 4)
                 .circuitMeta(1)
-                .output(LASER_OUTPUT_HATCH_256[IV])
+                .output(LASER_OUTPUT_HATCH_256[0])
                 .duration(300).EUt(VA[IV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1394,7 +799,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_LuV)
                 .input(cableGtSingle, NiobiumTitanium, 4)
                 .circuitMeta(1)
-                .output(LASER_OUTPUT_HATCH_256[LuV])
+                .output(LASER_OUTPUT_HATCH_256[1])
                 .duration(300).EUt(VA[LuV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1404,7 +809,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_ZPM)
                 .input(cableGtSingle, VanadiumGallium, 4)
                 .circuitMeta(1)
-                .output(LASER_OUTPUT_HATCH_256[ZPM])
+                .output(LASER_OUTPUT_HATCH_256[2])
                 .duration(300).EUt(VA[ZPM]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1414,7 +819,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_UV)
                 .input(cableGtSingle, YttriumBariumCuprate, 4)
                 .circuitMeta(1)
-                .output(LASER_OUTPUT_HATCH_256[UV])
+                .output(LASER_OUTPUT_HATCH_256[3])
                 .duration(300).EUt(VA[UV]).buildAndRegister();
 
         // 256A Laser Target Hatches
@@ -1425,7 +830,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_IV)
                 .input(cableGtSingle, Platinum, 4)
                 .circuitMeta(1)
-                .output(LASER_INPUT_HATCH_256[IV])
+                .output(LASER_INPUT_HATCH_256[0])
                 .duration(300).EUt(VA[IV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1435,7 +840,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_LuV)
                 .input(cableGtSingle, NiobiumTitanium, 4)
                 .circuitMeta(1)
-                .output(LASER_INPUT_HATCH_256[LuV])
+                .output(LASER_INPUT_HATCH_256[1])
                 .duration(300).EUt(VA[LuV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1445,7 +850,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_ZPM)
                 .input(cableGtSingle, VanadiumGallium, 4)
                 .circuitMeta(1)
-                .output(LASER_INPUT_HATCH_256[ZPM])
+                .output(LASER_INPUT_HATCH_256[2])
                 .duration(300).EUt(VA[ZPM]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1455,7 +860,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_UV)
                 .input(cableGtSingle, YttriumBariumCuprate, 4)
                 .circuitMeta(1)
-                .output(LASER_INPUT_HATCH_256[UV])
+                .output(LASER_INPUT_HATCH_256[3])
                 .duration(300).EUt(VA[UV]).buildAndRegister();
 
         // 1024A Laser Source Hatches
@@ -1466,7 +871,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_IV, 2)
                 .input(cableGtDouble, Platinum, 4)
                 .circuitMeta(2)
-                .output(LASER_OUTPUT_HATCH_1024[IV])
+                .output(LASER_OUTPUT_HATCH_1024[0])
                 .duration(600).EUt(VA[IV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1476,7 +881,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_LuV, 2)
                 .input(cableGtDouble, NiobiumTitanium, 4)
                 .circuitMeta(2)
-                .output(LASER_OUTPUT_HATCH_1024[LuV])
+                .output(LASER_OUTPUT_HATCH_1024[1])
                 .duration(600).EUt(VA[LuV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1486,7 +891,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_ZPM, 2)
                 .input(cableGtDouble, VanadiumGallium, 4)
                 .circuitMeta(2)
-                .output(LASER_OUTPUT_HATCH_1024[ZPM])
+                .output(LASER_OUTPUT_HATCH_1024[2])
                 .duration(600).EUt(VA[ZPM]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1496,7 +901,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_UV, 2)
                 .input(cableGtDouble, YttriumBariumCuprate, 4)
                 .circuitMeta(2)
-                .output(LASER_OUTPUT_HATCH_1024[UV])
+                .output(LASER_OUTPUT_HATCH_1024[3])
                 .duration(600).EUt(VA[UV]).buildAndRegister();
 
         // 1024A Laser Target Hatches
@@ -1507,7 +912,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_IV, 2)
                 .input(cableGtDouble, Platinum, 4)
                 .circuitMeta(2)
-                .output(LASER_INPUT_HATCH_1024[IV])
+                .output(LASER_INPUT_HATCH_1024[0])
                 .duration(600).EUt(VA[IV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1517,7 +922,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_LuV, 2)
                 .input(cableGtDouble, NiobiumTitanium, 4)
                 .circuitMeta(2)
-                .output(LASER_INPUT_HATCH_1024[LuV])
+                .output(LASER_INPUT_HATCH_1024[1])
                 .duration(600).EUt(VA[LuV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1527,7 +932,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_ZPM, 2)
                 .input(cableGtDouble, VanadiumGallium, 4)
                 .circuitMeta(2)
-                .output(LASER_INPUT_HATCH_1024[ZPM])
+                .output(LASER_INPUT_HATCH_1024[2])
                 .duration(600).EUt(VA[ZPM]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1537,7 +942,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_UV, 2)
                 .input(cableGtDouble, YttriumBariumCuprate, 4)
                 .circuitMeta(2)
-                .output(LASER_INPUT_HATCH_1024[UV])
+                .output(LASER_INPUT_HATCH_1024[3])
                 .duration(600).EUt(VA[UV]).buildAndRegister();
 
         // 4096A Laser Source Hatches
@@ -1548,7 +953,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_IV, 4)
                 .input(cableGtQuadruple, Platinum, 4)
                 .circuitMeta(3)
-                .output(LASER_OUTPUT_HATCH_4096[IV])
+                .output(LASER_OUTPUT_HATCH_4096[0])
                 .duration(1200).EUt(VA[IV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1558,7 +963,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_LuV, 4)
                 .input(cableGtQuadruple, NiobiumTitanium, 4)
                 .circuitMeta(3)
-                .output(LASER_OUTPUT_HATCH_4096[LuV])
+                .output(LASER_OUTPUT_HATCH_4096[1])
                 .duration(1200).EUt(VA[LuV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1568,7 +973,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_ZPM, 4)
                 .input(cableGtQuadruple, VanadiumGallium, 4)
                 .circuitMeta(3)
-                .output(LASER_OUTPUT_HATCH_4096[ZPM])
+                .output(LASER_OUTPUT_HATCH_4096[2])
                 .duration(1200).EUt(VA[ZPM]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1578,7 +983,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_UV, 4)
                 .input(cableGtQuadruple, YttriumBariumCuprate, 4)
                 .circuitMeta(3)
-                .output(LASER_OUTPUT_HATCH_4096[UV])
+                .output(LASER_OUTPUT_HATCH_4096[3])
                 .duration(1200).EUt(VA[UV]).buildAndRegister();
 
         // 4096A Laser Target Hatches
@@ -1589,7 +994,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_IV, 4)
                 .input(cableGtQuadruple, Platinum, 4)
                 .circuitMeta(3)
-                .output(LASER_INPUT_HATCH_4096[IV])
+                .output(LASER_INPUT_HATCH_4096[0])
                 .duration(1200).EUt(VA[IV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1599,7 +1004,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_LuV, 4)
                 .input(cableGtQuadruple, NiobiumTitanium, 4)
                 .circuitMeta(3)
-                .output(LASER_INPUT_HATCH_4096[LuV])
+                .output(LASER_INPUT_HATCH_4096[1])
                 .duration(1200).EUt(VA[LuV]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1609,7 +1014,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_ZPM, 4)
                 .input(cableGtQuadruple, VanadiumGallium, 4)
                 .circuitMeta(3)
-                .output(LASER_INPUT_HATCH_4096[ZPM])
+                .output(LASER_INPUT_HATCH_4096[2])
                 .duration(1200).EUt(VA[ZPM]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
@@ -1619,7 +1024,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .input(ELECTRIC_PUMP_UV, 4)
                 .input(cableGtQuadruple, YttriumBariumCuprate, 4)
                 .circuitMeta(3)
-                .output(LASER_INPUT_HATCH_4096[UV])
+                .output(LASER_INPUT_HATCH_4096[3])
                 .duration(1200).EUt(VA[UV]).buildAndRegister();
     }
 }

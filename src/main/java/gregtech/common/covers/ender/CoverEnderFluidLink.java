@@ -38,7 +38,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.UUID;
 
 public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
-                                 implements CoverWithUI, ITickable, IControllable {
+        implements CoverWithUI, ITickable, IControllable {
 
     public static final int TRANSFER_RATE = 8000; // mB/t
 

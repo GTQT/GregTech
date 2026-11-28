@@ -1,10 +1,11 @@
 package gregtech.common.items.behaviors.filter;
 
+import com.cleanroommc.modularui.screen.UISettings;
+
 import gregtech.common.covers.filter.BaseFilter;
 
 import com.cleanroommc.modularui.factory.HandGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
-import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 

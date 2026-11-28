@@ -18,11 +18,14 @@ import gregtech.api.unification.material.properties.ExtraToolProperty;
 import gregtech.api.unification.material.properties.FluidPipeProperties;
 import gregtech.api.unification.material.properties.FluidProperty;
 import gregtech.api.unification.material.properties.GemProperty;
+import gregtech.api.unification.material.properties.HeatConductorProperties;
 import gregtech.api.unification.material.properties.IMaterialProperty;
 import gregtech.api.unification.material.properties.IngotProperty;
 import gregtech.api.unification.material.properties.ItemPipeProperties;
 import gregtech.api.unification.material.properties.MaterialProperties;
 import gregtech.api.unification.material.properties.MaterialToolProperty;
+import gregtech.api.unification.material.properties.MixProperty;
+import gregtech.api.unification.material.properties.OpticalCableProperties;
 import gregtech.api.unification.material.properties.OreProperty;
 import gregtech.api.unification.material.properties.PolymerProperty;
 import gregtech.api.unification.material.properties.PropertyKey;
@@ -32,6 +35,7 @@ import gregtech.api.unification.material.properties.WoodProperty;
 import gregtech.api.unification.material.registry.MaterialRegistry;
 import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.unification.stack.MaterialStack;
+import gregtech.api.util.ColorUtil;
 import gregtech.api.util.FluidTooltipUtil;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
@@ -45,16 +49,10 @@ import net.minecraftforge.fluids.FluidStack;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
-import crafttweaker.annotations.ZenRegister;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Range;
-import stanhebben.zenscript.annotations.OperatorType;
-import stanhebben.zenscript.annotations.ZenClass;
-import stanhebben.zenscript.annotations.ZenGetter;
-import stanhebben.zenscript.annotations.ZenMethod;
-import stanhebben.zenscript.annotations.ZenOperator;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -64,8 +62,8 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
-@ZenClass("mods.gregtech.material.Material")
-@ZenRegister
+import static gregtech.api.unification.material.info.MaterialFlags.*;
+
 public class Material implements Comparable<Material> {
 
     /**
@@ -96,6 +94,39 @@ public class Material implements Comparable<Material> {
      * Chemical formula of this material
      */
     private String chemicalFormula;
+    /**
+     * Tooltips of this material
+     */
+    private String tooltips;
+
+    private Material(@NotNull MaterialInfo materialInfo, @NotNull MaterialProperties properties,
+                     @NotNull MaterialFlags flags) {
+        this.materialInfo = materialInfo;
+        this.properties = properties;
+        this.flags = flags;
+        this.properties.setMaterial(this);
+        registerMaterial();
+    }
+
+    // thou shall not call
+    protected Material(@NotNull ResourceLocation resourceLocation) {
+        materialInfo = new MaterialInfo(0, resourceLocation);
+        materialInfo.iconSet = MaterialIconSet.DULL;
+        properties = new MaterialProperties();
+        flags = new MaterialFlags();
+    }
+
+    /**
+     * Create a new {@link Material.Builder}.
+     *
+     * @param id               The MetaItemSubID for this Material. Must be unique to your mods material registry.
+     * @param resourceLocation The ModId and Name of this Material. Will be formatted as "<modid>.material.<name>" for
+     *                         the Translation Key.
+     */
+    @Contract("_, _ -> new")
+    public static @NotNull Builder builder(int id, @NotNull ResourceLocation resourceLocation) {
+        return new Builder(id, resourceLocation);
+    }
 
     @NotNull
     private String calculateChemicalFormula() {
@@ -119,23 +150,28 @@ public class Material implements Comparable<Material> {
         return "";
     }
 
-    @ZenGetter
     public String getChemicalFormula() {
         return chemicalFormula;
     }
 
-    @ZenMethod
     public Material setFormula(String formula) {
         return setFormula(formula, false);
     }
 
-    @ZenMethod
     public Material setFormula(String formula, boolean withFormatting) {
         this.chemicalFormula = withFormatting ? SmallDigits.toSmallDownNumbers(formula) : formula;
         return this;
     }
 
-    @ZenMethod
+    public String getTooltips() {
+        return tooltips;
+    }
+
+    public Material setTooltips(String tooltips) {
+        this.tooltips = tooltips;
+        return this;
+    }
+
     public Material setComponents(MaterialStack... components) {
         this.materialInfo.setComponents(components);
         this.chemicalFormula = null;
@@ -147,26 +183,8 @@ public class Material implements Comparable<Material> {
         return materialInfo.componentList;
     }
 
-    @ZenGetter("components")
     public MaterialStack[] getMaterialComponentsCt() {
         return getMaterialComponents().toArray(new MaterialStack[0]);
-    }
-
-    private Material(@NotNull MaterialInfo materialInfo, @NotNull MaterialProperties properties,
-                     @NotNull MaterialFlags flags) {
-        this.materialInfo = materialInfo;
-        this.properties = properties;
-        this.flags = flags;
-        this.properties.setMaterial(this);
-        registerMaterial();
-    }
-
-    // thou shall not call
-    protected Material(@NotNull ResourceLocation resourceLocation) {
-        materialInfo = new MaterialInfo(0, resourceLocation);
-        materialInfo.iconSet = MaterialIconSet.DULL;
-        properties = new MaterialProperties();
-        flags = new MaterialFlags();
     }
 
     protected void registerMaterial() {
@@ -180,7 +198,12 @@ public class Material implements Comparable<Material> {
         } else throw new IllegalStateException("Cannot add flag to material when registry is frozen!");
     }
 
-    @ZenMethod
+    public void removeFlags(MaterialFlag... flags) {
+        if (GregTechAPI.materialManager.canModifyMaterials()) {
+            this.flags.removeFlags(flags).verify(this);
+        } else throw new IllegalStateException("Cannot remove flag from material when registry is frozen!");
+    }
+
     public void addFlags(String... names) {
         addFlags(Arrays.stream(names)
                 .map(MaterialFlag::getByName)
@@ -209,6 +232,14 @@ public class Material implements Comparable<Material> {
         return Arrays.stream(flags).anyMatch(this::hasFlag);
     }
 
+    public boolean hasFlags(List<MaterialFlag> flags) {
+        return flags.stream().allMatch(this::hasFlag);
+    }
+
+    public boolean hasAnyOfFlags(List<MaterialFlag> flags) {
+        return flags.stream().anyMatch(this::hasFlag);
+    }
+
     protected void calculateDecompositionType() {
         if (!materialInfo.componentList.isEmpty() &&
                 !hasFlag(MaterialFlags.DECOMPOSITION_BY_CENTRIFUGING) &&
@@ -229,10 +260,9 @@ public class Material implements Comparable<Material> {
     }
 
     /**
-     * Retrieves a fluid from the material.
-     * Attempts to retrieve with {@link FluidProperty#getPrimaryKey()}, {@link FluidStorageKeys#LIQUID} and
-     * {@link FluidStorageKeys#GAS}.
-     * 
+     * Retrieves a fluid from the material. Attempts to retrieve with {@link FluidProperty#getPrimaryKey()},
+     * {@link FluidStorageKeys#LIQUID} and {@link FluidStorageKeys#GAS}.
+     *
      * @return the fluid
      * @see #getFluid(FluidStorageKey)
      */
@@ -285,7 +315,7 @@ public class Material implements Comparable<Material> {
 
     /**
      * Gets the item form of this material in the form of an {@link OrePrefix}
-     * 
+     *
      * @param prefix the ore prefix to use
      * @return an item stack of the ore prefix using this material
      */
@@ -295,7 +325,7 @@ public class Material implements Comparable<Material> {
 
     /**
      * Gets the item form of this material in the form of an {@link OrePrefix}
-     * 
+     *
      * @param prefix the ore prefix to use
      * @param count  the amount the ItemStack will have
      * @return an item stack of the ore prefix using this material
@@ -321,25 +351,22 @@ public class Material implements Comparable<Material> {
         return getProperty(PropertyKey.TOOL).getToolHarvestLevel();
     }
 
-    @ZenMethod
-    public void setMaterialRGB(int materialRGB) {
-        materialInfo.color = materialRGB;
-    }
-
-    @ZenGetter("materialRGB")
     public int getMaterialRGB() {
         return materialInfo.color;
     }
 
-    public void setMaterialIconSet(MaterialIconSet materialIconSet) {
-        materialInfo.iconSet = materialIconSet;
+    public void setMaterialRGB(int materialRGB) {
+        materialInfo.color = materialRGB;
     }
 
     public MaterialIconSet getMaterialIconSet() {
         return materialInfo.iconSet;
     }
 
-    @ZenGetter("radioactive")
+    public void setMaterialIconSet(MaterialIconSet materialIconSet) {
+        materialInfo.iconSet = materialIconSet;
+    }
+
     public boolean isRadioactive() {
         if (materialInfo.element != null)
             return materialInfo.element.halfLifeSeconds >= 0;
@@ -348,7 +375,6 @@ public class Material implements Comparable<Material> {
         return false;
     }
 
-    @ZenGetter("protons")
     public long getProtons() {
         if (materialInfo.element != null)
             return materialInfo.element.getProtons();
@@ -362,7 +388,6 @@ public class Material implements Comparable<Material> {
         return totalProtons / totalAmount;
     }
 
-    @ZenGetter("neutrons")
     public long getNeutrons() {
         if (materialInfo.element != null)
             return materialInfo.element.getNeutrons();
@@ -376,7 +401,6 @@ public class Material implements Comparable<Material> {
         return totalNeutrons / totalAmount;
     }
 
-    @ZenGetter("mass")
     public long getMass() {
         if (materialInfo.element != null)
             return materialInfo.element.getMass();
@@ -390,18 +414,15 @@ public class Material implements Comparable<Material> {
         return totalMass / totalAmount;
     }
 
-    @ZenGetter("blastTemperature")
     public int getBlastTemperature() {
         BlastProperty prop = properties.getProperty(PropertyKey.BLAST);
         return prop == null ? 0 : prop.getBlastTemperature();
     }
 
-    @ZenGetter("workingTier")
     public int getWorkingTier() {
         return materialInfo.workingTier;
     }
 
-    @ZenMethod
     public void setWorkingTier(int workingTier) {
         if (workingTier < 0) {
             throw new IllegalArgumentException(
@@ -421,7 +442,6 @@ public class Material implements Comparable<Material> {
     }
 
     // TODO clean up the name-related methods
-    @ZenGetter("name")
     @NotNull
     public String getName() {
         return getResourceLocation().getPath();
@@ -437,12 +457,10 @@ public class Material implements Comparable<Material> {
         return materialInfo.resourceLocation;
     }
 
-    @ZenGetter("camelCaseName")
     public String toCamelCaseString() {
         return GTUtility.lowerUnderscoreToUpperCamel(toString());
     }
 
-    @ZenGetter("unlocalizedName")
     public String getUnlocalizedName() {
         ResourceLocation location = getResourceLocation();
         return location.getNamespace() + ".material." + location.getPath();
@@ -454,13 +472,11 @@ public class Material implements Comparable<Material> {
         return location.getNamespace() + ':' + location.getPath();
     }
 
-    @ZenGetter("localizedName")
     public String getLocalizedName() {
         return LocalizationUtils.format(getUnlocalizedName());
     }
 
     @Override
-    @ZenMethod
     public int compareTo(Material material) {
         return getName().compareTo(material.getName());
     }
@@ -475,7 +491,6 @@ public class Material implements Comparable<Material> {
     }
 
     // must be named multiply for GroovyScript to allow `mat * quantity -> MaterialStack`
-    @ZenOperator(OperatorType.MUL)
     public MaterialStack multiply(long amount) {
         return new MaterialStack(this, amount);
     }
@@ -495,10 +510,17 @@ public class Material implements Comparable<Material> {
 
     public <T extends IMaterialProperty> void setProperty(PropertyKey<T> key, IMaterialProperty property) {
         if (!GregTechAPI.materialManager.canModifyMaterials()) {
-            throw new IllegalStateException("Cannot add properties to a Material when registry is frozen!");
+            return;
         }
         properties.setProperty(key, property);
         properties.verify();
+    }
+
+    public void removeProperty(PropertyKey<?> key) {
+        if (!GregTechAPI.materialManager.canModifyMaterials()) {
+            return;
+        }
+        properties.removeProperty(key);
     }
 
     public boolean isSolid() {
@@ -521,16 +543,18 @@ public class Material implements Comparable<Material> {
         return GregTechAPI.materialManager.getRegistry(getModid());
     }
 
-    /**
-     * Create a new {@link Material.Builder}.
-     *
-     * @param id               The MetaItemSubID for this Material. Must be unique to your mods material registry.
-     * @param resourceLocation The ModId and Name of this Material. Will be formatted as "<modid>.material.<name>" for
-     *                         the Translation Key.
-     */
-    @Contract("_, _ -> new")
-    public static @NotNull Builder builder(int id, @NotNull ResourceLocation resourceLocation) {
-        return new Builder(id, resourceLocation);
+    public double getDecaysPerSecond() {
+        if (!isRadioactive()) {
+            return 0;
+        }
+        if (getElement() != null) {
+            return 6e23 * (Math.log(2) *
+                    Math.exp(-Math.log(2) / getElement().getHalfLiveSeconds()));
+        }
+        double decaysPerSecond = 0;
+        for (MaterialStack stack : getMaterialComponents())
+            decaysPerSecond += stack.material.getDecaysPerSecond();
+        return decaysPerSecond;
     }
 
     /**
@@ -555,8 +579,8 @@ public class Material implements Comparable<Material> {
         private boolean averageRGB = false;
 
         /**
-         * Constructs a {@link Material}. This Builder replaces the old constructors, and
-         * no longer uses a class hierarchy, instead using a {@link MaterialProperties} system.
+         * Constructs a {@link Material}. This Builder replaces the old constructors, and no longer uses a class
+         * hierarchy, instead using a {@link MaterialProperties} system.
          *
          * @param id               The MetaItemSubID for this Material. Must be unique.
          * @param resourceLocation The ModId and Name of this Material. Will be formatted as "<modid>.material.<name>"
@@ -578,8 +602,8 @@ public class Material implements Comparable<Material> {
          */
 
         /**
-         * Add a {@link FluidProperty} to this Material.<br>
-         * Will be created as a {@link FluidStorageKeys#LIQUID}, with standard {@link FluidBuilder} defaults.
+         * Add a {@link FluidProperty} to this Material.<br> Will be created as a {@link FluidStorageKeys#LIQUID}, with
+         * standard {@link FluidBuilder} defaults.
          * <p>
          * Can be called multiple times to add multiple fluids.
          */
@@ -588,8 +612,8 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add a {@link FluidProperty} to this Material.<br>
-         * Will be created with the specified state a with standard {@link FluidBuilder} defaults.
+         * Add a {@link FluidProperty} to this Material.<br> Will be created with the specified state a with standard
+         * {@link FluidBuilder} defaults.
          * <p>
          * Can be called multiple times to add multiple fluids.
          */
@@ -611,8 +635,8 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Assign an existing fluid to this material. Useful for things like Lava and Water where MC
-         * already has a fluid to use, or for cross-mod compatibility.
+         * Assign an existing fluid to this material. Useful for things like Lava and Water where MC already has a fluid
+         * to use, or for cross-mod compatibility.
          *
          * @param fluid The existing liquid
          */
@@ -622,13 +646,24 @@ public class Material implements Comparable<Material> {
             property.store(key, fluid);
 
             postProcessors.add(
-                    m -> FluidTooltipUtil.registerTooltip(fluid, FluidTooltipUtil.createFluidTooltip(m, fluid, state)));
+                    m -> FluidTooltipUtil.registerTooltip(fluid, FluidTooltipUtil.createFluidTooltip(m, fluid,"null", state)));
             return this;
         }
 
+        public Builder fluid(@NotNull Fluid fluid, @NotNull FluidStorageKey key, @NotNull FluidState state, @NotNull String tooltip) {
+            properties.ensureSet(PropertyKey.FLUID);
+            FluidProperty property = properties.getProperty(PropertyKey.FLUID);
+            property.store(key, fluid);
+
+            postProcessors.add(
+                    m -> FluidTooltipUtil.registerTooltip(fluid, FluidTooltipUtil.createFluidTooltip(m, fluid, tooltip, state)));
+            return this;
+        }
+
+
         /**
          * Add a liquid for this material.
-         * 
+         *
          * @see #fluid(FluidStorageKey, FluidState)
          */
         public Builder liquid() {
@@ -637,7 +672,7 @@ public class Material implements Comparable<Material> {
 
         /**
          * Add a liquid for this material.
-         * 
+         *
          * @see #fluid(FluidStorageKey, FluidState)
          */
         public Builder liquid(@NotNull FluidBuilder builder) {
@@ -646,7 +681,7 @@ public class Material implements Comparable<Material> {
 
         /**
          * Add a plasma for this material.
-         * 
+         *
          * @see #fluid(FluidStorageKey, FluidState)
          */
         public Builder plasma() {
@@ -655,7 +690,7 @@ public class Material implements Comparable<Material> {
 
         /**
          * Add a plasma for this material.
-         * 
+         *
          * @see #fluid(FluidStorageKey, FluidState)
          */
         public Builder plasma(@NotNull FluidBuilder builder) {
@@ -664,7 +699,7 @@ public class Material implements Comparable<Material> {
 
         /**
          * Add a gas for this material.
-         * 
+         *
          * @see #fluid(FluidStorageKey, FluidState)
          */
         public Builder gas() {
@@ -673,7 +708,7 @@ public class Material implements Comparable<Material> {
 
         /**
          * Add a gas for this material.
-         * 
+         *
          * @see #fluid(FluidStorageKey, FluidState)
          */
         public Builder gas(@NotNull FluidBuilder builder) {
@@ -681,8 +716,8 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add a {@link DustProperty} to this Material.<br>
-         * Will be created with a Harvest Level of 2 and no Burn Time (Furnace Fuel).
+         * Add a {@link DustProperty} to this Material.<br> Will be created with a Harvest Level of 2 and no Burn Time
+         * (Furnace Fuel).
          *
          * @throws IllegalArgumentException If a {@link DustProperty} has already been added to this Material.
          */
@@ -692,12 +727,11 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add a {@link DustProperty} to this Material.<br>
-         * Will be created with no Burn Time (Furnace Fuel).
+         * Add a {@link DustProperty} to this Material.<br> Will be created with no Burn Time (Furnace Fuel).
          *
-         * @param harvestLevel The Harvest Level of this block for Mining.<br>
-         *                     If this Material also has a {@link MaterialToolProperty}, this value will
-         *                     also be used to determine the tool's Mining Level.
+         * @param harvestLevel The Harvest Level of this block for Mining.<br> If this Material also has a
+         *                     {@link MaterialToolProperty}, this value will also be used to determine the tool's Mining
+         *                     Level.
          * @throws IllegalArgumentException If a {@link DustProperty} has already been added to this Material.
          */
         public Builder dust(int harvestLevel) {
@@ -707,9 +741,9 @@ public class Material implements Comparable<Material> {
         /**
          * Add a {@link DustProperty} to this Material.
          *
-         * @param harvestLevel The Harvest Level of this block for Mining.<br>
-         *                     If this Material also has a {@link MaterialToolProperty}, this value will
-         *                     also be used to determine the tool's Mining Level.
+         * @param harvestLevel The Harvest Level of this block for Mining.<br> If this Material also has a
+         *                     {@link MaterialToolProperty}, this value will also be used to determine the tool's Mining
+         *                     Level.
          * @param burnTime     The Burn Time (in ticks) of this Material as a Furnace Fuel.
          * @throws IllegalArgumentException If a {@link DustProperty} has already been added to this Material.
          */
@@ -719,20 +753,19 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add a {@link WoodProperty} to this Material.<br>
-         * Will be created with a Harvest Level of 0 and a Burn Time of 300 (Furnace Fuel).
+         * Add a {@link WoodProperty} to this Material.<br> Will be created with a Harvest Level of 0 and a Burn Time of
+         * 300 (Furnace Fuel).
          */
         public Builder wood() {
             return wood(0, 300);
         }
 
         /**
-         * Add a {@link WoodProperty} to this Material.<br>
-         * Will be created with a Burn Time of 300 (Furnace Fuel).
+         * Add a {@link WoodProperty} to this Material.<br> Will be created with a Burn Time of 300 (Furnace Fuel).
          *
-         * @param harvestLevel The Harvest Level of this block for Mining.<br>
-         *                     If this Material also has a {@link MaterialToolProperty}, this value will
-         *                     also be used to determine the tool's Mining Level.
+         * @param harvestLevel The Harvest Level of this block for Mining.<br> If this Material also has a
+         *                     {@link MaterialToolProperty}, this value will also be used to determine the tool's Mining
+         *                     Level.
          */
         public Builder wood(int harvestLevel) {
             return wood(harvestLevel, 300);
@@ -741,9 +774,9 @@ public class Material implements Comparable<Material> {
         /**
          * Add a {@link WoodProperty} to this Material.
          *
-         * @param harvestLevel The Harvest Level of this block for Mining.<br>
-         *                     If this Material also has a {@link MaterialToolProperty}, this value will
-         *                     also be used to determine the tool's Mining Level.
+         * @param harvestLevel The Harvest Level of this block for Mining.<br> If this Material also has a
+         *                     {@link MaterialToolProperty}, this value will also be used to determine the tool's Mining
+         *                     Level.
          * @param burnTime     The Burn Time (in ticks) of this Material as a Furnace Fuel.
          */
         public Builder wood(int harvestLevel, int burnTime) {
@@ -753,27 +786,29 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add an {@link IngotProperty} to this Material.<br>
-         * Will be created with a Harvest Level of 2 and no Burn Time (Furnace Fuel).<br>
-         * Will automatically add a {@link DustProperty} to this Material if it does not already have one.
+         * Add an {@link IngotProperty} to this Material.<br> Will be created with a Harvest Level of 2 and no Burn Time
+         * (Furnace Fuel).<br> Will automatically add a {@link DustProperty} to this Material if it does not already
+         * have one.
          *
          * @throws IllegalArgumentException If an {@link IngotProperty} has already been added to this Material.
          */
         public Builder ingot() {
             properties.ensureSet(PropertyKey.INGOT);
+            this.flags.addFlags(GENERATE_SPRING, GENERATE_SPRING_SMALL, GENERATE_FOIL, GENERATE_DENSE,
+                    GENERATE_FINE_WIRE, GENERATE_PLATE, GENERATE_DOUBLE_PLATE, GENERATE_ROD, GENERATE_LONG_ROD,
+                    GENERATE_RING, GENERATE_ROUND, GENERATE_BOLT_SCREW, GENERATE_FRAME, GENERATE_GEAR,
+                    GENERATE_SMALL_GEAR, GENERATE_ROTOR);
             return this;
         }
 
         /**
-         * Add an {@link IngotProperty} to this Material.<br>
-         * Will be created with no Burn Time (Furnace Fuel).<br>
-         * Will automatically add a {@link DustProperty} to this Material if it does not already have one.
+         * Add an {@link IngotProperty} to this Material.<br> Will be created with no Burn Time (Furnace Fuel).<br> Will
+         * automatically add a {@link DustProperty} to this Material if it does not already have one.
          *
-         * @param harvestLevel The Harvest Level of this block for Mining. 2 will make it require a iron tool.<br>
-         *                     If this Material also has a {@link MaterialToolProperty}, this value will
-         *                     also be used to determine the tool's Mining level (-1). So 2 will make the tool harvest
-         *                     diamonds.<br>
-         *                     If this Material already had a Harvest Level defined, it will be overridden.
+         * @param harvestLevel The Harvest Level of this block for Mining. 2 will make it require a iron tool.<br> If
+         *                     this Material also has a {@link MaterialToolProperty}, this value will also be used to
+         *                     determine the tool's Mining level (-1). So 2 will make the tool harvest diamonds.<br> If
+         *                     this Material already had a Harvest Level defined, it will be overridden.
          * @throws IllegalArgumentException If an {@link IngotProperty} has already been added to this Material.
          */
         public Builder ingot(int harvestLevel) {
@@ -781,16 +816,15 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add an {@link IngotProperty} to this Material.<br>
-         * Will automatically add a {@link DustProperty} to this Material if it does not already have one.
+         * Add an {@link IngotProperty} to this Material.<br> Will automatically add a {@link DustProperty} to this
+         * Material if it does not already have one.
          *
-         * @param harvestLevel The Harvest Level of this block for Mining. 2 will make it require a iron tool.<br>
-         *                     If this Material also has a {@link MaterialToolProperty}, this value will
-         *                     also be used to determine the tool's Mining level (-1). So 2 will make the tool harvest
-         *                     diamonds.<br>
-         *                     If this Material already had a Harvest Level defined, it will be overridden.
-         * @param burnTime     The Burn Time (in ticks) of this Material as a Furnace Fuel.<br>
-         *                     If this Material already had a Burn Time defined, it will be overridden.
+         * @param harvestLevel The Harvest Level of this block for Mining. 2 will make it require a iron tool.<br> If
+         *                     this Material also has a {@link MaterialToolProperty}, this value will also be used to
+         *                     determine the tool's Mining level (-1). So 2 will make the tool harvest diamonds.<br> If
+         *                     this Material already had a Harvest Level defined, it will be overridden.
+         * @param burnTime     The Burn Time (in ticks) of this Material as a Furnace Fuel.<br> If this Material already
+         *                     had a Burn Time defined, it will be overridden.
          * @throws IllegalArgumentException If an {@link IngotProperty} has already been added to this Material.
          */
         public Builder ingot(int harvestLevel, int burnTime) {
@@ -801,13 +835,17 @@ public class Material implements Comparable<Material> {
                 if (prop.getBurnTime() == 0) prop.setBurnTime(burnTime);
             }
             properties.ensureSet(PropertyKey.INGOT);
+            this.flags.addFlags(GENERATE_SPRING, GENERATE_SPRING_SMALL, GENERATE_FOIL, GENERATE_DENSE,
+                    GENERATE_FINE_WIRE, GENERATE_PLATE, GENERATE_DOUBLE_PLATE, GENERATE_ROD, GENERATE_LONG_ROD,
+                    GENERATE_RING, GENERATE_ROUND, GENERATE_BOLT_SCREW, GENERATE_FRAME, GENERATE_GEAR,
+                    GENERATE_SMALL_GEAR, GENERATE_ROTOR);
             return this;
         }
 
         /**
-         * Add a {@link GemProperty} to this Material.<br>
-         * Will be created with a Harvest Level of 2 and no Burn Time (Furnace Fuel).<br>
-         * Will automatically add a {@link DustProperty} to this Material if it does not already have one.
+         * Add a {@link GemProperty} to this Material.<br> Will be created with a Harvest Level of 2 and no Burn Time
+         * (Furnace Fuel).<br> Will automatically add a {@link DustProperty} to this Material if it does not already
+         * have one.
          *
          * @throws IllegalArgumentException If a {@link GemProperty} has already been added to this Material.
          */
@@ -817,14 +855,12 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add a {@link GemProperty} to this Material.<br>
-         * Will be created with no Burn Time (Furnace Fuel).<br>
-         * Will automatically add a {@link DustProperty} to this Material if it does not already have one.
+         * Add a {@link GemProperty} to this Material.<br> Will be created with no Burn Time (Furnace Fuel).<br> Will
+         * automatically add a {@link DustProperty} to this Material if it does not already have one.
          *
-         * @param harvestLevel The Harvest Level of this block for Mining.<br>
-         *                     If this Material also has a {@link MaterialToolProperty}, this value will
-         *                     also be used to determine the tool's Mining level.<br>
-         *                     If this Material already had a Harvest Level defined, it will be overridden.
+         * @param harvestLevel The Harvest Level of this block for Mining.<br> If this Material also has a
+         *                     {@link MaterialToolProperty}, this value will also be used to determine the tool's Mining
+         *                     level.<br> If this Material already had a Harvest Level defined, it will be overridden.
          * @throws IllegalArgumentException If a {@link GemProperty} has already been added to this Material.
          */
         public Builder gem(int harvestLevel) {
@@ -832,15 +868,14 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add a {@link GemProperty} to this Material.<br>
-         * Will automatically add a {@link DustProperty} to this Material if it does not already have one.
+         * Add a {@link GemProperty} to this Material.<br> Will automatically add a {@link DustProperty} to this
+         * Material if it does not already have one.
          *
-         * @param harvestLevel The Harvest Level of this block for Mining.<br>
-         *                     If this Material also has a {@link MaterialToolProperty}, this value will
-         *                     also be used to determine the tool's Mining level.<br>
-         *                     If this Material already had a Harvest Level defined, it will be overridden.
-         * @param burnTime     The Burn Time (in ticks) of this Material as a Furnace Fuel.<br>
-         *                     If this Material already had a Burn Time defined, it will be overridden.
+         * @param harvestLevel The Harvest Level of this block for Mining.<br> If this Material also has a
+         *                     {@link MaterialToolProperty}, this value will also be used to determine the tool's Mining
+         *                     level.<br> If this Material already had a Harvest Level defined, it will be overridden.
+         * @param burnTime     The Burn Time (in ticks) of this Material as a Furnace Fuel.<br> If this Material already
+         *                     had a Burn Time defined, it will be overridden.
          */
         public Builder gem(int harvestLevel, int burnTime) {
             DustProperty prop = properties.getProperty(PropertyKey.DUST);
@@ -854,9 +889,9 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add a {@link PolymerProperty} to this Material.<br>
-         * Will be created with a Harvest Level of 2 and no Burn Time (Furnace Fuel).<br>
-         * Will automatically add a {@link DustProperty} to this Material if it does not already have one.
+         * Add a {@link PolymerProperty} to this Material.<br> Will be created with a Harvest Level of 2 and no Burn
+         * Time (Furnace Fuel).<br> Will automatically add a {@link DustProperty} to this Material if it does not
+         * already have one.
          *
          * @throws IllegalArgumentException If an {@link PolymerProperty} has already been added to this Material.
          */
@@ -866,14 +901,12 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add a {@link PolymerProperty} to this Material.<br>
-         * Will automatically add a {@link DustProperty} to this Material if it does not already have one.
-         * Will have a burn time of 0
+         * Add a {@link PolymerProperty} to this Material.<br> Will automatically add a {@link DustProperty} to this
+         * Material if it does not already have one. Will have a burn time of 0
          *
-         * @param harvestLevel The Harvest Level of this block for Mining.<br>
-         *                     If this Material also has a {@link MaterialToolProperty}, this value will
-         *                     also be used to determine the tool's Mining level.<br>
-         *                     If this Material already had a Harvest Level defined, it will be overridden.
+         * @param harvestLevel The Harvest Level of this block for Mining.<br> If this Material also has a
+         *                     {@link MaterialToolProperty}, this value will also be used to determine the tool's Mining
+         *                     level.<br> If this Material already had a Harvest Level defined, it will be overridden.
          * @throws IllegalArgumentException If an {@link PolymerProperty} has already been added to this Material.
          */
         public Builder polymer(int harvestLevel) {
@@ -895,9 +928,8 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Set the Color of this Material.<br>
-         * Defaults to 0xFFFFFF unless {@link Builder#colorAverage()} was called, where
-         * it will be a weighted average of the components of the Material.
+         * Set the Color of this Material.<br> Defaults to 0xFFFFFF unless {@link Builder#colorAverage()} was called,
+         * where it will be a weighted average of the components of the Material.
          *
          * @param color The RGB-formatted Color.
          */
@@ -907,9 +939,8 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Set the color of this Material.
-         * Defaults to 0xFFFFFF unless {@link Builder#colorAverage()} was called, where it will be a weighted average of
-         * the components of the Material.
+         * Set the color of this Material. Defaults to 0xFFFFFF unless {@link Builder#colorAverage()} was called, where
+         * it will be a weighted average of the components of the Material.
          *
          * @param r the red component of the color
          * @param g the green component of the color
@@ -917,7 +948,7 @@ public class Material implements Comparable<Material> {
          */
         public Builder color(@Range(from = 0, to = 255) int r, @Range(from = 0, to = 255) int g,
                              @Range(from = 0, to = 255) int b) {
-            return color(GTUtility.combineRGB(r, g, b));
+            return color(ColorUtil.combineRGB(r, g, b));
         }
 
         public Builder colorAverage() {
@@ -926,8 +957,7 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Set the {@link MaterialIconSet} of this Material.<br>
-         * Defaults vary depending on if the Material has a:<br>
+         * Set the {@link MaterialIconSet} of this Material.<br> Defaults vary depending on if the Material has a:<br>
          * <ul>
          * <li>{@link GemProperty}, it will default to {@link MaterialIconSet#GEM_VERTICAL}
          * <li>{@link IngotProperty} or {@link DustProperty}, it will default to {@link MaterialIconSet#DULL}
@@ -970,9 +1000,9 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add {@link MaterialFlags} to this Material.<br>
-         * Dependent Flags (for example, {@link MaterialFlags#GENERATE_LONG_ROD} requiring
-         * {@link MaterialFlags#GENERATE_ROD}) will be automatically applied.
+         * Add {@link MaterialFlags} to this Material.<br> Dependent Flags (for example,
+         * {@link MaterialFlags#GENERATE_LONG_ROD} requiring {@link MaterialFlags#GENERATE_ROD}) will be automatically
+         * applied.
          */
         public Builder flags(MaterialFlag... flags) {
             this.flags.addFlags(flags);
@@ -980,9 +1010,9 @@ public class Material implements Comparable<Material> {
         }
 
         /**
-         * Add {@link MaterialFlags} to this Material.<br>
-         * Dependent Flags (for example, {@link MaterialFlags#GENERATE_LONG_ROD} requiring
-         * {@link MaterialFlags#GENERATE_ROD}) will be automatically applied.
+         * Add {@link MaterialFlags} to this Material.<br> Dependent Flags (for example,
+         * {@link MaterialFlags#GENERATE_LONG_ROD} requiring {@link MaterialFlags#GENERATE_ROD}) will be automatically
+         * applied.
          *
          * @param f1 A {@link Collection} of {@link MaterialFlag}. Provided this way for easy Flag presets to be
          *           applied.
@@ -996,13 +1026,15 @@ public class Material implements Comparable<Material> {
         }
 
         public Builder element(Element element) {
+            if (properties.hasProperty(PropertyKey.INGOT) || properties.hasProperty(PropertyKey.DUST))
+                properties.ensureSet(PropertyKey.ORE);
             this.materialInfo.element = element;
             return this;
         }
 
         /**
-         * Replaced the old toolStats methods which took many parameters.
-         * Use {@link MaterialToolProperty.Builder} instead to create a Tool Property.
+         * Replaced the old toolStats methods which took many parameters. Use {@link MaterialToolProperty.Builder}
+         * instead to create a Tool Property.
          */
         public Builder toolStats(MaterialToolProperty materialToolProperty) {
             properties.setProperty(PropertyKey.TOOL, materialToolProperty);
@@ -1035,6 +1067,26 @@ public class Material implements Comparable<Material> {
 
         public Builder blast(UnaryOperator<BlastProperty.Builder> b) {
             properties.setProperty(PropertyKey.BLAST, b.apply(new BlastProperty.Builder()).build());
+            return this;
+        }
+
+        public Builder mix() {
+            properties.setProperty(PropertyKey.MIX, new MixProperty());
+            return this;
+        }
+
+        public Builder mix(int eutOverride, int durationOverride) {
+            properties.setProperty(PropertyKey.MIX, new MixProperty(eutOverride, durationOverride));
+            return this;
+        }
+
+        public Builder mix(int circuit) {
+            properties.setProperty(PropertyKey.MIX, new MixProperty(circuit));
+            return this;
+        }
+
+        public Builder mix(int eutOverride, int durationOverride, int circuit) {
+            properties.setProperty(PropertyKey.MIX, new MixProperty(eutOverride, durationOverride, circuit));
             return this;
         }
 
@@ -1129,14 +1181,37 @@ public class Material implements Comparable<Material> {
             return this;
         }
 
+        public Builder heatConductorProperties(int maxTemperature, int heatTransferRate, float heatLossPerBlock) {
+            properties.setProperty(PropertyKey.HEAT_CONDUCTOR,
+                    new HeatConductorProperties(maxTemperature, heatTransferRate, heatLossPerBlock));
+            return this;
+        }
+
+        /**
+         * Marks this material as usable for optical cables.
+         *
+         * @param maxCWUt       how much CWU/t a single cable of this material can forward
+         * @param decayDistance how many blocks a signal travels before it loses all carried information
+         */
+        public Builder opticalCableProperties(int maxCWUt, int decayDistance) {
+            properties.setProperty(PropertyKey.OPTICAL_CABLE, new OpticalCableProperties(maxCWUt, decayDistance));
+            return this;
+        }
+
         public Builder fluidPipeProperties(int maxTemp, int throughput, boolean gasProof) {
             return fluidPipeProperties(maxTemp, throughput, gasProof, false, false, false);
         }
 
         public Builder fluidPipeProperties(int maxTemp, int throughput, boolean gasProof, boolean acidProof,
                                            boolean cryoProof, boolean plasmaProof) {
+            return fluidPipeProperties(maxTemp, throughput, gasProof, acidProof, cryoProof, plasmaProof, false);
+        }
+
+        public Builder fluidPipeProperties(int maxTemp, int throughput, boolean gasProof, boolean acidProof,
+                                           boolean cryoProof, boolean plasmaProof, boolean baseProof) {
             properties.setProperty(PropertyKey.FLUID_PIPE,
-                    new FluidPipeProperties(maxTemp, throughput, gasProof, acidProof, cryoProof, plasmaProof));
+                    new FluidPipeProperties(maxTemp, throughput, gasProof, acidProof, cryoProof, plasmaProof, baseProof,
+                            1));
             return this;
         }
 
@@ -1157,8 +1232,8 @@ public class Material implements Comparable<Material> {
         /**
          * Sets the tier for "working" recipes to require, such as extruding, bending, etc.
          *
-         * @param tier The tier. Defaults to {@link GTValues#LV} if unset,
-         *             though some recipes may still vary (such as Extruder recipes or Dense Plates).
+         * @param tier The tier. Defaults to {@link GTValues#LV} if unset, though some recipes may still vary (such as
+         *             Extruder recipes or Dense Plates).
          */
         public Builder workingTier(int tier) {
             if (tier < 0) {
@@ -1214,9 +1289,8 @@ public class Material implements Comparable<Material> {
         /**
          * The IconSet of this Material.
          * <p>
-         * Default: - GEM_VERTICAL if it has GemProperty.
-         * - DULL if has DustProperty or IngotProperty.
-         * - FLUID if only has FluidProperty.
+         * Default: - GEM_VERTICAL if it has GemProperty. - DULL if has DustProperty or IngotProperty. - FLUID if only
+         * has FluidProperty.
          */
         private MaterialIconSet iconSet;
 
@@ -1258,13 +1332,12 @@ public class Material implements Comparable<Material> {
                     iconSet = MaterialIconSet.GEM_VERTICAL;
                 } else if (p.hasProperty(PropertyKey.DUST) || p.hasProperty(PropertyKey.INGOT) ||
                         p.hasProperty(PropertyKey.POLYMER)) {
-                            iconSet = MaterialIconSet.DULL;
-                        } else
-                    if (p.hasProperty(PropertyKey.FLUID)) {
-                        iconSet = MaterialIconSet.FLUID;
-                    } else {
-                        iconSet = MaterialIconSet.DULL;
-                    }
+                    iconSet = MaterialIconSet.DULL;
+                } else if (p.hasProperty(PropertyKey.FLUID)) {
+                    iconSet = MaterialIconSet.FLUID;
+                } else {
+                    iconSet = MaterialIconSet.DULL;
+                }
             }
 
             // Verify MaterialRGB

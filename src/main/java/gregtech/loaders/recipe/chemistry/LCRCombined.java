@@ -1,9 +1,12 @@
 package gregtech.loaders.recipe.chemistry;
 
+import net.minecraftforge.fml.common.Loader;
+
 import static gregtech.api.GTValues.*;
 import static gregtech.api.recipes.RecipeMaps.LARGE_CHEMICAL_RECIPES;
 import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.ore.OrePrefix.dust;
+import static gregtech.api.util.Mods.Names.GTQT_TEST;
 
 public class LCRCombined {
 
@@ -59,27 +62,31 @@ public class LCRCombined {
                 .fluidOutputs(HydrochloricAcid.getFluid(2000))
                 .duration(1120).EUt(VA[LV]).buildAndRegister();
 
-        LARGE_CHEMICAL_RECIPES.recipeBuilder()
-                .circuitMeta(24)
-                .fluidInputs(LightFuel.getFluid(20000))
-                .fluidInputs(HeavyFuel.getFluid(4000))
-                .fluidOutputs(Diesel.getFluid(24000))
-                .duration(100).EUt(VA[HV]).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            LARGE_CHEMICAL_RECIPES.recipeBuilder()
+                    .circuitMeta(24)
+                    .fluidInputs(LightFuel.getFluid(20000))
+                    .fluidInputs(HeavyFuel.getFluid(4000))
+                    .fluidOutputs(Diesel.getFluid(24000))
+                    .duration(100).EUt(VA[HV]).buildAndRegister();
+        }
 
-        LARGE_CHEMICAL_RECIPES.recipeBuilder()
-                .circuitMeta(24)
-                .fluidInputs(Diesel.getFluid(10000))
-                .fluidInputs(Tetranitromethane.getFluid(200))
-                .fluidOutputs(CetaneBoostedDiesel.getFluid(10000))
-                .duration(120).EUt(VA[HV]).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            LARGE_CHEMICAL_RECIPES.recipeBuilder()
+                    .circuitMeta(24)
+                    .fluidInputs(Diesel.getFluid(10000))
+                    .fluidInputs(Tetranitromethane.getFluid(200))
+                    .fluidOutputs(CetaneBoostedDiesel.getFluid(10000))
+                    .duration(120).EUt(VA[HV]).buildAndRegister();
 
-        LARGE_CHEMICAL_RECIPES.recipeBuilder()
-                .circuitMeta(24)
-                .fluidInputs(BioDiesel.getFluid(10000))
-                .fluidInputs(Tetranitromethane.getFluid(400))
-                .fluidOutputs(CetaneBoostedDiesel.getFluid(7500))
-                .duration(120).EUt(VA[HV]).buildAndRegister();
+            LARGE_CHEMICAL_RECIPES.recipeBuilder()
+                    .circuitMeta(24)
+                    .fluidInputs(BioDiesel.getFluid(10000))
+                    .fluidInputs(Tetranitromethane.getFluid(400))
+                    .fluidOutputs(CetaneBoostedDiesel.getFluid(7500))
+                    .duration(120).EUt(VA[HV]).buildAndRegister();
 
+        }
         LARGE_CHEMICAL_RECIPES.recipeBuilder()
                 .fluidInputs(AceticAcid.getFluid(3000))
                 .notConsumable(dust, Quicklime)
@@ -87,6 +94,7 @@ public class LCRCombined {
                 .fluidOutputs(Acetone.getFluid(2000))
                 .fluidOutputs(Oxygen.getFluid(1000))
                 .duration(400).EUt(VA[HV]).buildAndRegister();
+
 
         LARGE_CHEMICAL_RECIPES.recipeBuilder()
                 .circuitMeta(5)

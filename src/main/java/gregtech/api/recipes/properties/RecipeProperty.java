@@ -5,6 +5,7 @@ import net.minecraft.nbt.NBTBase;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import mezz.jei.api.ingredients.IIngredients;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -42,6 +43,10 @@ public abstract class RecipeProperty<T> {
     @SideOnly(Side.CLIENT)
     public void getTooltipStrings(List<String> tooltip, int mouseX, int mouseY, Object value) {}
 
+    /** Supplies custom recipe ingredients to JEI, including recipe lookup by ingredient. */
+    @SideOnly(Side.CLIENT)
+    public void addRecipeIngredients(@NotNull IIngredients ingredients, @NotNull Object value) {}
+
     public int getInfoHeight(@NotNull Object value) {
         return 10; // GTRecipeWrapper#LINE_HEIGHT
     }
@@ -52,6 +57,15 @@ public abstract class RecipeProperty<T> {
 
     protected final T castValue(@NotNull Object value) {
         return this.type.cast(value);
+    }
+
+    /**
+     * Returns an independent copy of {@code value} when cloning a {@link RecipePropertyStorage}.
+     * Properties storing mutable objects (lists, stacks, compounds) should override this hook so
+     * derived builders or parallel recipes cannot mutate previously built recipes.
+     */
+    public @NotNull T copyValue(@NotNull T value) {
+        return value;
     }
 
     /**
@@ -81,6 +95,13 @@ public abstract class RecipeProperty<T> {
      * Whether to hide the Duration tooltip for the recipe in JEI.
      */
     public boolean hideDuration() {
+        return false;
+    }
+
+    /**
+     * Whether to hide the Muffler Dust tooltip for the recipe in JEI.
+     */
+    public boolean hideMufflerDust() {
         return false;
     }
 

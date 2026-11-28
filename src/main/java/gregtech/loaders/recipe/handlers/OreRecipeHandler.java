@@ -24,12 +24,17 @@ import java.util.List;
 
 import static gregtech.api.GTValues.LV;
 import static gregtech.api.GTValues.VA;
+import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.material.info.MaterialFlags.HIGH_SIFTER_OUTPUT;
 
 public class OreRecipeHandler {
     // Make sure to update OreByProduct jei page with any byproduct changes made here!
 
     public static void register() {
+        // 粗矿入口
+        OrePrefix.rawOre.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOre);
+
+        // 正常矿入口
         OrePrefix.ore.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOre);
         OrePrefix.oreEndstone.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreDouble);
         OrePrefix.oreNetherrack.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreDouble);
@@ -45,11 +50,40 @@ public class OreRecipeHandler {
             OrePrefix.oreRedSand.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOre);
         }
 
+        // 贫瘠矿入口
+        OrePrefix.oreLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+        OrePrefix.oreNetherrackLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+        OrePrefix.oreEndstoneLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+        if (ConfigHolder.worldgen.allUniqueStoneTypes) {
+            OrePrefix.oreGraniteLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+            OrePrefix.oreDioriteLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+            OrePrefix.oreAndesiteLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+            OrePrefix.oreBasaltLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+            OrePrefix.oreBlackgraniteLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+            OrePrefix.oreRedgraniteLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+            OrePrefix.oreMarbleLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+            OrePrefix.oreSandLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+            OrePrefix.oreRedSandLean.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processOreLean);
+        }
+
+        // 道中处理
         OrePrefix.crushed.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processCrushedOre);
         OrePrefix.crushedPurified.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processCrushedPurified);
         OrePrefix.crushedCentrifuged.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processCrushedCentrifuged);
         OrePrefix.dustImpure.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processDirtyDust);
         OrePrefix.dustPure.addProcessingHandler(PropertyKey.ORE, OreRecipeHandler::processPureDust);
+
+        // 污水离心
+        RecipeMaps.CENTRIFUGE_RECIPES.recipeBuilder()
+                .fluidInputs(Materials.Sewage.getFluid(4000))
+                .fluidOutputs(Materials.Water.getFluid(4000))
+                .output(OrePrefix.dust,Stone)
+                .chancedOutput(OrePrefix.dustTiny,Iron,5000,500)
+                .chancedOutput(OrePrefix.dustTiny,Tin,5000,500)
+                .chancedOutput(OrePrefix.dustTiny,Copper,5000,500)
+                .duration(100)
+                .EUt(VA[LV])
+                .buildAndRegister();
     }
 
     private static void processMetalSmelting(OrePrefix crushedPrefix, Material material, OreProperty property) {
@@ -72,6 +106,37 @@ public class OreRecipeHandler {
         processOre(orePrefix, material, property, 2);
     }
 
+    public static void processOreLean(OrePrefix orePrefix, Material material, OreProperty property) {
+        Material byproductMaterial = property.getOreByProduct(0, material);
+        ItemStack byproductStack = OreDictUnifier.get(OrePrefix.gem, byproductMaterial);
+        if (byproductStack.isEmpty()) byproductStack = OreDictUnifier.get(OrePrefix.dust, byproductMaterial);
+        ItemStack crushedStack = OreDictUnifier.get(OrePrefix.crushed, material);
+        double amountOfCrushedOre = property.getOreMultiplier();
+
+        int crushedCount = Math.max(1, (int) Math.round(amountOfCrushedOre));
+        crushedStack.setCount(crushedCount * crushedStack.getCount());
+
+        if (!crushedStack.isEmpty()) {
+            RecipeBuilder<?> builder = RecipeMaps.FORGE_HAMMER_RECIPES.recipeBuilder()
+                    .input(orePrefix, material)
+                    .duration(10).EUt(16);
+            if (material.hasProperty(PropertyKey.GEM) && !OreDictUnifier.get(OrePrefix.gem, material).isEmpty()) {
+                builder.outputs(GTUtility.copy(crushedCount,
+                        OreDictUnifier.get(OrePrefix.gem, material, crushedStack.getCount())));
+            } else {
+                builder.outputs(GTUtility.copy(crushedCount, crushedStack));
+            }
+            builder.buildAndRegister();
+
+            RecipeMaps.MACERATOR_RECIPES.recipeBuilder()
+                    .input(orePrefix, material)
+                    .outputs(GTUtility.copy(crushedCount, crushedStack))
+                    .chancedOutput(byproductStack, 1400, 850)
+                    .duration(400)
+                    .buildAndRegister();
+        }
+    }
+
     public static void processOre(OrePrefix orePrefix, Material material, OreProperty property, int oreTypeMultiplier) {
         Material byproductMaterial = property.getOreByProduct(0, material);
         ItemStack byproductStack = OreDictUnifier.get(OrePrefix.gem, byproductMaterial);
@@ -88,6 +153,7 @@ public class OreRecipeHandler {
         } else {
             ingotStack = OreDictUnifier.get(OrePrefix.dust, smeltingMaterial);
         }
+
         ingotStack.setCount(ingotStack.getCount() * property.getOreMultiplier() * oreTypeMultiplier);
         crushedStack.setCount(crushedStack.getCount() * property.getOreMultiplier());
 
@@ -162,24 +228,27 @@ public class OreRecipeHandler {
                 .input(crushedPrefix, material)
                 .circuitMeta(2)
                 .fluidInputs(Materials.Water.getFluid(100))
+                .fluidOutputs(Materials.Sewage.getFluid(100))
                 .outputs(crushedPurifiedOre)
                 .duration(8).EUt(4).buildAndRegister();
 
         RecipeMaps.ORE_WASHER_RECIPES.recipeBuilder()
                 .input(crushedPrefix, material)
                 .fluidInputs(Materials.Water.getFluid(1000))
+                .fluidOutputs(Materials.Sewage.getFluid(1000))
                 .circuitMeta(1)
                 .outputs(crushedPurifiedOre)
                 .chancedOutput(OrePrefix.dust, byproductMaterial, 3333, 0)
-                .output(OrePrefix.dust, Materials.Stone)
+                .output(OrePrefix.dust, Stone)
                 .buildAndRegister();
 
         RecipeMaps.ORE_WASHER_RECIPES.recipeBuilder()
                 .input(crushedPrefix, material)
                 .fluidInputs(Materials.DistilledWater.getFluid(100))
+                .fluidOutputs(Materials.Sewage.getFluid(100))
                 .outputs(crushedPurifiedOre)
                 .chancedOutput(OrePrefix.dust, byproductMaterial, 3333, 0)
-                .output(OrePrefix.dust, Materials.Stone)
+                .output(OrePrefix.dust, Stone)
                 .duration(200)
                 .buildAndRegister();
 
@@ -188,7 +257,7 @@ public class OreRecipeHandler {
                 .outputs(crushedCentrifugedOre)
                 .chancedOutput(OrePrefix.dust, property.getOreByProduct(1, material), property.getByProductMultiplier(),
                         3333, 0)
-                .output(OrePrefix.dust, Materials.Stone)
+                .output(OrePrefix.dust, Stone)
                 .buildAndRegister();
 
         if (property.getWashedIn().getKey() != null) {
@@ -201,7 +270,7 @@ public class OreRecipeHandler {
                     .chancedOutput(
                             OreDictUnifier.get(OrePrefix.dust, washingByproduct, property.getByProductMultiplier()),
                             7000, 580)
-                    .chancedOutput(OreDictUnifier.get(OrePrefix.dust, Materials.Stone), 4000, 650)
+                    .chancedOutput(OreDictUnifier.get(OrePrefix.dust, Stone), 4000, 650)
                     .duration(200).EUt(VA[LV])
                     .buildAndRegister();
         }
@@ -267,6 +336,9 @@ public class OreRecipeHandler {
         }
 
         if (material.hasProperty(PropertyKey.GEM)) {
+            ItemStack legendaryStack = OreDictUnifier.get(OrePrefix.gemLegendary, material);
+            //                        .chancedOutput(legendaryStack, 100, 100)
+
             ItemStack exquisiteStack = OreDictUnifier.get(OrePrefix.gemExquisite, material);
             ItemStack flawlessStack = OreDictUnifier.get(OrePrefix.gemFlawless, material);
             ItemStack gemStack = OreDictUnifier.get(OrePrefix.gem, material);
@@ -329,6 +401,7 @@ public class OreRecipeHandler {
                 .input(dustPrefix, material)
                 .circuitMeta(2)
                 .fluidInputs(Materials.Water.getFluid(100))
+                .fluidOutputs(Materials.Sewage.getFluid(100))
                 .outputs(dustStack)
                 .duration(8).EUt(4).buildAndRegister();
 
@@ -378,6 +451,7 @@ public class OreRecipeHandler {
                 .input(purePrefix, material)
                 .circuitMeta(2)
                 .fluidInputs(Materials.Water.getFluid(100))
+                .fluidOutputs(Materials.Sewage.getFluid(100))
                 .outputs(dustStack)
                 .duration(8).EUt(4).buildAndRegister();
 

@@ -1,11 +1,11 @@
 package gregtech.common.metatileentities.multi.electric;
 
-import gregtech.api.GTValues;
 import gregtech.api.GregTechAPI;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IEnergyContainer;
+import gregtech.api.capability.IWirelessController;
 import gregtech.api.capability.impl.EnergyContainerList;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
@@ -17,11 +17,18 @@ import gregtech.api.metatileentity.multiblock.ProgressBarMultiblock;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.api.metatileentity.multiblock.ui.TemplateBarBuilder;
 import gregtech.api.mui.GTGuiTextures;
-import gregtech.api.pattern.BlockPattern;
-import gregtech.api.pattern.FactoryBlockPattern;
-import gregtech.api.pattern.MultiblockShapeInfo;
-import gregtech.api.pattern.PatternMatchContext;
-import gregtech.api.pattern.TraceabilityPredicate;
+import gregtech.api.pattern.FormedStructureView;
+import gregtech.api.pattern.StructureContributionKey;
+import gregtech.api.pattern.StructureDependency;
+import gregtech.api.pattern.StructureEvaluationContext;
+import gregtech.api.pattern.StructureIncrementalSupport;
+import gregtech.api.pattern.casing.DeclarativePatternBuilder;
+import gregtech.api.pattern.casing.GTStructureChannels;
+import gregtech.api.pattern.element.Elements;
+import gregtech.api.pattern.element.ITypedStructureElement;
+import gregtech.api.pattern.element.StructureDefinition;
+import gregtech.api.pattern.element.StructureElementCapability;
+import gregtech.api.pattern.element.StructureElementPreview;
 import gregtech.api.util.BlockInfo;
 import gregtech.api.util.KeyUtil;
 import gregtech.api.util.TextFormattingUtil;
@@ -31,12 +38,11 @@ import gregtech.client.utils.TooltipHelper;
 import gregtech.common.ConfigHolder;
 import gregtech.common.blocks.BlockGlassCasing;
 import gregtech.common.blocks.BlockMetalCasing;
-import gregtech.common.blocks.BlockMetalCasing.MetalCasingType;
 import gregtech.common.blocks.MetaBlocks;
-import gregtech.common.metatileentities.MetaTileEntities;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
@@ -63,41 +69,73 @@ import java.math.BigInteger;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import static gregtech.api.util.RelativeDirection.*;
 
 public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
-                                           implements IControllable, ProgressBarMultiblock {
+        implements IControllable, ProgressBarMultiblock {
 
     // Structure Constants
     public static final int MAX_BATTERY_LAYERS = 18;
-    private static final int MIN_CASINGS = 14;
-
     // Passive Drain Constants
     // 1% capacity per 24 hours
     public static final long PASSIVE_DRAIN_DIVISOR = 20 * 60 * 60 * 24 * 100;
     // no more than 100kEU/t per storage block
     public static final long PASSIVE_DRAIN_MAX_PER_STORAGE = 100_000L;
-
+    private static final int MIN_CASINGS = 14;
     // NBT Keys
     private static final String NBT_ENERGY_BANK = "EnergyBank";
-
-    // Match Context Headers
-    private static final String PMC_BATTERY_HEADER = "PSSBattery_";
+    private static final StructureContributionKey<IBatteryData, BatteryAggregate> BATTERY_KEY =
+            StructureContributionKey.create(
+                    "gregtech:power_substation/batteries",
+                    "battery-counts",
+                    BatteryAggregate::new,
+                    (current, emitted) -> {
+                        current.add(emitted);
+                        return current;
+                    },
+                    BatteryAggregate::validate,
+                    UnaryOperator.identity(),
+                    BatteryAggregate::copy);
+    private static final StructureDefinition<?> STRUCTURE_DEFINITION = StructureDefinition.getOrBuild(
+            "gregtech:power_substation", () -> DeclarativePatternBuilder.start(RIGHT, BACK, UP)
+                    .piece("top")
+                    .aisle("XXSXX", "XXXXX", "XXXXX", "XXXXX", "XXXXX")
+                    .aisle("XXXXX", "XCCCX", "XCCCX", "XCCCX", "XXXXX")
+                    .repeatablePiece("body", 1, MAX_BATTERY_LAYERS)
+                    .aisle("GGGGG", "GBBBG", "GBBBG", "GBBBG", "GGGGG")
+                    .withAisleChannel(GTStructureChannels.STRUCTURE_HEIGHT.getName())
+                    .piece("bottom")
+                    .aisle("GGGGG", "GGGGG", "GGGGG", "GGGGG", "GGGGG")
+                    .self('S', MetaTileEntityPowerSubstation.class)
+                    .block('C', getCasingState())
+                    .block('G', getGlassState())
+                    .where('B', new BatteryElement())
+                    .casing('X', getCasingState())
+                    .maintenance()
+                    .optionalHatch(MultiblockAbility.WIRELESS_CONTROLLER, 1)
+                    .custom(Elements.abilities(1, -1, MultiblockAbility.INPUT_ENERGY,
+                            MultiblockAbility.SUBSTATION_INPUT_ENERGY, MultiblockAbility.INPUT_LASER), 6)
+                    .custom(Elements.abilities(1, -1, MultiblockAbility.OUTPUT_ENERGY,
+                            MultiblockAbility.SUBSTATION_OUTPUT_ENERGY, MultiblockAbility.OUTPUT_LASER), 6)
+                    .buildStructureDefinition());
 
     private static final BigInteger BIG_INTEGER_MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
-
     private PowerStationEnergyBank energyBank;
     private EnergyContainerList inputHatches;
     private EnergyContainerList outputHatches;
     private long passiveDrain;
     private boolean isActive, isWorkingEnabled = true;
-
+    // Battery tier → count mapping for wireless transfer rate calculation
+    private Map<Integer, Integer> batteryTierCounts = new HashMap<>();
     // Stats tracked for UI display
     private long netInLastSec;
     private long averageInLastSec;
@@ -108,14 +146,59 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         super(metaTileEntityId);
     }
 
+    private static IKey getTimeToFillDrainText(BigInteger timeToFillSeconds) {
+        if (timeToFillSeconds.compareTo(BIG_INTEGER_MAX_LONG) > 0) {
+            // too large to represent in a java Duration
+            timeToFillSeconds = BIG_INTEGER_MAX_LONG;
+        }
+
+        Duration duration = Duration.ofSeconds(timeToFillSeconds.longValue());
+        String key;
+        long fillTime;
+        if (duration.getSeconds() <= 180) {
+            fillTime = duration.getSeconds();
+            key = "gregtech.multiblock.power_substation.time_seconds";
+        } else if (duration.toMinutes() <= 180) {
+            fillTime = duration.toMinutes();
+            key = "gregtech.multiblock.power_substation.time_minutes";
+        } else if (duration.toHours() <= 72) {
+            fillTime = duration.toHours();
+            key = "gregtech.multiblock.power_substation.time_hours";
+        } else if (duration.toDays() <= 730) { // 2 years
+            fillTime = duration.toDays();
+            key = "gregtech.multiblock.power_substation.time_days";
+        } else if (duration.toDays() / 365 < 1_000_000) {
+            fillTime = duration.toDays() / 365;
+            key = "gregtech.multiblock.power_substation.time_years";
+        } else {
+            return KeyUtil.lang("gregtech.multiblock.power_substation.time_forever");
+        }
+
+        return KeyUtil.lang(key, TextFormattingUtil.formatNumbers(fillTime));
+    }
+
+    public static IBlockState getCasingState() {
+        return MetaBlocks.METAL_CASING.getState(BlockMetalCasing.MetalCasingType.PALLADIUM_SUBSTATION);
+    }
+
+    protected static IBlockState getGlassState() {
+        return MetaBlocks.TRANSPARENT_CASING.getState(BlockGlassCasing.CasingType.LAMINATED_GLASS);
+    }
+
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity tileEntity) {
         return new MetaTileEntityPowerSubstation(metaTileEntityId);
     }
 
     @Override
-    protected void formStructure(PatternMatchContext context) {
-        super.formStructure(context);
+    @NotNull
+    public EnumFacing getPreviewFrontFacing() {
+        return EnumFacing.SOUTH;
+    }
+
+    @Override
+    protected void formStructure(@NotNull FormedStructureView formed) {
+        formStructureWithDisplay(formed);
         List<IEnergyContainer> inputs = new ArrayList<>();
         inputs.addAll(getAbilities(MultiblockAbility.INPUT_ENERGY));
         inputs.addAll(getAbilities(MultiblockAbility.SUBSTATION_INPUT_ENERGY));
@@ -128,30 +211,34 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         outputs.addAll(getAbilities(MultiblockAbility.OUTPUT_LASER));
         this.outputHatches = new EnergyContainerList(outputs);
 
-        List<IBatteryData> parts = new ArrayList<>();
-        for (Map.Entry<String, Object> battery : context.entrySet()) {
-            if (battery.getKey().startsWith(PMC_BATTERY_HEADER) &&
-                    battery.getValue() instanceof BatteryMatchWrapper wrapper) {
-                for (int i = 0; i < wrapper.amount; i++) {
-                    parts.add(wrapper.partType);
-                }
-            }
-        }
+        BatteryAggregate batteries = formed.getAggregate(BATTERY_KEY);
+        List<IBatteryData> parts = batteries == null ? Collections.emptyList() : batteries.expandParts();
+        Map<Integer, Integer> tierCounts = batteries == null ? Collections.emptyMap() : batteries.tierCounts();
         if (parts.isEmpty()) {
             // only empty batteries found in the structure
             invalidateStructure();
             return;
         }
+        this.batteryTierCounts = tierCounts;
         if (this.energyBank == null) {
             this.energyBank = new PowerStationEnergyBank(parts);
         } else {
             this.energyBank.rebuild(parts);
         }
         this.passiveDrain = this.energyBank.getPassiveDrainPerTick();
+
+        List<IWirelessController> wirelessControllers = getAbilities(MultiblockAbility.WIRELESS_CONTROLLER);
+        if (wirelessControllers != null && !wirelessControllers.isEmpty()) {
+            wirelessControllers.get(0).sentMTE();
+        }
     }
 
     @Override
     public void invalidateStructure() {
+        List<IWirelessController> wirelessControllers = getAbilities(MultiblockAbility.WIRELESS_CONTROLLER);
+        if (wirelessControllers != null && !wirelessControllers.isEmpty()) {
+            wirelessControllers.get(0).removeMTE();
+        }
         // don't null out energyBank since it holds the stored energy, which
         // we need to hold on to across rebuilds to not void all energy if a
         // multiblock part or block other than the controller is broken.
@@ -162,6 +249,7 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         averageInLastSec = 0;
         netOutLastSec = 0;
         averageOutLastSec = 0;
+        batteryTierCounts = new HashMap<>();
         super.invalidateStructure();
     }
 
@@ -181,18 +269,30 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
                 // Bank from Energy Input Hatches
                 long energyBanked = energyBank.fill(inputHatches.getEnergyStored());
                 inputHatches.changeEnergy(-energyBanked);
-                netInLastSec += energyBanked;
+                recordEnergyIn(energyBanked);
 
                 // Passive drain
                 long energyPassiveDrained = energyBank.drain(getPassiveDrain());
-                netOutLastSec += energyPassiveDrained;
+                recordEnergyOut(energyPassiveDrained);
 
                 // Debank to Dynamo Hatches
                 long energyDebanked = energyBank
                         .drain(outputHatches.getEnergyCapacity() - outputHatches.getEnergyStored());
                 outputHatches.changeEnergy(energyDebanked);
-                netOutLastSec += energyDebanked;
+                recordEnergyOut(energyDebanked);
             }
+        }
+    }
+
+    private void recordEnergyIn(long amount) {
+        if (amount > 0) {
+            netInLastSec += amount;
+        }
+    }
+
+    private void recordEnergyOut(long amount) {
+        if (amount > 0) {
+            netOutLastSec += amount;
         }
     }
 
@@ -243,85 +343,15 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
 
     @NotNull
     @Override
-    protected BlockPattern createStructurePattern() {
-        return FactoryBlockPattern.start(RIGHT, FRONT, UP)
-                .aisle("XXSXX", "XXXXX", "XXXXX", "XXXXX", "XXXXX")
-                .aisle("XXXXX", "XCCCX", "XCCCX", "XCCCX", "XXXXX")
-                .aisle("GGGGG", "GBBBG", "GBBBG", "GBBBG", "GGGGG").setRepeatable(1, MAX_BATTERY_LAYERS)
-                .aisle("GGGGG", "GGGGG", "GGGGG", "GGGGG", "GGGGG")
-                .where('S', selfPredicate())
-                .where('C', states(getCasingState()))
-                .where('X', states(getCasingState()).setMinGlobalLimited(MIN_CASINGS)
-                        .or(maintenancePredicate())
-                        .or(abilities(MultiblockAbility.INPUT_ENERGY, MultiblockAbility.SUBSTATION_INPUT_ENERGY,
-                                MultiblockAbility.INPUT_LASER).setMinGlobalLimited(1))
-                        .or(abilities(MultiblockAbility.OUTPUT_ENERGY, MultiblockAbility.SUBSTATION_OUTPUT_ENERGY,
-                                MultiblockAbility.OUTPUT_LASER).setMinGlobalLimited(1)))
-                .where('G', states(getGlassState()))
-                .where('B', BATTERY_PREDICATE.get())
-                .build();
+    // Migrated to createStructureDefinition(): the structure is split into three
+    // named pieces ("top" with the controller and top cap, "body" with the
+    // repeatable battery row, "bottom" with the bottom cap) so each section can
+    // be checked independently by the sharded checker. The StructureDefinition
+    // is cached via StructureDefinition.getOrBuild() since the structure has
+    // no runtime-editable dimensions.
+    protected StructureDefinition<?> createStructureDefinition() {
+        return STRUCTURE_DEFINITION;
     }
-
-    @Override
-    public List<MultiblockShapeInfo> getMatchingShapes() {
-        List<MultiblockShapeInfo> shapeInfo = new ArrayList<>();
-        MultiblockShapeInfo.Builder builder = MultiblockShapeInfo.builder(RIGHT, DOWN, FRONT)
-                .aisle("CCCCC", "CCCCC", "GGGGG", "GGGGG", "GGGGG")
-                .aisle("CCCCC", "CCCCC", "GBBBG", "GBBBG", "GGGGG")
-                .aisle("CCCCC", "CCCCC", "GBBBG", "GBBBG", "GGGGG")
-                .aisle("CCCCC", "CCCCC", "GBBBG", "GBBBG", "GGGGG")
-                .aisle("ICSCO", "NCMCT", "GGGGG", "GGGGG", "GGGGG")
-                .where('S', MetaTileEntities.POWER_SUBSTATION, EnumFacing.SOUTH)
-                .where('C', getCasingState())
-                .where('G', getGlassState())
-                .where('I', MetaTileEntities.ENERGY_INPUT_HATCH[GTValues.HV], EnumFacing.SOUTH)
-                .where('N', MetaTileEntities.SUBSTATION_ENERGY_INPUT_HATCH[0], EnumFacing.SOUTH)
-                .where('O', MetaTileEntities.ENERGY_OUTPUT_HATCH[GTValues.HV], EnumFacing.SOUTH)
-                .where('T', MetaTileEntities.SUBSTATION_ENERGY_OUTPUT_HATCH[0], EnumFacing.SOUTH)
-                .where('M',
-                        () -> ConfigHolder.machines.enableMaintenance ? MetaTileEntities.MAINTENANCE_HATCH :
-                                MetaBlocks.METAL_CASING.getState(MetalCasingType.PALLADIUM_SUBSTATION),
-                        EnumFacing.SOUTH);
-
-        GregTechAPI.PSS_BATTERIES.entrySet().stream()
-                // filter out empty batteries in example structures, though they are still
-                // allowed in the predicate (so you can see them on right-click)
-                .filter(entry -> entry.getValue().getCapacity() > 0)
-                .sorted(Comparator.comparingInt(entry -> entry.getValue().getTier()))
-                .forEach(entry -> shapeInfo.add(builder.where('B', entry.getKey()).build()));
-
-        return shapeInfo;
-    }
-
-    protected IBlockState getCasingState() {
-        return MetaBlocks.METAL_CASING.getState(BlockMetalCasing.MetalCasingType.PALLADIUM_SUBSTATION);
-    }
-
-    protected IBlockState getGlassState() {
-        return MetaBlocks.TRANSPARENT_CASING.getState(BlockGlassCasing.CasingType.LAMINATED_GLASS);
-    }
-
-    protected static final Supplier<TraceabilityPredicate> BATTERY_PREDICATE = () -> new TraceabilityPredicate(
-            blockWorldState -> {
-                IBlockState state = blockWorldState.getBlockState();
-                if (GregTechAPI.PSS_BATTERIES.containsKey(state)) {
-                    IBatteryData battery = GregTechAPI.PSS_BATTERIES.get(state);
-                    // Allow unfilled batteries in the structure, but do not add them to match context.
-                    // This lets you use empty batteries as "filler slots" for convenience if desired.
-                    if (battery.getTier() != -1 && battery.getCapacity() > 0) {
-                        String key = PMC_BATTERY_HEADER + battery.getBatteryName();
-                        BatteryMatchWrapper wrapper = blockWorldState.getMatchContext().get(key);
-                        if (wrapper == null) wrapper = new BatteryMatchWrapper(battery);
-                        blockWorldState.getMatchContext().set(key, wrapper.increment());
-                    }
-                    return true;
-                }
-                return false;
-            }, () -> GregTechAPI.PSS_BATTERIES.entrySet().stream()
-                    .sorted(Comparator.comparingInt(entry -> entry.getValue().getTier()))
-                    .map(entry -> new BlockInfo(entry.getKey(), null))
-                    .toArray(BlockInfo[]::new))
-                            .addTooltips("gregtech.multiblock.pattern.error.batteries");
 
     @SideOnly(Side.CLIENT)
     @Override
@@ -406,7 +436,7 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
                 if (avgIn > avgOut) {
                     IKey timeToFill = getTimeToFillDrainText(energyCapacity.subtract(energyStored)
                             .divide(BigInteger.valueOf((avgIn - avgOut) * 20)))
-                                    .style(TextFormatting.GREEN);
+                            .style(TextFormatting.GREEN);
 
                     manager.add(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.time_to_fill",
                             timeToFill));
@@ -414,7 +444,7 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
                 } else if (avgIn < avgOut) {
                     IKey timeToDrain = getTimeToFillDrainText(
                             energyStored.divide(BigInteger.valueOf((avgOut - avgIn) * 20)))
-                                    .style(TextFormatting.RED);
+                            .style(TextFormatting.RED);
 
                     manager.add(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.time_to_drain",
                             timeToDrain));
@@ -436,37 +466,6 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
                 }
             }
         });
-    }
-
-    private static IKey getTimeToFillDrainText(BigInteger timeToFillSeconds) {
-        if (timeToFillSeconds.compareTo(BIG_INTEGER_MAX_LONG) > 0) {
-            // too large to represent in a java Duration
-            timeToFillSeconds = BIG_INTEGER_MAX_LONG;
-        }
-
-        Duration duration = Duration.ofSeconds(timeToFillSeconds.longValue());
-        String key;
-        long fillTime;
-        if (duration.getSeconds() <= 180) {
-            fillTime = duration.getSeconds();
-            key = "gregtech.multiblock.power_substation.time_seconds";
-        } else if (duration.toMinutes() <= 180) {
-            fillTime = duration.toMinutes();
-            key = "gregtech.multiblock.power_substation.time_minutes";
-        } else if (duration.toHours() <= 72) {
-            fillTime = duration.toHours();
-            key = "gregtech.multiblock.power_substation.time_hours";
-        } else if (duration.toDays() <= 730) { // 2 years
-            fillTime = duration.toDays();
-            key = "gregtech.multiblock.power_substation.time_days";
-        } else if (duration.toDays() / 365 < 1_000_000) {
-            fillTime = duration.toDays() / 365;
-            key = "gregtech.multiblock.power_substation.time_years";
-        } else {
-            return KeyUtil.lang("gregtech.multiblock.power_substation.time_forever");
-        }
-
-        return KeyUtil.lang(key, TextFormattingUtil.formatNumbers(fillTime));
     }
 
     @Override
@@ -564,12 +563,34 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         return TextFormattingUtil.formatNumbers(energyBank.getCapacity());
     }
 
+    public BigInteger getCapacityByBigInteger() {
+        if (energyBank == null) {
+            return BigInteger.ZERO;
+        }
+        return energyBank.getCapacity();
+    }
+
+    public BigInteger getStoredByBigInteger() {
+        if (energyBank == null) {
+            return BigInteger.ZERO;
+        }
+        return energyBank.getStored();
+    }
+
     public long getAverageInLastSec() {
         return averageInLastSec;
     }
 
     public long getAverageOutLastSec() {
         return averageOutLastSec;
+    }
+
+    /**
+     * Returns battery count per voltage tier for wireless transfer rate calculation. Key = voltage tier index (e.g.,
+     * GTValues.UHV = 9), Value = number of battery blocks.
+     */
+    public Map<Integer, Integer> getBatteryTierCounts() {
+        return batteryTierCounts;
     }
 
     @Override
@@ -587,13 +608,13 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         syncManager.syncValue("energy_capacity", energyCapacityValue);
 
         bars.add(b -> b.progress(() -> {
-            BigInteger capacity = energyCapacityValue.getValue();
-            BigInteger stored = energyStoredValue.getValue();
-            if (stored.equals(BigInteger.ZERO)) return 0;
-            double factor = capacity.divide(stored).doubleValue();
-            if (factor == 0) return 0;
-            return 1 / factor;
-        })
+                    BigInteger capacity = energyCapacityValue.getValue();
+                    BigInteger stored = energyStoredValue.getValue();
+                    if (stored.equals(BigInteger.ZERO)) return 0;
+                    double factor = capacity.divide(stored).doubleValue();
+                    if (factor == 0) return 0;
+                    return 1 / factor;
+                })
                 .texture(GTGuiTextures.PROGRESS_BAR_MULTI_ENERGY_YELLOW)
                 .tooltipBuilder(t -> {
                     if (isStructureFormed()) {
@@ -603,6 +624,49 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
                         t.addLine(IKey.lang("gregtech.multiblock.invalid_structure"));
                     }
                 }));
+    }
+
+    /**
+     * 外部设备向 PSS 能量库填充能量
+     *
+     * @param amount 尝试填充的能量值（必须 >= 0）
+     * @return 实际成功填充的能量值
+     */
+    public long externalFill(long amount) {
+        if (amount <= 0) {
+            return 0;
+        }
+
+        long filled = energyBank.fill(amount);
+        recordEnergyIn(filled);
+        return filled;
+
+    }
+
+    /**
+     * 外部设备从 PSS 能量库抽取能量
+     *
+     * @param amount 尝试抽取的能量值（必须 >= 0）
+     * @return 实际成功抽取的能量值
+     */
+    public long externalDrain(long amount) {
+        if (amount <= 0) {
+            return 0;
+        }
+
+        long drained = energyBank.drain(amount);
+        recordEnergyOut(drained);
+        return drained;
+
+    }
+
+    /**
+     * 检查 PSS 是否允许外部能量交互
+     *
+     * @return true 如果结构成形、工作启用且能量库就绪
+     */
+    public boolean isExternalEnergyAccessAllowed() {
+        return isStructureFormed() && isWorkingEnabled() && energyBank != null;
     }
 
     public static class PowerStationEnergyBank {
@@ -645,6 +709,18 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
             capacity = summarize(max);
         }
 
+        private static BigInteger summarize(long[] num) {
+            return BigInteger.valueOf(num[0]).shiftLeft(63).add(BigInteger.valueOf(num[1]));
+        }
+
+        private static void add(long[] num, long val) {
+            num[1] += val;
+            if (num[1] < 0) {
+                num[0]++;
+                num[1] -= Long.MIN_VALUE;
+            }
+        }
+
         public NBTTagCompound writeToNBT(NBTTagCompound compound) {
             compound.setLong(NBT_STORED + "0", stored[0]);
             compound.setLong(NBT_STORED + "1", stored[1]);
@@ -667,9 +743,8 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         }
 
         /**
-         * Rebuild the power storage with a new list of batteries.
-         * Will use existing stored power and try to map it onto new batteries.
-         * If there was more power before the rebuild operation, it will be lost.
+         * Rebuild the power storage with a new list of batteries. Will use existing stored power and try to map it onto
+         * new batteries. If there was more power before the rebuild operation, it will be lost.
          */
         public void rebuild(@NotNull List<IBatteryData> batteries) {
             if (batteries.isEmpty()) {
@@ -736,19 +811,7 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         }
 
         public boolean hasEnergy() {
-            return stored[0] != 0 && stored[1] != 0;
-        }
-
-        private static BigInteger summarize(long[] num) {
-            return BigInteger.valueOf(num[0]).shiftLeft(63).add(BigInteger.valueOf(num[1]));
-        }
-
-        private static void add(long[] num, long val) {
-            num[1] += val;
-            if (num[1] < 0) {
-                num[0]++;
-                num[1] -= Long.MIN_VALUE;
-            }
+            return stored[0] != 0 || stored[1] != 0;
         }
 
         @VisibleForTesting
@@ -757,18 +820,122 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         }
     }
 
-    private static class BatteryMatchWrapper {
+    private static final class BatteryAggregate {
 
-        private final IBatteryData partType;
-        private int amount;
+        private final Map<IBatteryData, Integer> counts = new LinkedHashMap<>();
 
-        public BatteryMatchWrapper(IBatteryData partType) {
-            this.partType = partType;
+        private void add(@Nullable IBatteryData battery) {
+            if (battery == null || battery.getTier() == -1 || battery.getCapacity() <= 0) {
+                return;
+            }
+            counts.merge(battery, 1, Integer::sum);
         }
 
-        public BatteryMatchWrapper increment() {
-            amount++;
-            return this;
+        @NotNull
+        private StructureContributionKey.Validation validate() {
+            return counts.isEmpty()
+                    ? StructureContributionKey.Validation.failure("Power substation battery blocks were not matched")
+                    : StructureContributionKey.Validation.success();
+        }
+
+        @NotNull
+        private List<IBatteryData> expandParts() {
+            List<IBatteryData> result = new ArrayList<>();
+            for (Map.Entry<IBatteryData, Integer> entry : counts.entrySet()) {
+                for (int i = 0; i < entry.getValue(); i++) {
+                    result.add(entry.getKey());
+                }
+            }
+            return result;
+        }
+
+        @NotNull
+        private Map<Integer, Integer> tierCounts() {
+            Map<Integer, Integer> result = new HashMap<>();
+            for (Map.Entry<IBatteryData, Integer> entry : counts.entrySet()) {
+                int tier = entry.getKey().getTier();
+                if (tier >= 0) {
+                    result.merge(tier, entry.getValue(), Integer::sum);
+                }
+            }
+            return result;
+        }
+
+        @NotNull
+        private BatteryAggregate copy() {
+            BatteryAggregate copy = new BatteryAggregate();
+            copy.counts.putAll(counts);
+            return copy;
+        }
+    }
+
+    private static final class BatteryElement implements ITypedStructureElement<Object> {
+
+        private final StructureElementPreview preview = StructureElementPreview.builder()
+                .common(StructureElementPreview.CandidateGroup.builder(this::getCandidates)
+                        .channel(GTStructureChannels.BATTERY.getName())
+                        .tooltip(() -> Collections.singletonList("gregtech.multiblock.pattern.error.batteries"))
+                        .build())
+                .build();
+
+        @NotNull
+        @Override
+        public Set<StructureElementCapability> getCapabilities() {
+            return StructureElementCapability.snapshotSafe();
+        }
+
+        @Override
+        public boolean check(@NotNull StructureEvaluationContext<Object> context) {
+            IBatteryData battery = GregTechAPI.PSS_BATTERIES.get(context.getBlockState());
+            if (battery == null) {
+                return false;
+            }
+            if (battery.getTier() != -1 && battery.getCapacity() > 0) {
+                context.getCollector().emit(BATTERY_KEY, battery);
+            }
+            return true;
+        }
+
+        @Override
+        public BlockInfo[] getCandidates() {
+            return GregTechAPI.PSS_BATTERIES.entrySet().stream()
+                    .filter(entry -> entry.getValue().getCapacity() > 0)
+                    .sorted(Comparator.comparingInt(entry -> entry.getValue().getTier()))
+                    .map(entry -> new BlockInfo(entry.getKey(), null))
+                    .toArray(BlockInfo[]::new);
+        }
+
+        @Override
+        public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
+                                  @NotNull EntityPlayer player) {
+            World world = context.getWorld();
+            if (world == null) {
+                return false;
+            }
+            BlockInfo[] candidates = getCandidates();
+            if (candidates.length == 0) {
+                return false;
+            }
+            world.setBlockState(context.getPos(), candidates[0].getBlockState());
+            return true;
+        }
+
+        @NotNull
+        @Override
+        public StructureElementPreview getPreview() {
+            return preview;
+        }
+
+        @NotNull
+        @Override
+        public StructureIncrementalSupport getIncrementalSupport() {
+            return StructureIncrementalSupport.TYPED_CONTRIBUTION;
+        }
+
+        @NotNull
+        @Override
+        public Set<StructureDependency> getDependencies() {
+            return Collections.emptySet();
         }
     }
 }

@@ -33,6 +33,7 @@ import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
 import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.Rectangle;
 import com.cleanroommc.modularui.factory.SidedPosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
@@ -143,15 +144,24 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
+        return getFilter().createPanel(guiSyncManager)
+                .size(176, 212).padding(7)
+                .child(buildContent(guiSyncManager))
+                .child(SlotGroupWidget.playerInventory(false).bottom(7).left(7));
+    }
+
+    /**
+     * 面板内容：主界面与侧边浮动子面板共用，两者的控件与同步值完全一致。
+     */
+    private @NotNull IWidget buildContent(@NotNull PanelSyncManager guiSyncManager) {
         var filteringMode = new EnumSyncValue<>(FluidFilterMode.class, this::getFilterMode, this::setFilterMode);
 
         guiSyncManager.syncValue("filtering_mode", filteringMode);
         this.fluidFilterContainer.setMaxTransferSize(1);
 
-        return getFilter().createPanel(guiSyncManager)
-                .size(176, 212).padding(7)
+        return Flow.column()
                 .child(CoverWithUI.createTitleRow(getFilterContainer().getFilterStack()))
-                .child(Flow.column().widthRel(1f).align(Alignment.TopLeft).top(22).coverChildrenHeight()
+                .child(Flow.column().widthRel(1f).posRel(Alignment.TopLeft).top(22).coverChildrenHeight()
                         .child(new EnumRowBuilder<>(FluidFilterMode.class)
                                 .value(filteringMode)
                                 .lang("cover.filter.mode.title")
@@ -173,11 +183,10 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
                                 .child(IKey.lang("cover.filter.allow_flow.label")
                                         .asWidget()
                                         .height(18)
-                                        .alignX(1f)))
-                        .child(new Rectangle().setColor(UI_TEXT_COLOR).asWidget()
+                                        .leftRel(1f).anchorLeft(1f)))
+                        .child(new Rectangle().color(UI_TEXT_COLOR).asWidget()
                                 .height(1).widthRel(0.95f).margin(0, 4))
-                        .child(getFilter().createWidgets(guiSyncManager)))
-                .child(SlotGroupWidget.playerInventory(false).bottom(7).left(7));
+                        .child(getFilter().createWidgets(guiSyncManager)));
     }
 
     @Override

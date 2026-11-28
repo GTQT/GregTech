@@ -27,8 +27,8 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public class FakeItemSlot extends Widget<FakeItemSlot>
-                          implements Interactable, RecipeViewerGhostIngredientSlot<ItemStack>,
-                          RecipeViewerIngredientProvider {
+        implements Interactable, RecipeViewerGhostIngredientSlot<ItemStack>,
+                   RecipeViewerIngredientProvider {
 
     private final boolean receiveFromRecipeViewer;
 

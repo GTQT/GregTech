@@ -1,13 +1,19 @@
 package gregtech.loaders.recipe.chemistry;
 
 import gregtech.api.recipes.ModHandler;
+import gregtech.api.recipes.RecipeMaps;
+import gregtech.api.recipes.ingredients.IntCircuitIngredient;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.stack.UnificationEntry;
 
+import net.minecraftforge.fml.common.Loader;
+
 import static gregtech.api.GTValues.*;
+import static gregtech.api.recipes.RecipeMaps.CHEMICAL_RECIPES;
 import static gregtech.api.recipes.RecipeMaps.MIXER_RECIPES;
 import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.ore.OrePrefix.dust;
+import static gregtech.api.util.Mods.Names.GTQT_TEST;
 
 public class MixerRecipes {
 
@@ -35,19 +41,19 @@ public class MixerRecipes {
                 .fluidInputs(Water.getFluid(1000))
                 .fluidOutputs(SaltWater.getFluid(1000))
                 .duration(40).EUt(VA[ULV]).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            MIXER_RECIPES.recipeBuilder()
+                    .fluidInputs(BioDiesel.getFluid(1000))
+                    .fluidInputs(Tetranitromethane.getFluid(40))
+                    .fluidOutputs(CetaneBoostedDiesel.getFluid(750))
+                    .duration(20).EUt(VA[HV]).buildAndRegister();
 
-        MIXER_RECIPES.recipeBuilder()
-                .fluidInputs(BioDiesel.getFluid(1000))
-                .fluidInputs(Tetranitromethane.getFluid(40))
-                .fluidOutputs(CetaneBoostedDiesel.getFluid(750))
-                .duration(20).EUt(VA[HV]).buildAndRegister();
-
-        MIXER_RECIPES.recipeBuilder()
-                .fluidInputs(Diesel.getFluid(1000))
-                .fluidInputs(Tetranitromethane.getFluid(20))
-                .fluidOutputs(CetaneBoostedDiesel.getFluid(1000))
-                .duration(20).EUt(VA[HV]).buildAndRegister();
-
+            MIXER_RECIPES.recipeBuilder()
+                    .fluidInputs(Diesel.getFluid(1000))
+                    .fluidInputs(Tetranitromethane.getFluid(20))
+                    .fluidOutputs(CetaneBoostedDiesel.getFluid(1000))
+                    .duration(20).EUt(VA[HV]).buildAndRegister();
+        }
         MIXER_RECIPES.recipeBuilder()
                 .fluidInputs(Oxygen.getFluid(1000))
                 .fluidInputs(Dimethylhydrazine.getFluid(1000))
@@ -60,11 +66,13 @@ public class MixerRecipes {
                 .fluidOutputs(RocketFuel.getFluid(6000))
                 .duration(60).EUt(16).buildAndRegister();
 
-        MIXER_RECIPES.recipeBuilder()
-                .fluidInputs(LightFuel.getFluid(5000))
-                .fluidInputs(HeavyFuel.getFluid(1000))
-                .fluidOutputs(Diesel.getFluid(6000))
-                .duration(16).EUt(VA[MV]).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            MIXER_RECIPES.recipeBuilder()
+                    .fluidInputs(LightFuel.getFluid(5000))
+                    .fluidInputs(HeavyFuel.getFluid(1000))
+                    .fluidOutputs(Diesel.getFluid(6000))
+                    .duration(16).EUt(VA[MV]).buildAndRegister();
+        }
 
         MIXER_RECIPES.recipeBuilder()
                 .input(dust, Clay)
@@ -117,7 +125,7 @@ public class MixerRecipes {
                 .output(dust, EnderPearl, 10)
                 .buildAndRegister();
 
-        MIXER_RECIPES.recipeBuilder().duration(200).EUt(VA[HV])
+        CHEMICAL_RECIPES.recipeBuilder().duration(200).EUt(VA[HV])
                 .fluidInputs(PolychlorinatedBiphenyl.getFluid(750))
                 .fluidInputs(DistilledWater.getFluid(250))
                 .fluidOutputs(PCBCoolant.getFluid(1000))
@@ -163,13 +171,6 @@ public class MixerRecipes {
                 .input(dust, Antimony)
                 .circuitMeta(3)
                 .output(dust, SolderingAlloy, 10)
-                .buildAndRegister();
-
-        MIXER_RECIPES.recipeBuilder().duration(200).EUt(VA[ULV])
-                .input(dust, Gallium)
-                .input(dust, Arsenic)
-                .circuitMeta(1)
-                .output(dust, GalliumArsenide, 2)
                 .buildAndRegister();
 
         MIXER_RECIPES.recipeBuilder().duration(200).EUt(VA[ULV])
@@ -319,7 +320,7 @@ public class MixerRecipes {
                 .input(dust, Nickel)
                 .input(dust, Zinc)
                 .input(dust, Iron, 4)
-                .circuitMeta(2)
+                .circuitMeta(6)
                 .output(dust, FerriteMixture, 6)
                 .buildAndRegister();
 
@@ -436,7 +437,7 @@ public class MixerRecipes {
                 .output(dust, HSSE, 9)
                 .buildAndRegister();
 
-        MIXER_RECIPES.recipeBuilder().duration(200).EUt(VA[IV])
+        MIXER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV])
                 .input(dust, Niobium)
                 .input(dust, Titanium)
                 .circuitMeta(1)
@@ -540,6 +541,20 @@ public class MixerRecipes {
                 .output(dust, UraniumTriplatinum, 4)
                 .buildAndRegister();
 
+        MIXER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV])
+                .input(dust, Uranium235)
+                .input(dust, Platinum, 3)
+                .circuitMeta(4)
+                .output(dust, UraniumTriplatinum, 4)
+                .buildAndRegister();
+
+        MIXER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV])
+                .input(dust, Uranium238)
+                .input(dust, Platinum, 3)
+                .circuitMeta(4)
+                .output(dust, UraniumTriplatinum, 4)
+                .buildAndRegister();
+
         MIXER_RECIPES.recipeBuilder().duration(100).EUt(VA[IV])
                 .input(dust, Samarium)
                 .input(dust, Iron)
@@ -556,7 +571,7 @@ public class MixerRecipes {
                 .input(dust, Titanium)
                 .input(dust, Copper, 7)
                 .fluidInputs(Oxygen.getFluid(14000))
-                .circuitMeta(4)
+                .circuitMeta(6)
                 .output(dust, IndiumTinBariumTitaniumCuprate, 16)
                 .buildAndRegister();
 
@@ -595,6 +610,20 @@ public class MixerRecipes {
                 .output(dust, RTMAlloy, 7)
                 .buildAndRegister();
 
+        MIXER_RECIPES.recipeBuilder().duration(800).EUt(VA[IV])
+                .input(dust, Cadmium, 4)
+                .input(dust, Antimony, 3)
+                .input(dust, Indium)
+                .output(dust, HighGradeSolderingAlloy, 8)
+                .buildAndRegister();
+
+
+        MIXER_RECIPES.recipeBuilder().duration(350).EUt(VA[IV])
+                .input(dust, Antimony, 2)
+                .input(dust, Tellurium, 3)
+                .output(dust, AntimonyTelluride, 5)
+                .buildAndRegister();
+
         MIXER_RECIPES.recipeBuilder().duration(600).EUt(VA[EV])
                 .input(dust, Zirconium, 16)
                 .input(dust, Tin, 2)
@@ -612,5 +641,35 @@ public class MixerRecipes {
                 .circuitMeta(4)
                 .output(dust, Inconel718, 11)
                 .buildAndRegister();
+
+        RecipeMaps.MIXER_RECIPES.recipeBuilder()
+                .input(dust, Titanium)
+                .input(dust, Carbon)
+                .notConsumable(new IntCircuitIngredient(1))
+                .output(dust, TitaniumCarbide, 2)
+                .duration(160).EUt(VA[EV]).buildAndRegister();
+
+        RecipeMaps.MIXER_RECIPES.recipeBuilder()
+                .input(dust, Tantalum)
+                .input(dust, Carbon)
+                .notConsumable(new IntCircuitIngredient(1))
+                .output(dust, TantalumCarbide, 2)
+                .duration(150).EUt(VA[EV]).buildAndRegister();
+
+        RecipeMaps.MIXER_RECIPES.recipeBuilder()
+                .input(dust, Molybdenum)
+                .input(dust, Silicon, 2)
+                .notConsumable(new IntCircuitIngredient(1))
+                .output(dust, MolybdenumDisilicide, 3)
+                .duration(180).EUt(VA[EV]).buildAndRegister();
+
+        RecipeMaps.MIXER_RECIPES.recipeBuilder()
+                .input(dust, Invar, 2)
+                .input(dust, Vanadium, 1)
+                .input(dust, Titanium, 1)
+                .input(dust, Molybdenum, 1)
+                .notConsumable(new IntCircuitIngredient(1))
+                .output(dust, HSLASteel, 5)
+                .duration(140).EUt(VA[HV]).buildAndRegister();
     }
 }

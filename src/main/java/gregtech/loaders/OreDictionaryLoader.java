@@ -1,5 +1,7 @@
 package gregtech.loaders;
 
+import com.google.common.base.CaseFormat;
+
 import gregtech.api.GregTechAPI;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.MarkerMaterials;
@@ -18,8 +20,6 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.oredict.OreDictionary;
-
-import com.google.common.base.CaseFormat;
 
 import static gregtech.api.GTValues.M;
 import static gregtech.api.GTValues.W;

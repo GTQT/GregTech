@@ -95,12 +95,12 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
                 new BoolValue.Dynamic(() -> active, b -> active = b),
                 new IntSyncValue(() -> itemsPerCycle, v -> itemsPerCycle = v),
                 new IntSyncValue(() -> ticksPerCycle, v -> ticksPerCycle = v))
-                        .child(IKey.lang("gregtech.creative.chest.item").asWidget()
-                                .pos(7, 9))
-                        .child(new PhantomItemSlot()
-                                .slot(new ModularSlot(modifiableHandler, 0)
-                                        .changeListener((newItem, onlyAmountChanged, client, init) -> markDirty()))
-                                .pos(36, 6));
+                .child(IKey.lang("gregtech.creative.chest.item").asWidget()
+                        .pos(7, 9))
+                .child(new PhantomItemSlot()
+                        .slot(new ModularSlot(modifiableHandler, 0)
+                                .changeListener((newItem, onlyAmountChanged, client, init) -> markDirty()))
+                        .pos(36, 6));
     }
 
     @Override
@@ -178,7 +178,8 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
     }
 
     @Override
-    public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
+    public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
+                               boolean advanced) {
         tooltip.add(I18n.format("gregtech.creative_tooltip.1") + TooltipHelper.RAINBOW +
                 I18n.format("gregtech.creative_tooltip.2") + I18n.format("gregtech.creative_tooltip.3"));
         // do not append the normal tooltips
@@ -191,16 +192,16 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
     }
 
     @Override
-    public IItemHandler getTypeValue() {
-        return this.creativeHandler;
-    }
-
-    @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
         if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
             return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(this.creativeHandler);
         }
         return super.getCapability(capability, side);
+    }
+
+    @Override
+    public IItemHandler getTypeValue() {
+        return this.creativeHandler;
     }
 
     // todo try to refactor this with mui2 rc6

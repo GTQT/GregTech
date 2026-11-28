@@ -1,7 +1,16 @@
 package gregtech.common.covers;
 
-import gregtech.api.capability.*;
-import gregtech.api.capability.impl.*;
+import gregtech.api.capability.FeCompat;
+import gregtech.api.capability.GregtechCapabilities;
+import gregtech.api.capability.GregtechDataCodes;
+import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.IEnergyContainer;
+import gregtech.api.capability.IWorkable;
+import gregtech.api.capability.impl.EnergyContainerList;
+import gregtech.api.capability.impl.FluidHandlerProxy;
+import gregtech.api.capability.impl.FluidTankList;
+import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.cover.CoverBase;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverWithUI;
@@ -33,7 +42,11 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.*;
+import net.minecraft.util.BlockRenderLayer;
+import net.minecraft.util.EnumActionResult;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.EnumHand;
+import net.minecraft.util.ITickable;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.RayTraceResult;
@@ -73,6 +86,7 @@ import com.cleanroommc.modularui.utils.Color;
 import com.cleanroommc.modularui.value.sync.EnumSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import org.apache.commons.lang3.ArrayUtils;
@@ -86,7 +100,8 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.UUID;
 
-public class CoverDigitalInterface extends CoverBase implements IFastRenderMetaTileEntity, ITickable, CoverWithUI {
+public class CoverDigitalInterface extends CoverBase
+                                    implements IFastRenderMetaTileEntity, ITickable, CoverWithUI {
 
     public CoverDigitalInterface(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
                                  @NotNull EnumFacing attachedSide) {
@@ -483,6 +498,19 @@ public class CoverDigitalInterface extends CoverBase implements IFastRenderMetaT
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
+        return GTGuis.createPanel(this, 176, 220)
+                .child(CoverWithUI.createTitleRow(getPickItem()).pos(5, 5))
+                .child(buildContent(guiSyncManager))
+                .bindPlayerInventory();
+    }
+
+    /**
+     * 面板内容：主界面与侧边浮动子面板共用，两者的控件与同步值完全一致。
+     * <p>
+     * 里面的行都是相对面板的绝对坐标（原本直接挂在面板上），所以这里套一层
+     * {@link ParentWidget} 把它们整体下移 24px（标题行的高度），再交给调用方挂到面板上。
+     */
+    private @NotNull ParentWidget<?> buildContent(@NotNull PanelSyncManager guiSyncManager) {
         Flow row = Flow.row()
                 .pos(10, 20)
                 .coverChildren()
@@ -508,61 +536,60 @@ public class CoverDigitalInterface extends CoverBase implements IFastRenderMetaT
                     .background(new DynamicDrawable(() -> mode.getOverlay(getMode() == mode))));
         }
 
-        return GTGuis.createPanel(this, 176, 202)
-                .child(CoverWithUI.createTitleRow(getPickItem())
-                        .pos(5, 5))
-                .child(row)
-                .child(Flow.row()
-                        .pos(10, 45)
-                        .coverChildren()
-                        .child(IKey.lang("monitor.gui.title.slot").asWidget()
-                                .size(30, 20))
-                        .child(new ButtonWidget<>()
-                                .size(20)
-                                .overlay(IKey.str("-")
-                                        .color(Color.WHITE.main))
-                                .onMousePressed(m -> {
-                                    int s = slotValue.getIntValue();
-                                    s -= Interactable.hasShiftDown() ? 10 : 1;
-                                    slotValue.setIntValue(s);
-                                    return true;
-                                }))
-                        .child(new GTTextFieldWidget()
-                                .setNumbers(0, Integer.MAX_VALUE)
-                                .value(slotValue)
-                                .size(80, 20)
-                                .setTextColor(Color.WHITE.main)
-                                .background(GTGuiTextures.DISPLAY))
-                        .child(new ButtonWidget<>()
-                                .size(20)
-                                .overlay(IKey.str("+")
-                                        .color(Color.WHITE.main))
-                                .onMousePressed(m -> {
-                                    int s = slotValue.getIntValue();
-                                    s += Interactable.hasShiftDown() ? 10 : 1;
-                                    slotValue.setIntValue(s);
-                                    return true;
-                                })))
-                .child(Flow.row()
-                        .pos(10, 75)
-                        .coverChildren()
-                        .child(IKey.lang("metaitem.cover.digital.title.spin").asWidget()
-                                .size(30, 20))
-                        .child(new ButtonWidget<>()
-                                .size(20)
-                                .overlay(IKey.str("R")
-                                        .color(Color.WHITE.main))
-                                .onMousePressed(m -> {
-                                    spinValue.setValue(spinValue.getValue().rotateY());
-                                    return true;
-                                }))
-                        .child(IKey.dynamic(() -> spinValue.getValue().toString()).asWidget()
-                                .alignment(Alignment.CenterLeft)
-                                .paddingLeft(4)
-                                .size(80, 20)
-                                .color(Color.WHITE.main)
-                                .background(GTGuiTextures.DISPLAY)))
-                .bindPlayerInventory();
+        ParentWidget<?> content = new ParentWidget<>()
+                .top(24).left(0).right(0).coverChildrenHeight();
+        content.child(row);
+        content.child(Flow.row()
+                .pos(10, 45)
+                .coverChildren()
+                .child(IKey.lang("monitor.gui.title.slot").asWidget()
+                        .size(30, 20))
+                .child(new ButtonWidget<>()
+                        .size(20)
+                        .overlay(IKey.str("-")
+                                .color(Color.WHITE.main))
+                        .onMousePressed(m -> {
+                            int s = slotValue.getIntValue();
+                            s -= Interactable.hasShiftDown() ? 10 : 1;
+                            slotValue.setIntValue(s);
+                            return true;
+                        }))
+                .child(new GTTextFieldWidget()
+                        .setNumbers(0, Integer.MAX_VALUE)
+                        .value(slotValue)
+                        .size(80, 20)
+                        .setTextColor(Color.WHITE.main)
+                        .background(GTGuiTextures.DISPLAY))
+                .child(new ButtonWidget<>()
+                        .size(20)
+                        .overlay(IKey.str("+")
+                                .color(Color.WHITE.main))
+                        .onMousePressed(m -> {
+                            int s = slotValue.getIntValue();
+                            s += Interactable.hasShiftDown() ? 10 : 1;
+                            slotValue.setIntValue(s);
+                            return true;
+                        })));
+        content.child(Flow.row()
+                .pos(10, 75)
+                .coverChildren()
+                .child(IKey.lang("metaitem.cover.digital.title.spin").asWidget()
+                        .size(30, 20))
+                .child(new ButtonWidget<>()
+                        .size(20)
+                        .overlay(IKey.str("R")
+                                .color(Color.WHITE.main))
+                        .onMousePressed(m -> {
+                            spinValue.setValue(spinValue.getValue().rotateY());
+                            return true;
+                        }))
+                .child(IKey.dynamic(() -> spinValue.getValue().toString()).asWidget()
+                        .alignment(Alignment.CenterLeft)
+                        .paddingLeft(4)
+                        .size(80, 20)
+                        .color(Color.WHITE.main)
+                        .background(GTGuiTextures.DISPLAY)));
+        return content;
     }
 
     private void syncAllInfo() {
@@ -590,12 +617,12 @@ public class CoverDigitalInterface extends CoverBase implements IFastRenderMetaT
                     } else if (content != null && (fluids[i] != null && fluids[i].getContents() != null &&
                             (content.amount != fluids[i].getContents().amount ||
                                     !content.isFluidEqual(fluids[i].getContents())))) {
-                                        syncFlag = true;
-                                        fluids[i] = new FluidTankProperties(content,
-                                                fluidTankProperties[i].getCapacity(), fluidTankProperties[i].canFill(),
-                                                fluidTankProperties[i].canDrain());
-                                        toUpdate.add(i);
-                                    }
+                        syncFlag = true;
+                        fluids[i] = new FluidTankProperties(content,
+                                fluidTankProperties[i].getCapacity(), fluidTankProperties[i].canFill(),
+                                fluidTankProperties[i].canDrain());
+                        toUpdate.add(i);
+                    }
                 }
                 if (syncFlag) writeCustomData(GregtechDataCodes.UPDATE_FLUID, packetBuffer -> {
                     packetBuffer.writeVarInt(fluids.length);

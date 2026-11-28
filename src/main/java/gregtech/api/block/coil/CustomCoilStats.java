@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 public final class CustomCoilStats implements IHeatingCoilBlockStats, Comparable<CustomCoilStats>,
-                                   IStringSerializable {
+                                              IStringSerializable {
 
     private final String name;
 

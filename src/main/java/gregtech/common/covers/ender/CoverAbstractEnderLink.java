@@ -59,7 +59,7 @@ import java.util.regex.Pattern;
 
 @SuppressWarnings("SameParameterValue")
 public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends CoverBase
-                                            implements CoverWithUI, ITickable, IControllable {
+        implements CoverWithUI, ITickable, IControllable {
 
     protected static final Pattern COLOR_INPUT_PATTERN = Pattern.compile("[0-9a-fA-F]*");
 
@@ -160,7 +160,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
             name = new StringSyncValue(this::getColorStr);
         }
 
-        IPanelHandler entrySelectorSH = syncManager.panel("entry_selector", entrySelector(getType(), uuid), true);
+        IPanelHandler entrySelectorSH = syncManager.syncedPanel("entry_selector", true, entrySelector(getType(), uuid));
 
         return Flow.column().coverChildrenHeight().top(24)
                 .margin(7, 0).widthRel(1f)
@@ -197,12 +197,12 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
 
     protected IWidget createColorIcon() {
         return new DynamicDrawable(() -> new Rectangle()
-                .setColor(this.activeEntry.getColor())
+                .color(this.activeEntry.getColor())
                 .asIcon().size(16))
-                        .asWidget()
-                        .background(GTGuiTextures.SLOT)
-                        .size(18)
-                        .marginRight(2);
+                .asWidget()
+                .background(GTGuiTextures.SLOT)
+                .size(18)
+                .marginRight(2);
     }
 
     protected IWidget createPrivateButton(UUID uniqueID) {
@@ -260,7 +260,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         this.ioEnabled = ioEnabled;
     }
 
-    private boolean isPrivate() {
+    protected boolean isPrivate() {
         return isPrivate;
     }
 
@@ -359,8 +359,8 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         T entry = VirtualEnderRegistry.getEntry(getOwner(), type, name);
         String key = String.format("entry#%s_description", entry.getColorStr());
         String syncKey = PanelSyncManager.makeSyncKey(key, isPrivate ? 1 : 0);
-        IPanelHandler panelHandler = syncManager.panel(syncKey,
-                entryDescription(key, entry), true);
+        IPanelHandler panelHandler = syncManager.syncedPanel(syncKey, true,
+                entryDescription(key, entry));
 
         EnderCoverSyncHandler syncHandler = new EnderCoverSyncHandler();
         syncManager.syncValue(key + "_handler", syncHandler);
@@ -372,7 +372,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
                 .widthRel(0.98f)
                 .setEnabledIf(row -> VirtualEnderRegistry.hasEntry(getOwner(), type, name))
                 .child(new Rectangle()
-                        .setColor(entry.getColor())
+                        .color(entry.getColor())
                         .asWidget()
                         .marginRight(4)
                         .size(16)

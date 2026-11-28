@@ -8,11 +8,12 @@
     "maxShiftBy": 10
   },
   "mixins": [
-    "BigIntAdapterMixin",
     "TextWidgetMixin"
   ],
   "client": [
-    "LangKeyMixin"
+    "LangKeyMixin",
+    "MCHelperMixin",
+    "ModularPanelMixin"
   ],
   "server": []
 }

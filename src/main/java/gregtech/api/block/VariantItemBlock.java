@@ -8,7 +8,7 @@ import net.minecraft.util.IStringSerializable;
 import org.jetbrains.annotations.NotNull;
 
 public class VariantItemBlock<R extends IStringSerializable & Comparable<R>, T extends VariantBlock<R>>
-                             extends ItemBlock {
+        extends ItemBlock {
 
     private final T genericBlock;
 

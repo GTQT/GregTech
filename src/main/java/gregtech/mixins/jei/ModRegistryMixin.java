@@ -1,5 +1,6 @@
 package gregtech.mixins.jei;
 
+
 import gregtech.integration.jei.JustEnoughItemsModule;
 
 import mezz.jei.api.recipe.IRecipeCategory;
@@ -27,7 +28,7 @@ public abstract class ModRegistryMixin {
      * @see JustEnoughItemsModule#getRecipeCategoryComparator()
      */
     @Inject(method = "createRecipeRegistry", at = @At("HEAD"), order = 100)
-    private void gregtech$sortRecipeCategories(CallbackInfoReturnable<RecipeRegistry> ci) {
+    private void grs$sortRecipeCategories(CallbackInfoReturnable<RecipeRegistry> ci) {
         recipeCategories.sort(JustEnoughItemsModule.getRecipeCategoryComparator());
     }
 }

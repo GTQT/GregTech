@@ -29,7 +29,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public final class GTFluidSlot extends Widget<GTFluidSlot> implements Interactable, RecipeViewerIngredientProvider,
-                               RecipeViewerGhostIngredientSlot<FluidStack> {
+                                                                      RecipeViewerGhostIngredientSlot<FluidStack> {
 
     private final TextRenderer textRenderer = new TextRenderer();
     private GTFluidSyncHandler syncHandler;

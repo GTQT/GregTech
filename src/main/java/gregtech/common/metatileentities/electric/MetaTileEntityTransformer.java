@@ -8,14 +8,17 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.client.utils.PipelineUtil;
+import gregtech.common.metatileentities.MetaTileEntities;
 
 import net.minecraft.client.resources.I18n;
+import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
+import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
@@ -24,6 +27,7 @@ import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
@@ -84,7 +88,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
     }
 
     @Override
-    public void writeInitialSyncData(PacketBuffer buf) {
+    public void writeInitialSyncData(@NotNull PacketBuffer buf) {
         super.writeInitialSyncData(buf);
         buf.writeBoolean(isTransformUp);
         if (hasMultipleAmperages()) {
@@ -93,7 +97,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
     }
 
     @Override
-    public void receiveInitialSyncData(PacketBuffer buf) {
+    public void receiveInitialSyncData(@NotNull PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
         this.isTransformUp = buf.readBoolean();
         if (hasMultipleAmperages()) {
@@ -102,7 +106,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
     }
 
     @Override
-    public void receiveCustomData(int dataId, PacketBuffer buf) {
+    public void receiveCustomData(int dataId, @NotNull PacketBuffer buf) {
         super.receiveCustomData(dataId, buf);
         if (dataId == SYNC_TILE_MODE) {
             this.isTransformUp = buf.readBoolean();
@@ -247,7 +251,8 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
     }
 
     @Override
-    public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
+    public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
+                               boolean advanced) {
         String lowerTierName = GTValues.VNF[getTier()];
         String higherTierName = GTValues.VNF[getTier() + 1];
         long lowerVoltage = energyContainer.getOutputVoltage();
@@ -280,5 +285,21 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
         tooltip.add(I18n.format("gregtech.tool_action.soft_mallet.toggle_mode"));
         super.addToolUsages(stack, world, tooltip, advanced);
+    }
+
+    @Override
+    public void getSubItems(CreativeTabs creativeTab, NonNullList<ItemStack> subItems) {
+        // fix JEI ordering
+        if (this == MetaTileEntities.TRANSFORMER[0]) {
+            for (var transformer : MetaTileEntities.TRANSFORMER) {
+                if (transformer != null) subItems.add(transformer.getStackForm());
+            }
+            for (var transformer : MetaTileEntities.HI_AMP_TRANSFORMER) {
+                if (transformer != null) subItems.add(transformer.getStackForm());
+            }
+            for (var transformer : MetaTileEntities.POWER_TRANSFORMER) {
+                if (transformer != null) subItems.add(transformer.getStackForm());
+            }
+        }
     }
 }

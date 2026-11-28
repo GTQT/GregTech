@@ -1,25 +1,30 @@
 package gregtech.api.metatileentity.multiblock;
 
 import gregtech.api.GTValues;
+import gregtech.api.capability.IBatch;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IDistinctBusController;
 import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.capability.IMultipleTankHandler;
-import gregtech.api.capability.impl.EnergyContainerList;
-import gregtech.api.capability.impl.FluidTankList;
-import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.IRecipeControl;
+import gregtech.api.capability.IRecipeMapHolder;
 import gregtech.api.capability.impl.MultiblockRecipeLogic;
-import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.IDataInfoProvider;
+import gregtech.api.metatileentity.interfaces.IRefreshBeforeConsumption;
+import gregtech.api.metatileentity.multiblock.ui.KeyManager;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
-import gregtech.api.pattern.PatternMatchContext;
-import gregtech.api.pattern.TraceabilityPredicate;
+import gregtech.api.metatileentity.multiblock.ui.UISyncer;
+import gregtech.api.pattern.FormedStructureView;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
+import gregtech.api.recipes.logic.CrossRecipeParallelScheduler;
+import gregtech.api.recipes.logic.RecipeSlot;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.TextFormattingUtil;
+import gregtech.api.util.tooltips.TooltipBuilder;
 import gregtech.common.ConfigHolder;
 
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
@@ -28,31 +33,39 @@ import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.Style;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
-import net.minecraftforge.fluids.IFluidTank;
+import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
-import com.google.common.collect.Lists;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
 
 public abstract class RecipeMapMultiblockController extends MultiblockWithDisplayBase implements IDataInfoProvider,
-                                                    ICleanroomReceiver, IDistinctBusController,
-                                                    IControllable {
+                                                                                                 ICleanroomReceiver,
+                                                                                                 IDistinctBusController,
+                                                                                                 IControllable, IBatch,
+                                                                                                 IRecipeControl,
+                                                                                                 IRecipeMapHolder {
 
     public final RecipeMap<?> recipeMap;
+    protected final RecipeAbilityManager abilityManager;
     protected MultiblockRecipeLogic recipeMapWorkable;
     protected IItemHandlerModifiable inputInventory;
     protected IItemHandlerModifiable outputInventory;
     protected IMultipleTankHandler inputFluidInventory;
     protected IMultipleTankHandler outputFluidInventory;
-    protected IMultipleTankHandler extendedFluidInputs;
     protected IEnergyContainer energyContainer;
+    protected List<IRefreshBeforeConsumption> refreshBeforeConsumptions;
 
     private boolean isDistinct = false;
 
@@ -62,48 +75,134 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
     public RecipeMapMultiblockController(ResourceLocation metaTileEntityId, RecipeMap<?> recipeMap) {
         super(metaTileEntityId);
         this.recipeMap = recipeMap;
+        this.abilityManager = new RecipeAbilityManager(this);
         this.recipeMapWorkable = new MultiblockRecipeLogic(this);
+        this.refreshBeforeConsumptions = new ArrayList<>();
         resetTileAbilities();
     }
 
+    /**
+     * Appends cross-recipe parallel slot details to the Tricorder data info. Slots with the same recipe name and
+     * duration are merged into a single entry. Shows up to 2 merged entries, with "..." if more exist.
+     */
+    protected static void addCrossRecipeTricorderInfo(@NotNull List<ITextComponent> list,
+                                                      @NotNull CrossRecipeParallelScheduler scheduler) {
+        List<CrossRecipeParallelScheduler.MergedSlotDisplay> mergedSlots = scheduler.getMergedDisplaySlots();
+        if (mergedSlots.isEmpty()) return;
+
+        int displayed = 0;
+        for (CrossRecipeParallelScheduler.MergedSlotDisplay merged : mergedSlots) {
+            if (displayed >= 2) {
+                list.add(new TextComponentTranslation("behavior.tricorder.cross_recipe.more")
+                        .setStyle(new Style().setColor(TextFormatting.GRAY)));
+                break;
+            }
+
+            String slotLabel = "#" + (merged.slotIndex + 1);
+            if (!merged.recipeName.isEmpty()) {
+                slotLabel += " " + merged.recipeName;
+                if (merged.totalParallelCount > 1) {
+                    slotLabel += " x" + merged.totalParallelCount;
+                }
+            }
+
+            list.add(new TextComponentTranslation("behavior.tricorder.cross_recipe.slot",
+                    new TextComponentTranslation(slotLabel)
+                            .setStyle(new Style().setColor(TextFormatting.YELLOW)),
+                    new TextComponentTranslation(
+                            TextFormattingUtil.formatNumbers(merged.progress / 20))
+                            .setStyle(new Style().setColor(TextFormatting.GREEN)),
+                    new TextComponentTranslation(
+                            TextFormattingUtil.formatNumbers(merged.maxProgress / 20))
+                            .setStyle(new Style().setColor(TextFormatting.YELLOW))));
+            displayed++;
+        }
+    }
+
+    @Override
+    protected boolean isWorkingForStructureCheck() {
+        return recipeMapWorkable != null && recipeMapWorkable.isActive();
+    }
+
+    @Override
+    public void refreshAllBeforeConsumption() {
+        for (IRefreshBeforeConsumption refresh : refreshBeforeConsumptions) {
+            refresh.refreshBeforeConsumption();
+        }
+    }
+
+    @Override
     public IEnergyContainer getEnergyContainer() {
         return energyContainer;
     }
 
-    public IItemHandlerModifiable getInputInventory() {
+    @Override
+    public @NotNull IItemHandlerModifiable getInputInventory() {
         return inputInventory;
     }
 
-    public IItemHandlerModifiable getOutputInventory() {
+    @Override
+    public @NotNull IItemHandlerModifiable getOutputInventory() {
         return outputInventory;
     }
 
-    public IMultipleTankHandler getInputFluidInventory() {
-        // if distinct, return the normal input fluid inventory,
-        // as recipe logic handles gathering extra fluids
-        // if not distinct, return all the fluids instead
-        return isDistinct() ? inputFluidInventory : extendedFluidInputs;
+    @Override
+    public @NotNull IMultipleTankHandler getInputFluidInventory() {
+        return inputFluidInventory;
     }
 
-    public IMultipleTankHandler getOutputFluidInventory() {
+    @Override
+    public @NotNull IMultipleTankHandler getOutputFluidInventory() {
         return outputFluidInventory;
     }
 
-    public MultiblockRecipeLogic getRecipeMapWorkable() {
+    @Override
+    public @NotNull MultiblockRecipeLogic getRecipeMapWorkable() {
         return recipeMapWorkable;
     }
 
     /**
-     * Performs extra checks for validity of given recipe before multiblock
-     * will start it's processing.
+     * Performs extra checks for validity of given recipe before multiblock will start it's processing.
      */
+    @Override
     public boolean checkRecipe(@NotNull Recipe recipe, boolean consumeIfSuccess) {
         return true;
     }
 
+    /**
+     * Invokes {@link #checkRecipe(Recipe, boolean)} while temporarily masking main-recipe input reservations
+     * from {@link #inputInventory} and {@link #inputFluidInventory}.
+     */
+    public boolean checkRecipeWithReservedInputs(@NotNull Recipe recipe,
+                                                 boolean consumeIfSuccess,
+                                                 @Nullable UnaryOperator<IItemHandlerModifiable> itemMask,
+                                                 @Nullable UnaryOperator<IMultipleTankHandler> fluidMask) {
+        if (itemMask == null && fluidMask == null) {
+            return checkRecipe(recipe, consumeIfSuccess);
+        }
+        IItemHandlerModifiable prevItems = this.inputInventory;
+        IMultipleTankHandler prevFluids = this.inputFluidInventory;
+        if (itemMask != null && prevItems != null) {
+            this.inputInventory = itemMask.apply(prevItems);
+        }
+        if (fluidMask != null && prevFluids != null) {
+            this.inputFluidInventory = fluidMask.apply(prevFluids);
+        }
+        try {
+            return checkRecipe(recipe, consumeIfSuccess);
+        } finally {
+            this.inputInventory = prevItems;
+            this.inputFluidInventory = prevFluids;
+        }
+    }
+
     @Override
-    protected void formStructure(PatternMatchContext context) {
-        super.formStructure(context);
+    protected void formStructure(@NotNull FormedStructureView formed) {
+        formRecipeMapStructure(formed);
+    }
+
+    protected final void formRecipeMapStructure(@NotNull FormedStructureView formed) {
+        formStructureWithDisplay(formed);
         initializeAbilities();
     }
 
@@ -116,7 +215,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
 
     @Override
     protected void updateFormedValid() {
-        if (!hasMufflerMechanics() || isMufflerFaceFree()) {
+        if (!hasMufflerMechanics() || isMufflerReady()) {
             this.recipeMapWorkable.updateWorkable();
         }
     }
@@ -127,48 +226,36 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
     }
 
     protected void initializeAbilities() {
-        this.inputInventory = new ItemHandlerList(getAbilities(MultiblockAbility.IMPORT_ITEMS));
-        this.inputFluidInventory = new FluidTankList(allowSameFluidFillForOutputs(),
-                getAbilities(MultiblockAbility.IMPORT_FLUIDS));
-        this.extendedFluidInputs = extendedImportFluidList(this.inputFluidInventory);
-        this.outputInventory = new ItemHandlerList(getAbilities(MultiblockAbility.EXPORT_ITEMS));
-        this.outputFluidInventory = new FluidTankList(allowSameFluidFillForOutputs(),
-                getAbilities(MultiblockAbility.EXPORT_FLUIDS));
-
-        List<IEnergyContainer> inputEnergy = new ArrayList<>(getAbilities(MultiblockAbility.INPUT_ENERGY));
-        inputEnergy.addAll(getAbilities(MultiblockAbility.SUBSTATION_INPUT_ENERGY));
-        inputEnergy.addAll(getAbilities(MultiblockAbility.INPUT_LASER));
-        this.energyContainer = new EnergyContainerList(inputEnergy);
+        abilityManager.initialize(allowSameFluidFillForOutputs());
+        syncFromAbilityManager();
+        notifyRecipeAbilityRefresh();
     }
 
     private void resetTileAbilities() {
-        this.inputInventory = new GTItemStackHandler(this, 0);
-        this.inputFluidInventory = new FluidTankList(true);
-        this.extendedFluidInputs = new FluidTankList(true);
-        this.outputInventory = new GTItemStackHandler(this, 0);
-        this.outputFluidInventory = new FluidTankList(true);
-        this.energyContainer = new EnergyContainerList(Lists.newArrayList());
+        abilityManager.reset();
+        syncFromAbilityManager();
     }
 
-    protected IMultipleTankHandler extendedImportFluidList(IMultipleTankHandler fluids) {
-        List<IFluidTank> tanks = new ArrayList<>(fluids.getFluidTanks());
-        // iterate import items to look for and tanks that we might have missed
-        // honestly this might not be worth checking because
-        // it might already be handled in ARL/MRL
-        for (var handler : getAbilities(MultiblockAbility.IMPORT_ITEMS)) {
-            if (handler instanceof IFluidTank tank) {
-                if (!tanks.contains(tank)) tanks.add(tank);
-            } else if (handler instanceof IMultipleTankHandler multipleTankHandler) {
-                for (var tank : multipleTankHandler.getFluidTanks()) {
-                    if (!tanks.contains(tank)) tanks.add(tank);
-                }
-            }
-        }
-
-        return new FluidTankList(allowSameFluidFillForOutputs(), tanks);
+    /**
+     * Synchronizes protected fields from the ability manager for subclasses that read fields directly.
+     */
+    private void syncFromAbilityManager() {
+        this.inputInventory = abilityManager.getInputInventory();
+        this.outputInventory = abilityManager.getOutputInventory();
+        this.inputFluidInventory = abilityManager.getInputFluidInventory();
+        this.outputFluidInventory = abilityManager.getOutputFluidInventory();
+        this.energyContainer = abilityManager.getEnergyContainer();
+        this.refreshBeforeConsumptions = abilityManager.getRefreshBeforeConsumptions();
     }
 
-    protected boolean allowSameFluidFillForOutputs() {
+    private void notifyRecipeAbilityRefresh() {
+        addNotifiedInput(this.inputInventory);
+        addNotifiedInput(this.inputFluidInventory);
+        addNotifiedOutput(this.outputInventory);
+        addNotifiedOutput(this.outputFluidInventory);
+    }
+
+    public boolean allowSameFluidFillForOutputs() {
         return true;
     }
 
@@ -176,58 +263,50 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
         builder.setWorkingStatus(recipeMapWorkable.isWorkingEnabled(), recipeMapWorkable.isActive())
                 .addEnergyUsageLine(this.getEnergyContainer())
                 .addEnergyTierLine(GTUtility.getTierByVoltage(recipeMapWorkable.getMaxVoltage()))
+                .addCustom(this::addCustomCapacity)
                 .addParallelsLine(recipeMapWorkable.getParallelLimit())
-                .addWorkingStatusLine()
-                .addProgressLine(recipeMapWorkable.getProgress(), recipeMapWorkable.getMaxProgress())
-                .addRecipeOutputLine(recipeMapWorkable);
+                .addWorkingStatusLine();
+
+        // Cross-recipe parallel display (synced via builder to prevent client/server buffer desync)
+        builder.addCrossRecipeOrProgressDisplay(recipeMapWorkable);
+    }
+
+    /**
+     * @deprecated Use {@link MultiblockUIBuilder#addCrossRecipeOrProgressDisplay(MultiblockRecipeLogic)} instead. This
+     * method does not sync branch conditions via the builder's syncer, causing client/server buffer desynchronization.
+     */
+    @Deprecated
+    protected void addCrossRecipeDisplay(MultiblockUIBuilder builder, MultiblockRecipeLogic logic) {
+        CrossRecipeParallelScheduler scheduler = logic.getCrossRecipeScheduler();
+        if (scheduler == null) return;
+
+        builder.addCrossRecipeParallelLine(
+                scheduler.getTotalParallelCount(),
+                scheduler.getParallelLimit(),
+                scheduler.getTotalEnergyConsumption());
+
+        List<RecipeSlot> slots = scheduler.getActiveSlots();
+        int displayLimit = Math.min(slots.size(), 8);
+        for (int i = 0; i < displayLimit; i++) {
+            RecipeSlot slot = slots.get(i);
+            if (slot.isRunning()) {
+                builder.addCrossRecipeSlotLine(slot.getSlotIndex(),
+                        slot.getRecipeDisplayName(),
+                        slot.getParallelCount(),
+                        slot.getProgressTime(),
+                        slot.getMaxProgressTime(),
+                        slot.getRecipeEUt());
+            }
+        }
+    }
+
+    protected void addCustomCapacity(KeyManager keyManager, UISyncer syncer) {
+
     }
 
     protected void configureWarningText(MultiblockUIBuilder builder) {
         builder.addLowPowerLine(recipeMapWorkable.isHasNotEnoughEnergy());
         super.configureWarningText(builder);
-    }
-
-    @Override
-    public TraceabilityPredicate autoAbilities() {
-        return autoAbilities(true, true, true, true, true, true, true);
-    }
-
-    public TraceabilityPredicate autoAbilities(boolean checkEnergyIn,
-                                               boolean checkMaintenance,
-                                               boolean checkItemIn,
-                                               boolean checkItemOut,
-                                               boolean checkFluidIn,
-                                               boolean checkFluidOut,
-                                               boolean checkMuffler) {
-        TraceabilityPredicate predicate = super.autoAbilities(checkMaintenance, checkMuffler);
-
-        if (checkEnergyIn) {
-            predicate = predicate.or(abilities(MultiblockAbility.INPUT_ENERGY).setMinGlobalLimited(1)
-                    .setMaxGlobalLimited(2)
-                    .setPreviewCount(1));
-        }
-
-        if (checkItemIn) {
-            if (recipeMap.getMaxInputs() > 0) {
-                predicate = predicate.or(abilities(MultiblockAbility.IMPORT_ITEMS).setPreviewCount(1));
-            }
-        }
-        if (checkItemOut) {
-            if (recipeMap.getMaxOutputs() > 0) {
-                predicate = predicate.or(abilities(MultiblockAbility.EXPORT_ITEMS).setPreviewCount(1));
-            }
-        }
-        if (checkFluidIn) {
-            if (recipeMap.getMaxFluidInputs() > 0) {
-                predicate = predicate.or(abilities(MultiblockAbility.IMPORT_FLUIDS).setPreviewCount(1));
-            }
-        }
-        if (checkFluidOut) {
-            if (recipeMap.getMaxFluidOutputs() > 0) {
-                predicate = predicate.or(abilities(MultiblockAbility.EXPORT_FLUIDS).setPreviewCount(1));
-            }
-        }
-        return predicate;
     }
 
     @Override
@@ -274,6 +353,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
 
     @Override
     public void setDistinct(boolean isDistinct) {
+        boolean changed = this.isDistinct != isDistinct;
         this.isDistinct = isDistinct;
         recipeMapWorkable.onDistinctChanged();
         getMultiblockParts().forEach(part -> part.onDistinctChange(isDistinct));
@@ -283,6 +363,9 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
                     .addAll(this.getAbilities(MultiblockAbility.IMPORT_ITEMS));
         } else {
             this.notifiedItemInputList.add(this.inputInventory);
+        }
+        if (changed) {
+            notifyStructureConfigChanged();
         }
     }
 
@@ -295,13 +378,17 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
     @Override
     public List<ITextComponent> getDataInfo() {
         List<ITextComponent> list = new ArrayList<>();
-        if (recipeMapWorkable.getMaxProgress() > 0) {
+
+        // Cross-recipe parallel: show slot details instead of single progress
+        if (recipeMapWorkable.usesParallelScheduler() && recipeMapWorkable.getCrossRecipeScheduler() != null) {
+            addCrossRecipeTricorderInfo(list, recipeMapWorkable.getCrossRecipeScheduler());
+        } else if (recipeMapWorkable.getMaxProgress() > 0) {
             list.add(new TextComponentTranslation("behavior.tricorder.workable_progress",
                     new TextComponentTranslation(TextFormattingUtil.formatNumbers(recipeMapWorkable.getProgress() / 20))
                             .setStyle(new Style().setColor(TextFormatting.GREEN)),
                     new TextComponentTranslation(
                             TextFormattingUtil.formatNumbers(recipeMapWorkable.getMaxProgress() / 20))
-                                    .setStyle(new Style().setColor(TextFormatting.YELLOW))));
+                            .setStyle(new Style().setColor(TextFormatting.YELLOW))));
         }
 
         list.add(new TextComponentTranslation("behavior.tricorder.energy_container_storage",
@@ -310,13 +397,14 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
                 new TextComponentTranslation(TextFormattingUtil.formatNumbers(energyContainer.getEnergyCapacity()))
                         .setStyle(new Style().setColor(TextFormatting.YELLOW))));
 
-        if (recipeMapWorkable.getRecipeEUt() > 0) {
+        long infoEUt = recipeMapWorkable.getInfoProviderEUt();
+        if (infoEUt > 0) {
             list.add(new TextComponentTranslation("behavior.tricorder.workable_consumption",
-                    new TextComponentTranslation(TextFormattingUtil.formatNumbers(recipeMapWorkable.getRecipeEUt()))
+                    new TextComponentTranslation(TextFormattingUtil.formatNumbers(infoEUt))
                             .setStyle(new Style().setColor(TextFormatting.RED)),
                     new TextComponentTranslation(
-                            TextFormattingUtil.formatNumbers(recipeMapWorkable.getRecipeEUt() == 0 ? 0 : 1))
-                                    .setStyle(new Style().setColor(TextFormatting.RED))));
+                            TextFormattingUtil.formatNumbers(1))
+                            .setStyle(new Style().setColor(TextFormatting.RED))));
         }
 
         list.add(new TextComponentTranslation("behavior.tricorder.multiblock_energy_input",
@@ -353,6 +441,20 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
         }
     }
 
+    @SideOnly(Side.CLIENT)
+    public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
+                               boolean advanced) {
+        super.addInformation(stack, world, tooltip, advanced);
+        TooltipBuilder.create().addBatch().build(this, tooltip);
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public String recipeMapsToString() {
+        if (recipeMap == null) return "";
+        return recipeMap.getLocalizedName();
+    }
+
     @Override
     public void unsetCleanroom() {
         this.cleanroom = null;
@@ -365,6 +467,82 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
 
     @Override
     public void setWorkingEnabled(boolean isWorkingAllowed) {
+        boolean changed = recipeMapWorkable.isWorkingEnabled() != isWorkingAllowed;
         recipeMapWorkable.setWorkingEnabled(isWorkingAllowed);
+        if (changed) {
+            notifyStructureControllerModeChanged();
+        }
+    }
+
+    @Override
+    public boolean isBatchAllowed() {
+        return false;
+    }
+
+    @Override
+    public boolean isBatchEnable() {
+        return recipeMapWorkable.isBatchEnable();
+    }
+
+    @Override
+    public void setBatchEnable(boolean enable) {
+        boolean changed = recipeMapWorkable.isBatchEnable() != enable;
+        recipeMapWorkable.setBatchEnable(enable);
+        if (changed) {
+            notifyStructureConfigChanged();
+        }
+    }
+
+    @Override
+    public boolean enableExtendControl() {
+        return true;
+    }
+
+    @Override
+    public boolean isRecipeLocked() {
+        return recipeMapWorkable.isRecipeLockEnable();
+    }
+
+    @Override
+    public void setRecipeLocked(boolean enable) {
+        boolean changed = recipeMapWorkable.isRecipeLockEnable() != enable;
+        recipeMapWorkable.setRecipeLockEnable(enable);
+        if (changed) {
+            notifyStructureConfigChanged();
+        }
+    }
+
+    @Override
+    public boolean isEnergyLackWarningEnabled() {
+        return recipeMapWorkable.isEnergyLackWarningEnable();
+    }
+
+    @Override
+    public void setEnergyLackWarningEnabled(boolean enable) {
+        boolean changed = recipeMapWorkable.isEnergyLackWarningEnable() != enable;
+        recipeMapWorkable.setEnergyLackWarningEnable(enable);
+        if (changed) {
+            notifyStructureConfigChanged();
+        }
+    }
+
+    @NotNull
+    @Override
+    @SuppressWarnings("unchecked")
+    protected Object getStructureConfigDependencyValue() {
+        Map<String, Object> values = new LinkedHashMap<>(
+                (Map<String, Object>) super.getStructureConfigDependencyValue());
+        values.put("distinct", isDistinct);
+        if (recipeMapWorkable != null) {
+            values.put("batchEnable", recipeMapWorkable.isBatchEnable());
+            values.put("recipeLocked", recipeMapWorkable.isRecipeLockEnable());
+            values.put("energyLackWarning", recipeMapWorkable.isEnergyLackWarningEnable());
+        }
+        return values;
+    }
+
+    @Override
+    public boolean hasSideUI() {
+        return true;
     }
 }

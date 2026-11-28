@@ -30,7 +30,6 @@ public class CoverDetectorItem extends CoverDetectorBase implements ITickable {
         if (coverable instanceof MetaTileEntityCreativeChest) return false;
         return coverable.hasCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
     }
-
     @Override
     public void renderCover(@NotNull CCRenderState renderState, @NotNull Matrix4 translation,
                             IVertexOperation[] pipeline, @NotNull Cuboid6 plateBox, @NotNull BlockRenderLayer layer) {

@@ -8,6 +8,8 @@ import static gregtech.api.unification.material.Materials.*;
 public class FuelRecipes {
 
     public static void registerFuels() {
+        RTGFuelRecipeLoader.load();
+
         // diesel generator fuels
         RecipeMaps.COMBUSTION_GENERATOR_FUELS.recipeBuilder()
                 .fluidInputs(Naphtha.getFluid(1))
@@ -99,12 +101,58 @@ public class FuelRecipes {
                 .EUt(V[LV])
                 .buildAndRegister();
 
-        // steam generator fuels
+        // steam exhaust generator fuels 200:1
+        RecipeMaps.STEAM_TURBINE_FUELS.recipeBuilder()
+                .fluidInputs(SteamExhaust.getFluid(800))
+                .fluidOutputs(DistilledWater.getFluid(4))
+                .duration(10)
+                .EUt(V[ULV])
+                .buildAndRegister();
+
+        // steam generator fuels 160:1
         RecipeMaps.STEAM_TURBINE_FUELS.recipeBuilder()
                 .fluidInputs(Steam.getFluid(640))
                 .fluidOutputs(DistilledWater.getFluid(4))
                 .duration(10)
                 .EUt(V[LV])
+                .buildAndRegister();
+
+        // high pressure steam fuels 80:1
+        RecipeMaps.HIGH_PRESSURE_STEAM_TURBINE_FUELS.recipeBuilder()
+                .fluidInputs(HighPressureSteam.getFluid(320))
+                .fluidOutputs(DistilledWater.getFluid(4))
+                .duration(10)
+                .EUt(V[EV])
+                .buildAndRegister();
+
+        // supercritical steam fuels 40:1
+        RecipeMaps.SUPERCRITICAL_STEAM_TURBINE_FUELS.recipeBuilder()
+                .fluidInputs(SupercriticalSteam.getFluid(160))
+                .fluidOutputs(DistilledWater.getFluid(4))
+                .duration(10)
+                .EUt(V[LuV])
+                .buildAndRegister();
+
+        // exhaust gas generator fuels
+        RecipeMaps.EXHAUST_GAS_TURBINE_FUELS.recipeBuilder()
+                .fluidInputs(ExhaustGas.getFluid(320))
+                .fluidOutputs(LowTemperatureExhaustGas.getFluid(10))
+                .duration(10)
+                .EUt(V[LV])
+                .buildAndRegister();
+
+        RecipeMaps.EXHAUST_GAS_TURBINE_FUELS.recipeBuilder()
+                .fluidInputs(HighPressureExhaustGas.getFluid(160))
+                .fluidOutputs(LowTemperatureExhaustGas.getFluid(10))
+                .duration(10)
+                .EUt(V[EV])
+                .buildAndRegister();
+
+        RecipeMaps.EXHAUST_GAS_TURBINE_FUELS.recipeBuilder()
+                .fluidInputs(SupercriticalExhaustGas.getFluid(80))
+                .fluidOutputs(LowTemperatureExhaustGas.getFluid(10))
+                .duration(10)
+                .EUt(V[LuV])
                 .buildAndRegister();
 
         // gas turbine fuels
@@ -210,7 +258,7 @@ public class FuelRecipes {
                 .EUt(V[LV])
                 .buildAndRegister();
 
-        RecipeMaps.GAS_TURBINE_FUELS.recipeBuilder() // TODO Too OP pls nerf
+        RecipeMaps.GAS_TURBINE_FUELS.recipeBuilder()
                 .fluidInputs(Nitrobenzene.getFluid(1))
                 .duration(40)
                 .EUt(V[LV])
@@ -255,6 +303,12 @@ public class FuelRecipes {
 
         RecipeMaps.SEMI_FLUID_GENERATOR_FUELS.recipeBuilder()
                 .fluidInputs(FishOil.getFluid(16))
+                .duration(1)
+                .EUt(V[LV])
+                .buildAndRegister();
+
+        RecipeMaps.SEMI_FLUID_GENERATOR_FUELS.recipeBuilder()
+                .fluidInputs(Lava.getFluid(5))
                 .duration(1)
                 .EUt(V[LV])
                 .buildAndRegister();

@@ -17,11 +17,18 @@ public enum ToolOreDict {
     toolScrewdriver,
     toolMortar,
     toolWireCutter,
+    toolHammerDrill,
     toolScythe,
     toolKnife,
+    toolShears,
     toolButcheryKnife,
+    toolClub,
     toolDrill,
     toolChainsaw,
     toolBuzzsaw,
+    toolFlintAndSteel,
+    toolPincers,
+    toolBendingCylinder,
+    toolBendingCylinderSmall,
     toolPlunger
 }

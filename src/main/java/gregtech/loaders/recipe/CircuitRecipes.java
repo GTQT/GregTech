@@ -11,11 +11,13 @@ import gregtech.common.ConfigHolder;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fml.common.Loader;
 
 import static gregtech.api.GTValues.*;
 import static gregtech.api.recipes.RecipeMaps.*;
 import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.ore.OrePrefix.*;
+import static gregtech.api.util.Mods.Names.*;
 import static gregtech.common.items.MetaItems.*;
 
 public class CircuitRecipes {
@@ -28,234 +30,249 @@ public class CircuitRecipes {
     }
 
     private static void waferRecipes() {
-        // Boules
+        // Gallium arsenide
         BLAST_RECIPES.recipeBuilder()
-                .input(dust, Silicon, 32)
-                .input(dustSmall, GalliumArsenide)
-                .circuitMeta(2)
-                .output(SILICON_BOULE)
-                .blastFurnaceTemp(1784)
-                .duration(9000).EUt(VA[MV]).buildAndRegister();
+                .input(dust, Gallium)
+                .input(dust, Arsenic)
+                .output(dust, GalliumArsenide, 2)
+                .blastFurnaceTemp(1511)
+                .duration(1200).EUt(VA[MV]).buildAndRegister();
 
-        BLAST_RECIPES.recipeBuilder()
-                .input(dust, Silicon, 64)
-                .input(dust, Phosphorus, 8)
-                .input(dustSmall, GalliumArsenide, 2)
-                .fluidInputs(Nitrogen.getFluid(8000))
-                .output(PHOSPHORUS_BOULE)
-                .blastFurnaceTemp(2484)
-                .duration(12000).EUt(VA[HV]).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_CORE)) {
+            // Boules
+            BLAST_RECIPES.recipeBuilder()
+                    .input(dust, Silicon, 32)
+                    .input(dustSmall, GalliumArsenide)
+                    .circuitMeta(2)
+                    .output(SILICON_BOULE)
+                    .blastFurnaceTemp(1784)
+                    .duration(9000).EUt(VA[MV]).buildAndRegister();
 
-        BLAST_RECIPES.recipeBuilder()
-                .input(block, Silicon, 16)
-                .input(ingot, Naquadah)
-                .input(dust, GalliumArsenide)
-                .fluidInputs(Argon.getFluid(8000))
-                .output(NAQUADAH_BOULE)
-                .blastFurnaceTemp(5400)
-                .duration(15000).EUt(VA[EV]).buildAndRegister();
+            BLAST_RECIPES.recipeBuilder()
+                    .input(dust, Silicon, 64)
+                    .input(dust, Phosphorus, 8)
+                    .input(dustSmall, GalliumArsenide, 2)
+                    .fluidInputs(Nitrogen.getFluid(8000))
+                    .output(PHOSPHORUS_BOULE)
+                    .blastFurnaceTemp(2484)
+                    .duration(12000).EUt(VA[HV]).buildAndRegister();
 
-        BLAST_RECIPES.recipeBuilder()
-                .input(block, Silicon, 32)
-                .input(ingot, Neutronium, 4)
-                .input(dust, GalliumArsenide, 2)
-                .fluidInputs(Xenon.getFluid(8000))
-                .output(NEUTRONIUM_BOULE)
-                .blastFurnaceTemp(6484)
-                .duration(18000).EUt(VA[IV]).buildAndRegister();
+            BLAST_RECIPES.recipeBuilder()
+                    .input(block, Silicon, 16)
+                    .input(ingot, Naquadah)
+                    .input(dust, GalliumArsenide)
+                    .fluidInputs(Argon.getFluid(8000))
+                    .output(NAQUADAH_BOULE)
+                    .blastFurnaceTemp(5400)
+                    .duration(15000).EUt(VA[EV]).buildAndRegister();
 
-        // Boule cutting
-        CUTTER_RECIPES.recipeBuilder()
-                .input(SILICON_BOULE)
-                .output(SILICON_WAFER, 16)
-                .duration(400).EUt(64).buildAndRegister();
+            BLAST_RECIPES.recipeBuilder()
+                    .input(block, Silicon, 32)
+                    .input(ingot, Neutronium, 4)
+                    .input(dust, GalliumArsenide, 2)
+                    .fluidInputs(Xenon.getFluid(8000))
+                    .output(NEUTRONIUM_BOULE)
+                    .blastFurnaceTemp(6484)
+                    .duration(18000).EUt(VA[IV]).buildAndRegister();
+        }
 
-        CUTTER_RECIPES.recipeBuilder()
-                .input(PHOSPHORUS_BOULE)
-                .output(PHOSPHORUS_WAFER, 32)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .duration(800).EUt(VA[HV]).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_CORE)) {
+            // Boule cutting
+            CUTTER_RECIPES.recipeBuilder()
+                    .input(SILICON_BOULE)
+                    .output(SILICON_WAFER, 16)
+                    .duration(400).EUt(64).buildAndRegister();
 
-        CUTTER_RECIPES.recipeBuilder()
-                .input(NAQUADAH_BOULE)
-                .output(NAQUADAH_WAFER, 64)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .duration(1600).EUt(VA[EV]).buildAndRegister();
+            CUTTER_RECIPES.recipeBuilder()
+                    .input(PHOSPHORUS_BOULE)
+                    .output(PHOSPHORUS_WAFER, 32)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .duration(800).EUt(VA[HV]).buildAndRegister();
 
-        CUTTER_RECIPES.recipeBuilder()
-                .input(NEUTRONIUM_BOULE)
-                .output(NEUTRONIUM_WAFER, 64)
-                .output(NEUTRONIUM_WAFER, 32)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .duration(2400).EUt(VA[IV]).buildAndRegister();
+            CUTTER_RECIPES.recipeBuilder()
+                    .input(NAQUADAH_BOULE)
+                    .output(NAQUADAH_WAFER, 64)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .duration(1600).EUt(VA[EV]).buildAndRegister();
 
-        // Wafer engraving
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
-                .notConsumable(craftingLens, Color.Red).output(INTEGRATED_LOGIC_CIRCUIT_WAFER).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.Red).output(INTEGRATED_LOGIC_CIRCUIT_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Red).output(INTEGRATED_LOGIC_CIRCUIT_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Red).output(INTEGRATED_LOGIC_CIRCUIT_WAFER, 16)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            CUTTER_RECIPES.recipeBuilder()
+                    .input(NEUTRONIUM_BOULE)
+                    .output(NEUTRONIUM_WAFER, 64)
+                    .output(NEUTRONIUM_WAFER, 32)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .duration(2400).EUt(VA[IV]).buildAndRegister();
+        }
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
-                .notConsumable(craftingLens, Color.Green).output(RANDOM_ACCESS_MEMORY_WAFER).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.Green).output(RANDOM_ACCESS_MEMORY_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Green).output(RANDOM_ACCESS_MEMORY_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Green).output(RANDOM_ACCESS_MEMORY_WAFER, 16)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            // Wafer engraving
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
+                    .notConsumable(craftingLens, Color.Red).output(INTEGRATED_LOGIC_CIRCUIT_WAFER).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.Red).output(INTEGRATED_LOGIC_CIRCUIT_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Red).output(INTEGRATED_LOGIC_CIRCUIT_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Red).output(INTEGRATED_LOGIC_CIRCUIT_WAFER, 16)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
-                .notConsumable(craftingLens, Color.LightBlue).output(CENTRAL_PROCESSING_UNIT_WAFER).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.LightBlue).output(CENTRAL_PROCESSING_UNIT_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.LightBlue).output(CENTRAL_PROCESSING_UNIT_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.LightBlue).output(CENTRAL_PROCESSING_UNIT_WAFER, 16)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
+                    .notConsumable(craftingLens, Color.Green).output(RANDOM_ACCESS_MEMORY_WAFER).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.Green).output(RANDOM_ACCESS_MEMORY_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Green).output(RANDOM_ACCESS_MEMORY_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Green).output(RANDOM_ACCESS_MEMORY_WAFER, 16)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
-                .notConsumable(craftingLens, Color.Blue).output(ULTRA_LOW_POWER_INTEGRATED_CIRCUIT_WAFER)
-                .buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.Blue).output(ULTRA_LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Blue).output(ULTRA_LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Blue).output(ULTRA_LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 16)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
+                    .notConsumable(craftingLens, Color.LightBlue).output(CENTRAL_PROCESSING_UNIT_WAFER)
+                    .buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.LightBlue).output(CENTRAL_PROCESSING_UNIT_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.LightBlue).output(CENTRAL_PROCESSING_UNIT_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.LightBlue).output(CENTRAL_PROCESSING_UNIT_WAFER, 16)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
-                .notConsumable(craftingLens, Color.Orange).output(LOW_POWER_INTEGRATED_CIRCUIT_WAFER)
-                .buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.Orange).output(LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Orange).output(LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Orange).output(LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 16)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
+                    .notConsumable(craftingLens, Color.Blue).output(ULTRA_LOW_POWER_INTEGRATED_CIRCUIT_WAFER)
+                    .buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.Blue).output(ULTRA_LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Blue).output(ULTRA_LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Blue).output(ULTRA_LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 16)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
-                .notConsumable(craftingLens, Color.Cyan).output(SIMPLE_SYSTEM_ON_CHIP_WAFER).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.Cyan).output(SIMPLE_SYSTEM_ON_CHIP_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Cyan).output(SIMPLE_SYSTEM_ON_CHIP_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Cyan).output(SIMPLE_SYSTEM_ON_CHIP_WAFER, 16)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
+                    .notConsumable(craftingLens, Color.Orange).output(LOW_POWER_INTEGRATED_CIRCUIT_WAFER)
+                    .buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.Orange).output(LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Orange).output(LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Orange).output(LOW_POWER_INTEGRATED_CIRCUIT_WAFER, 16)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.Gray).output(NAND_MEMORY_CHIP_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Gray).output(NAND_MEMORY_CHIP_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Gray).output(NAND_MEMORY_CHIP_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[MV]).input(SILICON_WAFER)
+                    .notConsumable(craftingLens, Color.Cyan).output(SIMPLE_SYSTEM_ON_CHIP_WAFER).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.Cyan).output(SIMPLE_SYSTEM_ON_CHIP_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Cyan).output(SIMPLE_SYSTEM_ON_CHIP_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(50).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Cyan).output(SIMPLE_SYSTEM_ON_CHIP_WAFER, 16)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.Pink).output(NOR_MEMORY_CHIP_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Pink).output(NOR_MEMORY_CHIP_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Pink).output(NOR_MEMORY_CHIP_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.Gray).output(NAND_MEMORY_CHIP_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Gray).output(NAND_MEMORY_CHIP_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Gray).output(NAND_MEMORY_CHIP_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.Brown).output(POWER_INTEGRATED_CIRCUIT_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Brown).output(POWER_INTEGRATED_CIRCUIT_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Brown).output(POWER_INTEGRATED_CIRCUIT_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.Pink).output(NOR_MEMORY_CHIP_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Pink).output(NOR_MEMORY_CHIP_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Pink).output(NOR_MEMORY_CHIP_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
-                .notConsumable(craftingLens, Color.Yellow).output(SYSTEM_ON_CHIP_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Yellow).output(SYSTEM_ON_CHIP_WAFER, 4)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Yellow).output(SYSTEM_ON_CHIP_WAFER, 8)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.Brown).output(POWER_INTEGRATED_CIRCUIT_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Brown).output(POWER_INTEGRATED_CIRCUIT_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Brown).output(POWER_INTEGRATED_CIRCUIT_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[EV]).input(NAQUADAH_WAFER)
-                .notConsumable(craftingLens, Color.Purple).output(ADVANCED_SYSTEM_ON_CHIP_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Purple).output(ADVANCED_SYSTEM_ON_CHIP_WAFER, 2)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[HV]).input(PHOSPHORUS_WAFER)
+                    .notConsumable(craftingLens, Color.Yellow).output(SYSTEM_ON_CHIP_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Yellow).output(SYSTEM_ON_CHIP_WAFER, 4)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(200).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Yellow).output(SYSTEM_ON_CHIP_WAFER, 8)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        // Can replace this with a Quantum Star/Eye Lens if desired
-        LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
-                .notConsumable(craftingLens, Color.Black).output(HIGHLY_ADVANCED_SOC_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[EV]).input(NAQUADAH_WAFER)
+                    .notConsumable(craftingLens, Color.Purple).output(ADVANCED_SYSTEM_ON_CHIP_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(500).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Purple).output(ADVANCED_SYSTEM_ON_CHIP_WAFER, 2)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        // Wafer chemical refining recipes
-        CHEMICAL_RECIPES.recipeBuilder()
-                .input(POWER_INTEGRATED_CIRCUIT_WAFER)
-                .input(dust, IndiumGalliumPhosphide, 2)
-                .fluidInputs(VanadiumGallium.getFluid(L * 2))
-                .output(HIGH_POWER_INTEGRATED_CIRCUIT_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .duration(1200).EUt(VA[IV]).buildAndRegister();
+            // Can replace this with a Quantum Star/Eye Lens if desired
+            LASER_ENGRAVER_RECIPES.recipeBuilder().duration(900).EUt(VA[IV]).input(NEUTRONIUM_WAFER)
+                    .notConsumable(craftingLens, Color.Black).output(HIGHLY_ADVANCED_SOC_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
-                .input(HIGH_POWER_INTEGRATED_CIRCUIT_WAFER)
-                .input(dust, IndiumGalliumPhosphide, 8)
-                .fluidInputs(Naquadah.getFluid(L * 4))
-                .output(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .duration(1200).EUt(VA[LuV]).buildAndRegister();
+            // Wafer chemical refining recipes
+            CHEMICAL_RECIPES.recipeBuilder()
+                    .input(POWER_INTEGRATED_CIRCUIT_WAFER)
+                    .input(dust, IndiumGalliumPhosphide, 2)
+                    .fluidInputs(VanadiumGallium.getFluid(L * 2))
+                    .output(HIGH_POWER_INTEGRATED_CIRCUIT_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .duration(1200).EUt(VA[IV]).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
-                .input(CENTRAL_PROCESSING_UNIT_WAFER)
-                .input(CARBON_FIBERS, 16)
-                .fluidInputs(Glowstone.getFluid(L * 4))
-                .output(NANO_CENTRAL_PROCESSING_UNIT_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .duration(1200).EUt(VA[EV]).buildAndRegister();
+            CHEMICAL_RECIPES.recipeBuilder()
+                    .input(HIGH_POWER_INTEGRATED_CIRCUIT_WAFER)
+                    .input(dust, IndiumGalliumPhosphide, 8)
+                    .fluidInputs(Naquadah.getFluid(L * 4))
+                    .output(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .duration(1200).EUt(VA[LuV]).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
-                .input(NANO_CENTRAL_PROCESSING_UNIT_WAFER)
-                .input(QUANTUM_EYE, 2)
-                .fluidInputs(GalliumArsenide.getFluid(L * 2))
-                .output(QUBIT_CENTRAL_PROCESSING_UNIT_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .duration(900).EUt(VA[EV]).buildAndRegister();
+            CHEMICAL_RECIPES.recipeBuilder()
+                    .input(CENTRAL_PROCESSING_UNIT_WAFER)
+                    .input(CARBON_FIBERS, 16)
+                    .fluidInputs(Glowstone.getFluid(L * 4))
+                    .output(NANO_CENTRAL_PROCESSING_UNIT_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .duration(1200).EUt(VA[EV]).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
-                .input(NANO_CENTRAL_PROCESSING_UNIT_WAFER)
-                .input(dust, IndiumGalliumPhosphide)
-                .fluidInputs(Radon.getFluid(50))
-                .output(QUBIT_CENTRAL_PROCESSING_UNIT_WAFER)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .duration(1200).EUt(VA[EV]).buildAndRegister();
+            CHEMICAL_RECIPES.recipeBuilder()
+                    .input(NANO_CENTRAL_PROCESSING_UNIT_WAFER)
+                    .input(QUANTUM_EYE, 2)
+                    .fluidInputs(GalliumArsenide.getFluid(L * 2))
+                    .output(QUBIT_CENTRAL_PROCESSING_UNIT_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .duration(900).EUt(VA[EV]).buildAndRegister();
+
+            CHEMICAL_RECIPES.recipeBuilder()
+                    .input(NANO_CENTRAL_PROCESSING_UNIT_WAFER)
+                    .input(dust, IndiumGalliumPhosphide)
+                    .fluidInputs(Radon.getFluid(50))
+                    .output(QUBIT_CENTRAL_PROCESSING_UNIT_WAFER)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .duration(1200).EUt(VA[EV]).buildAndRegister();
+        }
 
         // Wafer cutting
         CUTTER_RECIPES.recipeBuilder().duration(900).EUt(VA[IV]).input(HIGHLY_ADVANCED_SOC_WAFER)
@@ -293,36 +310,38 @@ public class CircuitRecipes {
     }
 
     private static void componentRecipes() {
-        // Vacuum Tube
-        ModHandler.addShapedRecipe("vacuum_tube", VACUUM_TUBE.getStackForm(),
-                "PTP", "WWW",
-                'P', new UnificationEntry(bolt, Steel),
-                'T', GLASS_TUBE.getStackForm(),
-                'W', new UnificationEntry(wireGtSingle, Copper));
+        if (!Loader.isModLoaded(GT_STEAM)) {
+            // Vacuum Tube
+            ModHandler.addShapedRecipe("vacuum_tube", VACUUM_TUBE.getStackForm(),
+                    "PTP", "WWW",
+                    'P', new UnificationEntry(bolt, Steel),
+                    'T', GLASS_TUBE.getStackForm(),
+                    'W', new UnificationEntry(wireGtSingle, Copper));
 
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(GLASS_TUBE)
-                .input(bolt, Steel, 2)
-                .input(wireGtSingle, Copper, 2)
-                .circuitMeta(1)
-                .output(VACUUM_TUBE, 2)
-                .duration(160).EUt(VA[ULV]).buildAndRegister();
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(GLASS_TUBE)
+                    .input(bolt, Steel, 2)
+                    .input(wireGtSingle, Copper, 2)
+                    .circuitMeta(1)
+                    .output(VACUUM_TUBE, 2)
+                    .duration(160).EUt(VA[ULV]).buildAndRegister();
 
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(GLASS_TUBE)
-                .input(bolt, Steel, 2)
-                .input(wireGtSingle, Copper, 2)
-                .fluidInputs(RedAlloy.getFluid(18))
-                .output(VACUUM_TUBE, 3)
-                .duration(160).EUt(VA[ULV]).buildAndRegister();
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(GLASS_TUBE)
+                    .input(bolt, Steel, 2)
+                    .input(wireGtSingle, Copper, 2)
+                    .fluidInputs(RedAlloy.getFluid(18))
+                    .output(VACUUM_TUBE, 3)
+                    .duration(160).EUt(VA[ULV]).buildAndRegister();
 
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(GLASS_TUBE)
-                .input(bolt, Steel, 2)
-                .input(wireGtSingle, AnnealedCopper, 2)
-                .fluidInputs(RedAlloy.getFluid(18))
-                .output(VACUUM_TUBE, 4)
-                .duration(160).EUt(VA[ULV]).buildAndRegister();
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(GLASS_TUBE)
+                    .input(bolt, Steel, 2)
+                    .input(wireGtSingle, AnnealedCopper, 2)
+                    .fluidInputs(RedAlloy.getFluid(18))
+                    .output(VACUUM_TUBE, 4)
+                    .duration(160).EUt(VA[ULV]).buildAndRegister();
+        }
 
         ALLOY_SMELTER_RECIPES.recipeBuilder()
                 .input(dust, Glass)
@@ -778,13 +797,15 @@ public class CircuitRecipes {
                 .output(BASIC_CIRCUIT_BOARD)
                 .duration(200).EUt(VA[ULV]).buildAndRegister();
 
-        // Phenolic Board
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .input(dust, Wood)
-                .circuitMeta(1)
-                .fluidInputs(Glue.getFluid(50))
-                .output(PHENOLIC_BOARD)
-                .duration(150).EUt(VA[LV]).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            // Phenolic Board
+            ASSEMBLER_RECIPES.recipeBuilder()
+                    .input(dust, Wood)
+                    .circuitMeta(1)
+                    .fluidInputs(Glue.getFluid(50))
+                    .output(PHENOLIC_BOARD)
+                    .duration(150).EUt(VA[LV]).buildAndRegister();
+        }
 
         // Good Circuit Board
         ModHandler.addShapedRecipe("good_circuit_board", GOOD_CIRCUIT_BOARD.getStackForm(),
@@ -806,34 +827,36 @@ public class CircuitRecipes {
                 .output(GOOD_CIRCUIT_BOARD)
                 .buildAndRegister();
 
-        // Plastic Board
-        CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
-                .input(plate, Polyethylene)
-                .input(foil, Copper, 4)
-                .fluidInputs(SulfuricAcid.getFluid(250))
-                .output(PLASTIC_BOARD)
-                .buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            // Plastic Board
+            CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
+                    .input(plate, Polyethylene)
+                    .input(foil, Copper, 4)
+                    .fluidInputs(SulfuricAcid.getFluid(250))
+                    .output(PLASTIC_BOARD)
+                    .buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
-                .input(plate, PolyvinylChloride)
-                .input(foil, Copper, 4)
-                .fluidInputs(SulfuricAcid.getFluid(250))
-                .output(PLASTIC_BOARD, 2)
-                .buildAndRegister();
+            CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
+                    .input(plate, PolyvinylChloride)
+                    .input(foil, Copper, 4)
+                    .fluidInputs(SulfuricAcid.getFluid(250))
+                    .output(PLASTIC_BOARD, 2)
+                    .buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
-                .input(plate, Polytetrafluoroethylene)
-                .input(foil, Copper, 4)
-                .fluidInputs(SulfuricAcid.getFluid(250))
-                .output(PLASTIC_BOARD, 4)
-                .buildAndRegister();
+            CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
+                    .input(plate, Polytetrafluoroethylene)
+                    .input(foil, Copper, 4)
+                    .fluidInputs(SulfuricAcid.getFluid(250))
+                    .output(PLASTIC_BOARD, 4)
+                    .buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
-                .input(plate, Polybenzimidazole)
-                .input(foil, Copper, 4)
-                .fluidInputs(SulfuricAcid.getFluid(250))
-                .output(PLASTIC_BOARD, 8)
-                .buildAndRegister();
+            CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
+                    .input(plate, Polybenzimidazole)
+                    .input(foil, Copper, 4)
+                    .fluidInputs(SulfuricAcid.getFluid(250))
+                    .output(PLASTIC_BOARD, 8)
+                    .buildAndRegister();
+        }
 
         // Plastic Circuit Board
         CHEMICAL_RECIPES.recipeBuilder().duration(600).EUt(VA[LV])
@@ -850,13 +873,15 @@ public class CircuitRecipes {
                 .output(PLASTIC_CIRCUIT_BOARD)
                 .buildAndRegister();
 
-        // Epoxy Board
-        CHEMICAL_RECIPES.recipeBuilder().duration(600).EUt(VA[LV])
-                .input(plate, Epoxy)
-                .input(foil, Gold, 8)
-                .fluidInputs(SulfuricAcid.getFluid(500))
-                .output(EPOXY_BOARD)
-                .buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            // Epoxy Board
+            CHEMICAL_RECIPES.recipeBuilder().duration(600).EUt(VA[LV])
+                    .input(plate, Epoxy)
+                    .input(foil, Gold, 8)
+                    .fluidInputs(SulfuricAcid.getFluid(500))
+                    .output(EPOXY_BOARD)
+                    .buildAndRegister();
+        }
 
         // Advanced Circuit Board
         CHEMICAL_RECIPES.recipeBuilder().duration(900).EUt(VA[LV])
@@ -893,12 +918,14 @@ public class CircuitRecipes {
                 .output(wireFine, BorosilicateGlass, 8)
                 .buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
-                .input(plate, ReinforcedEpoxyResin)
-                .input(foil, AnnealedCopper, 8)
-                .fluidInputs(SulfuricAcid.getFluid(125))
-                .output(FIBER_BOARD)
-                .buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(10)
+                    .input(plate, ReinforcedEpoxyResin)
+                    .input(foil, AnnealedCopper, 8)
+                    .fluidInputs(SulfuricAcid.getFluid(125))
+                    .output(FIBER_BOARD)
+                    .buildAndRegister();
+        }
 
         // Extreme Circuit Board
         CHEMICAL_RECIPES.recipeBuilder().duration(1200).EUt(VA[LV])
@@ -917,15 +944,16 @@ public class CircuitRecipes {
                 .cleanroom(CleanroomType.CLEANROOM)
                 .buildAndRegister();
 
-        // Multi-Layer Fiber Reinforced Epoxy Board
-        CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(VA[HV])
-                .input(FIBER_BOARD, 2)
-                .input(foil, Palladium, 8)
-                .fluidInputs(SulfuricAcid.getFluid(500))
-                .output(MULTILAYER_FIBER_BOARD)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .buildAndRegister();
-
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            // Multi-Layer Fiber Reinforced Epoxy Board
+            CHEMICAL_RECIPES.recipeBuilder().duration(500).EUt(VA[HV])
+                    .input(FIBER_BOARD, 2)
+                    .input(foil, Palladium, 8)
+                    .fluidInputs(SulfuricAcid.getFluid(500))
+                    .output(MULTILAYER_FIBER_BOARD)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .buildAndRegister();
+        }
         // Elite Circuit Board
         CHEMICAL_RECIPES.recipeBuilder().duration(1500).EUt(VA[MV])
                 .input(MULTILAYER_FIBER_BOARD)
@@ -957,17 +985,19 @@ public class CircuitRecipes {
                 .output(PETRI_DISH, 2)
                 .buildAndRegister();
 
-        CIRCUIT_ASSEMBLER_RECIPES.recipeBuilder().duration(1200).EUt(VA[LuV])
-                .input(MULTILAYER_FIBER_BOARD, 16)
-                .input(PETRI_DISH)
-                .input(ELECTRIC_PUMP_LuV)
-                .input(SENSOR_IV)
-                .input(circuit, Tier.IV)
-                .input(foil, NiobiumTitanium, 16)
-                .fluidInputs(SterileGrowthMedium.getFluid(4000))
-                .output(WETWARE_BOARD, 16)
-                .cleanroom(CleanroomType.CLEANROOM)
-                .buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            CIRCUIT_ASSEMBLER_RECIPES.recipeBuilder().duration(1200).EUt(VA[LuV])
+                    .input(MULTILAYER_FIBER_BOARD, 16)
+                    .input(PETRI_DISH)
+                    .input(ELECTRIC_PUMP_LuV)
+                    .input(SENSOR_IV)
+                    .input(circuit, Tier.IV)
+                    .input(foil, NiobiumTitanium, 16)
+                    .fluidInputs(SterileGrowthMedium.getFluid(4000))
+                    .output(WETWARE_BOARD, 16)
+                    .cleanroom(CleanroomType.CLEANROOM)
+                    .buildAndRegister();
+        }
 
         CHEMICAL_RECIPES.recipeBuilder().duration(1800).EUt(VA[HV])
                 .input(WETWARE_BOARD)
@@ -1019,7 +1049,7 @@ public class CircuitRecipes {
 
         CIRCUIT_ASSEMBLER_RECIPES.recipeBuilder().EUt(16).duration(300)
                 .input(GOOD_CIRCUIT_BOARD)
-                .input(ELECTRONIC_CIRCUIT_LV, 2)
+                .input(circuit, Tier.LV, 2)
                 .input(component, Component.Diode, 2)
                 .input(wireGtSingle, Copper, 2)
                 .output(ELECTRONIC_CIRCUIT_MV)
@@ -1052,7 +1082,7 @@ public class CircuitRecipes {
         // HV
         CIRCUIT_ASSEMBLER_RECIPES.recipeBuilder().EUt(VA[LV]).duration(800)
                 .input(INTEGRATED_CIRCUIT_MV, outputAmount) // a little generous for this first HV if harder recipes
-                                                            // enabled
+                // enabled
                 .input(INTEGRATED_LOGIC_CIRCUIT, 2)
                 .input(RANDOM_ACCESS_MEMORY, 2)
                 .input(component, Component.Transistor, 4)
@@ -1454,11 +1484,11 @@ public class CircuitRecipes {
                 .input(ADVANCED_SMD_INDUCTOR, 8)
                 .input(ADVANCED_SMD_CAPACITOR, 16)
                 .input(ADVANCED_SMD_DIODE, 8)
-                .fluidInputs(SolderingAlloy.getFluid(L * 10))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 10))
                 .output(CRYSTAL_MAINFRAME_UV)
                 .stationResearch(b -> b
                         .researchStack(CRYSTAL_COMPUTER_ZPM)
-                        .CWUt(16))
+                        .CWUt(CWT[IV]))
                 .buildAndRegister();
 
         // T7: Wetware =================================================================================================
@@ -1521,11 +1551,11 @@ public class CircuitRecipes {
                 .input(wireFine, YttriumBariumCuprate, 24)
                 .input(foil, Polybenzimidazole, 32)
                 .input(plate, Europium, 4)
-                .fluidInputs(SolderingAlloy.getFluid(1152))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(1152))
                 .output(WETWARE_SUPER_COMPUTER_UV)
                 .stationResearch(b -> b
                         .researchStack(WETWARE_PROCESSOR_ASSEMBLY_ZPM)
-                        .CWUt(16))
+                        .CWUt(CWT[IV]))
                 .buildAndRegister();
 
         // UHV
@@ -1541,12 +1571,12 @@ public class CircuitRecipes {
                 .input(RANDOM_ACCESS_MEMORY, 32)
                 .input(wireGtDouble, EnrichedNaquadahTriniumEuropiumDuranide, 16)
                 .input(plate, Europium, 8)
-                .fluidInputs(SolderingAlloy.getFluid(L * 20))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 20))
                 .fluidInputs(Polybenzimidazole.getFluid(L * 8))
                 .output(WETWARE_MAINFRAME_UHV)
                 .stationResearch(b -> b
                         .researchStack(WETWARE_SUPER_COMPUTER_UV)
-                        .CWUt(96)
+                        .CWUt(CWT[ZPM])
                         .EUt(VA[UV]))
                 .EUt(300000).duration(2000).buildAndRegister();
 
@@ -1560,7 +1590,7 @@ public class CircuitRecipes {
                 .input(NOR_MEMORY_CHIP, 16)
                 .input(NAND_MEMORY_CHIP, 32)
                 .input(wireFine, Platinum, 32)
-                .output(TOOL_DATA_STICK)
+                .output(TOOL_DATA_STICK,4)
                 .solderMultiplier(2)
                 .cleanroom(CleanroomType.CLEANROOM)
                 .duration(400).EUt(1200).buildAndRegister();

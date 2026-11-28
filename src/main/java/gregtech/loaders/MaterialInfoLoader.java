@@ -5,18 +5,24 @@ import gregtech.api.unification.material.Materials;
 import gregtech.api.unification.stack.MaterialStack;
 import gregtech.api.unification.stack.RecyclingData;
 import gregtech.common.ConfigHolder;
-import gregtech.common.blocks.*;
+import gregtech.common.blocks.BlockBatteryPart;
+import gregtech.common.blocks.BlockCleanroomCasing;
+import gregtech.common.blocks.BlockGlassCasing;
+import gregtech.common.blocks.BlockMetalCasing;
 import gregtech.common.blocks.BlockWireCoil.CoilType;
+import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.metatileentities.MetaTileEntities;
 import gregtech.loaders.recipe.WoodRecipeLoader;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fml.common.Loader;
 
 import static gregtech.api.GTValues.M;
 import static gregtech.api.GTValues.W;
 import static gregtech.api.unification.material.Materials.*;
+import static gregtech.api.util.Mods.Names.GTQT_TEST;
 import static gregtech.common.metatileentities.MetaTileEntities.LONG_DIST_FLUID_ENDPOINT;
 import static gregtech.common.metatileentities.MetaTileEntities.LONG_DIST_ITEM_ENDPOINT;
 
@@ -64,111 +70,107 @@ public class MaterialInfoLoader {
                         new MaterialStack(Materials.Trinium, M)) // ingot
         );
 
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[0].getStackForm(), new RecyclingData(
-                new MaterialStack(Materials.WroughtIron, M * 8), // plate
-                new MaterialStack(Materials.RedAlloy, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
+        if (!Loader.isModLoaded(GTQT_TEST)) {
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[0].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.WroughtIron, M * 8), // plate
+                    new MaterialStack(Materials.RedAlloy, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
 
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[1].getStackForm(), new RecyclingData(
-                new MaterialStack(Materials.Steel, M * 8), // plate
-                new MaterialStack(Materials.Tin, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[1].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.Steel, M * 8), // plate
+                    new MaterialStack(Materials.Tin, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
 
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[2].getStackForm(), new RecyclingData(
-                new MaterialStack(Materials.Aluminium, M * 8), // plate
-                new MaterialStack(Materials.Copper, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[2].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.Aluminium, M * 8), // plate
+                    new MaterialStack(Materials.Copper, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
 
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[3].getStackForm(), new RecyclingData(
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[3].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.StainlessSteel, M * 8), // plate
+                    new MaterialStack(Materials.Gold, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
+
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[4].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.Titanium, M * 8), // plate
+                    new MaterialStack(Materials.Aluminium, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
+
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[5].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.TungstenSteel, M * 8), // plate
+                    new MaterialStack(Materials.Platinum, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
+
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[6].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.RhodiumPlatedPalladium, M * 8), // plate
+                    new MaterialStack(Materials.NiobiumTitanium, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
+
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[7].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.NaquadahAlloy, M * 8), // plate
+                    new MaterialStack(Materials.VanadiumGallium, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
+
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[8].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.Darmstadtium, M * 8), // plate
+                    new MaterialStack(Materials.YttriumBariumCuprate, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
+
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[9].getStackForm(), new RecyclingData(
+                    new MaterialStack(Materials.Neutronium, M * 8), // plate
+                    new MaterialStack(Materials.Europium, M), // single cable
+                    new MaterialStack(Materials.Rubber, M * 2))); // plate
+        }
+
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_INPUT_HATCH[3].getStackForm(), new RecyclingData(
                 new MaterialStack(Materials.StainlessSteel, M * 8), // plate
-                new MaterialStack(Materials.Gold, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
+                new MaterialStack(Materials.Gold, M * 2), // single cable
+                new MaterialStack(Materials.Rubber, M * 4), // plate
+                new MaterialStack(Materials.BlackSteel, M * 2), // fine wire
+                new MaterialStack(Materials.SteelMagnetic, M / 2) // rod
+        ));
 
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[4].getStackForm(), new RecyclingData(
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_INPUT_HATCH[4].getStackForm(), new RecyclingData(
                 new MaterialStack(Materials.Titanium, M * 8), // plate
-                new MaterialStack(Materials.Aluminium, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
+                new MaterialStack(Materials.Aluminium, M * 2), // single cable
+                new MaterialStack(Materials.Rubber, M * 4), // plate
+                new MaterialStack(Materials.Platinum, M * 2), // fine wire
+                new MaterialStack(Materials.NeodymiumMagnetic, M / 2) // rod
+        ));
 
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[5].getStackForm(), new RecyclingData(
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_INPUT_HATCH[5].getStackForm(), new RecyclingData(
                 new MaterialStack(Materials.TungstenSteel, M * 8), // plate
                 new MaterialStack(Materials.Platinum, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
+                new MaterialStack(Materials.Tungsten, M), // single cable
+                new MaterialStack(Materials.Rubber, M * 4), // plate
+                new MaterialStack(Materials.Iridium, M * 2), // fine wire
+                new MaterialStack(Materials.NeodymiumMagnetic, M / 2) // rod
+        ));
 
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[6].getStackForm(), new RecyclingData(
-                new MaterialStack(Materials.RhodiumPlatedPalladium, M * 8), // plate
-                new MaterialStack(Materials.NiobiumTitanium, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_OUTPUT_HATCH[3].getStackForm(), new RecyclingData(
+                new MaterialStack(Materials.StainlessSteel, M * 8), // plate
+                new MaterialStack(Materials.Gold, 3 * M), // single cable + spring
+                new MaterialStack(Materials.Rubber, M * 2), // plate
+                new MaterialStack(Materials.BlackSteel, M * 2), // fine wire
+                new MaterialStack(Materials.SteelMagnetic, M / 2) // rod
+        ));
 
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[7].getStackForm(), new RecyclingData(
-                new MaterialStack(Materials.NaquadahAlloy, M * 8), // plate
-                new MaterialStack(Materials.VanadiumGallium, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_OUTPUT_HATCH[4].getStackForm(), new RecyclingData(
+                new MaterialStack(Materials.Titanium, M * 8), // plate
+                new MaterialStack(Materials.Aluminium, 3 * M), // single cable + spring
+                new MaterialStack(Materials.Rubber, M * 2), // plate
+                new MaterialStack(Materials.TungstenSteel, M * 2), // fine wire
+                new MaterialStack(Materials.NeodymiumMagnetic, M / 2) // rod
+        ));
 
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[8].getStackForm(), new RecyclingData(
-                new MaterialStack(Materials.Darmstadtium, M * 8), // plate
-                new MaterialStack(Materials.YttriumBariumCuprate, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
-
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.HULL[9].getStackForm(), new RecyclingData(
-                new MaterialStack(Materials.Neutronium, M * 8), // plate
-                new MaterialStack(Materials.Europium, M), // single cable
-                new MaterialStack(Materials.Rubber, M * 2))); // plate
-
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_INPUT_HATCH[3].getStackForm(),
-                new RecyclingData(
-                        new MaterialStack(Materials.StainlessSteel, M * 8), // plate
-                        new MaterialStack(Materials.Gold, M * 2), // single cable
-                        new MaterialStack(Materials.Rubber, M * 4), // plate
-                        new MaterialStack(Materials.BlackSteel, M * 2), // fine wire
-                        new MaterialStack(Materials.SteelMagnetic, M / 2) // rod
-                ));
-
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_INPUT_HATCH[4].getStackForm(),
-                new RecyclingData(
-                        new MaterialStack(Materials.Titanium, M * 8), // plate
-                        new MaterialStack(Materials.Aluminium, M * 2), // single cable
-                        new MaterialStack(Materials.Rubber, M * 4), // plate
-                        new MaterialStack(Materials.TungstenSteel, M * 2), // fine wire
-                        new MaterialStack(Materials.NeodymiumMagnetic, M / 2) // rod
-                ));
-
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_INPUT_HATCH[5].getStackForm(),
-                new RecyclingData(
-                        new MaterialStack(Materials.TungstenSteel, M * 8), // plate
-                        new MaterialStack(Materials.Platinum, M), // single cable
-                        new MaterialStack(Materials.Tungsten, M), // single cable
-                        new MaterialStack(Materials.Rubber, M * 4), // plate
-                        new MaterialStack(Materials.Iridium, M * 2), // fine wire
-                        new MaterialStack(Materials.NeodymiumMagnetic, M / 2) // rod
-                ));
-
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_OUTPUT_HATCH[3].getStackForm(),
-                new RecyclingData(
-                        new MaterialStack(Materials.StainlessSteel, M * 8), // plate
-                        new MaterialStack(Materials.Gold, 3 * M), // single cable + spring
-                        new MaterialStack(Materials.Rubber, M * 2), // plate
-                        new MaterialStack(Materials.BlackSteel, M * 2), // fine wire
-                        new MaterialStack(Materials.SteelMagnetic, M / 2) // rod
-                ));
-
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_OUTPUT_HATCH[4].getStackForm(),
-                new RecyclingData(
-                        new MaterialStack(Materials.Titanium, M * 8), // plate
-                        new MaterialStack(Materials.Aluminium, 3 * M), // single cable + spring
-                        new MaterialStack(Materials.Rubber, M * 2), // plate
-                        new MaterialStack(Materials.TungstenSteel, M * 2), // fine wire
-                        new MaterialStack(Materials.NeodymiumMagnetic, M / 2) // rod
-                ));
-
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_OUTPUT_HATCH[5].getStackForm(),
-                new RecyclingData(
-                        new MaterialStack(Materials.TungstenSteel, M * 8), // plate
-                        new MaterialStack(Materials.Platinum, M), // single cable
-                        new MaterialStack(Materials.Tungsten, M * 2), // spring
-                        new MaterialStack(Materials.Rubber, M * 2), // plate
-                        new MaterialStack(Materials.Iridium, M * 2), // fine wire
-                        new MaterialStack(Materials.NeodymiumMagnetic, M / 2) // rod
-                ));
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(MetaTileEntities.ENERGY_OUTPUT_HATCH[5].getStackForm(), new RecyclingData(
+                new MaterialStack(Materials.TungstenSteel, M * 8), // plate
+                new MaterialStack(Materials.Platinum, M), // single cable
+                new MaterialStack(Materials.Tungsten, M * 2), // spring
+                new MaterialStack(Materials.Rubber, M * 2), // plate
+                new MaterialStack(Materials.Iridium, M * 2), // fine wire
+                new MaterialStack(Materials.NeodymiumMagnetic, M / 2) // rod
+        ));
 
         GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(
                 MetaBlocks.CLEANROOM_CASING.getItemVariant(BlockCleanroomCasing.CasingType.PLASCRETE),
@@ -287,9 +289,8 @@ public class MaterialInfoLoader {
                 new RecyclingData(new MaterialStack(Materials.Wood, M / 9)));
         GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.STONE_BUTTON, 1, W),
                 new RecyclingData(new MaterialStack(Materials.Stone, M / 9)));
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.REDSTONE_TORCH, 1, W),
-                new RecyclingData(
-                        new MaterialStack(Materials.Wood, M / 2), new MaterialStack(Materials.Redstone, M)));
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.REDSTONE_TORCH, 1, W), new RecyclingData(
+                new MaterialStack(Materials.Wood, M / 2), new MaterialStack(Materials.Redstone, M)));
 
         GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.RAIL, 1),
                 new RecyclingData(new MaterialStack(Materials.Iron, M * 3 / 16)));
@@ -301,28 +302,22 @@ public class MaterialInfoLoader {
                 new RecyclingData(new MaterialStack(Materials.Iron, M / 2)));
 
         if (ConfigHolder.recipes.hardRedstoneRecipes) {
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.WOODEN_PRESSURE_PLATE, 1, W),
-                    new RecyclingData(
-                            new MaterialStack(Materials.Wood, M), new MaterialStack(Materials.Iron, M / 2)));
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.STONE_PRESSURE_PLATE, 1, W),
-                    new RecyclingData(
-                            new MaterialStack(Materials.Stone, M), new MaterialStack(Materials.Iron, M * 6 / 8)));
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(
-                    new ItemStack(Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE, 1, W),
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.WOODEN_PRESSURE_PLATE, 1, W), new RecyclingData(
+                    new MaterialStack(Materials.Wood, M), new MaterialStack(Materials.Iron, M / 2)));
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.STONE_PRESSURE_PLATE, 1, W), new RecyclingData(
+                    new MaterialStack(Materials.Stone, M), new MaterialStack(Materials.Iron, M * 6 / 8)));
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE, 1, W),
                     new RecyclingData(new MaterialStack(Materials.Gold, M), new MaterialStack(Materials.Steel, M)));
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(
-                    new ItemStack(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE, 1, W),
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE, 1, W),
                     new RecyclingData(new MaterialStack(Materials.Iron, M), new MaterialStack(Materials.Steel, M)));
         } else {
             GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.WOODEN_PRESSURE_PLATE, 1, W),
                     new RecyclingData(new MaterialStack(Materials.Wood, M * 2)));
             GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.STONE_PRESSURE_PLATE, 1, W),
                     new RecyclingData(new MaterialStack(Materials.Stone, M * 2)));
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(
-                    new ItemStack(Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE, 1, W),
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE, 1, W),
                     new RecyclingData(new MaterialStack(Materials.Gold, M * 2)));
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(
-                    new ItemStack(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE, 1, W),
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.HEAVY_WEIGHTED_PRESSURE_PLATE, 1, W),
                     new RecyclingData(new MaterialStack(Materials.Iron, M * 2)));
         }
 
@@ -425,17 +420,15 @@ public class MaterialInfoLoader {
                     new MaterialStack(Materials.Obsidian, M * 3),
                     new MaterialStack(Materials.Glass, M * 4)));
 
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.ENCHANTING_TABLE, 1, W),
-                    new RecyclingData(
-                            new MaterialStack(Materials.Diamond, M * 4),
-                            new MaterialStack(Materials.Obsidian, M * 3),
-                            new MaterialStack(Materials.Paper, M * 9)));
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.ENCHANTING_TABLE, 1, W), new RecyclingData(
+                    new MaterialStack(Materials.Diamond, M * 4),
+                    new MaterialStack(Materials.Obsidian, M * 3),
+                    new MaterialStack(Materials.Paper, M * 9)));
 
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.ENDER_CHEST, 1, W),
-                    new RecyclingData(
-                            new MaterialStack(Materials.Wood, M * 8), // chest
-                            new MaterialStack(Materials.Obsidian, M * 9 * 6), // 6 dense plates
-                            new MaterialStack(Materials.EnderEye, M)));
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.ENDER_CHEST, 1, W), new RecyclingData(
+                    new MaterialStack(Materials.Wood, M * 8), // chest
+                    new MaterialStack(Materials.Obsidian, M * 9 * 6), // 6 dense plates
+                    new MaterialStack(Materials.EnderEye, M)));
         } else {
             GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.BEACON, 1, W),
                     new RecyclingData(new MaterialStack(Materials.NetherStar, M),
@@ -443,9 +436,8 @@ public class MaterialInfoLoader {
             GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.ENCHANTING_TABLE, 1, W),
                     new RecyclingData(new MaterialStack(Materials.Diamond, M * 2),
                             new MaterialStack(Materials.Obsidian, M * 4), new MaterialStack(Materials.Paper, M * 3)));
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.ENDER_CHEST, 1, W),
-                    new RecyclingData(
-                            new MaterialStack(Materials.EnderEye, M), new MaterialStack(Materials.Obsidian, M * 8)));
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.ENDER_CHEST, 1, W), new RecyclingData(
+                    new MaterialStack(Materials.EnderEye, M), new MaterialStack(Materials.Obsidian, M * 8)));
         }
 
         GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.FURNACE, 1, W),
@@ -465,35 +457,30 @@ public class MaterialInfoLoader {
                 new RecyclingData(new MaterialStack(Materials.Wood, M * 2)));
         GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.CHEST, 1, W),
                 new RecyclingData(new MaterialStack(Materials.Wood, M * 8)));
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.TRAPPED_CHEST, 1, W),
-                new RecyclingData(
-                        new MaterialStack(Materials.Wood, M * 8), new MaterialStack(Materials.Iron, M / 2))); // ring
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.TRAPPED_CHEST, 1, W), new RecyclingData(
+                new MaterialStack(Materials.Wood, M * 8), new MaterialStack(Materials.Iron, M / 2))); // ring
 
         if (ConfigHolder.recipes.hardMiscRecipes) {
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.NOTEBLOCK, 1, W),
-                    new RecyclingData(
-                            new MaterialStack(Materials.Wood, M * 8), new MaterialStack(Materials.RedAlloy, M / 2))); // rod
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.NOTEBLOCK, 1, W), new RecyclingData(
+                    new MaterialStack(Materials.Wood, M * 8), new MaterialStack(Materials.RedAlloy, M / 2))); // rod
             GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.JUKEBOX, 1, W), new RecyclingData(
                     new MaterialStack(Materials.Diamond, M / 8), // bolt
                     new MaterialStack(Materials.Iron, (17 * M) / 4), // gear + ring
                     new MaterialStack(Materials.RedAlloy, M)));
         } else {
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.NOTEBLOCK, 1, W),
-                    new RecyclingData(
-                            new MaterialStack(Materials.Wood, M * 8), new MaterialStack(Materials.Redstone, M)));
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.NOTEBLOCK, 1, W), new RecyclingData(
+                    new MaterialStack(Materials.Wood, M * 8), new MaterialStack(Materials.Redstone, M)));
             GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.JUKEBOX, 1, W), new RecyclingData(
                     new MaterialStack(Materials.Wood, M * 8), new MaterialStack(Materials.Diamond, M)));
         }
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.REDSTONE_LAMP, 1, W),
-                new RecyclingData(
-                        new MaterialStack(Materials.Glowstone, M * 4), new MaterialStack(Materials.Redstone, M * 4))); // dust
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.REDSTONE_LAMP, 1, W), new RecyclingData(
+                new MaterialStack(Materials.Glowstone, M * 4), new MaterialStack(Materials.Redstone, M * 4))); // dust
         GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.CRAFTING_TABLE, 1, W),
                 new RecyclingData(new MaterialStack(Materials.Wood, M * 2)));
         GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.PISTON, 1, W), new RecyclingData(
                 new MaterialStack(Materials.Stone, M * 4), new MaterialStack(Materials.Wood, M * 3)));
-        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.STICKY_PISTON, 1, W),
-                new RecyclingData(
-                        new MaterialStack(Materials.Stone, M * 4), new MaterialStack(Materials.Wood, M * 3)));
+        GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.STICKY_PISTON, 1, W), new RecyclingData(
+                new MaterialStack(Materials.Stone, M * 4), new MaterialStack(Materials.Wood, M * 3)));
         if (ConfigHolder.recipes.hardRedstoneRecipes) {
             GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.DISPENSER, 1, W),
                     new RecyclingData(new MaterialStack(Materials.Stone, M * 2),
@@ -504,9 +491,8 @@ public class MaterialInfoLoader {
                             new MaterialStack(Materials.RedAlloy, M / 2),
                             new MaterialStack(Materials.Iron, M * 2 + M * 3 / 4)));
         } else {
-            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.DISPENSER, 1, W),
-                    new RecyclingData(
-                            new MaterialStack(Materials.Stone, M * 2), new MaterialStack(Materials.Redstone, M)));
+            GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.DISPENSER, 1, W), new RecyclingData(
+                    new MaterialStack(Materials.Stone, M * 2), new MaterialStack(Materials.Redstone, M)));
             GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(new ItemStack(Blocks.DROPPER, 1, W), new RecyclingData(
                     new MaterialStack(Materials.Stone, M * 2), new MaterialStack(Materials.Redstone, M)));
         }

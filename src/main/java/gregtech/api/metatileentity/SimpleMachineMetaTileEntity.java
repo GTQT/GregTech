@@ -12,16 +12,18 @@ import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.cover.Cover;
 import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
 import gregtech.api.gui.resources.TextureArea;
-import gregtech.api.gui.widgets.GhostCircuitSlotWidget;
-import gregtech.api.gui.widgets.ImageWidget;
-import gregtech.api.gui.widgets.LabelWidget;
 import gregtech.api.gui.widgets.SlotWidget;
-import gregtech.api.gui.widgets.ToggleButtonWidget;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.mui.GTGuiTextures;
+import gregtech.api.mui.GTGuis;
+import gregtech.api.mui.widget.GhostCircuitSlotWidget;
+import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.recipes.RecipeMap;
+import gregtech.api.unification.OreDictUnifier;
+import gregtech.api.unification.material.Materials;
+import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
 import gregtech.client.particle.IMachineParticleEffect;
@@ -29,11 +31,13 @@ import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.utils.RenderUtil;
 
+import net.minecraft.block.Block;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
@@ -54,42 +58,54 @@ import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
+import com.cleanroommc.modularui.api.IPanelHandler;
+import com.cleanroommc.modularui.api.drawable.IDrawable;
+import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.drawable.DynamicDrawable;
+import com.cleanroommc.modularui.factory.PosGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.cleanroommc.modularui.widgets.SlotGroupWidget;
+import com.cleanroommc.modularui.widgets.ToggleButton;
+import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.cleanroommc.modularui.widgets.slot.ItemSlot;
+import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 
 import static gregtech.api.capability.GregtechDataCodes.*;
 
 public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
-                                         implements IActiveOutputSide, IGhostSlotConfigurable {
-
-    private final boolean hasFrontFacing;
+        implements IActiveOutputSide, IGhostSlotConfigurable, IUpgradeSlots {
 
     protected final GTItemStackHandler chargerInventory;
-    @Nullable
-    protected GhostCircuitItemStackHandler circuitInventory;
-    private EnumFacing outputFacingItems;
-    private EnumFacing outputFacingFluids;
-
-    private boolean autoOutputItems;
-    private boolean autoOutputFluids;
-    private boolean allowInputFromOutputSideItems = false;
-    private boolean allowInputFromOutputSideFluids = false;
-
-    protected IItemHandler outputItemInventory;
-    protected IFluidHandler outputFluidInventory;
-
-    private IItemHandlerModifiable actualImportItems;
-
-    private static final int FONT_HEIGHT = 9; // Minecraft's FontRenderer FONT_HEIGHT value
-
+    /** 升级插件槽位；界面入口由 {@link MetaTileEntity#registerSidePanelButtons} 挂到侧边栏上。 */
+    protected final GTItemStackHandler upgradeInventory;
     @Nullable // particle run every tick when the machine is active
     protected final IMachineParticleEffect tickingParticle;
     @Nullable // particle run in randomDisplayTick() when the machine is active
     protected final IMachineParticleEffect randomParticle;
+    private final boolean hasFrontFacing;
+    @Nullable
+    protected GhostCircuitItemStackHandler circuitInventory;
+    protected IItemHandler outputItemInventory;
+    protected IFluidHandler outputFluidInventory;
+    private EnumFacing outputFacingItems;
+    private EnumFacing outputFacingFluids;
+    private boolean autoOutputItems;
+    private boolean autoOutputFluids;
+    private boolean allowInputFromOutputSideItems = false;
+    private boolean allowInputFromOutputSideFluids = false;
+    private boolean disallowSameItemInsert = false;
+    private IItemHandlerModifiable actualImportItems;
 
     public SimpleMachineMetaTileEntity(ResourceLocation metaTileEntityId, RecipeMap<?> recipeMap,
                                        ICubeRenderer renderer, int tier, boolean hasFrontFacing) {
@@ -110,6 +126,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         super(metaTileEntityId, recipeMap, renderer, tier, tankScalingFunction);
         this.hasFrontFacing = hasFrontFacing;
         this.chargerInventory = new GTItemStackHandler(this, 1);
+        this.upgradeInventory = new GTItemStackHandler(this, IUpgradeSlots.UPGRADE_SLOT_COUNT);
         this.tickingParticle = tickingParticle;
         this.randomParticle = randomParticle;
     }
@@ -127,10 +144,14 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         this.outputFluidInventory = new FluidHandlerProxy(new FluidTankList(false), exportFluids);
         if (this.hasGhostCircuitInventory()) {
             this.circuitInventory = new GhostCircuitItemStackHandler(this);
-            this.circuitInventory.addNotifiableMetaTileEntity(this);
         }
 
         this.actualImportItems = null;
+
+        // 初始化是否允许输入相同物品的状态
+        if (super.getImportItems() instanceof GTItemStackHandler handler) {
+            handler.setAllowSameItemInsert(!disallowSameItemInsert);
+        }
     }
 
     @Override
@@ -141,6 +162,11 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
                     new ItemHandlerList(Arrays.asList(super.getImportItems(), this.circuitInventory));
         }
         return this.actualImportItems;
+    }
+
+    @Override
+    public @NotNull IItemHandlerModifiable getUpgradeInventory() {
+        return this.upgradeInventory;
     }
 
     @Override
@@ -203,8 +229,13 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     public void update() {
         super.update();
         if (!getWorld().isRemote) {
-            ((EnergyContainerHandler) this.energyContainer).dischargeOrRechargeEnergyContainers(chargerInventory, 0);
-
+            ItemStack stack = chargerInventory.getStackInSlot(0);
+            if (!stack.isEmpty() && energyContainer.getEnergyStored() < energyContainer.getEnergyCapacity()) {
+                if (stack.isItemEqual(OreDictUnifier.get(OrePrefix.dust, Materials.Redstone))) {
+                    stack.shrink(1);
+                    energyContainer.addEnergy(1920);
+                } else ((EnergyContainerHandler) this.energyContainer).dischargeOrRechargeEnergyContainers(stack);
+            }
             if (getOffsetTimer() % 5 == 0) {
                 if (isAutoOutputFluids()) {
                     pushFluidsIntoNearbyHandlers(getOutputFacingFluids());
@@ -274,6 +305,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     public NBTTagCompound writeToNBT(NBTTagCompound data) {
         super.writeToNBT(data);
         data.setTag("ChargerInventory", chargerInventory.serializeNBT());
+        data.setTag("UpgradeInventory", upgradeInventory.serializeNBT());
         if (this.circuitInventory != null) {
             this.circuitInventory.write(data);
         }
@@ -283,6 +315,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         data.setBoolean("AutoOutputFluids", autoOutputFluids);
         data.setBoolean("AllowInputFromOutputSide", allowInputFromOutputSideItems);
         data.setBoolean("AllowInputFromOutputSideF", allowInputFromOutputSideFluids);
+        data.setBoolean("DisallowSameItemInsert", disallowSameItemInsert);
         return data;
     }
 
@@ -290,6 +323,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
         this.chargerInventory.deserializeNBT(data.getCompoundTag("ChargerInventory"));
+        this.upgradeInventory.deserializeNBT(data.getCompoundTag("UpgradeInventory"));
         if (this.circuitInventory != null) {
             if (data.hasKey("CircuitInventory", Constants.NBT.TAG_COMPOUND)) {
                 // legacy save support - move items in circuit inventory to importItems inventory, if possible
@@ -312,6 +346,11 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         this.autoOutputFluids = data.getBoolean("AutoOutputFluids");
         this.allowInputFromOutputSideItems = data.getBoolean("AllowInputFromOutputSide");
         this.allowInputFromOutputSideFluids = data.getBoolean("AllowInputFromOutputSideF");
+        this.disallowSameItemInsert = data.getBoolean("DisallowSameItemInsert");
+        // 同步更新底层 GTItemStackHandler 的状态
+        if (super.getImportItems() instanceof GTItemStackHandler handler) {
+            handler.setAllowSameItemInsert(!disallowSameItemInsert);
+        }
     }
 
     @Override
@@ -321,6 +360,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         buf.writeByte(getOutputFacingFluids().getIndex());
         buf.writeBoolean(autoOutputItems);
         buf.writeBoolean(autoOutputFluids);
+        buf.writeBoolean(disallowSameItemInsert);
     }
 
     @Override
@@ -330,14 +370,15 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         this.outputFacingFluids = EnumFacing.VALUES[buf.readByte()];
         this.autoOutputItems = buf.readBoolean();
         this.autoOutputFluids = buf.readBoolean();
+        this.disallowSameItemInsert = buf.readBoolean();
     }
 
     @Override
     public void receiveCustomData(int dataId, PacketBuffer buf) {
         super.receiveCustomData(dataId, buf);
         if (dataId == UPDATE_OUTPUT_FACING) {
-            this.outputFacingItems = EnumFacing.VALUES[buf.readByte()];
-            this.outputFacingFluids = EnumFacing.VALUES[buf.readByte()];
+            this.outputFacingItems = facingFromIndex(buf.readByte());
+            this.outputFacingFluids = facingFromIndex(buf.readByte());
             scheduleRenderUpdate();
         } else if (dataId == UPDATE_AUTO_OUTPUT_ITEMS) {
             this.autoOutputItems = buf.readBoolean();
@@ -345,6 +386,8 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         } else if (dataId == UPDATE_AUTO_OUTPUT_FLUIDS) {
             this.autoOutputFluids = buf.readBoolean();
             scheduleRenderUpdate();
+        } else if (dataId == UPDATE_DISALLOW_SAME_ITEM) {
+            this.disallowSameItemInsert = buf.readBoolean();
         }
     }
 
@@ -355,72 +398,12 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         return super.isValidFrontFacing(facing) && facing != outputFacingItems && facing != outputFacingFluids;
     }
 
-    @Deprecated
-    public void setOutputFacing(EnumFacing outputFacing) {
-        this.outputFacingItems = outputFacing;
-        this.outputFacingFluids = outputFacing;
-        if (!getWorld().isRemote) {
-            notifyBlockUpdate();
-            writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
-                buf.writeByte(outputFacingItems.getIndex());
-                buf.writeByte(outputFacingFluids.getIndex());
-            });
-            markDirty();
+    @Override
+    public int getGhostCircuitConfig() {
+        if (this.circuitInventory == null) {
+            return 0;
         }
-    }
-
-    public void setOutputFacingItems(EnumFacing outputFacing) {
-        this.outputFacingItems = outputFacing;
-        if (!getWorld().isRemote) {
-            notifyBlockUpdate();
-            writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
-                buf.writeByte(outputFacingItems.getIndex());
-                buf.writeByte(outputFacingFluids.getIndex());
-            });
-            markDirty();
-        }
-    }
-
-    public void setOutputFacingFluids(EnumFacing outputFacing) {
-        this.outputFacingFluids = outputFacing;
-        if (!getWorld().isRemote) {
-            notifyBlockUpdate();
-            writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
-                buf.writeByte(outputFacingItems.getIndex());
-                buf.writeByte(outputFacingFluids.getIndex());
-            });
-            markDirty();
-        }
-    }
-
-    public void setAutoOutputItems(boolean autoOutputItems) {
-        this.autoOutputItems = autoOutputItems;
-        if (!getWorld().isRemote) {
-            writeCustomData(UPDATE_AUTO_OUTPUT_ITEMS, buf -> buf.writeBoolean(autoOutputItems));
-            markDirty();
-        }
-    }
-
-    public void setAutoOutputFluids(boolean autoOutputFluids) {
-        this.autoOutputFluids = autoOutputFluids;
-        if (!getWorld().isRemote) {
-            writeCustomData(UPDATE_AUTO_OUTPUT_FLUIDS, buf -> buf.writeBoolean(autoOutputFluids));
-            markDirty();
-        }
-    }
-
-    public void setAllowInputFromOutputSideItems(boolean allowInputFromOutputSide) {
-        this.allowInputFromOutputSideItems = allowInputFromOutputSide;
-        if (!getWorld().isRemote) {
-            markDirty();
-        }
-    }
-
-    public void setAllowInputFromOutputSideFluids(boolean allowInputFromOutputSide) {
-        this.allowInputFromOutputSideFluids = allowInputFromOutputSide;
-        if (!getWorld().isRemote) {
-            markDirty();
-        }
+        return this.circuitInventory.getCircuitValue();
     }
 
     @Override
@@ -429,6 +412,17 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
             return;
         }
         this.circuitInventory.setCircuitValue(config);
+        if (!getWorld().isRemote) {
+            markDirty();
+        }
+    }
+
+    @Override
+    public void setGhostCustomStack(@NotNull ItemStack stack) {
+        if (this.circuitInventory == null) {
+            return;
+        }
+        this.circuitInventory.setCustomStack(stack);
         if (!getWorld().isRemote) {
             markDirty();
         }
@@ -448,84 +442,333 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         return getOutputFacingItems();
     }
 
+    public void setOutputFacing(EnumFacing outputFacing) {
+        this.outputFacingItems = outputFacing;
+        this.outputFacingFluids = outputFacing;
+        if (!getWorld().isRemote) {
+            notifyBlockUpdate();
+            writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
+                buf.writeByte(facingIndex(outputFacingItems));
+                buf.writeByte(facingIndex(outputFacingFluids));
+            });
+            markDirty();
+        }
+    }
+
     public EnumFacing getOutputFacingItems() {
         return outputFacingItems == null ? EnumFacing.SOUTH : outputFacingItems;
+    }
+
+    @Override
+    public @Nullable EnumFacing getConfiguredOutputFacingItems() {
+        return outputFacingItems;
+    }
+
+    public void setOutputFacingItems(EnumFacing outputFacing) {
+        this.outputFacingItems = outputFacing;
+        if (!getWorld().isRemote) {
+            notifyBlockUpdate();
+            writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
+                buf.writeByte(facingIndex(outputFacingItems));
+                buf.writeByte(facingIndex(outputFacingFluids));
+            });
+            markDirty();
+        }
     }
 
     public EnumFacing getOutputFacingFluids() {
         return outputFacingFluids == null ? EnumFacing.SOUTH : outputFacingFluids;
     }
 
+    @Override
+    public @Nullable EnumFacing getConfiguredOutputFacingFluids() {
+        return outputFacingFluids;
+    }
+
+    private static int facingIndex(@Nullable EnumFacing facing) {
+        return facing == null ? EnumFacing.VALUES.length : facing.getIndex();
+    }
+
+    private static @Nullable EnumFacing facingFromIndex(int index) {
+        return index < 0 || index >= EnumFacing.VALUES.length ? null : EnumFacing.VALUES[index];
+    }
+
+    public void setOutputFacingFluids(EnumFacing outputFacing) {
+        this.outputFacingFluids = outputFacing;
+        if (!getWorld().isRemote) {
+            notifyBlockUpdate();
+            writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
+                buf.writeByte(facingIndex(outputFacingItems));
+                buf.writeByte(facingIndex(outputFacingFluids));
+            });
+            markDirty();
+        }
+    }
+
     public boolean isAutoOutputItems() {
         return autoOutputItems;
+    }
+
+    public void setAutoOutputItems(boolean autoOutputItems) {
+        this.autoOutputItems = autoOutputItems;
+        if (!getWorld().isRemote) {
+            writeCustomData(UPDATE_AUTO_OUTPUT_ITEMS, buf -> buf.writeBoolean(autoOutputItems));
+            markDirty();
+        }
     }
 
     public boolean isAutoOutputFluids() {
         return autoOutputFluids;
     }
 
+    public void setAutoOutputFluids(boolean autoOutputFluids) {
+        this.autoOutputFluids = autoOutputFluids;
+        if (!getWorld().isRemote) {
+            writeCustomData(UPDATE_AUTO_OUTPUT_FLUIDS, buf -> buf.writeBoolean(autoOutputFluids));
+            markDirty();
+        }
+    }
+
+    @Override
+    public boolean supportsAutoOutputItems() {
+        return getExportItems().getSlots() > 0;
+    }
+
+    @Override
+    public boolean supportsAutoOutputFluids() {
+        return getExportFluids().getTanks() > 0;
+    }
+
+    @Override
+    public boolean supportsAllowInputFromOutputSideItems() {
+        return supportsAutoOutputItems();
+    }
+
+    @Override
+    public boolean supportsAllowInputFromOutputSideFluids() {
+        return supportsAutoOutputFluids();
+    }
+
     public boolean isAllowInputFromOutputSideItems() {
         return allowInputFromOutputSideItems;
+    }
+
+    public void setAllowInputFromOutputSideItems(boolean allowInputFromOutputSide) {
+        this.allowInputFromOutputSideItems = allowInputFromOutputSide;
+        if (!getWorld().isRemote) {
+            markDirty();
+        }
     }
 
     public boolean isAllowInputFromOutputSideFluids() {
         return allowInputFromOutputSideFluids;
     }
 
+    public void setAllowInputFromOutputSideFluids(boolean allowInputFromOutputSide) {
+        this.allowInputFromOutputSideFluids = allowInputFromOutputSide;
+        if (!getWorld().isRemote) {
+            markDirty();
+        }
+    }
+
+    public boolean isDisallowSameItemInsert() {
+        return disallowSameItemInsert;
+    }
+
+    public void setDisallowSameItemInsert(boolean disallowSameItemInsert) {
+        this.disallowSameItemInsert = disallowSameItemInsert;
+        if (!getWorld().isRemote) {
+            // 同步更新底层 GTItemStackHandler 的状态，穿透 ItemHandlerList 代理
+            IItemHandlerModifiable handler = getImportItems();
+            if (handler instanceof ItemHandlerList list) {
+                for (IItemHandler h : list.getBackingHandlers()) {
+                    if (h instanceof GTItemStackHandler gtHandler) {
+                        gtHandler.setAllowSameItemInsert(!disallowSameItemInsert);
+                    }
+                }
+            } else if (handler instanceof GTItemStackHandler gtHandler) {
+                gtHandler.setAllowSameItemInsert(!disallowSameItemInsert);
+            }
+            writeCustomData(UPDATE_DISALLOW_SAME_ITEM, buf -> buf.writeBoolean(disallowSameItemInsert));
+            markDirty();
+        }
+    }
+
     @Override
     public void clearMachineInventory(@NotNull List<@NotNull ItemStack> itemBuffer) {
         super.clearMachineInventory(itemBuffer);
         clearInventory(itemBuffer, chargerInventory);
+        clearInventory(itemBuffer, upgradeInventory);
     }
 
-    protected ModularUI.Builder createGuiTemplate(EntityPlayer player) {
-        RecipeMap<?> workableRecipeMap = workable.getRecipeMap();
-        int yOffset = 0;
-        if (workableRecipeMap.getMaxInputs() >= 6 || workableRecipeMap.getMaxFluidInputs() >= 6 ||
-                workableRecipeMap.getMaxOutputs() >= 6 || workableRecipeMap.getMaxFluidOutputs() >= 6) {
-            yOffset = FONT_HEIGHT;
-        }
-
-        ModularUI.Builder builder = workableRecipeMap.getRecipeMapUI()
-                .createUITemplate(workable::getProgressPercent, importItems, exportItems, importFluids, exportFluids,
-                        yOffset)
-                .widget(new LabelWidget(5, 5, getMetaFullName()))
-                .widget(new SlotWidget(chargerInventory, 0, 79, 62 + yOffset, true, true, false)
-                        .setBackgroundTexture(GuiTextures.SLOT, GuiTextures.CHARGER_OVERLAY)
-                        .setTooltipText("gregtech.gui.charger_slot.tooltip", GTValues.VNF[getTier()],
-                                GTValues.VNF[getTier()]))
-                .widget(new ImageWidget(79, 42 + yOffset, 18, 18, GuiTextures.INDICATOR_NO_ENERGY).setIgnoreColor(true)
-                        .setPredicate(workable::isHasNotEnoughEnergy))
-                .bindPlayerInventory(player.inventory, GuiTextures.SLOT, yOffset);
-
-        int leftButtonStartX = 7;
-
-        if (exportItems.getSlots() > 0) {
-            builder.widget(new ToggleButtonWidget(leftButtonStartX, 62 + yOffset, 18, 18,
-                    GuiTextures.BUTTON_ITEM_OUTPUT, this::isAutoOutputItems, this::setAutoOutputItems)
-                            .setTooltipText("gregtech.gui.item_auto_output.tooltip")
-                            .shouldUseBaseBackground());
-            leftButtonStartX += 18;
-        }
-        if (exportFluids.getTanks() > 0) {
-            builder.widget(new ToggleButtonWidget(leftButtonStartX, 62 + yOffset, 18, 18,
-                    GuiTextures.BUTTON_FLUID_OUTPUT, this::isAutoOutputFluids, this::setAutoOutputFluids)
-                            .setTooltipText("gregtech.gui.fluid_auto_output.tooltip")
-                            .shouldUseBaseBackground());
-        }
-
-        if (exportItems.getSlots() + exportFluids.getTanks() <= 9) {
-            ImageWidget logo = new ImageWidget(152, 63 + yOffset, 17, 17,
-                    GTValues.XMAS.get() ? getXmasLogo() : getLogo()).setIgnoreColor(true);
-
-            if (this.circuitInventory != null) {
-                SlotWidget circuitSlot = new GhostCircuitSlotWidget(circuitInventory, 0, 124, 62 + yOffset)
-                        .setBackgroundTexture(GuiTextures.SLOT, getCircuitSlotOverlay());
-                builder.widget(circuitSlot.setConsumer(this::getCircuitSlotTooltip)).widget(logo);
-            }
-        }
-        return builder;
+    @Override
+    public boolean usesMui2() {
+        RecipeMap<?> map = getRecipeMap();
+        return map != null && map.getRecipeMapUI().usesMui2();
     }
+
+    @Override
+    public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager panelSyncManager, UISettings settings) {
+        RecipeMap<?> workableRecipeMap = Objects.requireNonNull(workable.getRecipeMap(), "recipe map is null");
+
+        panelSyncManager.syncedPanel("mte_setting", true, this::makeThrottlePanel);
+
+        BooleanSyncValue hasNoEnergy = new BooleanSyncValue(workable::isHasNotEnoughEnergy);
+        panelSyncManager.syncValue("has_energy", hasNoEnergy);
+
+        int panelHeight = 170;
+
+        ModularPanel panel = workableRecipeMap.getRecipeMapUI()
+                .constructPanel(this, builder -> builder
+                        .calculateOffset()
+                        .setMaxSize(176, panelHeight)
+                        .setInputs(importItems, importFluids)
+                        .setOutputs(exportItems, exportFluids)
+                        .inventorySlotGroups()
+                        .progressWidget(workable::getProgressPercent, widget -> widget
+                                // todo add tooltip for no energy?
+                                .overlay(new DynamicDrawable(() -> hasNoEnergy.getBoolValue() ?
+                                        GTGuiTextures.INDICATOR_NO_ENERGY : IDrawable.NONE)
+                                        .asIcon().size(18).marginTop(50))))
+                .child(IKey.lang(getMetaFullName()).asWidget().pos(5, 5))
+                .child(SlotGroupWidget.playerInventory(true).left(7))
+                .child(createPlayerInventoryLogo(17));
+
+        return panel;
+    }
+
+    /**
+     * 单方块机器自己的侧边栏按钮：电源开关、设备设置、电路槽、充电槽。
+     *
+     * <p>
+     * 这些按钮以前挤在主面板右侧的一列里，现在改为挂在侧边栏最上方；
+     * 世界预览、升级插件、覆盖板仍由 {@code super} 追加在下面。
+     */
+    @Override
+    protected void registerSidePanelButtons(@NotNull SidePanel sidePanel) {
+        // 电源开关
+        sidePanel.add(new ToggleButton()
+                .size(18)
+                .overlay(true, GTGuiTextures.BUTTON_POWER[1])
+                .overlay(false, GTGuiTextures.BUTTON_POWER[0])
+                .value(new BooleanSyncValue(
+                        workable::isWorkingEnabled,
+                        val -> {
+                            if (!getWorld().isRemote) {
+                                workable.setWorkingEnabled(val);
+                            }
+                        }))
+                .addTooltipLine("电源开关"));
+
+        // 设备设置
+        addPanelButton(sidePanel, "mte_setting", GTGuiTextures.FILTER_SETTINGS_OVERLAY, "设备设置");
+        // 电路
+        if (hasGhostCircuitInventory() && circuitInventory != null) {
+            sidePanel.add(new GhostCircuitSlotWidget()
+                    .slot(circuitInventory, 0)
+                    .background(GTGuiTextures.SLOT, GTGuiTextures.INT_CIRCUIT_OVERLAY));
+        }
+
+        // 充电槽
+        sidePanel.add(new ItemSlot()
+                .name("charger.slot")
+                .slot(new ModularSlot(chargerInventory, 0))
+                .background(GTGuiTextures.SLOT, GTGuiTextures.CHARGER_OVERLAY)
+                .addTooltipLine(IKey.lang("gregtech.gui.charger_slot.tooltip",
+                        GTValues.VNF[getTier()], GTValues.VNF[getTier()])));
+
+        super.registerSidePanelButtons(sidePanel);
+    }
+
+    /**
+     * 侧边栏上打开/关闭某个子面板的按钮。
+     */
+    private void addPanelButton(@NotNull SidePanel sidePanel, @NotNull String panelName,
+            @NotNull IDrawable icon, @NotNull String tooltip) {
+        IPanelHandler handler = sidePanel.getSyncManager().findPanelHandlerNullable(panelName);
+        if (handler == null) {
+            return;
+        }
+        sidePanel.add(new ButtonWidget<>()
+                .size(18)
+                .overlay(icon.asIcon().size(16))
+                .addTooltipLine(tooltip)
+                .onMousePressed(i -> {
+                    if (handler.isPanelOpen()) {
+                        handler.closePanel();
+                    } else {
+                        handler.openPanel();
+                    }
+                    return true;
+                }));
+    }
+
+    public String getEnumFacingName(EnumFacing facing) {
+        TileEntity tileEntity = this.getWorld().getTileEntity(getPos().offset(facing));
+        if (tileEntity instanceof IGregTechTileEntity igtte) {
+            MetaTileEntity mte = igtte.getMetaTileEntity();
+            return IKey.lang(mte.getMetaFullName()).toString();
+        }
+        Block block = this.getWorld().getBlockState(getPos().offset(facing)).getBlock();
+        return block.getLocalizedName();
+    }
+
+    /**
+     * 设备设置面板：静音、配方锁、禁止同物品插入。
+     */
+    private ModularPanel makeThrottlePanel(PanelSyncManager syncManager, IPanelHandler syncHandler) {
+        return GTGuis.createPopupPanel("mte_setting", 180, 60)
+                .child(GTGuis.popupTitle(getStackForm(), "设备设置"))
+                .child(Flow.row()
+                        /// ///////////////////////////////////////////////////////////////////////
+                        // 开关 静音
+                        .child(new ToggleButton()
+                                .pos(20, 25)
+                                .overlay(true, GTGuiTextures.SOUND_STATE[1])
+                                .overlay(false, GTGuiTextures.SOUND_STATE[0])
+                                .value(new BooleanSyncValue(
+                                        this::isMuffled,
+                                        val -> {
+                                            if (!getWorld().isRemote) {
+                                                toggleMuffled();
+                                                syncManager.getPlayer()
+                                                        .sendStatusMessage(new TextComponentTranslation(isMuffled() ?
+                                                                "gregtech.machine.muffle.on" :
+                                                                "gregtech.machine.muffle.off"), true);
+                                            }
+                                        }))
+                                .addTooltipLine("设置静音开关")
+                        )
+                        // 配方锁
+                        .child(new ToggleButton()
+                                .pos(40, 25)
+                                .value(new BooleanSyncValue(
+                                        workable::isRecipeLockEnable,
+                                        val -> {
+                                            if (!getWorld().isRemote) {
+                                                workable.setRecipeLockEnable(val);
+                                            }
+                                        }))
+                                .overlay(true, GTGuiTextures.OVERLAY_RECIPE_LOCK[1])
+                                .overlay(false, GTGuiTextures.OVERLAY_RECIPE_LOCK[0])
+                                .addTooltip(true, IKey.lang("gregtech.multiblock.universal.lock_enabled"))
+                                .addTooltip(false, IKey.lang("gregtech.multiblock.universal.lock_disabled"))
+                        )
+                        // 禁止同物品插入
+                        .child(new ToggleButton()
+                                .pos(60, 25)
+                                .overlay(true, GTGuiTextures.BUTTON_LOCK)
+                                .overlay(false, GTGuiTextures.BUTTON_LOCK)
+                                .value(new BooleanSyncValue(
+                                        this::isDisallowSameItemInsert,
+                                        this::setDisallowSameItemInsert))
+                                .addTooltip(true, IKey.lang("gregtech.machine.disallow_same_item.enabled"))
+                                .addTooltip(false, IKey.lang("gregtech.machine.disallow_same_item.disabled"))
+                        )
+                );
+    }
+
+
 
     protected @NotNull TextureArea getLogo() {
         return GuiTextures.GREGTECH_LOGO;
@@ -555,11 +798,6 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         }
 
         widget.setTooltipText("gregtech.gui.configurator_slot.tooltip", configString);
-    }
-
-    @Override
-    protected ModularUI createUI(EntityPlayer entityPlayer) {
-        return createGuiTemplate(entityPlayer).build(getHolder(), entityPlayer);
     }
 
     @Override

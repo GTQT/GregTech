@@ -437,7 +437,7 @@ public class UnknownCompositionMaterials {
                 .build();
 
         Glowstone = Material.builder(1601, gregtechId("glowstone"))
-                .dust(1)
+                .dust(1).ore(true).gem()
                 .liquid(new FluidBuilder().temperature(500))
                 .color(0xFFFF00).iconSet(SHINY)
                 .flags(NO_SMASHING, GENERATE_PLATE, EXCLUDE_PLATE_COMPRESSOR_RECIPE,
@@ -446,9 +446,11 @@ public class UnknownCompositionMaterials {
 
         NetherStar = Material.builder(1602, gregtechId("nether_star"))
                 .gem(4)
+                .fluid()
                 .iconSet(NETHERSTAR)
                 .flags(NO_SMASHING, NO_SMELTING, GENERATE_LENS)
                 .build();
+        NetherStar.setFormula("PtDc?KQ", true);
 
         Endstone = Material.builder(1603, gregtechId("endstone"))
                 .dust(1)
@@ -593,7 +595,7 @@ public class UnknownCompositionMaterials {
                 .fluid().color(0xFFFFFF).build();
 
         ImpureEnrichedNaquadahSolution = Material.builder(1639, gregtechId("impure_enriched_naquadah_solution"))
-                .fluid().color(0x388438).build();
+                .fluid().color(0x388438).build().setFormula("~Nq+?~", true);
 
         EnrichedNaquadahSolution = Material.builder(1640, gregtechId("enriched_naquadah_solution"))
                 .fluid().color(0x3AAD3A).build();
@@ -627,7 +629,8 @@ public class UnknownCompositionMaterials {
         TreatedWood = Material.builder(1648, gregtechId("treated_wood"))
                 .wood()
                 .color(0x674A28).iconSet(WOOD)
-                .flags(GENERATE_PLATE, GENERATE_ROD, GENERATE_FRAME)
+                .flags(GENERATE_PLATE, GENERATE_ROD, GENERATE_FRAME, GENERATE_BOLT_SCREW, GENERATE_GEAR,
+                        GENERATE_SMALL_GEAR)
                 .fluidPipeProperties(340, 10, false)
                 .build();
 
@@ -638,24 +641,293 @@ public class UnknownCompositionMaterials {
                 .color(0x36042C)
                 .build();
 
-        PCBCoolant = Material.builder(1650, gregtechId("pcb_coolant"))
+        UUAmplifier = Material.builder(1650, gregtechId("uu_amplifier"))
+                .fluid().color(0xCC33CC).build();
+
+        PCBCoolant = Material.builder(1651, gregtechId("pcb_coolant"))
                 .fluid().color(0xD5D69C).build();
 
-        BauxiteSlurry = Material.builder(1651, gregtechId("bauxite_slurry"))
+        BauxiteSlurry = Material.builder(1652, gregtechId("bauxite_slurry"))
                 .fluid().color(0x051650).build();
 
-        CrackedBauxiteSlurry = Material.builder(1652, gregtechId("cracked_bauxite_slurry"))
+        CrackedBauxiteSlurry = Material.builder(1653, gregtechId("cracked_bauxite_slurry"))
                 .liquid(new FluidBuilder().temperature(775)).color(0x052C50).build();
 
-        BauxiteSludge = Material.builder(1653, gregtechId("bauxite_sludge"))
+        BauxiteSludge = Material.builder(1654, gregtechId("bauxite_sludge"))
                 .fluid().color(0x563D2D).build();
 
-        DecalcifiedBauxiteSludge = Material.builder(1654, gregtechId("decalcified_bauxite_sludge"))
+        DecalcifiedBauxiteSludge = Material.builder(1655, gregtechId("decalcified_bauxite_sludge"))
                 .fluid().color(0x6F2DA8).build();
 
-        BauxiteSlag = Material.builder(1655, gregtechId("bauxite_slag"))
+        BauxiteSlag = Material.builder(1656, gregtechId("bauxite_slag"))
                 .dust(1)
                 .color(0x0C0550).iconSet(SAND)
                 .build();
+
+        //污水
+        Sewage = Material.builder(1657, gregtechId("sewage"))
+                .fluid()
+                .color(0x7D7D7D)
+                .build();
+
+        MolybdeniteLubricant = Material.builder(1658, gregtechId("molybdenite_lubricant"))
+                .color(0xB7A5F9).liquid(new FluidBuilder().customStill())
+                .build();
+
+        // 防水喷漆 1659
+        WaterproofPaint = Material.builder(1659, gregtechId("waterproof_paint"))
+                .fluid()
+                .color(0x2E6FA3)
+                .build();
+
+        // --- Disposable Battery Block intermediates (A-series), IDs 1700+ ---
+
+        // A0 electrode dry blend: Zinc powder + MnO₂ (Pyrolusite) powder, grey-black colour
+        ZincManganeseMix = Material.builder(1700, gregtechId("zinc_manganese_mix"))
+                .dust()
+                .color(0x4A4A55)
+                .build();
+
+        // A0 electrode electrolyte: ZnMn mix soaked in NaOH electrolyte solution; fluid form
+        // (viscous alkaline slurry, analogous to how GT handles Battery Electrolyte)
+        ZincManganeseElectrolyte = Material.builder(1701, gregtechId("zinc_manganese_electrolyte"))
+                .fluid()
+                .color(0x2E2E38)
+                .build();
+
+        // --- A1 Lithium-Manganese intermediates ---
+
+        // A1 electrode dry blend: Lithium powder + MnO₂ (Pyrolusite) powder; silver-black colour
+        LithiumManganeseMix = Material.builder(1702, gregtechId("lithium_manganese_mix"))
+                .dust()
+                .color(0x3A3A4A)
+                .build();
+
+        // A1 electrode electrolyte: LiMn mix dissolved in non-aqueous electrolyte; fluid form
+        // (represents slurried electrode active material ready for cell filling)
+        LithiumManganeseElectrolyte = Material.builder(1703, gregtechId("lithium_manganese_electrolyte"))
+                .fluid()
+                .color(0x1E2530)
+                .build();
+
+        // --- A2 Nickel-Cadmium intermediates ---
+
+        // NickelHydroxide — Ni(OH)₂, cathode active material; pale green powder
+        NickelHydroxide = Material.builder(1704, gregtechId("nickel_hydroxide"))
+                .dust()
+                .color(0x5FAF5F)
+                .build();
+
+        // NickelCadmiumElectrode — Cd/Ni(OH)₂ electrode stack after alkaline chemical bath;
+        // grey-black metallic pellet representing the assembled electrode plate pair
+        NickelCadmiumElectrode = Material.builder(1705, gregtechId("nickel_cadmium_electrode"))
+                .dust()
+                .color(0x2B3030)
+                .build();
+
+        // NickelOxide — NiO discharge byproduct; nickel cathode becomes NiO after full discharge
+        NickelOxide = Material.builder(1706, gregtechId("nickel_oxide"))
+                .dust()
+                .color(0x4A6060)
+                .build();
+
+        // NickelCadmiumElectrolyte — KOH-based alkaline electrolyte slurry for cell filling
+        NickelCadmiumElectrolyte = Material.builder(1707, gregtechId("nickel_cadmium_electrolyte"))
+                .fluid()
+                .color(0x2A3C3A)
+                .build();
+
+        // ---- A3 — Lead-Acid Battery intermediates ----
+
+        // LeadAcidElectrode — PbO₂/Pb electrode plate pair produced by sulfuric acid bath;
+        // dark grey metallic plate representing both oxidised cathode and pure anode
+        LeadAcidElectrode = Material.builder(1708, gregtechId("lead_acid_electrode"))
+                .dust()
+                .color(0x3A3A4A)
+                .build();
+
+        // LeadAcidElectrolyte — dilute H₂SO₄ electrolyte fluid for cell filling
+        LeadAcidElectrolyte = Material.builder(1709, gregtechId("lead_acid_electrolyte"))
+                .fluid()
+                .color(0x8B8070)
+                .build();
+
+        // ---- A4 — Vanadium Flow Battery intermediates ----
+
+        // VanadiumPentoxide — V₂O₅, orange-red powder; primary vanadium compound used in VRFB
+        VanadiumPentoxide = Material.builder(1710, gregtechId("vanadium_pentoxide"))
+                .dust()
+                .color(0xCC6600)
+                .build();
+
+        // VanadiumElectrolyte — V₂O₅ dissolved in H₂SO₄; the active redox-couple carrier fluid
+        VanadiumElectrolyte = Material.builder(1711, gregtechId("vanadium_electrolyte"))
+                .fluid()
+                .color(0x4040AA)
+                .build();
+
+        // VanadiumFlowElectrode — carbon-felt electrode impregnated with vanadium catalyst;
+        // represents the assembled electrode stack ready for installation in the flow cell
+        VanadiumFlowElectrode = Material.builder(1712, gregtechId("vanadium_flow_electrode"))
+                .dust()
+                .color(0x1A1A2E)
+                .build();
+
+        // ---- A5 — LFP (Lithium Iron Phosphate) Battery intermediates ----
+
+        // IronIIIPhosphate — FePO₄, delithiated cathode residue; off-white/tan powder
+        IronIIIPhosphate = Material.builder(1713, gregtechId("iron_iii_phosphate"))
+                .dust()
+                .color(0xC8B070)
+                .build();
+
+        // LFPCathodePowder — LiFePO₄ active cathode material; olive-grey powder
+        LFPCathodePowder = Material.builder(1714, gregtechId("lfp_cathode_powder"))
+                .dust()
+                .color(0x6B7B4F)
+                .build();
+
+        // CarbonNanotubeFilm — conductive current collector film; black with metallic sheen
+        // Registered as dust (plate-like form in recipes) for simplicity
+        CarbonNanotubeFilm = Material.builder(1715, gregtechId("carbon_nanotube_film"))
+                .dust()
+                .color(0x0A0A0A)
+                .build();
+
+        // ---- A6 — LCO (Lithium Cobalt Oxide) Battery intermediates ----
+
+        // LithiumCobaltOxide — LiCoO₂, layered oxide cathode material; dark blue-black powder
+        LithiumCobaltOxide = Material.builder(1716, gregtechId("lithium_cobalt_oxide"))
+                .dust()
+                .color(0x1A1A5A)
+                .build();
+
+        // PVDF — Polyvinylidene Fluoride, binder polymer for electrode slurry;
+        // white thermoplastic fluoropolymer used in liquid form as binder
+        PVDF = Material.builder(1717, gregtechId("pvdf"))
+                .fluid()
+                .color(0xE8E8E8)
+                .build();
+
+        // ---- A7 — NMC (Nickel-Manganese-Cobalt) Battery intermediates ----
+
+        // NMCCathodePowder — Li(Ni₀.₈Mn₀.₁Co₀.₁)O₂ ternary layered oxide cathode material;
+        // dark grey-green powder with high energy density
+        NMCCathodePowder = Material.builder(1718, gregtechId("nmc_cathode_powder"))
+                .dust()
+                .color(0x3A4A3A)
+                .build();
+
+        // LithiumHexafluorophosphate — LiPF₆, standard lithium-ion electrolyte salt
+        // dissolved in organic carbonate solvent; clear colourless fluid
+        LithiumHexafluorophosphate = Material.builder(1719, gregtechId("lithium_hexafluorophosphate"))
+                .fluid()
+                .color(0xC0D0E0)
+                .build();
+
+        // ---- A5/A6 Electrolyte Fluids (replaces PBI/PVDF polymer placeholder) ----
+
+        // LithiumBisoxalatoborate — LiB(C₂O₄)₂ (LiBOB), lithium-ion electrolyte salt;
+        // white/cream crystalline salt dissolved as organic electrolyte for LFP batteries
+        LithiumBisoxalatoborate = Material.builder(1721, gregtechId("lithium_bisoxalatoborate"))
+                .fluid()
+                .color(0xF0F0E8)
+                .build();
+
+        // LithiumBistriflimide — LiN(SO₂CF₃)₂ (LiTFSI), advanced lithium-ion electrolyte salt;
+        // colourless fluid with high thermal stability for LCO batteries
+        LithiumBistriflimide = Material.builder(1722, gregtechId("lithium_bistriflimide"))
+                .fluid()
+                .color(0xE8F0F8)
+                .build();
+
+        // =====================================================================
+        // Charged electrolyte fluids for the Battery Accumulator multiblock
+        //
+        // Each charged variant corresponds to an uncharged electrolyte used in
+        // the disposable battery crafting chain. The accumulator charges
+        // uncharged fluid + EU → charged fluid, and discharges charged fluid
+        // → uncharged fluid + EU. Colours are brighter/more vibrant than their
+        // uncharged counterparts to visually indicate stored energy.
+        // =====================================================================
+
+        // ChargedZincManganeseElectrolyte — energised alkaline Zn-Mn electrolyte;
+        // bright amber glow indicating stored electrochemical potential
+        ChargedZincManganeseElectrolyte = Material.builder(1723, gregtechId("charged_zinc_manganese_electrolyte"))
+                .fluid()
+                .color(0x8E8E48)
+                .build();
+
+        // ChargedLithiumManganeseElectrolyte — energised Li-Mn non-aqueous electrolyte;
+        // bright teal glow indicating stored electrochemical potential
+        ChargedLithiumManganeseElectrolyte = Material.builder(1724, gregtechId("charged_lithium_manganese_electrolyte"))
+                .fluid()
+                .color(0x4E6570)
+                .build();
+
+        // ChargedNickelCadmiumElectrolyte — energised KOH alkaline electrolyte;
+        // bright cyan-green glow indicating stored electrochemical potential
+        ChargedNickelCadmiumElectrolyte = Material.builder(1725, gregtechId("charged_nickel_cadmium_electrolyte"))
+                .fluid()
+                .color(0x4A7C6A)
+                .build();
+
+        // ChargedLeadAcidElectrolyte — energised dilute H₂SO₄ electrolyte;
+        // bright golden glow indicating stored electrochemical potential
+        ChargedLeadAcidElectrolyte = Material.builder(1726, gregtechId("charged_lead_acid_electrolyte"))
+                .fluid()
+                .color(0xBBB060)
+                .build();
+
+        // ChargedVanadiumElectrolyte — energised V₂O₅/H₂SO₄ redox electrolyte;
+        // bright violet glow indicating stored electrochemical potential
+        ChargedVanadiumElectrolyte = Material.builder(1727, gregtechId("charged_vanadium_electrolyte"))
+                .fluid()
+                .color(0x7070DD)
+                .build();
+
+        // ChargedLithiumBisoxalatoborate — energised LiBOB electrolyte (LFP);
+        // bright golden glow indicating stored electrochemical potential
+        ChargedLithiumBisoxalatoborate = Material.builder(1728, gregtechId("charged_lithium_bisoxalatoborate"))
+                .fluid()
+                .color(0xF8E880)
+                .build();
+
+        // ChargedLithiumBistriflimide — energised LiTFSI electrolyte (LCO);
+        // bright blue-white glow indicating stored electrochemical potential
+        ChargedLithiumBistriflimide = Material.builder(1729, gregtechId("charged_lithium_bistriflimide"))
+                .fluid()
+                .color(0xB8D8F8)
+                .build();
+
+        // ChargedLithiumHexafluorophosphate — energised LiPF₆ electrolyte (NMC);
+        // bright electric blue glow indicating stored electrochemical potential
+        ChargedLithiumHexafluorophosphate = Material.builder(1730, gregtechId("charged_lithium_hexafluorophosphate"))
+                .fluid()
+                .color(0x80B0F0)
+                .build();
+
+        HoneycombExtract = Material.builder(1731, gregtechId("honeycomb_extract"))
+                .fluid()
+                .color(0xE679C1)
+                .build();
+        PremiumHoneycombExtract = Material.builder(1732, gregtechId("premium_honeycomb_extract"))
+                .fluid()
+                .color(0xF15FA2)
+                .build();
+        PremiumGradeHoneycombExtract = Material.builder(1733, gregtechId("premium_grade_honeycomb_extract"))
+                .fluid()
+                .color(0xE63770)
+                .build();
+
+        Corium = Material.builder(1734, gregtechId("corium"))
+                .liquid(new FluidBuilder().temperature(2500).density(8.0D).viscosity(10000))
+                .color(0x7A6B50).iconSet(DULL).flags(NO_UNIFICATION, STICKY, GLOWING).build();
+
+        SpentUraniumFuelSolution = Material.builder(1735, gregtechId("spent_uranium_fuel_solution"))
+                .liquid().color(0x384536).build();
+
+        RadonRichGasMixture = Material.builder(1736, gregtechId("radon_rich_gas_mixture"))
+                .gas().color(0xd78dd9).build();
     }
 }

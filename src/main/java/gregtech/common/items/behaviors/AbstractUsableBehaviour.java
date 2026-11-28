@@ -7,7 +7,11 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumHand;
 import net.minecraftforge.common.util.Constants.NBT;
-
+/**
+ * Logic from Susy-Core:
+ * <a href=
+ * "https://https://github.com/GregTechCEu/GregTech/blob/master/src/main/java/gregtech/common/items/behaviors/AbstractUsableBehaviour.java>...</a>
+ */
 public class AbstractUsableBehaviour implements IItemBehaviour {
 
     public final int totalUses;

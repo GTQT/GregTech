@@ -17,6 +17,8 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 
 @ApiStatus.Internal
@@ -36,7 +38,7 @@ public class RecipeMapFormingPress extends RecipeMap<SimpleRecipeBuilder> {
         Recipe recipe = super.findRecipe(voltage, inputs, fluidInputs, exactVoltage);
 
         // Item Mold renaming - min of 2 inputs required
-        if (recipe == null && inputs.size() > 1) {
+        if (recipe == null && inputs.size() > 1 && (exactVoltage ? voltage == 4 : voltage >= 4)) {
             // cache name mold target comparison stack so a new one is not made every lookup
             // cannot statically initialize as RecipeMaps are registered before items, throwing a NullPointer
             if (NAME_MOLD.isEmpty()) {
@@ -63,12 +65,11 @@ public class RecipeMapFormingPress extends RecipeMap<SimpleRecipeBuilder> {
 
             // make the mold recipe if the two required inputs were found
             if (!moldStack.isEmpty() && moldStack.getTagCompound() != null && !itemStack.isEmpty()) {
-                ItemStack output = GTUtility.copy(1, itemStack);
+                ItemStack output = GTUtility.copy(itemStack.getCount(), itemStack);  // 修改这里，使用原数量
                 output.setStackDisplayName(moldStack.getDisplayName());
                 return this.recipeBuilder()
-                        .notConsumable(new GTRecipeItemInput(moldStack)) // recipe is reusable as long as mold stack
-                                                                         // matches
-                        .inputs(GTUtility.copy(1, itemStack))
+                        .notConsumable(new GTRecipeItemInput(moldStack))
+                        .inputs(itemStack)  // 也可以直接使用原itemStack
                         .outputs(output)
                         .duration(40).EUt(4)
                         .build().getResult();
@@ -77,4 +78,5 @@ public class RecipeMapFormingPress extends RecipeMap<SimpleRecipeBuilder> {
         }
         return recipe;
     }
+
 }

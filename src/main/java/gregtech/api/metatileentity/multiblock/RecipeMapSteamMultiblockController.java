@@ -1,49 +1,117 @@
 package gregtech.api.metatileentity.multiblock;
 
 import gregtech.api.capability.IControllable;
+import gregtech.api.capability.IDistinctBusController;
 import gregtech.api.capability.IMultipleTankHandler;
+import gregtech.api.capability.ISteamMachine;
 import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.impl.SteamMultiWorkable;
 import gregtech.api.capability.impl.SteamMultiblockRecipeLogic;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.MTETrait;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
+import gregtech.api.metatileentity.multiblock.ui.MultiblockUIFactory;
 import gregtech.api.mui.GTGuiTheme;
-import gregtech.api.pattern.PatternMatchContext;
-import gregtech.api.pattern.TraceabilityPredicate;
+import gregtech.api.pattern.FormedStructureView;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
+import gregtech.api.util.GTQTUtility;
 import gregtech.api.util.KeyUtil;
+import gregtech.api.util.tooltips.TooltipBuilder;
 import gregtech.common.ConfigHolder;
+import gregtech.common.gui.widgets.SteamGaugeWidget;
 
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundEvent;
 import net.minecraft.util.text.TextFormatting;
+import net.minecraft.world.World;
 import net.minecraftforge.fluids.IFluidTank;
+import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
 import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.value.sync.IntSyncValue;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
-public abstract class RecipeMapSteamMultiblockController extends MultiblockWithDisplayBase implements IControllable {
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public abstract class RecipeMapSteamMultiblockController extends MultiblockWithDisplayBase implements IControllable,
+                                                                                                      IDistinctBusController,
+                                                                                                      ISteamMachine {
 
     protected static final double CONVERSION_RATE = ConfigHolder.machines.multiblockSteamToEU;
 
     public final RecipeMap<?> recipeMap;
-    protected SteamMultiblockRecipeLogic recipeMapWorkable;
-
+    protected SteamMultiWorkable recipeMapWorkable;
     protected IItemHandlerModifiable inputInventory;
     protected IItemHandlerModifiable outputInventory;
     protected IMultipleTankHandler steamFluidTank;
+    protected IMultipleTankHandler inputFluidInventory;
+    protected IMultipleTankHandler outputFluidInventory;
+    ParallelLogicType type;
+    private boolean isDistinct = false;
 
     public RecipeMapSteamMultiblockController(ResourceLocation metaTileEntityId, RecipeMap<?> recipeMap,
-                                              double conversionRate) {
+                                              double conversionRate, ParallelLogicType type) {
         super(metaTileEntityId);
         this.recipeMap = recipeMap;
-        this.recipeMapWorkable = new SteamMultiblockRecipeLogic(this, recipeMap, steamFluidTank, conversionRate);
+        this.type = type;
+        this.recipeMapWorkable = new SteamMultiWorkable(this, conversionRate, type);
         resetTileAbilities();
+    }
+
+    @Override
+    public boolean canBeDistinct() {
+        return false;
+    }
+
+    @Override
+    public boolean isDistinct() {
+        return isDistinct;
+    }
+
+    @Override
+    public void setDistinct(boolean isDistinct) {
+        boolean changed = this.isDistinct != isDistinct;
+        this.isDistinct = isDistinct;
+        recipeMapWorkable.onDistinctChanged();
+        getMultiblockParts().forEach(part -> part.onDistinctChange(isDistinct));
+        // mark buses as changed on distinct toggle
+        if (this.isDistinct) {
+            this.notifiedItemInputList.addAll(this.getAbilities(MultiblockAbility.IMPORT_ITEMS));
+        } else {
+            this.notifiedItemInputList.add(this.inputInventory);
+        }
+        if (changed) {
+            notifyStructureConfigChanged();
+        }
+    }
+
+    @NotNull
+    @Override
+    @SuppressWarnings("unchecked")
+    protected Object getStructureConfigDependencyValue() {
+        Map<String, Object> values = new LinkedHashMap<>(
+                (Map<String, Object>) super.getStructureConfigDependencyValue());
+        values.put("distinct", isDistinct);
+        values.put("parallelLogicType", type == null ? null : type.name());
+        return values;
+    }
+
+    @Override
+    public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
+                               boolean advanced) {
+        super.addInformation(stack, player, tooltip, advanced);
+        TooltipBuilder.create().addParallelLogicType(type).build(this, tooltip);
     }
 
     public IItemHandlerModifiable getInputInventory() {
@@ -58,17 +126,24 @@ public abstract class RecipeMapSteamMultiblockController extends MultiblockWithD
         return steamFluidTank;
     }
 
+    public IMultipleTankHandler getInputFluidInventory() {return inputFluidInventory;}
+
+    public IMultipleTankHandler getOutputFluidInventory() {return outputFluidInventory;}
+
     /**
-     * Performs extra checks for validity of given recipe before multiblock
-     * will start it's processing.
+     * Performs extra checks for validity of given recipe before multiblock will start it's processing.
      */
     public boolean checkRecipe(Recipe recipe, boolean consumeIfProcess) {
         return true;
     }
 
     @Override
-    protected void formStructure(PatternMatchContext context) {
-        super.formStructure(context);
+    protected void formStructure(@NotNull FormedStructureView formed) {
+        formSteamRecipeMapStructure(formed);
+    }
+
+    protected final void formSteamRecipeMapStructure(@NotNull FormedStructureView formed) {
+        formStructureWithDisplay(formed);
         initializeAbilities();
     }
 
@@ -83,15 +158,29 @@ public abstract class RecipeMapSteamMultiblockController extends MultiblockWithD
         recipeMapWorkable.update();
     }
 
-    private void initializeAbilities() {
-        this.inputInventory = new ItemHandlerList(getAbilities(MultiblockAbility.STEAM_IMPORT_ITEMS));
-        this.outputInventory = new ItemHandlerList(getAbilities(MultiblockAbility.STEAM_EXPORT_ITEMS));
+    protected void initializeAbilities() {
         this.steamFluidTank = new FluidTankList(true, getAbilities(MultiblockAbility.STEAM));
+
+        List<IItemHandler> inputItems = new ArrayList<>(getAbilities(MultiblockAbility.STEAM_IMPORT_ITEMS));
+        this.inputInventory = new ItemHandlerList(inputItems);
+
+        List<IMultipleTankHandler> inputFluids = new ArrayList<>();
+        inputFluids.add(new FluidTankList(true, getAbilities(MultiblockAbility.STEAM_IMPORT_FLUID)));
+        this.inputFluidInventory = GTQTUtility.mergeTankHandlers(inputFluids, true);
+
+        List<IItemHandler> outputItems = new ArrayList<>(getAbilities(MultiblockAbility.STEAM_EXPORT_ITEMS));
+        this.outputInventory = new ItemHandlerList(outputItems);
+
+        List<IMultipleTankHandler> outputFluids = new ArrayList<>();
+        outputFluids.add(new FluidTankList(false, getAbilities(MultiblockAbility.STEAM_EXPORT_FLUID)));
+        this.outputFluidInventory = GTQTUtility.mergeTankHandlers(outputFluids, false);
     }
 
     private void resetTileAbilities() {
         this.inputInventory = new GTItemStackHandler(this, 0);
+        this.inputFluidInventory = new FluidTankList(true);
         this.outputInventory = new GTItemStackHandler(this, 0);
+        this.outputFluidInventory = new FluidTankList(true);
         this.steamFluidTank = new FluidTankList(true);
     }
 
@@ -135,29 +224,19 @@ public abstract class RecipeMapSteamMultiblockController extends MultiblockWithD
     }
 
     @Override
-    public TraceabilityPredicate autoAbilities() {
-        return autoAbilities(true, true, true, true, true);
-    }
-
-    public TraceabilityPredicate autoAbilities(boolean checkSteam,
-                                               boolean checkMaintainer,
-                                               boolean checkItemIn,
-                                               boolean checkItemOut,
-                                               boolean checkMuffler) {
-        TraceabilityPredicate predicate = super.autoAbilities(checkMaintainer, checkMuffler)
-                .or(checkSteam ? abilities(MultiblockAbility.STEAM).setMinGlobalLimited(1).setPreviewCount(1) :
-                        new TraceabilityPredicate());
-        if (checkItemIn) {
-            if (recipeMap.getMaxInputs() > 0) {
-                predicate = predicate.or(abilities(MultiblockAbility.STEAM_IMPORT_ITEMS).setPreviewCount(1));
-            }
-        }
-        if (checkItemOut) {
-            if (recipeMap.getMaxOutputs() > 0) {
-                predicate = predicate.or(abilities(MultiblockAbility.STEAM_EXPORT_ITEMS).setPreviewCount(1));
-            }
-        }
-        return predicate;
+    protected MultiblockUIFactory createUIFactory() {
+        return super.createUIFactory()
+                .addScreenChildren((parent, syncManager) -> {
+                    IntSyncValue steamStored = new IntSyncValue(
+                                    () -> recipeMapWorkable.getSteamFluidTankCombined().getFluidAmount());
+                    syncManager.syncValue("steam_stored_multi", steamStored);
+                    IntSyncValue steamMax = new IntSyncValue(
+                                    () -> recipeMapWorkable.getSteamFluidTankCombined().getCapacity());
+                    syncManager.syncValue("steam_max_multi", steamMax);
+                    parent.child(new SteamGaugeWidget(steamStored, steamMax, false)
+                            .left(-52)
+                            .top(0));
+                });
     }
 
     @Override
@@ -189,6 +268,10 @@ public abstract class RecipeMapSteamMultiblockController extends MultiblockWithD
 
     @Override
     public void setWorkingEnabled(boolean isWorkingAllowed) {
+        boolean changed = recipeMapWorkable.isWorkingEnabled() != isWorkingAllowed;
         recipeMapWorkable.setWorkingEnabled(isWorkingAllowed);
+        if (changed) {
+            notifyStructureControllerModeChanged();
+        }
     }
 }

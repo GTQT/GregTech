@@ -19,14 +19,14 @@ import static gregtech.api.unification.ore.OrePrefix.*;
 public class ReactorRecipes {
 
     public static void init() {
-        CHEMICAL_RECIPES.recipeBuilder()
+        POLYMERIZATION_RECIPES.recipeBuilder()
                 .circuitMeta(1)
                 .fluidInputs(Isoprene.getFluid(144))
                 .fluidInputs(Air.getFluid(2000))
                 .output(dust, RawRubber)
                 .duration(160).EUt(VA[LV]).buildAndRegister();
 
-        CHEMICAL_RECIPES.recipeBuilder()
+        POLYMERIZATION_RECIPES.recipeBuilder()
                 .circuitMeta(1)
                 .fluidInputs(Isoprene.getFluid(144))
                 .fluidInputs(Oxygen.getFluid(2000))
@@ -75,12 +75,6 @@ public class ReactorRecipes {
                 .output(dust, Salt, 4)
                 .fluidOutputs(PolyphenyleneSulfide.getFluid(1500))
                 .duration(240).EUt(360).buildAndRegister();
-
-        CHEMICAL_RECIPES.recipeBuilder()
-                .input(dust, Polydimethylsiloxane, 9)
-                .input(dust, Sulfur)
-                .fluidOutputs(SiliconeRubber.getFluid(1296))
-                .duration(600).EUt(VA[LV]).buildAndRegister();
 
         CHEMICAL_RECIPES.recipeBuilder()
                 .fluidInputs(Dimethyldichlorosilane.getFluid(1000))
@@ -270,6 +264,7 @@ public class ReactorRecipes {
         CHEMICAL_RECIPES.recipeBuilder()
                 .input(dust, Silicon)
                 .fluidInputs(Chloromethane.getFluid(2000))
+                .circuitMeta(1)
                 .fluidOutputs(Dimethyldichlorosilane.getFluid(1000))
                 .duration(240).EUt(96).buildAndRegister();
 
@@ -281,6 +276,7 @@ public class ReactorRecipes {
                 .duration(100).EUt(VA[LV]).buildAndRegister();
 
         CHEMICAL_RECIPES.recipeBuilder()
+                .circuitMeta(1)
                 .fluidInputs(CarbonMonoxide.getFluid(1000))
                 .fluidInputs(Methanol.getFluid(1000))
                 .fluidOutputs(AceticAcid.getFluid(1000))
@@ -506,12 +502,6 @@ public class ReactorRecipes {
                 .output(dust, Magnesia, 2)
                 .fluidOutputs(CarbonDioxide.getFluid(1000))
                 .duration(240).EUt(VA[LV]).buildAndRegister();
-
-        CHEMICAL_RECIPES.recipeBuilder()
-                .input(dust, RawRubber, 9)
-                .input(dust, Sulfur)
-                .fluidOutputs(Rubber.getFluid(1296))
-                .duration(600).EUt(16).buildAndRegister();
 
         CHEMICAL_RECIPES.recipeBuilder()
                 .inputs(new ItemStack(Items.MELON, 1, OreDictionary.WILDCARD_VALUE))

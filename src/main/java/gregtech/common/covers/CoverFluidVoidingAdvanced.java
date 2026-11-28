@@ -103,7 +103,7 @@ public class CoverFluidVoidingAdvanced extends CoverFluidVoiding {
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        return super.buildUI(guiData, guiSyncManager, settings).height(192 + 20);
+        return super.buildUI(guiData, guiSyncManager, settings).height(230);
     }
 
     @Override

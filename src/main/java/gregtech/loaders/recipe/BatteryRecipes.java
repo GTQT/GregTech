@@ -358,7 +358,7 @@ public class BatteryRecipes {
                 .input(ADVANCED_SMD_INDUCTOR, 8)
                 .input(wireFine, Platinum, 64)
                 .input(bolt, Naquadah, 16)
-                .fluidInputs(SolderingAlloy.getFluid(L * 5))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 5))
                 .output(ENERGY_LAPOTRONIC_ORB_CLUSTER)
                 .scannerResearch(ENERGY_LAPOTRONIC_ORB)
                 .buildAndRegister();
@@ -378,11 +378,11 @@ public class BatteryRecipes {
                 .input(ADVANCED_SMD_INDUCTOR, 12)
                 .input(wireFine, Ruridit, 64)
                 .input(bolt, Trinium, 16)
-                .fluidInputs(SolderingAlloy.getFluid(L * 10))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 10))
                 .output(ENERGY_MODULE)
                 .stationResearch(b -> b
-                        .researchStack(ENERGY_LAPOTRONIC_ORB_CLUSTER)
-                        .CWUt(16))
+                        .researchStack(ENERGY_LAPOTRONIC_ORB_CLUSTER.getStackForm())
+                        .CWUt(CWT[IV]))
                 .buildAndRegister();
 
         // Energy Cluster
@@ -400,12 +400,12 @@ public class BatteryRecipes {
                 .input(ADVANCED_SMD_INDUCTOR, 16)
                 .input(wireFine, Osmiridium, 64)
                 .input(bolt, Naquadria, 16)
-                .fluidInputs(SolderingAlloy.getFluid(L * 20))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 20))
                 .fluidInputs(Polybenzimidazole.getFluid(L * 4))
                 .output(ENERGY_CLUSTER)
                 .stationResearch(b -> b
-                        .researchStack(ENERGY_MODULE)
-                        .CWUt(96)
+                        .researchStack(ENERGY_MODULE.getStackForm())
+                        .CWUt(CWT[ZPM])
                         .EUt(VA[ZPM]))
                 .buildAndRegister();
 
@@ -424,13 +424,13 @@ public class BatteryRecipes {
                 .input(ADVANCED_SMD_INDUCTOR, 64)
                 .input(wireGtSingle, EnrichedNaquadahTriniumEuropiumDuranide, 64)
                 .input(bolt, Neutronium, 64)
-                .fluidInputs(SolderingAlloy.getFluid(L * 40))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 40))
                 .fluidInputs(Polybenzimidazole.getFluid(2304))
                 .fluidInputs(Naquadria.getFluid(L * 18))
-                .output(ULTIMATE_BATTERY)
+                .output(QUANTUM_CORE)
                 .stationResearch(b -> b
-                        .researchStack(ENERGY_CLUSTER)
-                        .CWUt(144)
+                        .researchStack(ENERGY_CLUSTER.getStackForm())
+                        .CWUt(CWT[UV])
                         .EUt(VA[UHV]))
                 .buildAndRegister();
     }
@@ -530,18 +530,91 @@ public class BatteryRecipes {
                 .circuitMeta(2)
                 .duration(200).EUt(VA[LV]).buildAndRegister();
 
-        // Ultimate UHV
+        // QUANTUM UHV
         CANNER_RECIPES.recipeBuilder()
                 .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_III))
-                .inputNBT(ULTIMATE_BATTERY, NBTMatcher.ANY, NBTCondition.ANY)
-                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.ULTIMATE_UHV))
+                .inputNBT(QUANTUM_CORE, NBTMatcher.ANY, NBTCondition.ANY)
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.QUANTUM_UHV))
                 .duration(400).EUt(VA[IV]).buildAndRegister();
 
         PACKER_RECIPES.recipeBuilder()
-                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.ULTIMATE_UHV))
+                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.QUANTUM_UHV))
                 .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_III))
-                .output(ULTIMATE_BATTERY)
+                .output(QUANTUM_CORE)
                 .circuitMeta(2)
                 .duration(200).EUt(VA[LV]).buildAndRegister();
+
+        // Empty Tier IV
+        /*
+        ASSEMBLER_RECIPES.recipeBuilder()
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_IV))
+                .duration(400).EUt(VA[UHV]).buildAndRegister();
+         */
+
+        // SPACETIME UEV
+        CANNER_RECIPES.recipeBuilder()
+                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_IV))
+                .inputNBT(SINGULARITY_CELL, NBTMatcher.ANY, NBTCondition.ANY)
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.SPACETIME_UEV))
+                .duration(200).EUt(VA[LuV]).buildAndRegister();
+
+        PACKER_RECIPES.recipeBuilder()
+                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.SPACETIME_UEV))
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_IV))
+                .output(SINGULARITY_CELL)
+                .circuitMeta(2)
+                .duration(200).EUt(VA[LV]).buildAndRegister();
+
+        // GRAVITON UIV
+        CANNER_RECIPES.recipeBuilder()
+                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_IV))
+                .inputNBT(CHRONO_MATRIX, NBTMatcher.ANY, NBTCondition.ANY)
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.GRAVITON_UIV))
+                .duration(400).EUt(VA[LuV]).buildAndRegister();
+
+        PACKER_RECIPES.recipeBuilder()
+                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.GRAVITON_UIV))
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_IV))
+                .output(CHRONO_MATRIX)
+                .circuitMeta(2)
+                .duration(200).EUt(VA[LV]).buildAndRegister();
+
+        // Empty Tier V
+        /*
+        ASSEMBLER_RECIPES.recipeBuilder()
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_V))
+                .duration(400).EUt(VA[UIV]).buildAndRegister();
+         */
+
+        // CHRONOS UXV
+        CANNER_RECIPES.recipeBuilder()
+                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_V))
+                .inputNBT(TACHYON_REACTOR, NBTMatcher.ANY, NBTCondition.ANY)
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.CHRONOS_UXV))
+                .duration(200).EUt(VA[UV]).buildAndRegister();
+
+        PACKER_RECIPES.recipeBuilder()
+                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.CHRONOS_UXV))
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_V))
+                .output(TACHYON_REACTOR)
+                .circuitMeta(2)
+                .duration(200).EUt(VA[LV]).buildAndRegister();
+
+        // COSMIC OPV
+        CANNER_RECIPES.recipeBuilder()
+                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_V))
+                .inputNBT(COSMIC_STRING, NBTMatcher.ANY, NBTCondition.ANY)
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.COSMIC_OPV))
+                .duration(400).EUt(VA[UV]).buildAndRegister();
+
+        PACKER_RECIPES.recipeBuilder()
+                .inputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.COSMIC_OPV))
+                .outputs(BATTERY_BLOCK.getItemVariant(BatteryPartType.EMPTY_TIER_V))
+                .output(COSMIC_STRING)
+                .circuitMeta(2)
+                .duration(200).EUt(VA[LV]).buildAndRegister();
+
+        // ULTIMATE MAX
+
     }
 }

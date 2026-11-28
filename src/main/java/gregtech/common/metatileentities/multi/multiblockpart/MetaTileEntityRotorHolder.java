@@ -13,6 +13,7 @@ import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.RelativeDirection;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.items.behaviors.AbstractMaterialPartBehavior;
@@ -22,6 +23,7 @@ import gregtech.core.advancement.AdvancementTriggers;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -32,6 +34,8 @@ import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
@@ -43,22 +47,21 @@ import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
-import com.cleanroommc.modularui.value.sync.SyncHandlers;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
+import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
 public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiablePart
-                                       implements IMultiblockAbilityPart<IRotorHolder>, IRotorHolder {
+        implements IMultiblockAbilityPart<IRotorHolder>, IRotorHolder {
 
     static final int SPEED_INCREMENT = 1;
     static final int SPEED_DECREMENT = 3;
 
     private final InventoryRotorHolder inventory;
-
     private final int maxSpeed;
     private int currentSpeed;
     private int rotorColor = -1;
@@ -69,6 +72,19 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
         super(metaTileEntityId, tier, false);
         this.inventory = new InventoryRotorHolder();
         this.maxSpeed = 2000 + 1000 * tier;
+    }
+
+    @Override
+    public <T> T getCapability(Capability<T> capability, EnumFacing side) {
+        return capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY ?
+                CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(this.inventory) :
+                super.getCapability(capability, side);
+    }
+
+    @Override
+    public void onRemoval() {
+        super.onRemoval();
+        GTTransferUtils.dropInventoryItems(getWorld(), getPos(), inventory);
     }
 
     @Override
@@ -94,7 +110,7 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
                 .child(IKey.lang(getMetaFullName()).asWidget().pos(5, 5))
                 .child(SlotGroupWidget.playerInventory(false).left(7).bottom(7))
                 .child(new ItemSlot()
-                        .slot(SyncHandlers.itemSlot(inventory, 0)
+                        .slot(new ModularSlot(inventory, 0)
                                 .slotGroup("item_inv")
                                 .changeListener(
                                         (newItem, onlyAmountChanged, client, init) -> inventory.onContentsChanged(0)))
@@ -166,6 +182,19 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
         }
     }
 
+    /**
+     * 由多方块控制器调用：将一颗转子放入转子槽，并重发转子颜色以刷新客户端渲染
+     */
+    public void setRotor(@NotNull ItemStack itemStack) {
+        inventory.setStackInSlot(0, itemStack);
+        inventory.onContentsChanged(0);
+        if (!getWorld().isRemote) {
+            // 转子颜色不会随普通物品同步，重发一次以刷新客户端渲染
+            writeCustomData(GregtechDataCodes.UPDATE_ROTOR_COLOR, buf -> buf.writeInt(rotorColor));
+            markDirty();
+        }
+    }
+
     @Override
     public void registerAbilities(@NotNull AbilityInstances abilityInstances) {
         abilityInstances.add(this);
@@ -190,6 +219,7 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
 
         for (int left = -1; left <= 1; left++) {
             for (int up = -1; up <= 1; up++) {
+                if (left == 0 && up == 0) continue;
                 // flip doesn't affect anything here since we are checking a square anyway
                 final BlockPos checkPos = RelativeDirection.offsetPos(
                         getPos(), front, upwards, false, up, left, 1);
@@ -206,12 +236,16 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
         if (player.isCreative()) return false;
 
         if (!getWorld().isRemote && isRotorSpinning) {
-            float damageApplied = Math.min(1, currentSpeed / 1000);
-            player.attackEntityFrom(DamageSources.getTurbineDamage(), damageApplied);
+            applyDamage(player);
             AdvancementTriggers.ROTOR_HOLDER_DEATH.trigger((EntityPlayerMP) player);
             return true;
         }
         return isRotorSpinning;
+    }
+
+    private void applyDamage(Entity entity) {
+        float damageApplied = Math.min(1, currentSpeed / 1000);
+        entity.attackEntityFrom(DamageSources.getTurbineDamage(), damageApplied);
     }
 
     /**
@@ -224,12 +258,12 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
         return rotorColor != -1;
     }
 
-    protected void setRotorColor(int color) {
-        this.rotorColor = color;
-    }
-
     protected int getRotorColor() {
         return rotorColor;
+    }
+
+    protected void setRotorColor(int color) {
+        this.rotorColor = color;
     }
 
     @Override
@@ -347,6 +381,9 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
             scheduleRenderUpdate();
         } else if (dataId == GregtechDataCodes.FRONT_FACE_FREE) {
             this.frontFaceFree = buf.readBoolean();
+        } else if (dataId == GregtechDataCodes.UPDATE_ROTOR_COLOR) {
+            this.rotorColor = buf.readInt();
+            scheduleRenderUpdate();
         }
     }
 
@@ -421,7 +458,8 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
         private int getRotorColor() {
             if (!hasRotor()) return -1;
             // noinspection ConstantConditions
-            return getTurbineBehavior().getPartMaterial(getStackInSlot(0)).getMaterialRGB();
+            getTurbineBehavior();
+            return AbstractMaterialPartBehavior.getPartMaterial(getStackInSlot(0)).getMaterialRGB();
         }
 
         private int getRotorDurabilityPercent() {
@@ -435,14 +473,16 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
             if (!hasRotor()) return -1;
 
             // noinspection ConstantConditions
-            return getTurbineBehavior().getRotorEfficiency(getTurbineStack());
+            getTurbineBehavior();
+            return TurbineRotorBehavior.getRotorEfficiency(getTurbineStack());
         }
 
         private int getRotorPower() {
             if (!hasRotor()) return -1;
 
             // noinspection ConstantConditions
-            return getTurbineBehavior().getRotorPower(getTurbineStack());
+            getTurbineBehavior();
+            return TurbineRotorBehavior.getRotorPower(getTurbineStack());
         }
 
         private void damageRotor(int damageAmount) {

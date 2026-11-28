@@ -11,6 +11,7 @@ import gregtech.api.unification.material.Materials;
 import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.unification.stack.UnificationEntry;
 import gregtech.common.ConfigHolder;
+import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.items.MetaItems;
 
 import net.minecraft.init.Blocks;
@@ -271,8 +272,9 @@ public class VanillaStandardRecipes {
                 Items.WHEAT);
         ModHandler.addShapelessRecipe("gravel_to_flint", new ItemStack(Items.FLINT), 'm', Blocks.GRAVEL);
         ModHandler.addShapelessRecipe("bone_to_bone_meal", new ItemStack(Items.DYE, 4, 15), 'm', Items.BONE);
-        ModHandler.addShapelessRecipe("blaze_rod_to_powder", new ItemStack(Items.BLAZE_POWDER, 3), 'm',
-                Items.BLAZE_ROD);
+
+        ModHandler.addShapelessRecipe("blaze_rod_to_powder", OreDictUnifier.get(dustSmall, Blaze), 'm', Items.BLAZE_ROD);
+        ModHandler.removeRecipeByName("minecraft:blaze_powder");
 
         RecipeMaps.MACERATOR_RECIPES.recipeBuilder()
                 .inputs(new ItemStack(Items.DYE, 1, EnumDyeColor.BROWN.getDyeDamage()))
@@ -978,12 +980,7 @@ public class VanillaStandardRecipes {
                 .outputs(new ItemStack(Blocks.ANVIL)).duration(1680).EUt(16).buildAndRegister();
 
         ModHandler.addSmeltingRecipe(new ItemStack(Items.SLIME_BALL), STICKY_RESIN.getStackForm(), 0.3f);
-
-        ASSEMBLER_RECIPES.recipeBuilder()
-                .inputs(new ItemStack(Items.STRING, 4))
-                .circuitMeta(4)
-                .outputs(new ItemStack(Blocks.WOOL, 1, 0))
-                .duration(100).EUt(4).buildAndRegister();
+        ModHandler.addSmeltingRecipe(new ItemStack(MetaBlocks.RUBBER_LOG), STICKY_RESIN.getStackForm(), 0.3f);
 
         ASSEMBLER_RECIPES.recipeBuilder()
                 .input(cobblestone.name(), 1)
@@ -1254,7 +1251,7 @@ public class VanillaStandardRecipes {
                 .duration(50).EUt(VA[HV]).buildAndRegister();
 
         COMPRESSOR_RECIPES.recipeBuilder()
-                .input(dust, Blaze, 4)
+                .input(dust, Blaze, 5)
                 .output(stick, Blaze)
                 .buildAndRegister();
 

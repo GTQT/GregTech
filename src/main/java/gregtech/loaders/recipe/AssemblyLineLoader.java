@@ -1,5 +1,6 @@
 package gregtech.loaders.recipe;
 
+import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.MarkerMaterials.Tier;
 
 import static gregtech.api.GTValues.*;
@@ -23,7 +24,7 @@ public class AssemblyLineLoader {
                 .input(FIELD_GENERATOR_IV, 2)
                 .input(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT, 64)
                 .input(wireGtSingle, IndiumTinBariumTitaniumCuprate, 32)
-                .fluidInputs(SolderingAlloy.getFluid(L * 8))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 8))
                 .fluidInputs(NiobiumTitanium.getFluid(L * 8))
                 .outputs(FUSION_REACTOR[0].getStackForm())
                 .scannerResearch(b -> b
@@ -41,12 +42,12 @@ public class AssemblyLineLoader {
                 .input(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT, 64)
                 .input(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT, 32)
                 .input(wireGtSingle, UraniumRhodiumDinaquadide, 32)
-                .fluidInputs(SolderingAlloy.getFluid(L * 8))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 8))
                 .fluidInputs(VanadiumGallium.getFluid(L * 8))
                 .outputs(FUSION_REACTOR[1].getStackForm())
                 .stationResearch(b -> b
-                        .researchStack(FUSION_REACTOR[0])
-                        .CWUt(16)
+                        .researchStack(FUSION_REACTOR[0].getStackForm())
+                        .CWUt(CWT[IV])
                         .EUt(VA[ZPM]))
                 .duration(1000).EUt(61440).buildAndRegister();
 
@@ -59,12 +60,12 @@ public class AssemblyLineLoader {
                 .input(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT, 64)
                 .input(ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT, 64)
                 .input(wireGtSingle, EnrichedNaquadahTriniumEuropiumDuranide, 32)
-                .fluidInputs(SolderingAlloy.getFluid(L * 8))
+                .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 8))
                 .fluidInputs(YttriumBariumCuprate.getFluid(L * 8))
                 .outputs(FUSION_REACTOR[2].getStackForm())
                 .stationResearch(b -> b
-                        .researchStack(FUSION_REACTOR[1])
-                        .CWUt(96)
+                        .researchStack(FUSION_REACTOR[1].getStackForm())
+                        .CWUt(CWT[ZPM])
                         .EUt(VA[UV]))
                 .duration(1000).EUt(VA[ZPM]).buildAndRegister();
     }

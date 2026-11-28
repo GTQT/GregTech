@@ -14,6 +14,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 
 @ApiStatus.Internal
@@ -57,8 +59,11 @@ public class RecipeMapScanner extends RecipeMap<SimpleRecipeBuilder> implements 
 
         for (ICustomScannerLogic logic : CUSTOM_SCANNER_LOGICS) {
             recipe = logic.createCustomRecipe(voltage, inputs, fluidInputs, exactVoltage);
-            if (recipe != null) return recipe;
+            if (recipe != null && recipe.getEUt() <= voltage && (!exactVoltage || recipe.getEUt() == voltage)) {
+                return recipe;
+            }
         }
         return null;
     }
+
 }

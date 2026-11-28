@@ -33,7 +33,7 @@ import static gregtech.api.GTValues.V;
 import static gregtech.api.GTValues.VNF;
 
 public class MetaTileEntityLaserHatch extends MetaTileEntityMultiblockPart
-                                      implements IMultiblockAbilityPart<ILaserContainer>, IDataInfoProvider {
+        implements IMultiblockAbilityPart<ILaserContainer>, IDataInfoProvider {
 
     private final boolean isOutput;
     private final int tier;
@@ -93,7 +93,7 @@ public class MetaTileEntityLaserHatch extends MetaTileEntityMultiblockPart
                                boolean advanced) {
         tooltip.add(I18n.format(isOutput ? "gregtech.machine.laser_hatch.source.tooltip1" :
                 "gregtech.machine.laser_hatch.target.tooltip1"));
-        tooltip.add(I18n.format("gregtech.machine.laser_hatch.tooltip2"));
+        tooltip.add(I18n.format("gregtech.machine.laser_hatch.tooltip"));
 
         if (isOutput) {
             tooltip.add(I18n.format("gregtech.universal.tooltip.voltage_out", V[tier], VNF[tier]));

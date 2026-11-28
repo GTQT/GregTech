@@ -12,7 +12,22 @@ import gregtech.api.gui.ModularUI;
 import gregtech.api.items.OreDictNames;
 import gregtech.api.items.gui.ItemUIFactory;
 import gregtech.api.items.gui.PlayerInventoryHolder;
-import gregtech.api.items.metaitem.stats.*;
+import gregtech.api.items.metaitem.stats.IEnchantabilityHelper;
+import gregtech.api.items.metaitem.stats.IFoodBehavior;
+import gregtech.api.items.metaitem.stats.IItemBehaviour;
+import gregtech.api.items.metaitem.stats.IItemCapabilityProvider;
+import gregtech.api.items.metaitem.stats.IItemColorProvider;
+import gregtech.api.items.metaitem.stats.IItemComponent;
+import gregtech.api.items.metaitem.stats.IItemContainerItemProvider;
+import gregtech.api.items.metaitem.stats.IItemDurabilityManager;
+import gregtech.api.items.metaitem.stats.IItemMaxStackSizeProvider;
+import gregtech.api.items.metaitem.stats.IItemModelDispatcher;
+import gregtech.api.items.metaitem.stats.IItemNameProvider;
+import gregtech.api.items.metaitem.stats.IItemRenderer;
+import gregtech.api.items.metaitem.stats.IItemRendererManager;
+import gregtech.api.items.metaitem.stats.IItemUseManager;
+import gregtech.api.items.metaitem.stats.IMouseEventHandler;
+import gregtech.api.items.metaitem.stats.ISubItemHandler;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.ore.OrePrefix;
@@ -62,6 +77,10 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.oredict.OreDictionary;
 
+import com.cleanroommc.modularui.factory.HandGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.enderio.core.common.interfaces.IOverlayRenderAware;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.ImmutableList;
@@ -147,6 +166,7 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
                 ModelResourceLocation[] resourceLocations = new ModelResourceLocation[numberOfModels];
                 for (int i = 0; i < resourceLocations.length; i++) {
                     ResourceLocation resourceLocation = createItemModelPath(metaValueItem, "/" + (i + 1));
+                    registerItemRenderer(metaValueItem, resourceLocation);
                     ModelBakery.registerItemVariants(this, resourceLocation);
                     resourceLocations[i] = new ModelResourceLocation(resourceLocation, "inventory");
                 }
@@ -154,12 +174,19 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
                 continue;
             }
             ResourceLocation resourceLocation = createItemModelPath(metaValueItem, "");
+            registerItemRenderer(metaValueItem, resourceLocation);
             if (numberOfModels > 0) {
                 ModelBakery.registerItemVariants(this, resourceLocation);
             }
             metaItemsModels.put((short) (metaItemOffset + itemMetaKey),
                     new ModelResourceLocation(resourceLocation, "inventory"));
         }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void registerItemRenderer(T metaValueItem, ResourceLocation location) {
+        IItemRendererManager renderer = metaValueItem.getRendererManager();
+        if (renderer != null) renderer.onRendererRegistry(location);
     }
 
     @SideOnly(Side.CLIENT)
@@ -185,7 +212,7 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         return "metaitems/" + metaValueItem.unlocalizedName;
     }
 
-    protected int getModelIndex(ItemStack itemStack) {
+    public int getModelIndex(ItemStack itemStack) {
         T metaValueItem = getItem(itemStack);
         Objects.requireNonNull(metaValueItem);
 
@@ -230,6 +257,12 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         T metaValueItem = getItem(stack);
         if (metaValueItem != null && metaValueItem.getRarity() != null) return metaValueItem.getRarity();
         else return super.getRarity(stack);
+    }
+
+    public int getTier(ItemStack stack) {
+        T metaValueItem = getItem(stack);
+        if (metaValueItem != null) return metaValueItem.getTier();
+        else return 1;
     }
 
     protected abstract T constructMetaValueItem(short metaValue, String unlocalizedName);
@@ -628,7 +661,7 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
                     fluid == null ? "" : fluid.getLocalizedName()));
 
             if (fluidHandler instanceof IFilteredFluidContainer filtered &&
-                    filtered.getFilter() instanceof IPropertyFluidFilter propertyFilter) {
+                    filtered.getFilter() instanceof IPropertyFluidFilter<?>propertyFilter) {
                 propertyFilter.appendTooltips(lines, false, true);
             }
         }
@@ -642,6 +675,14 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         }
     }
 
+    @Nullable
+    public IMouseEventHandler getMouseEventHandler(@NotNull ItemStack stack) {
+        T metaItemValue = getItem(stack);
+        if (metaItemValue != null) {
+            return metaItemValue.getMouseEventHandler();
+        }
+        return null;
+    }
     private static void addDischargeItemTooltip(List<String> tooltip, long maxCharge, long currentCharge, int tier) {
         if (currentCharge == 0) { // do not display when empty
             tooltip.add(I18n.format("metaitem.generic.electric_item.tooltip", currentCharge, maxCharge,
@@ -746,13 +787,27 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         return uiFactory == null ? null : uiFactory.createUI(holder, entityPlayer);
     }
 
+    /**
+     * The ModularUI 2 counterpart of {@link #createUI(PlayerInventoryHolder, EntityPlayer)}, so that sub items can
+     * provide their UI with MUI2. Such an UI is opened with
+     * {@code ItemGuiFactory.INSTANCE.open(EntityPlayerMP, EnumHand)}.
+     */
+    @Nullable
+    @Override
+    public ModularPanel buildUI(@NotNull HandGuiData guiData, @NotNull PanelSyncManager guiSyncManager,
+                                @NotNull UISettings settings) {
+        T metaValueItem = getItem(guiData.getUsedItemStack());
+        ItemUIFactory uiFactory = metaValueItem == null ? null : metaValueItem.getUIManager();
+        return uiFactory == null ? null : uiFactory.buildUI(guiData, guiSyncManager, settings);
+    }
+
     // IOverlayRenderAware
     @Override
     public void renderItemOverlayIntoGUI(@NotNull ItemStack stack, int xPosition, int yPosition) {
         ToolChargeBarRenderer.renderBarsItem(this, stack, xPosition, yPosition);
     }
 
-    public class MetaValueItem {
+    public class MetaValueItem implements IItemRenderer {
 
         public MetaItem<T> getMetaItem() {
             return MetaItem.this;
@@ -775,7 +830,10 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         private IItemDurabilityManager durabilityManager;
         private IEnchantabilityHelper enchantabilityHelper;
         private IItemModelDispatcher itemModelDispatcher;
+        private IItemRendererManager rendererManager;
+        private IMouseEventHandler mouseEventHandler;
         private EnumRarity rarity;
+        private int tier = 0;
 
         private int burnValue = 0;
         private int maxStackSize = 64;
@@ -871,6 +929,11 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
             return this;
         }
 
+        public MetaValueItem setTier(int tier) {
+            this.tier = tier;
+            return this;
+        }
+
         public MetaValueItem addComponents(IItemComponent... stats) {
             addItemComponentsInternal(stats);
             return this;
@@ -878,48 +941,66 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
 
         protected void addItemComponentsInternal(IItemComponent... stats) {
             for (IItemComponent itemComponent : stats) {
-                if (itemComponent instanceof IItemNameProvider) {
-                    this.nameProvider = (IItemNameProvider) itemComponent;
+                if (itemComponent instanceof IItemNameProvider iItemNameProvider) {
+                    this.nameProvider = iItemNameProvider;
                 }
-                if (itemComponent instanceof IItemMaxStackSizeProvider) {
-                    this.stackSizeProvider = (IItemMaxStackSizeProvider) itemComponent;
+                if (itemComponent instanceof IItemMaxStackSizeProvider iItemMaxStackSizeProvider) {
+                    this.stackSizeProvider = iItemMaxStackSizeProvider;
                 }
-                if (itemComponent instanceof ISubItemHandler) {
-                    this.subItemHandler = (ISubItemHandler) itemComponent;
+                if (itemComponent instanceof ISubItemHandler iSubItemHandler) {
+                    this.subItemHandler = iSubItemHandler;
                 }
-                if (itemComponent instanceof IItemContainerItemProvider) {
-                    this.containerItemProvider = (IItemContainerItemProvider) itemComponent;
+                if (itemComponent instanceof IItemContainerItemProvider iItemContainerItemProvider) {
+                    this.containerItemProvider = iItemContainerItemProvider;
                 }
-                if (itemComponent instanceof IItemDurabilityManager) {
-                    this.durabilityManager = (IItemDurabilityManager) itemComponent;
+                if (itemComponent instanceof IItemDurabilityManager iItemDurabilityManager) {
+                    this.durabilityManager = iItemDurabilityManager;
                 }
-                if (itemComponent instanceof IItemUseManager) {
-                    this.useManager = (IItemUseManager) itemComponent;
+                if (itemComponent instanceof IItemUseManager iItemUseManager) {
+                    this.useManager = iItemUseManager;
                 }
-                if (itemComponent instanceof IFoodBehavior) {
-                    this.useManager = new FoodUseManager((IFoodBehavior) itemComponent);
+                if (itemComponent instanceof IFoodBehavior iFoodBehavior) {
+                    this.useManager = iFoodBehavior.createFoodUseManager();
                 }
-                if (itemComponent instanceof ItemUIFactory) {
-                    this.uiManager = (ItemUIFactory) itemComponent;
+                if (itemComponent instanceof ItemUIFactory itemUIFactory) {
+                    this.uiManager = itemUIFactory;
                 }
-                if (itemComponent instanceof IFilter.Factory) {
-                    this.filterBehavior = (IFilter.Factory) itemComponent;
+                if (itemComponent instanceof IFilter.Factory filterFactory) {
+                    this.filterBehavior = filterFactory;
                 }
-                if (itemComponent instanceof IItemColorProvider) {
-                    this.colorProvider = (IItemColorProvider) itemComponent;
+                if (itemComponent instanceof IItemColorProvider iItemColorProvider) {
+                    this.colorProvider = iItemColorProvider;
                 }
-                if (itemComponent instanceof IItemBehaviour) {
-                    this.behaviours.add((IItemBehaviour) itemComponent);
-                    ((IItemBehaviour) itemComponent).addPropertyOverride(getMetaItem());
+                if (itemComponent instanceof IItemBehaviour iItemBehaviour) {
+                    this.behaviours.add(iItemBehaviour);
+                    iItemBehaviour.addPropertyOverride(getMetaItem());
                 }
-                if (itemComponent instanceof IEnchantabilityHelper) {
-                    this.enchantabilityHelper = (IEnchantabilityHelper) itemComponent;
+                if (itemComponent instanceof IEnchantabilityHelper iEnchantabilityHelper) {
+                    this.enchantabilityHelper = iEnchantabilityHelper;
                 }
                 if (itemComponent instanceof IItemModelDispatcher iItemModelDispatcher) {
                     this.itemModelDispatcher = iItemModelDispatcher;
                 }
+                // noinspection PatternVariableHidesField
+                if (itemComponent instanceof IMouseEventHandler mouseEventHandler) {
+                    this.mouseEventHandler = mouseEventHandler;
+                }
+                if (itemComponent instanceof IItemRendererManager rendererManager) {
+                    this.rendererManager = rendererManager;
+                }
                 this.allStats.add(itemComponent);
             }
+        }
+
+        @Override
+        @Nullable
+        public IItemRendererManager getRendererManager() {
+            return rendererManager;
+        }
+
+        @Nullable
+        public IItemModelDispatcher getItemModelDispatcher() {
+            return itemModelDispatcher;
         }
 
         public int getMetaValue() {
@@ -979,8 +1060,8 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         }
 
         @Nullable
-        public IItemModelDispatcher getItemModelDispatcher() {
-            return itemModelDispatcher;
+        public IMouseEventHandler getMouseEventHandler() {
+            return mouseEventHandler;
         }
 
         public int getBurnValue() {
@@ -1003,8 +1084,16 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
             return rarity;
         }
 
+        public int getTier() {
+            return tier;
+        }
+
         public ItemStack getStackForm(int amount) {
             return new ItemStack(MetaItem.this, amount, metaItemOffset + metaValue);
+        }
+
+        public ItemStack getStackForm(int amount, @Nullable NBTTagCompound capabilityNBT) {
+            return new ItemStack(MetaItem.this, amount, metaItemOffset + metaValue, capabilityNBT);
         }
 
         public boolean isItemEqual(ItemStack itemStack) {

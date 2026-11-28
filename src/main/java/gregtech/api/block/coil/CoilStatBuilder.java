@@ -117,7 +117,7 @@ public class CoilStatBuilder {
 
     /**
      * Marks this variant as generic, it will look for a grayscale texture and tint based on material color.
-     * 
+     *
      * @return this
      */
     public CoilStatBuilder generic() {

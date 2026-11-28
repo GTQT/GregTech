@@ -90,7 +90,7 @@ public class CoverItemVoidingAdvanced extends CoverItemVoiding {
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        return super.buildUI(guiData, guiSyncManager, settings).height(192 + 18);
+        return super.buildUI(guiData, guiSyncManager, settings).height(210 + 18);
     }
 
     @Override

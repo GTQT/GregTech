@@ -26,6 +26,8 @@ import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
 import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.api.widget.IWidget;
+import com.cleanroommc.modularui.factory.GuiData;
 import com.cleanroommc.modularui.factory.SidedPosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
@@ -63,40 +65,47 @@ public class CoverDetectorItemAdvanced extends CoverDetectorItem implements Cove
         return GTGuis.defaultPanel(this)
                 .height(202)
                 .child(CoverWithUI.createTitleRow(getPickItem()))
-                .child(Flow.column()
-                        .name("min/max parent column")
-                        .top(28)
-                        .margin(5, 0)
-                        .coverChildrenHeight()
-                        .child(createMinMaxRow("cover.advanced_item_detector.min",
-                                this::getMinValue, this::setMinValue))
-                        .child(createMinMaxRow("cover.advanced_item_detector.max",
-                                this::getMaxValue, this::setMaxValue))
-                        .child(Flow.row()
-                                .name("config row")
-                                .coverChildrenHeight()
-                                .marginBottom(5)
-                                .child(new ToggleButton()
-                                        .name("inverted button")
-                                        .size(72, 18)
-                                        .overlay(true, IKey.lang("cover.advanced_energy_detector.inverted")
-                                                .style(IKey.WHITE))
-                                        .overlay(false, IKey.lang("cover.advanced_energy_detector.normal")
-                                                .style(IKey.WHITE))
-                                        .addTooltipLine(IKey.lang("cover.generic.advanced_detector.invert_tooltip"))
-                                        .value(new BooleanSyncValue(this::isInverted, this::setInverted)))
-                                .child(new ToggleButton()
-                                        .name("latch button")
-                                        .size(72, 18)
-                                        .right(0)
-                                        .overlay(true, IKey.lang("cover.generic.advanced_detector.latched")
-                                                .style(IKey.WHITE))
-                                        .overlay(false, IKey.lang("cover.generic.advanced_detector.continuous")
-                                                .style(IKey.WHITE))
-                                        .addTooltipLine(IKey.lang("cover.generic.advanced_detector.latch_tooltip"))
-                                        .value(new BooleanSyncValue(this::isLatched, this::setLatched))))
-                        .child(itemFilter.initUI(guiData, guiSyncManager)))
+                .child(buildContent(guiData, guiSyncManager))
                 .bindPlayerInventory();
+    }
+
+    /**
+     * 面板内容：主界面与侧边浮动子面板共用，两者的控件与同步值完全一致。
+     */
+    private @NotNull IWidget buildContent(@NotNull GuiData guiData, @NotNull PanelSyncManager guiSyncManager) {
+        return Flow.column()
+                .name("min/max parent column")
+                .top(28)
+                .margin(5, 0)
+                .coverChildrenHeight()
+                .child(createMinMaxRow("cover.advanced_item_detector.min",
+                        this::getMinValue, this::setMinValue))
+                .child(createMinMaxRow("cover.advanced_item_detector.max",
+                        this::getMaxValue, this::setMaxValue))
+                .child(Flow.row()
+                        .name("config row")
+                        .coverChildrenHeight()
+                        .marginBottom(5)
+                        .child(new ToggleButton()
+                                .name("inverted button")
+                                .size(72, 18)
+                                .overlay(true, IKey.lang("cover.advanced_energy_detector.inverted")
+                                        .style(IKey.WHITE))
+                                .overlay(false, IKey.lang("cover.advanced_energy_detector.normal")
+                                        .style(IKey.WHITE))
+                                .addTooltipLine(IKey.lang("cover.generic.advanced_detector.invert_tooltip"))
+                                .value(new BooleanSyncValue(this::isInverted, this::setInverted)))
+                        .child(new ToggleButton()
+                                .name("latch button")
+                                .size(72, 18)
+                                .right(0)
+                                .overlay(true, IKey.lang("cover.generic.advanced_detector.latched")
+                                        .style(IKey.WHITE))
+                                .overlay(false, IKey.lang("cover.generic.advanced_detector.continuous")
+                                        .style(IKey.WHITE))
+                                .addTooltipLine(IKey.lang("cover.generic.advanced_detector.latch_tooltip"))
+                                .value(new BooleanSyncValue(this::isLatched, this::setLatched))))
+                .child(itemFilter.initUI(guiData, guiSyncManager));
     }
 
     private long getMinValue() {

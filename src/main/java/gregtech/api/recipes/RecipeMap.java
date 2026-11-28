@@ -15,6 +15,7 @@ import gregtech.api.recipes.map.AbstractMapIngredient;
 import gregtech.api.recipes.map.Branch;
 import gregtech.api.recipes.map.Either;
 import gregtech.api.recipes.map.MapFluidIngredient;
+import gregtech.api.recipes.map.MapFluidNBTIngredient;
 import gregtech.api.recipes.map.MapItemStackIngredient;
 import gregtech.api.recipes.map.MapItemStackNBTIngredient;
 import gregtech.api.recipes.map.MapOreDictIngredient;
@@ -30,9 +31,6 @@ import gregtech.api.util.LocalizationUtils;
 import gregtech.api.util.Mods;
 import gregtech.api.util.ValidationResult;
 import gregtech.common.ConfigHolder;
-import gregtech.integration.crafttweaker.CTRecipeHelper;
-import gregtech.integration.crafttweaker.recipe.CTRecipe;
-import gregtech.integration.crafttweaker.recipe.CTRecipeBuilder;
 import gregtech.integration.groovy.GroovyScriptModule;
 import gregtech.integration.groovy.VirtualizedRecipeMap;
 import gregtech.modules.GregTechModules;
@@ -48,11 +46,6 @@ import net.minecraftforge.oredict.OreDictionary;
 
 import com.cleanroommc.groovyscript.api.GroovyLog;
 import com.google.common.collect.ImmutableList;
-import crafttweaker.CraftTweakerAPI;
-import crafttweaker.annotations.ZenRegister;
-import crafttweaker.api.item.IItemStack;
-import crafttweaker.api.liquid.ILiquidStack;
-import crafttweaker.api.minecraft.CraftTweakerMC;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -61,28 +54,21 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.UnmodifiableView;
-import stanhebben.zenscript.annotations.Optional;
-import stanhebben.zenscript.annotations.ZenClass;
-import stanhebben.zenscript.annotations.ZenGetter;
-import stanhebben.zenscript.annotations.ZenMethod;
-import stanhebben.zenscript.annotations.ZenSetter;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.DoubleSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
-@ZenClass("mods.gregtech.recipe.RecipeMap")
-@ZenRegister
 public class RecipeMap<R extends RecipeBuilder<R>> {
 
     private static final Map<String, RecipeMap<?>> RECIPE_MAP_REGISTRY = new Object2ReferenceOpenHashMap<>();
@@ -99,28 +85,25 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     public ChanceBoostFunction chanceFunction = DEFAULT_CHANCE_FUNCTION;
 
     public final String unlocalizedName;
-
+    private boolean jeiOverclockButton = true;
+    private boolean isGenerator = false;
     private final R recipeBuilderSample;
     private int maxInputs;
     private int maxOutputs;
     private int maxFluidInputs;
     private int maxFluidOutputs;
 
+    private int extraInputs;
+
     private final GTRecipeCategory primaryRecipeCategory;
 
-    /**
-     * @deprecated {@link RecipeMapUI#isJEIVisible()}
-     */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
-    public final boolean isHidden = false;
-
-    private boolean allowEmptyOutput;
+    private boolean allowEmptyOutput= false;
 
     private final Object grsVirtualizedRecipeMap;
     private final Branch lookup = new Branch();
     private boolean hasOreDictedInputs = false;
     private boolean hasNBTMatcherInputs = false;
+    private boolean hasNBTMatcherFluidInputs = false;
     private static final WeakHashMap<AbstractMapIngredient, WeakReference<AbstractMapIngredient>> ingredientRoot = new WeakHashMap<>();
     private final WeakHashMap<AbstractMapIngredient, WeakReference<AbstractMapIngredient>> fluidIngredientRoot = new WeakHashMap<>();
 
@@ -130,6 +113,10 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     protected @Nullable SoundEvent sound;
     private @Nullable RecipeMap<?> smallRecipeMap;
 
+
+    public @NotNull GTRecipeCategory getPrimaryRecipeCategory() {
+        return primaryRecipeCategory;
+    }
     /**
      * Create and register new instance of RecipeMap with specified properties.
      *
@@ -145,6 +132,7 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                      @NotNull RecipeMapUIFunction recipeMapUI, int maxInputs, int maxOutputs, int maxFluidInputs,
                      int maxFluidOutputs) {
         this.unlocalizedName = unlocalizedName;
+
         this.recipeMapUI = recipeMapUI.apply(this);
 
         this.maxInputs = maxInputs;
@@ -163,17 +151,22 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                 new VirtualizedRecipeMap(this) : null;
     }
 
-    @ZenMethod
+    public RecipeMap(@NotNull String unlocalizedName, @NotNull R defaultRecipeBuilder,
+                     @NotNull RecipeMapUIFunction recipeMapUI, int maxInputs, int maxOutputs, int maxFluidInputs,
+                     int maxFluidOutputs,int extraInputs) {
+        this(unlocalizedName, defaultRecipeBuilder, recipeMapUI, maxInputs, maxOutputs, maxFluidInputs,
+                maxFluidOutputs);
+        this.extraInputs = extraInputs;
+    }
+
     public static List<RecipeMap<? extends RecipeBuilder<?>>> getRecipeMaps() {
         return ImmutableList.copyOf(RECIPE_MAP_REGISTRY.values());
     }
 
-    @ZenMethod
     public static RecipeMap<? extends RecipeBuilder<?>> getByName(String unlocalizedName) {
         return RECIPE_MAP_REGISTRY.get(unlocalizedName);
     }
 
-    @ZenMethod
     public ChanceBoostFunction getChanceFunction() {
         return chanceFunction;
     }
@@ -284,6 +277,9 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         this.allowEmptyOutput = true;
         return this;
     }
+    public boolean isEmptyOutput() {
+        return this.allowEmptyOutput;
+    }
 
     public RecipeMap<R> setSmallRecipeMap(RecipeMap<?> recipeMap) {
         this.smallRecipeMap = recipeMap;
@@ -292,6 +288,23 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
 
     public RecipeMap<? extends RecipeBuilder<?>> getSmallRecipeMap() {
         return smallRecipeMap;
+    }
+
+    public RecipeMap<R> disableJeiOverclockButton() {
+        this.jeiOverclockButton = false;
+        return this;
+    }
+
+    public void setGenerator() {
+        this.isGenerator = true;
+    }
+
+    public boolean jeiOverclockButtonEnabled() {
+        return this.jeiOverclockButton;
+    }
+
+    public boolean isGenerator() {
+        return this.isGenerator;
     }
 
     /**
@@ -307,6 +320,8 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                 return false;
             }
             case INVALID -> {
+                GTLog.logger.error("Invalid recipe for recipe map {}", this.unlocalizedName);
+                GTLog.logger.error(validationResult);
                 setFoundInvalidRecipe(true);
                 return false;
             }
@@ -392,9 +407,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         boolean emptyInputs = recipe.getInputs().isEmpty() && recipe.getFluidInputs().isEmpty();
         if (emptyInputs) {
             GTLog.logger.error("Invalid amount of recipe inputs. Recipe inputs are empty.", new Throwable());
-            if (recipe.getIsCTRecipe()) {
-                CraftTweakerAPI.logError("Invalid amount of recipe inputs. Recipe inputs are empty.", new Throwable());
-            }
             recipeStatus = EnumValidationResult.INVALID;
         }
         boolean emptyOutputs = !this.allowEmptyOutput && recipe.getEUt() > 0 && recipe.getOutputs().isEmpty() &&
@@ -402,10 +414,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                 recipe.getChancedFluidOutputs().getChancedEntries().isEmpty();
         if (emptyOutputs) {
             GTLog.logger.error("Invalid amount of recipe outputs. Recipe outputs are empty.", new Throwable());
-            if (recipe.getIsCTRecipe()) {
-                CraftTweakerAPI.logError("Invalid amount of outputs inputs. Recipe outputs are empty.",
-                        new Throwable());
-            }
             recipeStatus = EnumValidationResult.INVALID;
         }
 
@@ -413,11 +421,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         if (amount > getMaxInputs()) {
             GTLog.logger.error("Invalid amount of recipe inputs. Actual: {}. Should be at most {}.", amount,
                     getMaxInputs(), new Throwable());
-            if (recipe.getIsCTRecipe()) {
-                CraftTweakerAPI.logError(String.format(
-                        "Invalid amount of recipe inputs. Actual: %s. Should be at most %s.", amount, getMaxInputs()),
-                        new Throwable());
-            }
             recipeStatus = EnumValidationResult.INVALID;
         }
 
@@ -425,11 +428,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         if (amount > getMaxOutputs()) {
             GTLog.logger.error("Invalid amount of recipe outputs. Actual: {}. Should be at most {}.", amount,
                     getMaxOutputs(), new Throwable());
-            if (recipe.getIsCTRecipe()) {
-                CraftTweakerAPI
-                        .logError(String.format("Invalid amount of recipe outputs. Actual: %s. Should be at most %s.",
-                                amount, getMaxOutputs()), new Throwable());
-            }
             recipeStatus = EnumValidationResult.INVALID;
         }
 
@@ -437,12 +435,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         if (amount > getMaxFluidInputs()) {
             GTLog.logger.error("Invalid amount of recipe fluid inputs. Actual: {}. Should be at most {}.", amount,
                     getMaxFluidInputs(), new Throwable());
-            if (recipe.getIsCTRecipe()) {
-                CraftTweakerAPI.logError(
-                        String.format("Invalid amount of recipe fluid inputs. Actual: %s. Should be at most %s.",
-                                amount, getMaxFluidInputs()),
-                        new Throwable());
-            }
             recipeStatus = EnumValidationResult.INVALID;
         }
 
@@ -450,12 +442,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         if (amount > getMaxFluidOutputs()) {
             GTLog.logger.error("Invalid amount of recipe fluid outputs. Actual: {}. Should be at most {}.", amount,
                     getMaxFluidOutputs(), new Throwable());
-            if (recipe.getIsCTRecipe()) {
-                CraftTweakerAPI.logError(
-                        String.format("Invalid amount of recipe fluid outputs. Actual: %s. Should be at most %s.",
-                                amount, getMaxFluidOutputs()),
-                        new Throwable());
-            }
             recipeStatus = EnumValidationResult.INVALID;
         }
         return ValidationResult.newResult(recipeStatus, recipe);
@@ -516,8 +502,8 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
      * @return a List of Lists of AbstractMapIngredients used for finding recipes
      */
     @Nullable
-    protected List<List<AbstractMapIngredient>> prepareRecipeFind(@NotNull Collection<ItemStack> items,
-                                                                  @NotNull Collection<FluidStack> fluids) {
+    public List<List<AbstractMapIngredient>> prepareRecipeFind(@NotNull Collection<ItemStack> items,
+                                                               @NotNull Collection<FluidStack> fluids) {
         // First, check if items and fluids are valid.
         if (items.size() == Integer.MAX_VALUE || fluids.size() == Integer.MAX_VALUE) {
             return null;
@@ -551,6 +537,25 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         // couldn't build any inputs to use for search, so no recipe could be found
         if (list == null) return null;
         return recurseIngredientTreeFindRecipe(list, lookup, canHandle);
+    }
+
+    /**
+     * Creates an iterator that yields all matching recipes for the given inputs.
+     * This is more efficient than calling findRecipe() multiple times when multiple
+     * different recipes need to be found from the same input set.
+     *
+     * @param items     the item inputs
+     * @param fluids    the fluid inputs
+     * @param canHandle a predicate for determining if a recipe is valid
+     * @return a RecipeIterator, or null if inputs are empty/invalid
+     */
+    @Nullable
+    public RecipeIterator findRecipeIterator(@NotNull Collection<ItemStack> items,
+                                            @NotNull Collection<FluidStack> fluids,
+                                            @NotNull Predicate<Recipe> canHandle) {
+        List<List<AbstractMapIngredient>> list = prepareRecipeFind(items, fluids);
+        if (list == null) return null;
+        return new RecipeIterator(this, list, canHandle);
     }
 
     /**
@@ -626,13 +631,26 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
      * @param canHandle   if the found recipe is valid
      * @return a recipe
      */
+    long initialSkipMask(@NotNull List<List<AbstractMapIngredient>> ingredients, int index) {
+        return shouldSkipIngredientIndex(ingredients, index) ? (1L << index) : 0L;
+    }
+
+    private boolean shouldSkipIngredientIndex(@NotNull List<List<AbstractMapIngredient>> ingredients, int index) {
+        if (!hasNBTMatcherFluidInputs) {
+            return true;
+        }
+        List<AbstractMapIngredient> slot = ingredients.get(index);
+        return slot.isEmpty() || !(slot.get(0) instanceof MapFluidIngredient);
+    }
+
     @Nullable
     private Recipe recurseIngredientTreeFindRecipe(@NotNull List<List<AbstractMapIngredient>> ingredients,
                                                    @NotNull Branch branchRoot, @NotNull Predicate<Recipe> canHandle) {
         // Try each ingredient as a starting point, adding it to the skip-list.
         // The skip-list is a packed long, where each 1 bit represents an index to skip
         for (int i = 0; i < ingredients.size(); i++) {
-            Recipe r = recurseIngredientTreeFindRecipe(ingredients, branchRoot, canHandle, i, 0, (1L << i));
+            Recipe r = recurseIngredientTreeFindRecipe(ingredients, branchRoot, canHandle, i, 0,
+                    initialSkipMask(ingredients, i));
             if (r != null) {
                 return r;
             }
@@ -652,26 +670,53 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
      * @return a recipe
      */
     @Nullable
-    private Recipe recurseIngredientTreeFindRecipe(@NotNull List<List<AbstractMapIngredient>> ingredients,
-                                                   @NotNull Branch branchMap, @NotNull Predicate<Recipe> canHandle,
-                                                   int index, int count, long skip) {
+    Recipe recurseIngredientTreeFindRecipe(@NotNull List<List<AbstractMapIngredient>> ingredients,
+                                           @NotNull Branch branchMap, @NotNull Predicate<Recipe> canHandle,
+                                           int index, int count, long skip) {
         // exhausted all the ingredients, and didn't find anything
-        if (count == ingredients.size()) return null;
+        if (!hasNBTMatcherFluidInputs && count == ingredients.size()) return null;
 
         // Iterate over current level of nodes.
         for (AbstractMapIngredient obj : ingredients.get(index)) {
-            // determine the root nodes
-            Map<AbstractMapIngredient, Either<Recipe, Branch>> targetMap = determineRootNodes(obj, branchMap);
+            if (!obj.isSpecialIngredient()) {
+                if (!branchMap.hasNodes()) continue;
+                Either<Recipe, Branch> result = branchMap.getNodes().get(obj);
+                if (result != null) {
+                    Recipe r = result.map(potentialRecipe -> canHandle.test(potentialRecipe) ? potentialRecipe : null,
+                            potentialBranch -> diveIngredientTreeFindRecipe(ingredients, potentialBranch, canHandle,
+                                    index, count, skip));
+                    if (r != null) {
+                        return r;
+                    }
+                }
+                continue;
+            }
 
-            Either<Recipe, Branch> result = targetMap.get(obj);
-            if (result != null) {
-                // if there is a recipe (left mapping), return it immediately as found, if it can be handled
-                // Otherwise, recurse and go to the next branch.
-                Recipe r = result.map(potentialRecipe -> canHandle.test(potentialRecipe) ? potentialRecipe : null,
-                        potentialBranch -> diveIngredientTreeFindRecipe(ingredients, potentialBranch, canHandle, index,
-                                count, skip));
-                if (r != null) {
-                    return r;
+            if (!branchMap.hasSpecialNodes()) continue;
+            Map<AbstractMapIngredient, Either<Recipe, Branch>> targetMap = branchMap.getSpecialNodes();
+            Either<Recipe, Branch> direct = targetMap.get(obj);
+            if (direct == null) continue;
+
+            Recipe r = direct.map(potentialRecipe -> canHandle.test(potentialRecipe) ? potentialRecipe : null,
+                    potentialBranch -> diveIngredientTreeFindRecipe(ingredients, potentialBranch, canHandle, index,
+                            count, skip));
+            if (r != null) {
+                return r;
+            }
+            if (targetMap.size() > 1) {
+                int targetHash = obj.hashCode();
+                for (Map.Entry<AbstractMapIngredient, Either<Recipe, Branch>> entry : targetMap.entrySet()) {
+                    Either<Recipe, Branch> candidate = entry.getValue();
+                    if (candidate == direct) continue;
+                    AbstractMapIngredient storedKey = entry.getKey();
+                    if (storedKey.hashCode() == targetHash && obj.equals(storedKey)) {
+                        r = candidate.map(potentialRecipe -> canHandle.test(potentialRecipe) ? potentialRecipe : null,
+                                potentialBranch -> diveIngredientTreeFindRecipe(ingredients, potentialBranch, canHandle,
+                                        index, count, skip));
+                        if (r != null) {
+                            return r;
+                        }
+                    }
                 }
             }
         }
@@ -696,21 +741,19 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                                                 long skip) {
         // We loop around ingredients.size() if we reach the end.
         // only end when all ingredients are exhausted, or a recipe is found
-        int i = (currentIndex + 1) % ingredients.size();
-        while (i != currentIndex) {
+        int size = ingredients.size();
+        for (int step = 0; step < size; step++) {
+            int i = (currentIndex + 1 + step) % size;
             // Have we already used this ingredient? If so, skip this one.
-            if (((skip & (1L << i)) == 0)) {
+            if ((skip & (1L << i)) == 0) {
                 // Recursive call
-                // Increase the count, so the recursion can terminate if needed (ingredients is exhausted)
-                // Append the current index to the skip list
-                Recipe found = recurseIngredientTreeFindRecipe(ingredients, map, canHandle, i, count + 1,
-                        skip | (1L << i));
+                // Append the current index to the skip list when it cannot satisfy multiple tree edges
+                long nextSkip = shouldSkipIngredientIndex(ingredients, i) ? (skip | (1L << i)) : skip;
+                Recipe found = recurseIngredientTreeFindRecipe(ingredients, map, canHandle, i, count + 1, nextSkip);
                 if (found != null) {
                     return found;
                 }
             }
-            // increment the index if the current index is skipped, or the recipe is not found
-            i = (i + 1) % ingredients.size();
         }
         return null;
     }
@@ -766,18 +809,31 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         List<AbstractMapIngredient> wr = ingredients.get(index);
         // Iterate over current level of nodes.
         for (AbstractMapIngredient obj : wr) {
-            // determine the root nodes
-            Map<AbstractMapIngredient, Either<Recipe, Branch>> targetMap = determineRootNodes(obj, branchMap);
-
-            Either<Recipe, Branch> result = targetMap.get(obj);
-            if (result != null) {
-                // if there is a recipe (left mapping), return it immediately as found
-                // Otherwise, recurse and go to the next branch.
-                Recipe r = result.map(recipe -> recipe,
-                        right -> diveIngredientTreeFindRecipeCollisions(ingredients, right, index, count, skip,
-                                collidingRecipes));
-                if (r != null) {
-                    collidingRecipes.add(r);
+            if (!obj.isSpecialIngredient()) {
+                if (!branchMap.hasNodes()) continue;
+                Either<Recipe, Branch> result = branchMap.getNodes().get(obj);
+                if (result != null) {
+                    Recipe r = result.map(recipe -> recipe,
+                            right -> diveIngredientTreeFindRecipeCollisions(ingredients, right, index, count, skip,
+                                    collidingRecipes));
+                    if (r != null) {
+                        collidingRecipes.add(r);
+                    }
+                }
+                continue;
+            }
+            if (!branchMap.hasSpecialNodes()) continue;
+            Map<AbstractMapIngredient, Either<Recipe, Branch>> targetMap = branchMap.getSpecialNodes();
+            int targetHash = obj.hashCode();
+            for (Map.Entry<AbstractMapIngredient, Either<Recipe, Branch>> entry : targetMap.entrySet()) {
+                AbstractMapIngredient storedKey = entry.getKey();
+                if (storedKey.hashCode() == targetHash && obj.equals(storedKey)) {
+                    Recipe r = entry.getValue().map(recipe -> recipe,
+                            right -> diveIngredientTreeFindRecipeCollisions(ingredients, right, index, count, skip,
+                                    collidingRecipes));
+                    if (r != null) {
+                        collidingRecipes.add(r);
+                    }
                 }
             }
         }
@@ -823,8 +879,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     /**
      * @deprecated {@link RecipeMapUI#createJeiUITemplate(IItemHandlerModifiable, IItemHandlerModifiable, FluidTankList, FluidTankList, int)}
      */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
     public ModularUI.Builder createJeiUITemplate(IItemHandlerModifiable importItems, IItemHandlerModifiable exportItems,
                                                  FluidTankList importFluids, FluidTankList exportFluids, int yOffset) {
         return recipeMapUI.createJeiUITemplate(importItems, exportItems, importFluids, exportFluids, yOffset);
@@ -856,26 +910,23 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     }
 
     /**
-     * @deprecated {@link RecipeMapUI#addInventorySlotGroup(ModularUI.Builder, IItemHandlerModifiable, FluidTankList, boolean, int)}
+     * @deprecated
      */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
+
     protected void addInventorySlotGroup(ModularUI.Builder builder, IItemHandlerModifiable itemHandler,
                                          FluidTankList fluidHandler, boolean isOutputs, int yOffset) {}
 
     /**
-     * @deprecated {@link RecipeMapUI#addSlot(ModularUI.Builder, int, int, int, IItemHandlerModifiable, FluidTankList, boolean, boolean)}
+     * @deprecated
      */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
+
     protected void addSlot(ModularUI.Builder builder, int x, int y, int slotIndex, IItemHandlerModifiable itemHandler,
                            FluidTankList fluidHandler, boolean isFluid, boolean isOutputs) {}
 
     /**
-     * @deprecated {@link RecipeMapUI#getOverlaysForSlot(boolean, boolean, boolean)}
+     * @deprecated
      */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
+
     protected TextureArea[] getOverlaysForSlot(boolean isOutput, boolean isFluid, boolean isLast) {
         return null;
     }
@@ -883,17 +934,15 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     /**
      * @deprecated {@link RecipeMapUI#getPropertyHeightShift()}
      */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
+    
     public int getPropertyHeightShift() {
         return recipeMapUI.getPropertyHeightShift();
     }
 
     /**
-     * @deprecated {@link RecipeMapUI#shouldShiftWidgets()}
+     * @deprecated
      */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
+
     private boolean shouldShiftWidgets() {
         return false;
     }
@@ -905,7 +954,7 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
 
     /**
      * This height is used to determine Y position to start drawing info on JEI.
-     * 
+     *
      * @deprecated remove overrides, this method is no longer used in any way.
      */
     @Deprecated
@@ -950,21 +999,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                         // handle the existing branch
                         if (!v.left().isPresent() || v.left().get() != recipe) {
                             // the recipe already there was not the one being added, so there is a conflict
-                            if (recipe.getIsCTRecipe()) {
-                                CraftTweakerAPI.logError(String.format(
-                                        "Recipe duplicate or conflict found in RecipeMap %s and was not added. See next lines for details.",
-                                        this.unlocalizedName));
-
-                                CraftTweakerAPI.logError(String.format("Attempted to add Recipe: %s",
-                                        CTRecipeHelper.getRecipeAddLine(this, recipe)));
-
-                                if (v.left().isPresent()) {
-                                    CraftTweakerAPI.logError(String.format("Which conflicts with: %s",
-                                            CTRecipeHelper.getRecipeAddLine(this, v.left().get())));
-                                } else {
-                                    CraftTweakerAPI.logError("Could not identify exact duplicate/conflict.");
-                                }
-                            }
                             if (recipe.isGroovyRecipe()) {
                                 GroovyLog log = GroovyLog.get();
                                 log.warn(
@@ -980,16 +1014,20 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                                 }
                             }
                             if (ConfigHolder.misc.debug || GTValues.isDeobfEnvironment()) {
-                                GTLog.logger.warn(
-                                        "Recipe duplicate or conflict found in RecipeMap {} and was not added. See next lines for details",
-                                        this.unlocalizedName);
+                                if(!Objects.equals(this.unlocalizedName, "research_station")) {
+                                    GTLog.logger.warn(
+                                            "Recipe duplicate or conflict found in RecipeMap {} and was not added. See next lines for details",
+                                            this.unlocalizedName);
 
-                                GTLog.logger.warn("Attempted to add Recipe: {}", recipe.toString());
+                                    GTLog.logger.warn("Stack trace:", new Exception("Recipe addition stack trace"));
 
-                                if (v.left().isPresent()) {
-                                    GTLog.logger.warn("Which conflicts with: {}", v.left().get().toString());
-                                } else {
-                                    GTLog.logger.warn("Could not find exact duplicate/conflict.");
+                                    GTLog.logger.warn("Attempted to add Recipe: {}", recipe.toString());
+
+                                    if (v.left().isPresent()) {
+                                        GTLog.logger.warn("Which conflicts with: {}", v.left().get().toString());
+                                    } else {
+                                        GTLog.logger.warn("Could not find exact duplicate/conflict.");
+                                    }
                                 }
                             }
                         }
@@ -1074,7 +1112,13 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     protected void buildFromRecipeFluids(@NotNull List<List<AbstractMapIngredient>> list,
                                          @NotNull List<GTRecipeInput> fluidInputs) {
         for (GTRecipeInput fluidInput : fluidInputs) {
-            AbstractMapIngredient ingredient = new MapFluidIngredient(fluidInput);
+            AbstractMapIngredient ingredient;
+            if (fluidInput.hasNBTMatchingCondition()) {
+                hasNBTMatcherFluidInputs = true;
+                ingredient = new MapFluidNBTIngredient(fluidInput);
+            } else {
+                ingredient = new MapFluidIngredient(fluidInput);
+            }
             retrieveCachedIngredient(list, ingredient, fluidIngredientRoot);
         }
     }
@@ -1107,7 +1151,14 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     protected void buildFromFluidStacks(@NotNull List<List<AbstractMapIngredient>> list,
                                         @NotNull Iterable<FluidStack> ingredients) {
         for (FluidStack t : ingredients) {
-            list.add(Collections.singletonList(new MapFluidIngredient(t)));
+            if (hasNBTMatcherFluidInputs) {
+                List<AbstractMapIngredient> ls = new ObjectArrayList<>(2);
+                ls.add(new MapFluidIngredient(t));
+                ls.add(new MapFluidNBTIngredient(t));
+                list.add(ls);
+            } else {
+                list.add(Collections.singletonList(new MapFluidIngredient(t)));
+            }
         }
     }
 
@@ -1125,7 +1176,7 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
             buildFromRecipeItems(list, uniqueIngredientsList(r.getInputs()));
         }
         if (r.getFluidInputs().size() > 0) {
-            buildFromRecipeFluids(list, r.getFluidInputs());
+            buildFromRecipeFluids(list, uniqueIngredientsList(r.getFluidInputs()));
         }
         return list;
     }
@@ -1246,36 +1297,14 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         return sound;
     }
 
-    @ZenMethod("findRecipe")
-    @Method(modid = Mods.Names.CRAFT_TWEAKER)
-    @Nullable
-    public CTRecipe ctFindRecipe(long maxVoltage, IItemStack[] itemInputs, ILiquidStack[] fluidInputs,
-                                 @Optional(valueLong = Integer.MAX_VALUE) int outputFluidTankCapacity) {
-        List<ItemStack> mcItemInputs = itemInputs == null ? Collections.emptyList() :
-                Arrays.stream(itemInputs).map(CraftTweakerMC::getItemStack).collect(Collectors.toList());
-        List<FluidStack> mcFluidInputs = fluidInputs == null ? Collections.emptyList() :
-                Arrays.stream(fluidInputs).map(CraftTweakerMC::getLiquidStack).collect(Collectors.toList());
-        Recipe backingRecipe = findRecipe(maxVoltage, mcItemInputs, mcFluidInputs, true);
-        return backingRecipe == null ? null : new CTRecipe(this, backingRecipe);
-    }
-
-    @ZenGetter("recipes")
-    @Method(modid = Mods.Names.CRAFT_TWEAKER)
-    public List<CTRecipe> ctGetRecipeList() {
-        return getRecipeList().stream().map(recipe -> new CTRecipe(this, recipe)).collect(Collectors.toList());
-    }
-
-    @ZenGetter("localizedName")
     public String getLocalizedName() {
         return LocalizationUtils.format(getTranslationKey());
     }
 
-    @ZenGetter("translationKey")
     public String getTranslationKey() {
         return "recipemap." + unlocalizedName + ".name";
     }
 
-    @ZenGetter("unlocalizedName")
     public String getUnlocalizedName() {
         return unlocalizedName;
     }
@@ -1313,11 +1342,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                     if (r == recipeToRemove) {
                         found = r;
                     } else {
-                        // wasn't the correct recipe
-                        if (recipeToRemove.getIsCTRecipe()) {
-                            CraftTweakerAPI.logError(String.format("Failed to remove Recipe from RecipeMap %s: %s",
-                                    this.unlocalizedName, CTRecipeHelper.getRecipeRemoveLine(this, recipeToRemove)));
-                        }
                         if (ConfigHolder.misc.debug || GTValues.isDeobfEnvironment()) {
                             GTLog.logger.warn("Failed to remove recipe from RecipeMap {}. See next lines for details",
                                     this.unlocalizedName);
@@ -1348,18 +1372,10 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         return null;
     }
 
-    @ZenMethod("recipeBuilder")
-    @Method(modid = Mods.Names.CRAFT_TWEAKER)
-    public CTRecipeBuilder ctRecipeBuilder() {
-        return new CTRecipeBuilder(recipeBuilder());
-    }
-
-    @ZenGetter("maxInputs")
     public int getMaxInputs() {
         return maxInputs;
     }
 
-    @ZenSetter("maxInputs")
     public void setMaxInputs(int maxInputs) {
         this.maxInputs = Math.max(this.maxInputs, maxInputs);
         if (!recipeMapUI.canModifyItemInputs()) {
@@ -1369,12 +1385,23 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         }
     }
 
-    @ZenGetter("maxOutputs")
+    public int getExtraInput() {
+        return extraInputs;
+    }
+
+    public void setExtraInputs(int extraInputs) {
+        this.extraInputs = Math.max(this.extraInputs, extraInputs);
+        if (!recipeMapUI.canModifyItemInputs()) {
+            GTLog.logger.warn(
+                    "RecipeMap {} ui does not support changing extra item inputs. Replace with a supporting UI for proper behavior.",
+                    getUnlocalizedName(), new Throwable());
+        }
+    }
+
     public int getMaxOutputs() {
         return maxOutputs;
     }
 
-    @ZenSetter("maxOutputs")
     public void setMaxOutputs(int maxOutputs) {
         this.maxOutputs = Math.max(this.maxOutputs, maxOutputs);
         if (!recipeMapUI.canModifyItemOutputs()) {
@@ -1384,12 +1411,10 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         }
     }
 
-    @ZenGetter("maxFluidInputs")
     public int getMaxFluidInputs() {
         return maxFluidInputs;
     }
 
-    @ZenSetter("maxFluidInputs")
     public void setMaxFluidInputs(int maxFluidInputs) {
         this.maxFluidInputs = Math.max(this.maxFluidInputs, maxFluidInputs);
         if (!recipeMapUI.canModifyFluidInputs()) {
@@ -1399,12 +1424,10 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         }
     }
 
-    @ZenGetter("maxFluidOutputs")
     public int getMaxFluidOutputs() {
         return maxFluidOutputs;
     }
 
-    @ZenSetter("maxFluidOutputs")
     public void setMaxFluidOutputs(int maxFluidOutputs) {
         this.maxFluidOutputs = Math.max(this.maxFluidOutputs, maxFluidOutputs);
         if (!recipeMapUI.canModifyFluidOutputs()) {
@@ -1443,12 +1466,7 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         this.recipeMapUI = recipeMapUI;
     }
 
-    public @NotNull GTRecipeCategory getPrimaryRecipeCategory() {
-        return primaryRecipeCategory;
-    }
-
     @Override
-    @ZenMethod
     public String toString() {
         return "RecipeMap{" + unlocalizedName + '}';
     }
@@ -1462,5 +1480,14 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     public boolean equals(Object obj) {
         if (!(obj instanceof RecipeMap)) return false;
         return ((RecipeMap<?>) obj).unlocalizedName.equals(this.unlocalizedName);
+    }
+
+
+    public boolean ownsRecipe(@NotNull Recipe recipe) {
+        return recipe.getRecipeCategory().getRecipeMap() == this;
+    }
+
+    public Branch getLookup() {
+        return lookup;
     }
 }

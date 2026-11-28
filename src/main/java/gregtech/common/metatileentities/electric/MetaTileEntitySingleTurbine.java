@@ -19,14 +19,24 @@ public class MetaTileEntitySingleTurbine extends SimpleGeneratorMetaTileEntity {
 
     public MetaTileEntitySingleTurbine(ResourceLocation metaTileEntityId, RecipeMap<?> recipeMap,
                                        ICubeRenderer renderer, int tier,
-                                       Function<Integer, Integer> tankScalingFunction) {
-        super(metaTileEntityId, recipeMap, renderer, tier, tankScalingFunction);
+                                       Function<Integer, Integer> tankScalingFunction,
+                                       double efficiency) {
+        this(metaTileEntityId, recipeMap, renderer, tier, tankScalingFunction, false, efficiency);
+    }
+
+    public MetaTileEntitySingleTurbine(ResourceLocation metaTileEntityId, RecipeMap<?> recipeMap,
+                                       ICubeRenderer renderer, int tier,
+                                       Function<Integer, Integer> tankScalingFunction,
+                                       boolean handlesRecipeOutputs, double efficiency) {
+        super(metaTileEntityId, recipeMap, renderer, tier, tankScalingFunction, handlesRecipeOutputs,
+                efficiency);
+
     }
 
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity tileEntity) {
         return new MetaTileEntitySingleTurbine(metaTileEntityId, recipeMap, renderer, getTier(),
-                getTankScalingFunction());
+                getTankScalingFunction(), false, getEfficiency());
     }
 
     @Override

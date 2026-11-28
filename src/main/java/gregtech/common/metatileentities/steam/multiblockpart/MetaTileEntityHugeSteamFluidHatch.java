@@ -1,0 +1,81 @@
+package gregtech.common.metatileentities.steam.multiblockpart;
+
+import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.metatileentity.multiblock.AbilityInstances;
+import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.mui.GTGuiTheme;
+import gregtech.client.renderer.ICubeRenderer;
+import gregtech.client.renderer.texture.Textures;
+import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
+import gregtech.client.utils.TooltipHelper;
+import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityMultiFluidHatch;
+
+import net.minecraft.client.resources.I18n;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.World;
+import net.minecraftforge.fluids.IFluidTank;
+
+import codechicken.lib.render.CCRenderState;
+import codechicken.lib.render.pipeline.IVertexOperation;
+import codechicken.lib.vec.Matrix4;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+
+public class MetaTileEntityHugeSteamFluidHatch extends MetaTileEntityMultiFluidHatch {
+
+    public MetaTileEntityHugeSteamFluidHatch(ResourceLocation metaTileEntityId, boolean isExportHatch) {
+        super(metaTileEntityId, 1, 4, isExportHatch);
+    }
+
+    @Override
+    public MetaTileEntity createMetaTileEntity(IGregTechTileEntity tileEntity) {
+        return new MetaTileEntityHugeSteamFluidHatch(metaTileEntityId, isExportHatch);
+    }
+
+    @Override
+    public MultiblockAbility<IFluidTank> getAbility() {
+        return isExportHatch ? MultiblockAbility.STEAM_EXPORT_FLUID : MultiblockAbility.STEAM_IMPORT_FLUID;
+    }
+
+    @Override
+    public void registerAbilities(@NotNull AbilityInstances abilityInstances) {
+        abilityInstances.add(isExportHatch ? this.exportFluids : this.importFluids);
+    }
+
+    @Override
+    public ICubeRenderer getBaseTexture() {
+        if(getController()==null)
+            return Textures.STEAM_CASING_STEEL;
+        return super.getBaseTexture();
+    }
+
+    @Override
+    public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
+                               boolean advanced) {
+        super.addInformation(stack, player, tooltip, advanced);
+        tooltip.add(TooltipHelper.BLINKING_ORANGE + I18n.format("gregtech.machine.steam_bus.tooltip"));
+    }
+
+    @Override
+    public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
+        super.renderMetaTileEntity(renderState, translation, pipeline);
+        if (this.shouldRenderOverlay()) {
+            SimpleOverlayRenderer renderer = Textures.PIPE_4X_OVERLAY;
+            renderer.renderSided(this.getFrontFacing(), renderState, translation, pipeline);
+        }
+    }
+
+    @Override
+    public int getDefaultPaintingColor() {
+        return 0xFFFFFF;
+    }
+
+    @Override
+    public GTGuiTheme getUITheme() {
+        return GTGuiTheme.STEEL;
+    }
+}

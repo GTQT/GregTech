@@ -77,7 +77,6 @@ public interface CoverWithUI extends Cover, IGuiHolder<SidedPosGuiData>, gregtec
     default ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
         return null;
     }
-
     @Override
     default boolean isValid() {
         return getCoverableView().isValid();
@@ -139,7 +138,7 @@ public interface CoverWithUI extends Cover, IGuiHolder<SidedPosGuiData>, gregtec
     /**
      * Create a dynamic lang key that switches between {@code cover.generic.enabled} and {@code cover.generic.disabled}
      * depending on the result of the given boolean supplier. <br/>
-     * 
+     *
      * @param keyBase the base of the lang key to use. {@code .enabled} and {@code .disabled} will be appended.
      */
     default IKey createEnabledKey(@NotNull String keyBase, @NotNull BooleanSupplier enabledState) {
@@ -267,8 +266,13 @@ public interface CoverWithUI extends Cover, IGuiHolder<SidedPosGuiData>, gregtec
                 }
             }
 
-            if (this.lang != null && !this.lang.isEmpty())
-                row.child(IKey.lang(this.lang).asWidget().align(Alignment.CenterRight).height(18));
+            if (this.lang != null && !this.lang.isEmpty()) {
+                row.child(IKey.lang(this.lang).asWidget()
+                        .expanded()
+                        .height(18)
+                        .alignment(Alignment.CenterRight)
+                        .color(UI_TITLE_COLOR));
+            }
 
             return row;
         }

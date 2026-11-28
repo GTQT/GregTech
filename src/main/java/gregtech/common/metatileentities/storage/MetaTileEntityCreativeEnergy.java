@@ -7,21 +7,19 @@ import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.capability.ILaserContainer;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.widgets.ClickButtonWidget;
-import gregtech.api.gui.widgets.CycleButtonWidget;
-import gregtech.api.gui.widgets.ImageWidget;
-import gregtech.api.gui.widgets.TextFieldWidget2;
+import gregtech.api.metatileentity.ITieredMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.mui.GTGuiTextures;
+import gregtech.api.mui.GTGuis;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.KeyUtil;
+import gregtech.api.util.TextFormattingUtil;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.utils.TooltipHelper;
 
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.I18n;
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
@@ -37,20 +35,37 @@ import codechicken.lib.render.pipeline.ColourMultiplier;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
+import com.cleanroommc.modularui.api.drawable.IDrawable;
+import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.drawable.GuiTextures;
+import com.cleanroommc.modularui.factory.PosGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.utils.Alignment;
+import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
+import com.cleanroommc.modularui.value.sync.IntSyncValue;
+import com.cleanroommc.modularui.value.sync.LongSyncValue;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.value.sync.SyncHandlers;
+import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.cleanroommc.modularui.widgets.SliderWidget;
+import com.cleanroommc.modularui.widgets.ToggleButton;
+import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.function.Function;
 
 import static gregtech.api.GTValues.MAX;
-import static gregtech.api.GTValues.V;
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_ACTIVE;
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_IO_SPEED;
+import static gregtech.api.capability.GregtechTileCapabilities.CAPABILITY_LASER;
 
-public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILaserContainer, IControllable {
+public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILaserContainer, IControllable,
+                                                                            ITieredMetaTileEntity {
 
     private long voltage = 0;
     private int amps = 1;
@@ -94,8 +109,8 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
         if (capability == GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER) {
             return GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER.cast(this);
-        } else if (capability == GregtechTileCapabilities.CAPABILITY_LASER) {
-            return GregtechTileCapabilities.CAPABILITY_LASER.cast(this);
+        } else if (capability == CAPABILITY_LASER) {
+            return CAPABILITY_LASER.cast(this);
         } else if (capability == GregtechTileCapabilities.CAPABILITY_CONTROLLABLE) {
             return GregtechTileCapabilities.CAPABILITY_CONTROLLABLE.cast(this);
         } else {
@@ -104,53 +119,111 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
     }
 
     @Override
-    protected ModularUI createUI(EntityPlayer entityPlayer) {
-        ModularUI.Builder builder = ModularUI.defaultBuilder()
-                .widget(new CycleButtonWidget(7, 7, 30, 20, GTValues.VNF, () -> setTier, tier -> {
-                    setTier = tier;
-                    voltage = GTValues.V[setTier];
-                }));
-        builder.label(7, 32, "gregtech.creative.energy.voltage");
-        builder.widget(new ImageWidget(7, 44, 156, 20, GuiTextures.DISPLAY));
-        builder.widget(new TextFieldWidget2(9, 50, 152, 16, () -> String.valueOf(voltage), value -> {
-            if (!value.isEmpty()) {
-                voltage = Long.parseLong(value);
-                setTier = GTUtility.getTierByVoltage(voltage);
-            }
-        }).setAllowedChars(TextFieldWidget2.NATURAL_NUMS).setMaxLength(19).setValidator(getTextFieldValidator()));
+    public boolean usesMui2() {
+        return true;
+    }
 
-        builder.label(7, 74, "gregtech.creative.energy.amperage");
-        builder.widget(new ClickButtonWidget(7, 87, 20, 20, "-", data -> amps = --amps == -1 ? 0 : amps));
-        builder.widget(new ImageWidget(29, 87, 118, 20, GuiTextures.DISPLAY));
-        builder.widget(new TextFieldWidget2(31, 93, 114, 16, () -> String.valueOf(amps), value -> {
-            if (!value.isEmpty()) {
-                amps = Integer.parseInt(value);
-            }
-        }).setMaxLength(10).setNumbersOnly(0, Integer.MAX_VALUE));
-        builder.widget(new ClickButtonWidget(149, 87, 20, 20, "+", data -> {
-            if (amps < Integer.MAX_VALUE) {
-                amps++;
-            }
-        }));
-
-        builder.dynamicLabel(7, 110, () -> "Energy I/O per sec: " + this.lastEnergyIOPerSec, 0x232323);
-
-        builder.widget(new CycleButtonWidget(7, 139, 77, 20, () -> active, this::setActive,
-                "gregtech.creative.activity.off", "gregtech.creative.activity.on"));
-        builder.widget(new CycleButtonWidget(85, 139, 77, 20, () -> source, value -> {
-            source = value;
+    @Override
+    public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
+        IntSyncValue tierSync = new IntSyncValue(() -> setTier, val -> {
+            setTier = val;
+            voltage = GTValues.V[setTier];
+        });
+        LongSyncValue voltageSync = SyncHandlers.longNumber(() -> voltage, val -> {
+            voltage = val;
+            setTier = GTUtility.getTierByVoltage(voltage);
+        });
+        IntSyncValue ampSync = new IntSyncValue(() -> amps, val -> amps = val);
+        BooleanSyncValue activeSync = new BooleanSyncValue(() -> active, this::setActive);
+        BooleanSyncValue sourceSync = new BooleanSyncValue(() -> source, val -> {
+            source = val;
             if (source) {
-                voltage = 0;
-                amps = 0;
-                setTier = 0;
+                voltage = GTValues.V[GTValues.ULV];
+                amps = 1;
+                setTier = GTValues.ULV;
             } else {
-                voltage = V[MAX];
+                voltage = GTValues.V[MAX];
                 amps = Integer.MAX_VALUE;
                 setTier = MAX;
             }
-        }, "gregtech.creative.energy.sink", "gregtech.creative.energy.source"));
+        });
 
-        return builder.build(getHolder(), entityPlayer);
+        return GTGuis.createPanel(this, 176, 140)
+                .child(Flow.column()
+                        .margin(7)
+                        .crossAxisAlignment(Alignment.CrossAxis.START)
+                        .childPadding(4)
+                        .child(new SliderWidget()
+                                .widthRel(1.0f)
+                                .sliderWidth(30)
+                                .bounds(0, GTValues.V.length - 1)
+                                .stopper(1)
+                                .value(tierSync)
+                                .background(GTGuiTextures.FLUID_SLOT.asIcon()
+                                        .margin(7, 0))
+                                .sliderTexture(IDrawable.of(GuiTextures.BUTTON_CLEAN,
+                                        IKey.dynamic(() -> GTValues.VNF[tierSync.getIntValue()]))))
+                        .child(IKey.lang("gregtech.creative.energy.voltage")
+                                .asWidget())
+                        .child(new TextFieldWidget()
+                                .widthRel(1.0f)
+                                .height(16)
+                                .value(voltageSync)
+                                .setNumbersLong(() -> 0L, () -> Long.MAX_VALUE)
+                                .setMaxLength(19)
+                                .background(GTGuiTextures.DISPLAY))
+                        .child(IKey.lang("gregtech.creative.energy.amperage")
+                                .asWidget())
+                        .child(Flow.row()
+                                .widthRel(1.0f)
+                                .coverChildrenHeight()
+                                .child(new ButtonWidget<>()
+                                        .size(20)
+                                        .onMousePressed(mouse -> {
+                                            int amps = ampSync.getIntValue();
+                                            if (amps == 0) return false;
+                                            amps = Math.max(0, amps - GTUtility.getButtonIncrementValue());
+                                            ampSync.setIntValue(amps);
+                                            return true;
+                                        })
+                                        .overlay(KeyUtil.createMultiplierKey(false)))
+                                .child(new TextFieldWidget()
+                                        .height(20)
+                                        .expanded()
+                                        .margin(4, 0)
+                                        .value(ampSync)
+                                        .setNumbersLong(() -> 0L, () -> Long.MAX_VALUE)
+                                        .setMaxLength(19)
+                                        .background(GTGuiTextures.DISPLAY))
+                                .child(new ButtonWidget<>()
+                                        .size(20)
+                                        .onMousePressed(mouse -> {
+                                            long amps = ampSync.getIntValue();
+                                            ampSync.setIntValue(
+                                                    (int) Math.min(amps + GTUtility.getButtonIncrementValue(),
+                                                            Integer.MAX_VALUE));
+                                            return true;
+                                        })
+                                        .overlay(KeyUtil.createMultiplierKey(true))))
+                        .child(IKey.lang("gregtech.creative.energy.io",
+                                        () -> new Object[] { TextFormattingUtil.formatNumbers(lastEnergyIOPerSec) })
+                                .asWidget())
+                        .child(Flow.row()
+                                .widthRel(1.0f)
+                                .height(20)
+                                .mainAxisAlignment(Alignment.MainAxis.SPACE_AROUND)
+                                .child(new ToggleButton()
+                                        .width(50)
+                                        .value(activeSync)
+                                        .overlay(IKey.lang(() -> activeSync.getBoolValue() ?
+                                                "gregtech.creative.activity.on" :
+                                                "gregtech.creative.activity.off")))
+                                .child(new ToggleButton()
+                                        .width(50)
+                                        .value(sourceSync)
+                                        .overlay(IKey.lang(() -> sourceSync.getBoolValue() ?
+                                                "gregtech.creative.energy.source" :
+                                                "gregtech.creative.energy.sink")))));
     }
 
     public void setActive(boolean active) {
@@ -182,35 +255,59 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
     public void update() {
         super.update();
         if (getWorld().isRemote) return;
+
+        // 每秒重置I/O速度并检查爆炸
         if (getOffsetTimer() % 20 == 0) {
             this.setIOSpeed(energyIOPerSec);
             energyIOPerSec = 0;
             if (doExplosion) {
-                getWorld().createExplosion(null, getPos().getX() + 0.5, getPos().getY() + 0.5, getPos().getZ() + 0.5,
+                getWorld().createExplosion(null,
+                        getPos().getX() + 0.5,
+                        getPos().getY() + 0.5,
+                        getPos().getZ() + 0.5,
                         1, false);
                 doExplosion = false;
             }
         }
+
         ampsReceived = 0;
         if (!active || !source || voltage <= 0 || amps <= 0) return;
+
         long ampsUsed = 0;
+        // 遍历所有方向传输能量
         for (EnumFacing facing : EnumFacing.values()) {
             EnumFacing opposite = facing.getOpposite();
             TileEntity tile = getNeighbor(facing);
-            if (tile != null) {
-                IEnergyContainer container = tile.getCapability(GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER,
-                        opposite);
-                // Try to get laser capability
-                if (container == null)
-                    container = tile.getCapability(GregtechTileCapabilities.CAPABILITY_LASER, opposite);
+            if (tile == null) continue;
 
-                if (container == null || !container.inputsEnergy(opposite) || container.getEnergyCanBeInserted() == 0)
-                    continue;
-                ampsUsed += container.acceptEnergyFromNetwork(opposite, voltage, amps - ampsUsed);
-                if (ampsUsed >= amps)
-                    break;
+            // 尝试获取能量容器能力
+            IEnergyContainer container = tile.getCapability(
+                    GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, opposite);
+
+            // 如果未找到则尝试激光能力
+            if (container == null) {
+                container = tile.getCapability(
+                        GregtechTileCapabilities.CAPABILITY_LASER, opposite);
             }
+
+            // 验证容器有效性
+            if (container == null ||
+                    !container.inputsEnergy(opposite) ||
+                    container.getEnergyCanBeInserted() == 0) {
+                continue;
+            }
+
+            // 传输能量并统计用量
+            ampsUsed += container.acceptEnergyFromNetwork(
+                    opposite,
+                    voltage,
+                    amps - ampsUsed
+            );
+
+            if (ampsUsed >= amps) break;  // 电流已达上限
         }
+
+        // 统计每秒能量传输量
         energyIOPerSec += ampsUsed * voltage;
     }
 
@@ -335,24 +432,6 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
         this.active = buf.readBoolean();
     }
 
-    public static Function<String, String> getTextFieldValidator() {
-        return val -> {
-            if (val.isEmpty()) {
-                return "0";
-            }
-            long num;
-            try {
-                num = Long.parseLong(val);
-            } catch (NumberFormatException ignored) {
-                return "0";
-            }
-            if (num < 0) {
-                return "0";
-            }
-            return val;
-        };
-    }
-
     @Override
     public boolean isWorkingEnabled() {
         return active;
@@ -361,5 +440,10 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
     @Override
     public void setWorkingEnabled(boolean isWorkingAllowed) {
         setActive(isWorkingAllowed);
+    }
+
+    @Override
+    public int getTier() {
+        return GTValues.MAX;
     }
 }

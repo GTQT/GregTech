@@ -8,6 +8,7 @@ import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.IFastRenderMetaTileEntity;
 import gregtech.api.metatileentity.ITieredMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.metatileentity.MetaTileEntityUIFactory;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
@@ -18,14 +19,19 @@ import gregtech.common.mui.widget.FakeItemSlot;
 
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.SoundEvents;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
@@ -35,6 +41,8 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
+import net.minecraftforge.items.ItemHandlerHelper;
+import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -55,29 +63,53 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import static gregtech.api.capability.GregtechDataCodes.*;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_ITEM;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_ITEM_COUNT;
 
 public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IItemHandler>
-                                        implements ITieredMetaTileEntity, IFastRenderMetaTileEntity {
+        implements ITieredMetaTileEntity, IFastRenderMetaTileEntity {
 
-    private final int tier;
-    protected final long maxStoredItems;
-    /** The ItemStack that the Quantum Chest is storing */
-    protected ItemStack virtualItemStack = ItemStack.EMPTY;
-    protected long itemsStoredInside = 0L;
     private static final String NBT_ITEMSTACK = "ItemStack";
     private static final String NBT_PARTIALSTACK = "PartialStack";
     private static final String NBT_ITEMCOUNT = "ItemAmount";
+    protected final long maxStoredItems;
+    private final int tier;
+    /** The ItemStack that the Quantum Chest is storing */
+    protected ItemStack virtualItemStack = ItemStack.EMPTY;
+    protected long itemsStoredInside = 0L;
     protected IItemHandler outputItemInventory;
-    private ItemHandlerList combinedInventory;
     protected ItemStack previousStack;
     protected ItemStack lockedStack = ItemStack.EMPTY;
     protected long previousStackSize;
+    protected boolean voiding;
+    private ItemHandlerList combinedInventory;
+    private int coolDown = 0;
 
     public MetaTileEntityQuantumChest(ResourceLocation metaTileEntityId, int tier, long maxStoredItems) {
         super(metaTileEntityId);
         this.tier = tier;
         this.maxStoredItems = maxStoredItems;
+    }
+
+    protected static boolean areItemStackIdentical(ItemStack first, ItemStack second) {
+        return ItemStack.areItemsEqual(first, second) &&
+                ItemStack.areItemStackTagsEqual(first, second);
+    }
+
+    public long getMaxStoredItems() {
+        return maxStoredItems;
+    }
+
+    public IItemHandler getOutputItemInventory() {
+        return outputItemInventory;
+    }
+
+    public long getPreviousStackSize() {
+        return previousStackSize;
+    }
+
+    public int getCoolDown() {
+        return coolDown;
     }
 
     @Override
@@ -118,11 +150,18 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         return Pair.of(Textures.VOLTAGE_CASINGS[tier].getParticleSprite(), getPaintingColorForRendering());
     }
 
+    public void refreshCoolDown() {
+        this.coolDown = 5;
+    }
+
     @Override
     public void update() {
         super.update();
         EnumFacing currentOutputFacing = getOutputFacing();
         if (!getWorld().isRemote) {
+            if (this.coolDown > 0) {
+                this.coolDown--;
+            }
             if (shouldTransferImport()) {
                 ItemStack inputStack = importItems.getStackInSlot(0);
                 ItemStack outputStack = exportItems.getStackInSlot(0);
@@ -166,34 +205,65 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         }
     }
 
-    protected static boolean areItemStackIdentical(ItemStack first, ItemStack second) {
-        return ItemStack.areItemsEqual(first, second) &&
-                ItemStack.areItemStackTagsEqual(first, second);
-    }
-
     @Override
-    public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
+    public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
+                               boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
         tooltip.add(I18n.format("gregtech.universal.tooltip.item_storage_total", maxStoredItems));
 
-        NBTTagCompound compound = stack.getTagCompound();
-        if (compound != null) {
-            String translationKey = null;
-            long count = 0;
-            int exportCount = 0;
-            if (compound.hasKey(NBT_ITEMSTACK)) {
-                count = compound.getLong(NBT_ITEMCOUNT);
-            }
-            if (compound.hasKey(NBT_PARTIALSTACK)) {
-                ItemStack tempStack = new ItemStack(compound.getCompoundTag(NBT_PARTIALSTACK));
-                translationKey = tempStack.getDisplayName();
-                exportCount = tempStack.getCount();
-            }
-            if (translationKey != null) {
-                tooltip.add(I18n.format("gregtech.universal.tooltip.item_stored",
-                        I18n.format(translationKey), count, exportCount));
-            }
+        long count = getStoredItemCountFromNBT(stack);
+        int exportCount = getExportItemCountFromNBT(stack);
+        String translationKey = getExportItemNameFromNBT(stack);
+
+        if (translationKey != null) {
+            tooltip.add(I18n.format("gregtech.universal.tooltip.item_stored",
+                    I18n.format(translationKey), count, exportCount));
         }
+    }
+
+    /**
+     * 从物品栈的NBT数据中获取存储的物品数量
+     *
+     * @param stack 包含量子箱数据的物品栈
+     * @return 存储的物品总数，如果无数据则返回0
+     */
+    public long getStoredItemCountFromNBT(ItemStack stack) {
+        NBTTagCompound compound = stack.getTagCompound();
+        if (compound != null && compound.hasKey(NBT_ITEMSTACK)) {
+            return compound.getLong(NBT_ITEMCOUNT);
+        }
+        return 0L;
+    }
+
+    /**
+     * 从物品栈的NBT数据中获取导出槽位的物品数量
+     *
+     * @param stack 包含量子箱数据的物品栈
+     * @return 导出槽位中的物品数量，如果无数据则返回0
+     */
+    public int getExportItemCountFromNBT(ItemStack stack) {
+        NBTTagCompound compound = stack.getTagCompound();
+        if (compound != null && compound.hasKey(NBT_PARTIALSTACK)) {
+            ItemStack tempStack = new ItemStack(compound.getCompoundTag(NBT_PARTIALSTACK));
+            return tempStack.getCount();
+        }
+        return 0;
+    }
+
+    /**
+     * 从物品栈的NBT数据中获取导出槽位物品的显示名称
+     *
+     * @param stack 包含量子箱数据的物品栈
+     * @return 导出物品的显示名称，如果无数据则返回null
+     */
+    @Nullable
+    public String getExportItemNameFromNBT(ItemStack stack) {
+        NBTTagCompound compound = stack.getTagCompound();
+        if (compound != null && compound.hasKey(NBT_PARTIALSTACK)) {
+            ItemStack tempStack = new ItemStack(compound.getCompoundTag(NBT_PARTIALSTACK));
+            return tempStack.getDisplayName();
+        }
+        return null;
     }
 
     @Override
@@ -244,7 +314,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 if (compound == null) return true;
                 return outStackMatch && !(compound.hasKey(NBT_ITEMSTACK, NBT.TAG_COMPOUND) ||
                         compound.hasKey("Fluid", NBT.TAG_COMPOUND)); // prevents inserting items with NBT to the Quantum
-                                                                     // Chest
+                // Chest
             }
         };
     }
@@ -320,9 +390,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     @Override
     protected void createWidgets(ModularPanel mainPanel, PanelSyncManager syncManager) {
         mainPanel.child(createQuantumDisplay("gregtech.machine.quantum_chest.items_stored",
-                () -> virtualItemStack.getDisplayName(),
-                textWidget -> !virtualItemStack.isEmpty(),
-                () -> TextFormattingUtil.formatNumbers(itemsStoredInside)))
+                        () -> virtualItemStack.getDisplayName(),
+                        textWidget -> !virtualItemStack.isEmpty(),
+                        () -> TextFormattingUtil.formatNumbers(itemsStoredInside)))
                 .child(new FakeItemSlot(true)
                         .showTooltip(true)
                         .showAmount(false)
@@ -390,7 +460,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
             return null;
         } else if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
 
-            // for TOP/Waila
+            // for TOP
             if (side == null) return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(combinedInventory);
 
             // try fix being able to insert through output hole when input on output is disabled
@@ -406,10 +476,6 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
     public IItemHandler getCombinedInventory() {
         return this.combinedInventory;
-    }
-
-    public IItemHandler getOutputItemInventory() {
-        return this.outputItemInventory;
     }
 
     @Override
@@ -476,6 +542,125 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     @Override
     public AxisAlignedBB getRenderBoundingBox() {
         return new AxisAlignedBB(getPos());
+    }
+
+    @Override
+    public boolean onRightClick(EntityPlayer playerIn, EnumHand hand, EnumFacing facing,
+                                CuboidRayTraceResult hitResult) {
+        if (facing == this.getFrontFacing() && getCoverAtSide(facing) == null) {
+            if (playerIn.isSneaking() && openGUIOnRightClick()) {
+                if (getWorld() != null && !getWorld().isRemote) {
+                    MetaTileEntityUIFactory.INSTANCE.openUI(getHolder(), (EntityPlayerMP) playerIn);
+                }
+                return true;
+            }
+
+            IItemHandler qChestInv = this.getCombinedInventory();
+            // 如果没有连续点击：放入手持物品
+            // 如果连续点击：放入所有与抽屉内容物相同的物品
+            if (getCoolDown() > 0) {
+                ItemStack candidate = qChestInv.extractItem(0, 1, true);
+                if (!candidate.isEmpty()) {
+                    refreshCoolDown();
+                    // 全部转移就是转移玩家背包
+                    var playerInv = new PlayerMainInvWrapper(playerIn.inventory);
+                    GTTransferUtils.moveInventoryItems(playerInv, qChestInv);
+                    markDirty();
+                }
+            } else {
+                ItemStack sourceStack = playerIn.getHeldItem(hand);
+                if (!sourceStack.isEmpty()) {
+                    ItemStack candidate = qChestInv.insertItem(1, sourceStack, true);
+                    if (sourceStack.getCount() != candidate.getCount()) {
+                        refreshCoolDown();
+                        ItemStack remining = qChestInv.insertItem(1, sourceStack, false);
+                        sourceStack.setCount(remining.getCount());
+                        markDirty();
+                    }
+                }
+            }
+            return true;
+        }
+
+        return super.onRightClick(playerIn, hand, facing, hitResult);
+    }
+
+    @Override
+    public void onLeftClick(EntityPlayer player, EnumFacing facing, CuboidRayTraceResult hitResult) {
+        if (facing == this.getFrontFacing() && getCoverAtSide(facing) == null) {
+            ItemStack candidate = getOutputItemInventory().extractItem(0, 1, true);
+            // 没有按住shift: 取出超级箱的一个物品
+            // 按住shift: 取出超级箱一组(最大)物品
+            if (!candidate.isEmpty()) {
+                refreshCoolDown();
+                ItemStack stack = getOutputItemInventory().extractItem(0,
+                        player.isSneaking() ? candidate.getMaxStackSize() : 1, false);
+                giveItemToPlayer(player, stack, player.inventory.currentItem,
+                        getPos().offset(getFrontFacing()));
+                markDirty();
+            }
+        }
+
+        super.onLeftClick(player, facing, hitResult);
+    }
+
+    /**
+     * Gives an ItemStack to the player, preferring the given slot, and drops any remainder
+     * at the specified position with a pickup sound.
+     */
+    private static void giveItemToPlayer(EntityPlayer player, @NotNull ItemStack stack, int preferredSlot,
+                                         BlockPos dropPos) {
+        if (stack.isEmpty()) return;
+        stack.setAnimationsToGo(5);
+
+        var inventory = new PlayerMainInvWrapper(player.inventory);
+        var world = player.world;
+
+        var remainder = stack;
+
+        // Insert into preferred slot first
+        if (preferredSlot >= 0 && preferredSlot < inventory.getSlots()) {
+            remainder = inventory.insertItem(preferredSlot, stack, false);
+        }
+
+        // Then distribute across the inventory
+        if (!remainder.isEmpty()) {
+            remainder = ItemHandlerHelper.insertItemStacked(inventory, remainder, false);
+        }
+
+        double x = dropPos.getX() + 0.5, y = dropPos.getY() + 0.5, z = dropPos.getZ() + 0.5;
+
+        // Play pickup sound if something was picked up
+        if (remainder.isEmpty() || remainder.getCount() != stack.getCount()) {
+            world.playSound(null, x, y, z,
+                    SoundEvents.ENTITY_ITEM_PICKUP, SoundCategory.PLAYERS, 0.2F,
+                    ((world.rand.nextFloat() - world.rand.nextFloat()) * 0.7F + 1.0F) * 2.0F);
+        }
+
+        // Drop remaining items at the chest's front face
+        if (!remainder.isEmpty()) {
+            var entityItem = new EntityItem(world, x, y, z, remainder);
+            entityItem.setPickupDelay(40);
+            entityItem.motionX = 0;
+            entityItem.motionY = 0;
+            entityItem.motionZ = 0;
+            world.spawnEntity(entityItem);
+        }
+    }
+
+    @Override
+    public boolean needsSneakToRotate() {
+        return true;
+    }
+
+    @Override
+    public boolean isOpaqueCube() {
+        return false;
+    }
+
+    @Override
+    public int getLightOpacity() {
+        return 0;
     }
 
     protected class QuantumChestItemHandler extends SyncHandler implements IItemHandler {
@@ -603,20 +788,5 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
         @Override
         public void readOnServer(int id, PacketBuffer buf) throws IOException {}
-    }
-
-    @Override
-    public boolean needsSneakToRotate() {
-        return true;
-    }
-
-    @Override
-    public boolean isOpaqueCube() {
-        return false;
-    }
-
-    @Override
-    public int getLightOpacity() {
-        return 0;
     }
 }

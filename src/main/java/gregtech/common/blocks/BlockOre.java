@@ -1,9 +1,11 @@
 package gregtech.common.blocks;
 
 import gregtech.api.items.toolitem.ToolClasses;
+import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.info.MaterialFlags;
 import gregtech.api.unification.material.properties.PropertyKey;
+import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.unification.ore.StoneType;
 import gregtech.api.unification.ore.StoneTypes;
 import gregtech.api.util.GTUtility;
@@ -42,19 +44,24 @@ import java.util.stream.Collectors;
 
 public class BlockOre extends Block implements IBlockOre {
 
-    public final PropertyStoneType STONE_TYPE;
+    public PropertyStoneType STONE_TYPE;
     public final Material material;
 
+    private static StoneType[] $values;
+
     public BlockOre(Material material, StoneType[] allowedValues) {
-        super(net.minecraft.block.material.Material.ROCK);
+        super(material($values = allowedValues));
         setTranslationKey("ore_block");
         setSoundType(SoundType.STONE);
         setHardness(3.0f);
         setResistance(5.0f);
         this.material = Objects.requireNonNull(material, "Material in BlockOre can not be null!");
-        STONE_TYPE = PropertyStoneType.create("stone_type", allowedValues);
-        initBlockState();
+        // STONE_TYPE and blockState already initialized in createBlockState() during super() call
         setCreativeTab(GTCreativeTabs.TAB_GREGTECH_ORES);
+    }
+
+    private static net.minecraft.block.material.Material material(StoneType[] v) {
+        return net.minecraft.block.material.Material.ROCK;
     }
 
     @NotNull
@@ -71,40 +78,39 @@ public class BlockOre extends Block implements IBlockOre {
     @NotNull
     @Override
     protected final BlockStateContainer createBlockState() {
-        return new BlockStateContainer(this);
-    }
-
-    protected void initBlockState() {
-        BlockStateContainer stateContainer = createStateContainer();
-        this.blockState = stateContainer;
-        setDefaultState(stateContainer.getBaseState());
+        this.STONE_TYPE = PropertyStoneType.create("stone_type", $values);
+        return new BlockStateContainer(this, STONE_TYPE);
     }
 
     @NotNull
     @Override
     public Item getItemDropped(@NotNull IBlockState state, @NotNull Random rand, int fortune) {
         StoneType stoneType = state.getValue(STONE_TYPE);
-        // if the stone type should be dropped as an item, or if it is within the first 16 block states
-        // don't do any special handling
-        if (stoneType.shouldBeDroppedAsItem || StoneType.STONE_TYPE_REGISTRY.getIDForObject(stoneType) < 16) {
-            return super.getItemDropped(state, rand, fortune);
+
+        ItemStack rawOreStack = OreDictUnifier.get(OrePrefix.rawOre, this.material);
+        if (!rawOreStack.isEmpty()) {
+            return rawOreStack.getItem();
         }
 
-        // always drop StoneTypes.STONE as the default
-        // this prevents stone types of id>15 from dropping the meta=0 variant of the block,
-        // which might not be the block with the vanilla stone type
-        IBlockState stoneOre = OreConfigUtils.getOreForMaterial(this.material).get(StoneTypes.STONE);
-        return Item.getItemFromBlock(stoneOre.getBlock());
+        if (stoneType.shouldBeDroppedAsItem || StoneType.STONE_TYPE_REGISTRY.getIDForObject(stoneType) < 16) {
+            return super.getItemDropped(state, rand, fortune);
+        } else {
+            IBlockState stoneOre = OreConfigUtils.getOreForMaterial(this.material).get(StoneTypes.STONE);
+            return Item.getItemFromBlock(stoneOre.getBlock());
+        }
     }
 
     @Override
     public int damageDropped(@NotNull IBlockState state) {
-        StoneType stoneType = state.getValue(STONE_TYPE);
-        if (stoneType.shouldBeDroppedAsItem) {
-            return getMetaFromState(state);
-        } else {
-            return 0;
-        }
+        ItemStack rawOreStack = OreDictUnifier.get(OrePrefix.rawOre, this.material);
+        return rawOreStack.isEmpty() ? 0 : rawOreStack.getItemDamage();
+    }
+
+    @Override
+    public int quantityDropped(@NotNull IBlockState state, int fortune, @NotNull Random random) {
+        int base = 1 + random.nextInt(Math.min(fortune,3) + 1);
+        ItemStack rawOreStack = OreDictUnifier.get(OrePrefix.rawOre, this.material);
+        return rawOreStack.isEmpty() ? super.quantityDropped(state, fortune, random) : base;
     }
 
     @NotNull
@@ -184,10 +190,6 @@ public class BlockOre extends Block implements IBlockOre {
     public boolean canRenderInLayer(@NotNull IBlockState state, @NotNull BlockRenderLayer layer) {
         return layer == BlockRenderLayer.CUTOUT_MIPPED ||
                 material.getProperty(PropertyKey.ORE).isEmissive() && layer == BloomEffectUtil.getEffectiveBloomLayer();
-    }
-
-    private BlockStateContainer createStateContainer() {
-        return new BlockStateContainer(this, STONE_TYPE);
     }
 
     @Override

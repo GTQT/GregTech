@@ -3,10 +3,11 @@ package gregtech.common.mui.widget.workbench;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.JEIUtil;
 import gregtech.client.utils.RenderUtil;
-import gregtech.common.metatileentities.storage.CraftingRecipeLogic;
+import gregtech.common.metatileentities.workbench.CraftingRecipeLogic;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemHandlerHelper;
 
@@ -26,8 +27,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public class CraftingInputSlot extends Widget<CraftingOutputSlot> implements Interactable,
-                               RecipeViewerGhostIngredientSlot<ItemStack>,
-                               RecipeViewerIngredientProvider {
+                                                                             RecipeViewerGhostIngredientSlot<ItemStack>,
+                                                                             RecipeViewerIngredientProvider {
 
     private final InputSyncHandler syncHandler;
     public boolean hasIngredients = true;
@@ -42,6 +43,12 @@ public class CraftingInputSlot extends Widget<CraftingOutputSlot> implements Int
             ItemStack stack = this.syncHandler.getStack();
             if (stack.isEmpty()) return;
             tooltip.addFromItem(stack);
+            // 缺失材料提示
+            if (!this.hasIngredients) {
+                tooltip.addLine(TextFormatting.RED + "✘ " +
+                        net.minecraft.client.resources.I18n.format(
+                                "gregtech.workbench.missing_ingredient"));
+            }
         });
 
         // for hovering with items in hand
@@ -215,7 +222,7 @@ public class CraftingInputSlot extends Widget<CraftingOutputSlot> implements Int
 
         /**
          * Sets the stack in this slot and calls the onChange listener.
-         * 
+         *
          * @param stack stack to put into this slot
          */
         public void setStack(ItemStack stack, boolean sync) {

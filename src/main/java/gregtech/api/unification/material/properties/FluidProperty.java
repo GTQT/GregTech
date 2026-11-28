@@ -113,7 +113,7 @@ public class FluidProperty implements IMaterialProperty, FluidStorage {
 
     /**
      * Sets the fluid that solidifies into the material.
-     * 
+     *
      * @param solidifyingFluid The Fluid which solidifies into the material. If left null, it will be left as the
      *                         default value: the material's liquid.
      */

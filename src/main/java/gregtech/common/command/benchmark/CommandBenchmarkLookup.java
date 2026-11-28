@@ -123,7 +123,7 @@ public class CommandBenchmarkLookup extends CommandBase {
                 if ((trialsCompleted > 1) && ((trialsCompleted & (trialsCompleted - 1)) == 0)) {
                     sender.sendMessage(new TextComponentTranslation("gregtech.command.benchmark.lookup.progress",
                             trialsCompleted, trials)
-                                    .setStyle(new Style().setColor(TextFormatting.GREEN)));
+                            .setStyle(new Style().setColor(TextFormatting.GREEN)));
                     GTLog.logger.info("[Benchmarking] {}th trial complete...", trialsCompleted);
                 }
             }

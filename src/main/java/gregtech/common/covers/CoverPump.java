@@ -52,8 +52,10 @@ import com.cleanroommc.modularui.utils.MouseData;
 import com.cleanroommc.modularui.value.sync.EnumSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.value.sync.StringSyncValue;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -70,6 +72,7 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
     protected boolean isWorkingAllowed = true;
     protected FluidFilterContainer fluidFilterContainer;
     protected BucketMode bucketMode = BucketMode.MILLI_BUCKET;
+    private int updateTime = 5;
 
     public CoverPump(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
                      @NotNull EnumFacing attachedSide, int tier, int mbPerTick) {
@@ -126,9 +129,18 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
         markDirty();
     }
 
+    public int getUpdateTime() {
+        return this.updateTime;
+    }
+
+    private void setUpdateTime(int i) {
+        this.updateTime = i;
+    }
+
     public BucketMode getBucketMode() {
         return bucketMode;
     }
+
 
     public ManualImportExportMode getManualImportExportMode() {
         return manualImportExportMode;
@@ -184,7 +196,7 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        var panel = GTGuis.createPanel(this, 176, 192);
+        var panel = GTGuis.createPanel(this, 176, 210);
 
         getFluidFilterContainer().setMaxTransferSize(getMaxTransferRate());
 
@@ -201,8 +213,13 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
 
         var pumpMode = new EnumSyncValue<>(PumpMode.class, this::getPumpMode, this::setPumpMode);
 
+        IntSyncValue updateTime = new IntSyncValue(this::getUpdateTime, this::setUpdateTime);
+        StringSyncValue formattedUpdateTime = new StringSyncValue(updateTime::getStringValue,
+                updateTime::setStringValue);
+
         syncManager.syncValue("manual_io", manualIOmode);
         syncManager.syncValue("pump_mode", pumpMode);
+        syncManager.syncValue("update_time", updateTime);
 
         var column = Flow.column().top(24).margin(7, 0)
                 .widthRel(1f).coverChildrenHeight();
@@ -230,6 +247,34 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
                             .onMousePressed(mouseButton -> {
                                 int val = throughput.getValue() + getIncrementValue(MouseData.create(mouseButton));
                                 throughput.setValue(val);
+                                return true;
+                            })
+                            .onUpdateListener(w -> w.overlay(createAdjustOverlay(true)))));
+
+        if (createUpdateTimeRow())
+            column.child(Flow.row().coverChildrenHeight()
+                    .marginBottom(2).widthRel(1f)
+                    .child(new ButtonWidget<>()
+                            .left(0).width(18)
+                            .onMousePressed(mouseButton -> {
+                                updateTime.setValue(MathHelper.clamp(
+                                        updateTime.getValue() - getIncrementValue(MouseData.create(mouseButton)), 1,
+                                        100));
+                                return true;
+                            })
+                            .onUpdateListener(w -> w.overlay(createAdjustOverlay(false))))
+                    .child(new TextFieldWidget()
+                            .left(18).right(18)
+                            .setTextColor(Color.WHITE.darker(1))
+                            .setNumbers(1, 100)
+                            .value(formattedUpdateTime)
+                            .background(GTGuiTextures.DISPLAY))
+                    .child(new ButtonWidget<>()
+                            .right(0).width(18)
+                            .onMousePressed(mouseButton -> {
+                                updateTime.setValue(MathHelper.clamp(
+                                        updateTime.getValue() + getIncrementValue(MouseData.create(mouseButton)), 1,
+                                        100));
                                 return true;
                             })
                             .onUpdateListener(w -> w.overlay(createAdjustOverlay(true)))));
@@ -262,6 +307,10 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
     }
 
     protected boolean createThroughputRow() {
+        return true;
+    }
+
+    protected boolean createUpdateTimeRow() {
         return true;
     }
 
@@ -370,6 +419,7 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
     public void writeToNBT(@NotNull NBTTagCompound tagCompound) {
         super.writeToNBT(tagCompound);
         tagCompound.setInteger("TransferRate", transferRate);
+        tagCompound.setInteger("UpdateTime", updateTime);
         tagCompound.setInteger("PumpMode", pumpMode.ordinal());
         tagCompound.setInteger("DistributionMode", distributionMode.ordinal());
         tagCompound.setBoolean("WorkingAllowed", isWorkingAllowed);
@@ -382,6 +432,7 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
         this.transferRate = tagCompound.getInteger("TransferRate");
+        this.updateTime = tagCompound.getInteger("UpdateTime");
         this.pumpMode = PumpMode.VALUES[tagCompound.getInteger("PumpMode")];
         this.distributionMode = DistributionMode.VALUES[tagCompound.getInteger("DistributionMode")];
         this.isWorkingAllowed = tagCompound.getBoolean("WorkingAllowed");

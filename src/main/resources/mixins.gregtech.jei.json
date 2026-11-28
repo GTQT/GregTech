@@ -9,10 +9,15 @@
     "DragManagerAccessor",
     "GhostDragAccessor",
     "IngredientGridMixin",
+    "ItemStackHelperMixin",
+    "ItemStackRendererMixin",
     "JEITooltipMixin",
     "ModRegistryMixin",
     "StackHelperMixin"
   ],
-  "client": [],
+  "client": [
+    "GuiIngredientAccessor",
+    "MultiblockRecipeLayoutMixin"
+  ],
   "server": []
 }

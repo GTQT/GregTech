@@ -5,6 +5,7 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.block.machines.BlockMachine;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.IActiveOutputSide;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IDataStickIntractable;
 import gregtech.api.capability.IEnergyContainer;
@@ -22,16 +23,21 @@ import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.metatileentity.interfaces.IPollution;
 import gregtech.api.metatileentity.interfaces.ISyncedTileEntity;
 import gregtech.api.metatileentity.registry.MTERegistry;
 import gregtech.api.mui.GTGuiTheme;
 import gregtech.api.mui.GregTechGuiScreen;
 import gregtech.api.mui.factory.MetaTileEntityGuiFactory;
+import gregtech.api.mui.widget.PlayerInventoryLogo;
+import gregtech.api.mui.widget.SidePanel;
+import gregtech.api.mui.widget.side.SideOverviewPage;
+import gregtech.api.pipenet.tile.TileEntityPipeBase;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
-import gregtech.api.util.Mods;
+import gregtech.api.util.TaskScheduler;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.utils.BloomEffectUtil;
 import gregtech.client.utils.RenderUtil;
@@ -47,11 +53,13 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.creativetab.CreativeTabs;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
+import net.minecraft.item.EnumDyeColor;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
@@ -73,16 +81,12 @@ import net.minecraftforge.fluids.FluidActionResult;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
-import net.minecraftforge.fml.common.Optional.Method;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
-import appeng.api.util.AECableType;
-import appeng.api.util.AEPartLocation;
-import appeng.me.helpers.AENetworkProxy;
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.raytracer.IndexedCuboid6;
 import codechicken.lib.render.CCRenderState;
@@ -91,6 +95,7 @@ import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
 import com.cleanroommc.modularui.api.IGuiHolder;
+import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.ModularScreen;
@@ -103,7 +108,6 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArraySet;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
-import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -119,56 +123,51 @@ import java.util.function.Consumer;
 
 import static gregtech.api.capability.GregtechDataCodes.*;
 
-public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, IVoidable, IGuiHolder<PosGuiData> {
+public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, IVoidable, IPollution, IGuiHolder<PosGuiData> {
 
     public static final IndexedCuboid6 FULL_CUBE_COLLISION = new IndexedCuboid6(null, Cuboid6.full);
 
     public static final String TAG_KEY_PAINTING_COLOR = "PaintingColor";
     public static final String TAG_KEY_MUFFLED = "Muffled";
-
-    private final MTERegistry registry;
-
+    public static final String TAG_KEY_WATERPROOF = "Waterproof";
+    public static final int TOOLTIP_DELAY = 0;
     public final ResourceLocation metaTileEntityId;
-    IGregTechTileEntity holder;
-
-    protected IItemHandlerModifiable importItems;
-    protected IItemHandlerModifiable exportItems;
-
-    protected IItemHandler itemInventory;
-
-    protected FluidTankList importFluids;
-    protected FluidTankList exportFluids;
-
-    protected IFluidHandler fluidInventory;
-
+    private final MTERegistry registry;
+    private final MetaTileEntityUIBuilder uiBuilder = new MetaTileEntityUIBuilder(this);
     private final Map<String, MTETrait> mteTraits = new Object2ObjectOpenHashMap<>();
     private final Int2ObjectMap<MTETrait> mteTraitByNetworkId = new Int2ObjectOpenHashMap<>();
-
-    protected EnumFacing frontFacing = EnumFacing.NORTH;
-    private int paintingColor = -1;
-
     private final int[] sidedRedstoneOutput = new int[6];
     private final int[] sidedRedstoneInput = new int[6];
-    private int cachedLightValue;
-
-    private boolean wasExploded = false;
-
     private final EnumMap<EnumFacing, Cover> covers = new EnumMap<>(EnumFacing.class);
-
+    protected final Set<CreativeTabs> creativeTabs = new ObjectArraySet<>();
+    protected IItemHandlerModifiable importItems;
+    protected IItemHandlerModifiable exportItems;
+    protected IItemHandler itemInventory;
+    protected FluidTankList importFluids;
+    protected FluidTankList exportFluids;
+    protected IFluidHandler fluidInventory;
+    protected EnumFacing frontFacing = EnumFacing.NORTH;
     protected List<IItemHandlerModifiable> notifiedItemOutputList = new ArrayList<>();
     protected List<IItemHandlerModifiable> notifiedItemInputList = new ArrayList<>();
     protected List<IFluidHandler> notifiedFluidInputList = new ArrayList<>();
     protected List<IFluidHandler> notifiedFluidOutputList = new ArrayList<>();
-
     protected boolean muffled = false;
-
+    /**
+     * ItemStack currently being rendered by this meta tile entity Use this to obtain itemstack-specific data like
+     * contained fluid, painting color Generally useful in combination with
+     * {@link #writeItemStackData(net.minecraft.nbt.NBTTagCompound)}
+     */
+    @SideOnly(Side.CLIENT)
+    protected ItemStack renderContextStack;
+    IGregTechTileEntity holder;
+    private int paintingColor = -1;
+    private boolean waterproof = false;
+    private int cachedLightValue;
+    private boolean wasExploded = false;
     private int playSoundCooldown = 0;
-    private int lastTick = 0;
 
     @Nullable
     private UUID owner = null;
-
-    private final Set<CreativeTabs> creativeTabs = new ObjectArraySet<>();
 
     {
         creativeTabs.add(CreativeTabs.SEARCH);
@@ -179,6 +178,17 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         this.metaTileEntityId = metaTileEntityId;
         this.registry = GregTechAPI.mteManager.getRegistry(metaTileEntityId.getNamespace());
         initializeInventory();
+    }
+
+    public static void clearInventory(@NotNull List<@NotNull ItemStack> itemBuffer,
+                                      @NotNull IItemHandlerModifiable inventory) {
+        for (int i = 0; i < inventory.getSlots(); i++) {
+            ItemStack stackInSlot = inventory.getStackInSlot(i);
+            if (!stackInSlot.isEmpty()) {
+                inventory.setStackInSlot(i, ItemStack.EMPTY);
+                itemBuffer.add(stackInSlot);
+            }
+        }
     }
 
     protected void initializeInventory() {
@@ -250,20 +260,20 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * Override this to add extended tool information to the "Hold SHIFT to show Tool Info" tooltip section.
-     * ALWAYS CALL SUPER LAST!
-     * Intended ordering:
-     * - Screwdriver
-     * - Wrench
-     * - Wire Cutter
-     * - Soft Hammer
-     * - Hammer
-     * - Crowbar
-     * - Others
+     * Override this to add structure information shown when SHIFT is held.
+     * This is mutually exclusive with {@link #addInformation} - only one will be displayed at a time.
+     * For multiblocks, this typically includes structure description (block counts, hatch requirements, dimensions).
+     */
+    @SideOnly(Side.CLIENT)
+    public void addStructureInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
+                                        boolean advanced) {}
+
+    /**
+     * Override this to add extended tool information to the "Hold SHIFT to show Tool Info" tooltip section. ALWAYS CALL
+     * SUPER LAST! Intended ordering: - Screwdriver - Wrench - Wire Cutter - Soft Hammer - Hammer - Crowbar - Others
      * <br>
-     * The super method automatically handles Hammer muffling and Crowbar cover removal.
-     * If you have extended usages of these tools in your addon, let us know and we can amend
-     * this default appended tooltip information.
+     * The super method automatically handles Hammer muffling and Crowbar cover removal. If you have extended usages of
+     * these tools in your addon, let us know and we can amend this default appended tooltip information.
      */
     @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
@@ -285,23 +295,14 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         return Pair.of(RenderUtil.getMissingSprite(), 0xFFFFFF);
     }
 
-    /**
-     * ItemStack currently being rendered by this meta tile entity
-     * Use this to obtain itemstack-specific data like contained fluid, painting color
-     * Generally useful in combination with {@link #writeItemStackData(net.minecraft.nbt.NBTTagCompound)}
-     */
-    @SideOnly(Side.CLIENT)
-    protected ItemStack renderContextStack;
-
     @SideOnly(Side.CLIENT)
     public void setRenderContextStack(ItemStack itemStack) {
         this.renderContextStack = itemStack;
     }
 
     /**
-     * Renders this meta tile entity
-     * Note that you shouldn't refer to world-related information in this method, because it
-     * will be called on ItemStacks too
+     * Renders this meta tile entity Note that you shouldn't refer to world-related information in this method, because
+     * it will be called on ItemStacks too
      *
      * @param renderState render state (either chunk batched or item)
      * @param pipeline    default set of pipeline transformations
@@ -317,12 +318,56 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         }
     }
 
+    /**
+     * Returns the {@link net.minecraft.block.state.IBlockState} representing this machine's casing
+     * for Connected Textures (CTM). Returning {@code null} (default) disables CTM.
+     */
+    @SideOnly(Side.CLIENT)
+    public IBlockState getCasingBlock() {
+        return null;
+    }
+
     @SideOnly(Side.CLIENT)
     public boolean canRenderInLayer(BlockRenderLayer renderLayer) {
-        return renderLayer == BlockRenderLayer.CUTOUT_MIPPED ||
-                renderLayer == BloomEffectUtil.getEffectiveBloomLayer() ||
-                (renderLayer == BlockRenderLayer.TRANSLUCENT &&
-                        !getWorld().getBlockState(getPos()).getValue(BlockMachine.OPAQUE));
+        return canRenderInLayer(renderLayer, null);
+    }
+
+    /**
+     * Same as {@link #canRenderInLayer(BlockRenderLayer)}, but uses the given state to determine machine opacity.
+     * <p>
+     * The state in the world is not always the machine state: JEI structure previews draw candidate machines on top of
+     * a fallback block (for example a casing), and the machine is not placed in that world at all. Reading the world
+     * state in that case would either crash on a missing {@link BlockMachine#OPAQUE} property or fall back to an
+     * unrelated block, so callers that render a specific state have to pass it in here.
+     *
+     * @param renderLayer the layer being rendered
+     * @param blockState  the state being rendered, or {@code null} to read it from the world
+     */
+    @SideOnly(Side.CLIENT)
+    public boolean canRenderInLayer(BlockRenderLayer renderLayer, @Nullable IBlockState blockState) {
+        IBlockState casing = getCasingBlock();
+        if (casing != null && casing.getBlock().canRenderInLayer(casing, renderLayer)) {
+            return true;
+        }
+        if (renderLayer == BlockRenderLayer.CUTOUT_MIPPED ||
+                renderLayer == BloomEffectUtil.getEffectiveBloomLayer()) {
+            return true;
+        }
+        if (renderLayer != BlockRenderLayer.TRANSLUCENT) {
+            return false;
+        }
+        IBlockState machineState = blockState;
+        if (machineState == null) {
+            World world = getWorld();
+            BlockPos pos = getPos();
+            if (world != null && pos != null && world.isBlockLoaded(pos)) {
+                machineState = world.getBlockState(pos);
+            }
+        }
+        // Only BlockMachine states carry the opacity flag. Anything else (preview fallbacks, unloaded chunks)
+        // cannot be inspected, so keep the machine visible instead of silently dropping it from this layer.
+        return !(machineState != null && machineState.getBlock() instanceof BlockMachine) ||
+                !machineState.getValue(BlockMachine.OPAQUE);
     }
 
     @Override
@@ -338,8 +383,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * Used to display things like particles on random display ticks
-     * This method is typically used by torches or nether portals, as an example use-case
+     * Used to display things like particles on random display ticks This method is typically used by torches or nether
+     * portals, as an example use-case
      */
     @SideOnly(Side.CLIENT)
     public void randomDisplayTick() {}
@@ -352,8 +397,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     public void initFromItemStackData(NBTTagCompound itemStack) {}
 
     /**
-     * Called to write MTE specific data when it is destroyed to save it's state
-     * into itemblock, which can be placed later to get {@link #initFromItemStackData} called
+     * Called to write MTE specific data when it is destroyed to save it's state into itemblock, which can be placed
+     * later to get {@link #initFromItemStackData} called
      *
      * @param itemStack itemstack from which this MTE is being placed
      */
@@ -365,13 +410,14 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
 
     /**
      * Check if this MTE belongs in certain creative tab. To add machines in custom creative tab, the creative tab
-     * should be registered via {@link gregtech.api.block.machines.MachineItemBlock#addCreativeTab(CreativeTabs)
+     * should be registered via
+     * {@link gregtech.api.block.machines.MachineItemBlock#addCreativeTab(CreativeTabs)
      * MachineItemBlock#addCreativeTab(CreativeTabs)} beforehand.
      *
      * @param creativeTab The creative tab to check
      * @return Whether this MTE belongs in the creative tab or not
      * @see gregtech.api.block.machines.MachineItemBlock#addCreativeTab(CreativeTabs)
-     *      MachineItemBlock#addCreativeTab(CreativeTabs)
+     * MachineItemBlock#addCreativeTab(CreativeTabs)
      */
     public boolean isInCreativeTab(CreativeTabs creativeTab) {
         return creativeTabs.contains(creativeTab);
@@ -389,6 +435,14 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         return String.format("%s.machine.%s", metaTileEntityId.getNamespace(), metaTileEntityId.getPath());
     }
 
+    /**
+     * @param stack the ItemStack to determine the name for
+     * @return the unlocalized name base (without ".name" suffix)
+     */
+    public String getMetaName(@NotNull ItemStack stack) {
+        return getMetaName();
+    }
+
     public final String getMetaFullName() {
         return getMetaName() + ".name";
     }
@@ -404,6 +458,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
                 this.notifiedFluidInputList.add((IFluidHandler) input);
             }
         }
+
     }
 
     public void addNotifiedOutput(Object output) {
@@ -420,9 +475,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * Adds a trait to this meta tile entity.
-     * Traits are objects linked with meta tile entity and performing certain actions.
-     * Usually traits implement capabilities there can be only one trait for a given name
+     * Adds a trait to this meta tile entity. Traits are objects linked with meta tile entity and performing certain
+     * actions. Usually traits implement capabilities there can be only one trait for a given name
      *
      * @param trait trait object to add
      */
@@ -468,17 +522,14 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
      * @param entityPlayer player opening inventory
      * @return freshly created UI instance
      */
-    @Deprecated
     protected ModularUI createUI(EntityPlayer entityPlayer) {
         return null;
     }
 
-    @Deprecated
     public ModularUI getModularUI(EntityPlayer entityPlayer) {
         return createUI(entityPlayer);
     }
 
-    @ApiStatus.Experimental
     public boolean usesMui2() {
         return false;
     }
@@ -487,6 +538,117 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     @Override
     public final ModularScreen createScreen(PosGuiData posGuiData, ModularPanel mainPanel) {
         return new GregTechGuiScreen(mainPanel, getUITheme());
+    }
+
+    /**
+     * 侧边栏的入口：由 {@code MetaTileEntityGuiFactory} 在机器主界面构建完成后调用。
+     *
+     * <p>
+     * 这里只负责转发给 {@link MetaTileEntityUIBuilder#initSidePanel}；具体有哪些按钮由
+     * {@link #registerSidePanelButtons} 决定。
+     */
+    public void initSidePanel(@NotNull PosGuiData guiData, @NotNull PanelSyncManager syncManager,
+                              @NotNull ModularPanel mainPanel) {
+        this.uiBuilder.initSidePanel(guiData, syncManager, mainPanel);
+    }
+
+    /**
+     * 侧边按钮的<b>唯一注册入口</b>。
+     *
+     * <p>
+     * 每个按钮来源都是一个独立的 {@code createXxxButton} 方法，返回 {@code null} 表示这台机器
+     * 这次不显示该按钮；{@link SidePanel#add} 负责判空，注册顺序就是从上到下的显示顺序。
+     *
+     * <p>
+     * 子类/外部要加按钮就覆写这里、先调 {@code super}，再 {@code sidePanel.add(...)}：
+     *
+     * <pre>{@code
+     * @Override
+     * protected void registerSidePanelButtons(@NotNull SidePanel sidePanel) {
+     *     super.registerSidePanelButtons(sidePanel);
+     *     sidePanel.add(createMyButton(sidePanel.getSyncManager()));
+     * }
+     * }</pre>
+     *
+     * <p>
+     * 需要改这一列的布局（位置、背景）时用 {@link SidePanel#getColumn()}，不要另建一列。
+     */
+    protected void registerSidePanelButtons(@NotNull SidePanel sidePanel) {
+        this.uiBuilder.registerDefaultButtons(sidePanel);
+    }
+
+    /**
+     * 把覆盖板与朝向预览做成窗口顶部的页签（单方块机器、仓使用）。
+     *
+     * <p>
+     * 页 0 是机器原本的界面，后面依次是覆盖板页、朝向预览页，页签条与多方块控制器外观一致
+     * （悬在面板上沿外）。没有覆盖板、也没有可用的朝向预览时什么都不做，界面保持原样。
+     *
+     * <p>
+     * 必须在 {@link #initSidePanel} <b>之前</b>调用：这里会把面板现有子控件整体搬进页 0，
+     * 而侧边栏是直接挂在面板上的，顺序反了会把侧栏一起搬进去。
+     */
+    public void attachTabs(@NotNull ModularPanel panel, @NotNull PosGuiData guiData,
+                           @NotNull PanelSyncManager syncManager) {
+        this.uiBuilder.attachTabs(panel, syncManager);
+    }
+
+    protected @Nullable IWidget createWorldPreviewPage(@NotNull PanelSyncManager syncManager, int bottomReserve) {
+        return this.uiBuilder.buildWorldPreviewPage(syncManager, bottomReserve);
+    }
+
+    /**
+     * 单方块机器放在玩家背包左上角正上方（也就是配方区左下角）的 LOGO，位置常量与画法见
+     * {@link PlayerInventoryLogo}。
+     */
+    protected @NotNull IWidget createPlayerInventoryLogo(int size) {
+        return PlayerInventoryLogo.create(getUITheme(), size);
+    }
+
+    /**
+     * 执行一次侧面总览动作。同步动作已经在服务端执行，这里再校验一次面和机器能力。
+     */
+    public void applySideAction(@NotNull SideOverviewPage.SideAction action, @NotNull EnumFacing face,
+                                boolean value) {
+        World world = getWorld();
+        if (world == null || world.isRemote) return;
+
+        IActiveOutputSide side = this instanceof IActiveOutputSide activeOutputSide ? activeOutputSide : null;
+        boolean front = hasFrontFacing() && getFrontFacing() == face;
+
+        switch (action) {
+            case SET_FRONT -> {
+                if (hasFrontFacing() && isValidFrontFacing(face)) {
+                    setFrontFacing(face);
+                }
+            }
+            case SET_ITEM_MODE -> {
+                if (side == null || front || !side.supportsAutoOutputItems()) return;
+                if (side.getConfiguredOutputFacingItems() == face) {
+                    side.setAutoOutputItems(value);
+                } else {
+                    side.setAutoOutputItems(false);
+                    side.setOutputFacingItems(face);
+                }
+            }
+            case SET_FLUID_MODE -> {
+                if (side == null || front || !side.supportsAutoOutputFluids()) return;
+                if (side.getConfiguredOutputFacingFluids() == face) {
+                    side.setAutoOutputFluids(value);
+                } else {
+                    side.setAutoOutputFluids(false);
+                    side.setOutputFacingFluids(face);
+                }
+            }
+            case SET_ITEM_ALLOW_INPUT -> {
+                if (side == null || !side.supportsAllowInputFromOutputSideItems()) return;
+                side.setAllowInputFromOutputSideItems(value);
+            }
+            case SET_FLUID_ALLOW_INPUT -> {
+                if (side == null || !side.supportsAllowInputFromOutputSideFluids()) return;
+                side.setAllowInputFromOutputSideFluids(value);
+            }
+        }
     }
 
     public GTGuiTheme getUITheme() {
@@ -527,7 +689,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
                     MetaTileEntityUIFactory.INSTANCE.openUI(getHolder(), (EntityPlayerMP) playerIn);
                 }
 
-                if (getOwner() == null) {
+                if (getOwnerGT() == null) {
                     this.owner = playerIn.getUniqueID();
                 }
             }
@@ -574,6 +736,11 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
      */
     public final boolean onToolClick(EntityPlayer playerIn, @NotNull Set<String> toolClasses, EnumHand hand,
                                      CuboidRayTraceResult hitResult) {
+        // GT6 Connection: Relay tool clicks to neighboring blocks when sneaking
+        if (tryRelayToolClick(playerIn, toolClasses, hand, hitResult)) {
+            return true;
+        }
+
         // the side hit from the machine grid
         EnumFacing gridSideHit = CoverRayTracer.determineGridSideHit(hitResult);
         Cover cover = gridSideHit == null ? null : getCoverAtSide(gridSideHit);
@@ -605,6 +772,104 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
+     * GT6 Connection: Relay tool clicks to neighboring blocks when the player is sneaking.
+     * <p>
+     * - Screwdriver: relay to neighbor's cover<br>
+     * - Wrench: relay to neighbor fluid/item pipe<br>
+     * - Wirecutter: relay to neighbor cable
+     *
+     * @return true if the relay was handled (normal tool processing should be skipped)
+     */
+    private boolean tryRelayToolClick(EntityPlayer playerIn, Set<String> toolClasses, EnumHand hand,
+                                      CuboidRayTraceResult hitResult) {
+        if (playerIn == null || !playerIn.isSneaking()) {
+            return false;
+        }
+
+        // Fast exit: non-screwdriver relay does not apply to pipe/cable MTEs (they have their own handling)
+        String thisName = this.getClass().getSimpleName();
+        if (!toolClasses.contains(ToolClasses.SCREWDRIVER)) {
+            if (thisName.equals("TileEntityCable") ||
+                    thisName.equals("TileEntityFluidPipeTickable") ||
+                    thisName.equals("TileEntityItemPipeTickable")) {
+                return false;
+            }
+        }
+
+        // Detect grid side hit
+        EnumFacing gridSideHit = CoverRayTracer.determineGridSideHit(hitResult);
+        if (gridSideHit == null) return false;
+
+        // Locate neighbor
+        BlockPos neighbourPos = getPos().offset(gridSideHit);
+        TileEntity te = getWorld().getTileEntity(neighbourPos);
+        if (te == null) return false;
+
+        String neighbourName = te.getClass().getSimpleName();
+        EnumFacing neighbourSide = gridSideHit.getOpposite();
+        boolean handled = false;
+
+        // --- Cover Relay (Screwdriver) ---
+        if (toolClasses.contains(ToolClasses.SCREWDRIVER)) {
+            CoverHolder holder = te.getCapability(GregtechTileCapabilities.CAPABILITY_COVER_HOLDER, neighbourSide);
+            if (holder != null) {
+                Cover cover = holder.getCoverAtSide(neighbourSide);
+                if (cover != null) {
+                    handled = cover.onScrewdriverClick(playerIn, hand, hitResult) == EnumActionResult.SUCCESS;
+                }
+            }
+        }
+
+        // --- Pipe Relay (Wrench) ---
+        if (!handled && toolClasses.contains(ToolClasses.WRENCH)) {
+            if (neighbourName.equals("TileEntityFluidPipeTickable") ||
+                    neighbourName.equals("TileEntityItemPipeTickable")) {
+                if (te instanceof IGregTechTileEntity) {
+                    MetaTileEntity neighbourMTE = ((IGregTechTileEntity) te).getMetaTileEntity();
+                    if (neighbourMTE != null) {
+                        EnumFacing originalSide = hitResult.sideHit;
+                        hitResult.sideHit = neighbourSide;
+                        handled = neighbourMTE.onWrenchClick(playerIn, hand, neighbourSide, hitResult);
+                        hitResult.sideHit = originalSide;
+                    }
+                } else if (te instanceof TileEntityPipeBase) {
+                    handled = toggleConnection((TileEntityPipeBase<?, ?>) te, neighbourSide);
+                }
+            }
+        }
+
+        // --- Wire/Cable Relay (Wirecutter) ---
+        if (!handled && toolClasses.contains(ToolClasses.WIRE_CUTTER)) {
+            if (neighbourName.equals("TileEntityCable")) {
+                if (te instanceof IGregTechTileEntity) {
+                    MetaTileEntity neighbourMTE = ((IGregTechTileEntity) te).getMetaTileEntity();
+                    if (neighbourMTE != null) {
+                        EnumFacing originalSide = hitResult.sideHit;
+                        hitResult.sideHit = neighbourSide;
+                        handled = neighbourMTE.onToolClick(playerIn, toolClasses, hand, hitResult);
+                        hitResult.sideHit = originalSide;
+                    }
+                } else if (te instanceof TileEntityPipeBase) {
+                    handled = toggleConnection((TileEntityPipeBase<?, ?>) te, neighbourSide);
+                }
+            }
+        }
+
+        return handled;
+    }
+
+    /**
+     * Toggle a pipe/cable connection on the given side.
+     */
+    private boolean toggleConnection(TileEntityPipeBase<?, ?> pipe, EnumFacing side) {
+        boolean isConnected = pipe.isConnected(side);
+        pipe.setConnection(side, !isConnected, true);
+        getWorld().notifyBlockUpdate(pipe.getPos(), getWorld().getBlockState(pipe.getPos()),
+                getWorld().getBlockState(pipe.getPos()), 3);
+        return true;
+    }
+
+    /**
      * Called when player clicks a wrench on specific side of this meta tile entity
      *
      * @return true if something happened, so the tool will get damaged and animation will be played
@@ -612,12 +877,12 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     public boolean onWrenchClick(EntityPlayer playerIn, EnumHand hand, EnumFacing wrenchSide,
                                  CuboidRayTraceResult hitResult) {
         if (!needsSneakToRotate() || playerIn.isSneaking()) {
-            if (wrenchSide == getFrontFacing() || !isValidFrontFacing(wrenchSide) || !hasFrontFacing()) {
+            if (wrenchSide == null || !hasFrontFacing() || wrenchSide == getFrontFacing() ||
+                    !isValidFrontFacing(wrenchSide)) {
                 return false;
             }
-            if (wrenchSide != null && !getWorld().isRemote) {
-                setFrontFacing(wrenchSide);
-            }
+            setFrontFacing(wrenchSide);
+            scheduleRenderUpdate();
             return true;
         }
         return false;
@@ -771,9 +1036,17 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     public void onLoad() {
-        for (EnumFacing side : EnumFacing.VALUES) {
-            this.sidedRedstoneInput[side.getIndex()] = GTUtility.getRedstonePower(getWorld(), getPos(), side);
-        }
+        World world = getWorld();
+        if (world == null || world.isRemote) return;
+        // Reading redstone here would happen while the chunk is still being loaded, so defer the initial
+        // read to the next tick when all neighbours are safely available.
+        TaskScheduler.scheduleTask(world, () -> {
+            if (!isValid()) return false;
+            for (EnumFacing side : EnumFacing.VALUES) {
+                this.sidedRedstoneInput[side.getIndex()] = GTUtility.getRedstonePower(world, getPos(), side);
+            }
+            return false;
+        });
     }
 
     public void onUnload() {}
@@ -848,14 +1121,6 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     public void update() {
-        if (!allowTickAcceleration() && getWorld().getMinecraftServer() != null) {
-            int currentTick = getWorld().getMinecraftServer().getTickCounter();
-            if (currentTick == lastTick) {
-                return;
-            }
-            lastTick = currentTick;
-        }
-
         for (MTETrait mteTrait : this.mteTraits.values()) {
             if (shouldUpdate(mteTrait)) {
                 mteTrait.update();
@@ -873,12 +1138,14 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * @return Whether this machine is allowed to be tick accelerated by external means. This does NOT
-     *         apply to World Accelerators from GT, those will never work on machines. This refers to effects
-     *         like Time in a Bottle, or Torcherino, or similar.
+     * 如果是要写污染的附属自己mixin这个方法实现
+     * ConfigHolder.machines.enablePollution 是污染开关
+     * 机器请覆写 {@link #getPollutionPerSecond()} 并调用 {@link #pollution(double)}
+     * @param amount 一个周期内排放的污染点
+     * @param ticks  周期长度
      */
-    public boolean allowTickAcceleration() {
-        return ConfigHolder.machines.allowTickAcceleration;
+    @Override
+    public void pollution(double amount , int ticks) {
     }
 
     protected boolean shouldUpdate(MTETrait trait) {
@@ -902,7 +1169,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             if (--playSoundCooldown > 0) {
                 return;
             }
-            GregTechAPI.soundManager.startTileSound(sound.getSoundName(), getVolume(), getPos());
+            float pitch = getSoundPitch();
+            GregTechAPI.soundManager.startTileSound(sound.getSoundName(), getVolume(), pitch, getPos());
             playSoundCooldown = 20;
         } else {
             GregTechAPI.soundManager.stopTileSound(getPos());
@@ -911,20 +1179,33 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * @return The sound type used when this block is broken, placed, stepped on, hit, or fallen on.
+     * Computes sound pitch based on energy fill level.
+     * Empty buffer = 0.85 pitch (lower), full buffer = 1.15 pitch (higher).
+     * Override for custom pitch behavior.
      */
-    @NotNull
-    public SoundType getSoundType() {
-        return SoundType.METAL;
+    @SideOnly(Side.CLIENT)
+    protected float getSoundPitch() {
+        // Try to find energy container for pitch modulation
+        for (MTETrait trait : this.mteTraits.values()) {
+            if (trait instanceof IEnergyContainer energy) {
+                long capacity = energy.getEnergyCapacity();
+                if (capacity > 0) {
+                    float fill = (float) energy.getEnergyStored() / capacity;
+                    // Map fill [0..1] to pitch [0.85..1.15]
+                    return 0.85F + fill * 0.3F;
+                }
+            }
+        }
+        return 1.0F;
     }
 
-    public final @NotNull ItemStack getStackForm(int amount) {
+    public @NotNull ItemStack getStackForm(int amount) {
         int metaTileEntityIntId = registry.getIdByObjectName(metaTileEntityId);
         return new ItemStack(registry.getBlock(), amount, metaTileEntityIntId);
     }
 
     @Override
-    public final @NotNull ItemStack getStackForm() {
+    public @NotNull ItemStack getStackForm() {
         return getStackForm(1);
     }
 
@@ -937,10 +1218,17 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * Add special drops which this meta tile entity contains here
-     * Meta tile entity item is ALREADY added into this list
-     * Do NOT add inventory contents in this list - it will be dropped automatically when breakBlock is called
-     * This will only be called if meta tile entity is broken with proper tool (i.e wrench)
+     * @return The sound type used when this block is broken, placed, stepped on, hit, or fallen on.
+     */
+    @NotNull
+    public SoundType getSoundType() {
+        return SoundType.METAL;
+    }
+
+    /**
+     * Add special drops which this meta tile entity contains here Meta tile entity item is ALREADY added into this list
+     * Do NOT add inventory contents in this list - it will be dropped automatically when breakBlock is called This will
+     * only be called if meta tile entity is broken with proper tool (i.e wrench)
      *
      * @param dropsList list of meta tile entity drops
      * @param harvester harvester of this meta tile entity, or null
@@ -983,8 +1271,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * Called to obtain list of AxisAlignedBB used for collision testing, highlight rendering
-     * and ray tracing this meta tile entity's block in world
+     * Called to obtain list of AxisAlignedBB used for collision testing, highlight rendering and ray tracing this meta
+     * tile entity's block in world
      */
     public void addCollisionBoundingBox(List<IndexedCuboid6> collisionList) {
         collisionList.add(FULL_CUBE_COLLISION);
@@ -1066,7 +1354,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     @Override
     public void receiveCustomData(int dataId, @NotNull PacketBuffer buf) {
         if (dataId == UPDATE_FRONT_FACING) {
-            this.frontFacing = EnumFacing.VALUES[buf.readByte()];
+            setFrontFacing(EnumFacing.byIndex(buf.readByte()));
             scheduleRenderUpdate();
         } else if (dataId == UPDATE_PAINTING_COLOR) {
             this.paintingColor = buf.readInt();
@@ -1105,7 +1393,6 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             }
         }
     }
-
     public BlockFaceShape getCoverFaceShape(EnumFacing side) {
         if (getCoverAtSide(side) != null) {
             return BlockFaceShape.SOLID; // covers are always solid
@@ -1132,8 +1419,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             return CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY.cast(getFluidInventory());
         } else if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY &&
                 getItemInventory().getSlots() > 0) {
-                    return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(getItemInventory());
-                }
+            return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(getItemInventory());
+        }
         T capabilityResult = null;
         for (MTETrait mteTrait : this.mteTraits.values()) {
             capabilityResult = mteTrait.getCapability(capability);
@@ -1141,8 +1428,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
                 break;
             }
         }
-        if (side != null && capabilityResult instanceof IEnergyContainer) {
-            IEnergyContainer energyContainer = (IEnergyContainer) capabilityResult;
+        if (side != null && capabilityResult instanceof IEnergyContainer energyContainer) {
             if (!energyContainer.inputsEnergy(side) && !energyContainer.outputsEnergy(side)) {
                 return null; // do not provide energy container if it can't input or output energy at all
             }
@@ -1274,20 +1560,11 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         if (holder != null) holder.scheduleRenderUpdate();
     }
 
-    public void setFrontFacing(EnumFacing frontFacing) {
-        Preconditions.checkNotNull(frontFacing, "frontFacing");
-        this.frontFacing = frontFacing;
-        if (getWorld() != null && !getWorld().isRemote) {
-            notifyBlockUpdate();
-            markDirty();
-            writeCustomData(UPDATE_FRONT_FACING, buf -> buf.writeByte(frontFacing.getIndex()));
-            for (MTETrait mteTrait : this.mteTraits.values()) {
-                mteTrait.onFrontFacingSet(frontFacing);
-            }
-        }
+    public void setPaintingColor(@Nullable EnumDyeColor color, @Nullable EnumFacing side) {
+        setPaintingColor(color == null ? -1 : color.colorValue, side);
     }
 
-    public void setPaintingColor(int paintingColor) {
+    public void setPaintingColor(int paintingColor, @Nullable EnumFacing side) {
         this.paintingColor = paintingColor;
         if (getWorld() != null && !getWorld().isRemote) {
             notifyBlockUpdate();
@@ -1310,8 +1587,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * @return true if this meta tile entity should serialize it's export and import inventories
-     *         Useful when you use your own unified inventory and don't need these dummies to be saved
+     * @return true if this meta tile entity should serialize it's export and import inventories Useful when you use
+     * your own unified inventory and don't need these dummies to be saved
      */
     protected boolean shouldSerializeInventories() {
         return true;
@@ -1323,6 +1600,9 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             data.setInteger(TAG_KEY_PAINTING_COLOR, paintingColor);
         }
         data.setInteger("CachedLightValue", cachedLightValue);
+        if (waterproof) {
+            data.setBoolean(TAG_KEY_WATERPROOF, true);
+        }
 
         if (shouldSerializeInventories()) {
             GTUtility.writeItems(importItems, "ImportInventory", data);
@@ -1340,11 +1620,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
 
         data.setBoolean(TAG_KEY_MUFFLED, muffled);
 
-        if (owner != null) {
-            NBTTagCompound ownerTag = new NBTTagCompound();
-            ownerTag.setUniqueId("UUID", owner);
-            data.setTag("Owner", ownerTag);
-        }
+        if (owner != null)
+            data.setUniqueId("Owner", owner);
 
         return data;
     }
@@ -1355,6 +1632,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             this.paintingColor = data.getInteger(TAG_KEY_PAINTING_COLOR);
         }
         this.cachedLightValue = data.getInteger("CachedLightValue");
+        this.waterproof = data.getBoolean(TAG_KEY_WATERPROOF);
 
         if (shouldSerializeInventories()) {
             GTUtility.readItems(importItems, "ImportInventory", data);
@@ -1372,9 +1650,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         CoverSaveHandler.readCoverNBT(data, this, covers::put);
         this.muffled = data.getBoolean(TAG_KEY_MUFFLED);
 
-        if (data.hasKey("Owner", 10)) {
-            this.owner = data.getCompoundTag("Owner").getUniqueId("UUID");
-        }
+        if (data.hasKey("OwnerMost"))
+            this.owner = data.getUniqueId("Owner");
     }
 
     @Override
@@ -1387,27 +1664,16 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         clearInventory(itemBuffer, exportItems);
     }
 
-    public static void clearInventory(@NotNull List<@NotNull ItemStack> itemBuffer,
-                                      @NotNull IItemHandlerModifiable inventory) {
-        for (int i = 0; i < inventory.getSlots(); i++) {
-            ItemStack stackInSlot = inventory.getStackInSlot(i);
-            if (!stackInSlot.isEmpty()) {
-                inventory.setStackInSlot(i, ItemStack.EMPTY);
-                itemBuffer.add(stackInSlot);
-            }
-        }
-    }
-
     public int getItemStackLimit(ItemStack stack) {
         return 64;
     }
 
     /**
-     * Called whenever a MetaTileEntity is placed in world by {@link Block#onBlockPlacedBy},
-     * gives the MetaTileEntity an Owner by UUID
+     * Called whenever a MetaTileEntity is placed in world by {@link Block#onBlockPlacedBy}, gives the MetaTileEntity an
+     * Owner by UUID
      * <p>
-     * If placing an MTE with methods such as {@link World#setBlockState(BlockPos, IBlockState)},
-     * this should be manually called immediately afterwards
+     * If placing an MTE with methods such as {@link World#setBlockState(BlockPos, IBlockState)}, this should be
+     * manually called immediately afterwards
      */
     public void onPlacement(@Nullable EntityLivingBase placer) {
         if (placer instanceof EntityPlayer player) {
@@ -1416,20 +1682,20 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * Called whenever a MetaTileEntity is placed in world by {@link Block#onBlockPlacedBy},
-     * gives the MetaTileEntity an Owner of Null
+     * Called whenever a MetaTileEntity is placed in world by {@link Block#onBlockPlacedBy}, gives the MetaTileEntity an
+     * Owner of Null
      * <p>
-     * If placing an MTE with methods such as {@link World#setBlockState(BlockPos, IBlockState)},
-     * this should be manually called immediately afterwards
+     * If placing an MTE with methods such as {@link World#setBlockState(BlockPos, IBlockState)}, this should be
+     * manually called immediately afterwards
      */
     public final void onPlacement() {
         onPlacement(null);
     }
 
     /**
-     * Called from breakBlock right before meta tile entity destruction
-     * at this stage tile entity inventory is already dropped on ground, but drops aren't fetched yet
-     * tile entity will still get getDrops called after this, if player broke block
+     * Called from breakBlock right before meta tile entity destruction at this stage tile entity inventory is already
+     * dropped on ground, but drops aren't fetched yet tile entity will still get getDrops called after this, if player
+     * broke block
      */
     public void onRemoval() {}
 
@@ -1452,8 +1718,25 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         return frontFacing;
     }
 
+    public void setFrontFacing(EnumFacing frontFacing) {
+        Preconditions.checkNotNull(frontFacing, "frontFacing");
+        this.frontFacing = frontFacing;
+        if (getWorld() != null && !getWorld().isRemote) {
+            notifyBlockUpdate();
+            markDirty();
+            writeCustomData(UPDATE_FRONT_FACING, buf -> buf.writeByte(frontFacing.getIndex()));
+            for (MTETrait mteTrait : this.mteTraits.values()) {
+                mteTrait.onFrontFacingSet(frontFacing);
+            }
+        }
+    }
+
     public int getPaintingColor() {
         return paintingColor;
+    }
+
+    public void setPaintingColor(int paintingColor) {
+        setPaintingColor(paintingColor, null);
     }
 
     public IItemHandler getItemInventory() {
@@ -1510,9 +1793,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     /**
-     * Override this if the MTE will keep its Item inventory on-break.
-     * If this is overridden to return True, you MUST take care to handle
-     * the ItemStacks in the MTE's inventory otherwise they will be voided on break.
+     * Override this if the MTE will keep its Item inventory on-break. If this is overridden to return True, you MUST
+     * take care to handle the ItemStacks in the MTE's inventory otherwise they will be voided on break.
      *
      * @return True if MTE inventory is kept as an ItemStack, false otherwise
      */
@@ -1525,14 +1807,27 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     @Nullable
-    public UUID getOwner() {
+    public UUID getOwnerGT() {
         return owner;
     }
 
+    public boolean canBeModifiedBy(@NotNull Entity entity) {
+        UUID owner = getOwnerGT();
+        if (owner == null) return true;
+        return owner.equals(entity.getUniqueID());
+    }
+
     public final void toggleMuffled() {
-        muffled = !muffled;
+        setMuffled(!muffled);
+    }
+
+    /** Sets the persisted machine sound suppression state. */
+    public final void setMuffled(boolean muffled) {
+        if (this.muffled == muffled) return;
+        this.muffled = muffled;
         if (!getWorld().isRemote) {
             writeCustomData(UPDATE_SOUND_MUFFLED, buf -> buf.writeBoolean(muffled));
+            markDirty();
         }
     }
 
@@ -1604,6 +1899,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     public void doExplosion(float explosionPower) {
+        if (wasExploded) return;
+        noticePlayer("[爆炸提醒]位于" + getPos() + "的" + getStackForm().getDisplayName() + "设备发生爆炸！！！");
         setExploded();
         getWorld().setBlockToAir(getPos());
         getWorld().createExplosion(null, getPos().getX() + 0.5, getPos().getY() + 0.5, getPos().getZ() + 0.5,
@@ -1646,7 +1943,20 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
      * @return true if tile entity should not explode in these sources
      */
     public boolean getIsWeatherOrTerrainResistant() {
-        return false;
+        return waterproof;
+    }
+
+    /**
+     * @return whether this machine has been made waterproof with a waterproof spray can
+     * @see gregtech.common.items.behaviors.WaterproofSprayBehavior
+     */
+    public boolean isWaterproof() {
+        return waterproof;
+    }
+
+    /** Makes this machine immune to the weather and terrain explosions. The state is persisted with the machine. */
+    public void setWaterproof(boolean waterproof) {
+        this.waterproof = waterproof;
     }
 
     public boolean doTickProfileMessage() {
@@ -1654,7 +1964,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     public boolean canRenderMachineGrid(@NotNull ItemStack mainHandStack, @NotNull ItemStack offHandStack) {
-        final String[] tools = { ToolClasses.WRENCH, ToolClasses.SCREWDRIVER };
+        final String[] tools = { ToolClasses.WRENCH, ToolClasses.SCREWDRIVER, ToolClasses.WIRE_CUTTER };
         return ToolHelper.isTool(mainHandStack, tools) ||
                 ToolHelper.isTool(offHandStack, tools);
     }
@@ -1672,21 +1982,6 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     public boolean canVoidRecipeFluidOutputs() {
         return false;
     }
-
-    @NotNull
-    @Method(modid = Mods.Names.APPLIED_ENERGISTICS2)
-    public AECableType getCableConnectionType(@NotNull AEPartLocation part) {
-        return AECableType.NONE;
-    }
-
-    @Nullable
-    @Method(modid = Mods.Names.APPLIED_ENERGISTICS2)
-    public AENetworkProxy getProxy() {
-        return null;
-    }
-
-    @Method(modid = Mods.Names.APPLIED_ENERGISTICS2)
-    public void gridChanged() {}
 
     /**
      * Add MTE to a creative tab. Ensure that the creative tab has been registered via
@@ -1728,4 +2023,30 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     public Set<CreativeTabs> getCreativeTabs() {
         return Collections.unmodifiableSet(creativeTabs);
     }
+
+    public void noticePlayer(String s) {
+        EntityPlayer player = getOwnerPlayer();
+        if (player != null) {
+            noticePlayer(s, player);
+        }
+    }
+
+    public void noticePlayer(String s, EntityPlayer player) {
+        if (player == null) return;
+
+        player.sendMessage(new TextComponentTranslation(s));
+        MachineBlockHighlighter.highlight(player, getPos());
+    }
+
+    // 私有辅助方法
+    private EntityPlayer getOwnerPlayer() {
+        UUID ownerGT = this.getOwnerGT();
+        if (ownerGT == null) return null;
+
+        World world = this.getWorld();
+        if (world == null) return null;
+
+        return world.getPlayerEntityByUUID(ownerGT);
+    }
+
 }

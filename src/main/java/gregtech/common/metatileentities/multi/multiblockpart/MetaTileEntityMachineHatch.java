@@ -1,5 +1,6 @@
 package gregtech.common.metatileentities.multi.multiblockpart;
 
+import gregtech.api.capability.IControllable;
 import gregtech.api.capability.impl.NotifiableItemStackHandler;
 import gregtech.api.metatileentity.IMachineHatchMultiblock;
 import gregtech.api.metatileentity.MetaTileEntity;
@@ -8,11 +9,11 @@ import gregtech.api.metatileentity.multiblock.AbilityInstances;
 import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
-import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
 import gregtech.client.renderer.texture.Textures;
+import gregtech.common.metatileentities.multi.electric.MetaTileEntityProcessingArray;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
@@ -30,16 +31,16 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.RichTooltip;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
-import com.cleanroommc.modularui.value.sync.SyncHandlers;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
+import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
 public class MetaTileEntityMachineHatch extends MetaTileEntityMultiblockNotifiablePart
-                                        implements IMultiblockAbilityPart<IItemHandlerModifiable> {
+        implements IMultiblockAbilityPart<IItemHandlerModifiable> {
 
     private final IItemHandlerModifiable machineHandler;
 
@@ -83,7 +84,7 @@ public class MetaTileEntityMachineHatch extends MetaTileEntityMultiblockNotifiab
                 .child(IKey.lang(getMetaFullName()).asWidget().pos(5, 5))
                 .child(SlotGroupWidget.playerInventory(false).left(7).bottom(7))
                 .child(new ItemSlot()
-                        .slot(SyncHandlers.itemSlot(machineHandler, 0)
+                        .slot(new ModularSlot(machineHandler, 0)
                                 .slotGroup("item_inv"))
                         .tooltip(t -> t.setAutoUpdate(false))
                         .onUpdateListener(itemSlot -> {
@@ -134,8 +135,8 @@ public class MetaTileEntityMachineHatch extends MetaTileEntityMultiblockNotifiab
     }
 
     private boolean isSlotBlocked() {
-        if (getController() instanceof RecipeMapMultiblockController controller) {
-            return controller.isActive();
+        if (getController() instanceof IControllable controller) {
+            return controller.isWorkingEnabled();
         }
         return false;
     }
@@ -208,9 +209,9 @@ public class MetaTileEntityMachineHatch extends MetaTileEntityMultiblockNotifiab
                     ItemStackHashStrategy.comparingAllButCount().equals(this.getStackInSlot(slot), stack);
 
             MultiblockControllerBase controller = getController();
-            if (controller instanceof IMachineHatchMultiblock)
+            if (controller instanceof MetaTileEntityProcessingArray processingArray)
                 return slotMatches && GTUtility.isMachineValidForMachineHatch(stack,
-                        ((IMachineHatchMultiblock) controller).getBlacklist());
+                        processingArray.getBlacklist());
 
             // If the controller is null, this part is not attached to any Multiblock
             return slotMatches;

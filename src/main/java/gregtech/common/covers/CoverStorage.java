@@ -27,9 +27,9 @@ import com.cleanroommc.modularui.factory.SidedPosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
-import com.cleanroommc.modularui.value.sync.SyncHandlers;
 import com.cleanroommc.modularui.widgets.layout.Grid;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
+import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -37,19 +37,25 @@ import java.util.List;
 
 public class CoverStorage extends CoverBase implements CoverWithUI {
 
-    private final ItemStackHandler storageHandler = new ItemStackHandler(9);
-    private static final int MAX_WIDTH = 176;
-    private static final int MAX_HEIGHT = 126;
-    private static final int SLOT_SIZE = 18;
+    private final ItemStackHandler storageHandler;
+    int inventorySize;
 
     public CoverStorage(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
-                        @NotNull EnumFacing attachedSide) {
+                        @NotNull EnumFacing attachedSide, int inventorySize) {
         super(definition, coverableView, attachedSide);
+        this.inventorySize = inventorySize;
+        storageHandler = new ItemStackHandler(inventorySize);
     }
 
     @Override
     public boolean canAttach(@NotNull CoverableView coverable, @NotNull EnumFacing side) {
         return true;
+    }
+
+    @Override
+    public boolean allowsCopyPasteTool() {
+        // 复制/粘贴会连同内部物品一起复制，禁止以免刷物品
+        return false;
     }
 
     @Override
@@ -83,20 +89,23 @@ public class CoverStorage extends CoverBase implements CoverWithUI {
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        guiSyncManager.registerSlotGroup("item_inv", this.storageHandler.getSlots());
+        guiSyncManager.registerSlotGroup("item_inv", 9);
 
-        int rowSize = this.storageHandler.getSlots();
+        int rows = inventorySize / 9;
         List<List<IWidget>> widgets = new ArrayList<>();
-        widgets.add(new ArrayList<>());
-        for (int i = 0; i < rowSize; i++) {
-            widgets.get(0)
-                    .add(new ItemSlot().slot(SyncHandlers.itemSlot(this.storageHandler, i).slotGroup("item_inv")));
+        for (int i = 0; i < rows; i++) {
+            widgets.add(new ArrayList<>());
+            for (int j = 0; j < 9; j++) {
+                int index = i * 9 + j;
+                widgets.get(i).add(new ItemSlot().slot(new ModularSlot(storageHandler, index)
+                        .slotGroup("item_inv")));
+            }
         }
-        return GTGuis.createPanel(this, MAX_WIDTH, MAX_HEIGHT)
-                .child(IKey.lang("cover.storage.title").asWidget().pos(5, 5))
+        return GTGuis.createPanel(this, 9 * 18 + 14, 18 + 4 * 18 + 5 + 14 + 18 * rows)
+                .child(IKey.str("存储覆盖板").asWidget().pos(5, 5))
                 .bindPlayerInventory()
                 .child(new Grid()
-                        .top((MAX_HEIGHT - SLOT_SIZE * 5) / 2).left(7).right(7).height(18)
+                        .top(18).left(7).right(7).height(rows * 18)
                         .minElementMargin(0, 0)
                         .minColWidth(18).minRowHeight(18)
                         .matrix(widgets));

@@ -57,18 +57,6 @@ public class ClipboardRenderer implements IconRegistrar {
         Textures.iconRegisters.add(this);
     }
 
-    @Override
-    @SideOnly(Side.CLIENT)
-    public void registerIcons(@NotNull TextureMap textureMap) {
-        this.textures[0] = textureMap.registerSprite(new ResourceLocation("gregtech:blocks/clipboard/wood"));
-        boxTextureMap.put(boardBox, this.textures[0]);
-        this.textures[1] = textureMap.registerSprite(new ResourceLocation("gregtech:blocks/clipboard/clip"));
-        boxTextureMap.put(clipBox, this.textures[1]);
-        boxTextureMap.put(graspBox, this.textures[1]);
-        this.textures[2] = textureMap.registerSprite(new ResourceLocation("gregtech:blocks/clipboard/page"));
-        boxTextureMap.put(pageBox, this.textures[2]);
-    }
-
     @SideOnly(Side.CLIENT)
     public static void renderBoard(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline,
                                    EnumFacing rotation, MetaTileEntityClipboard clipboard, float partialTicks) {
@@ -127,6 +115,18 @@ public class ClipboardRenderer implements IconRegistrar {
         OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lastBrightnessX, lastBrightnessY);
         RenderHelper.enableStandardItemLighting();
         GlStateManager.popMatrix();
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void registerIcons(@NotNull TextureMap textureMap) {
+        this.textures[0] = textureMap.registerSprite(new ResourceLocation("gregtech:blocks/clipboard/wood"));
+        boxTextureMap.put(boardBox, this.textures[0]);
+        this.textures[1] = textureMap.registerSprite(new ResourceLocation("gregtech:blocks/clipboard/clip"));
+        boxTextureMap.put(clipBox, this.textures[1]);
+        boxTextureMap.put(graspBox, this.textures[1]);
+        this.textures[2] = textureMap.registerSprite(new ResourceLocation("gregtech:blocks/clipboard/page"));
+        boxTextureMap.put(pageBox, this.textures[2]);
     }
 
     @SideOnly(Side.CLIENT)

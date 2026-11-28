@@ -46,7 +46,6 @@ import net.minecraftforge.fml.common.Optional;
 import com.cleanroommc.groovyscript.api.GroovyLog;
 import com.cleanroommc.groovyscript.api.IIngredient;
 import com.cleanroommc.groovyscript.helper.ingredient.OreDictIngredient;
-import crafttweaker.CraftTweakerAPI;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.apache.commons.lang3.builder.ToStringBuilder;
@@ -79,6 +78,8 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
     protected final List<FluidStack> fluidOutputs;
     protected final List<ChancedFluidOutput> chancedFluidOutputs;
 
+    protected final List<ItemStack> mufflerDustList;
+
     protected ChancedOutputLogic chancedOutputLogic = ChancedOutputLogic.OR;
     protected ChancedOutputLogic chancedFluidOutputLogic = ChancedOutputLogic.OR;
 
@@ -86,7 +87,6 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
     protected long EUt;
     protected boolean hidden = false;
     protected GTRecipeCategory category;
-    protected boolean isCTRecipe = false;
     protected int parallel = 0;
     protected EnumValidationResult recipeStatus = EnumValidationResult.VALID;
     protected RecipePropertyStorage recipePropertyStorage = RecipePropertyStorage.EMPTY;
@@ -96,6 +96,7 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
     protected Map<ResourceLocation, RecipeBuildAction<R>> ignoredBuildActions;
 
     private boolean withItemRecycling;
+    private boolean withFluidRecycling;
 
     protected RecipeBuilder() {
         this.inputs = new ArrayList<>();
@@ -104,6 +105,7 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         this.fluidInputs = new ArrayList<>();
         this.fluidOutputs = new ArrayList<>();
         this.chancedFluidOutputs = new ArrayList<>();
+        this.mufflerDustList = new ArrayList<>();
     }
 
     public RecipeBuilder(Recipe recipe, RecipeMap<R> recipeMap) {
@@ -114,6 +116,7 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         this.fluidInputs = new ArrayList<>(recipe.getFluidInputs());
         this.fluidOutputs = GTUtility.copyFluidList(recipe.getFluidOutputs());
         this.chancedFluidOutputs = new ArrayList<>(recipe.getChancedFluidOutputs().getChancedEntries());
+        this.mufflerDustList = new ArrayList<>(recipe.getMufflerDustList());
         this.duration = recipe.getDuration();
         this.EUt = recipe.getEUt();
         this.hidden = recipe.isHidden();
@@ -130,6 +133,7 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         this.fluidInputs = new ArrayList<>(recipeBuilder.getFluidInputs());
         this.fluidOutputs = GTUtility.copyFluidList(recipeBuilder.getFluidOutputs());
         this.chancedFluidOutputs = new ArrayList<>(recipeBuilder.chancedFluidOutputs);
+        this.mufflerDustList = new ArrayList<>(recipeBuilder.getMuffererDustList());
         this.chancedOutputLogic = recipeBuilder.chancedOutputLogic;
         this.chancedFluidOutputLogic = recipeBuilder.chancedFluidOutputLogic;
         this.duration = recipeBuilder.duration;
@@ -142,6 +146,31 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
             this.ignoredBuildActions = new Object2ObjectOpenHashMap<>(recipeBuilder.ignoredBuildActions);
         }
         this.withItemRecycling = recipeBuilder.hasItemRecycling();
+        this.withFluidRecycling = recipeBuilder.hasFluidRecycling();
+    }
+    /**
+     * Generate Recycling Data based on this recipe's Items
+     */
+    public R withItemRecycling() {
+        this.withItemRecycling = true;
+        return (R) this;
+    }
+
+    /**
+     * Generate Recycling Data based on this recipe's Fluids
+     */
+    public R withFluidRecycling() {
+        this.withFluidRecycling = true;
+        return (R) this;
+    }
+
+    /**
+     * Generate Recycling Data based on this recipe's Items and Fluids
+     */
+    public R withFullRecycling() {
+        this.withItemRecycling = true;
+        this.withFluidRecycling = true;
+        return (R) this;
     }
 
     public R cleanroom(@Nullable CleanroomType cleanroom) {
@@ -456,6 +485,14 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         return (R) this;
     }
 
+    public R notConsumable(String oredict) {
+        return input(new GTRecipeOreInput(oredict).setNonConsumable());
+    }
+
+    public R notConsumable(String oredict, int count) {
+        return input(new GTRecipeOreInput(oredict, count).setNonConsumable());
+    }
+
     public R notConsumable(GTRecipeInput gtRecipeIngredient) {
         return input(gtRecipeIngredient.setNonConsumable());
     }
@@ -568,6 +605,35 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         this.outputs.clear();
         return (R) this;
     }
+    public R mufflerDust(Material material) {
+        return mufflerDust(OreDictUnifier.get(OrePrefix.dustTiny, material, 1));
+    }
+    public R mufflerDust(Material material, int count) {
+        return mufflerDust(OreDictUnifier.get(OrePrefix.dustTiny, material, count));
+    }
+    public R mufflerDust(OrePrefix orePrefix, Material material) {
+        return mufflerDust(OreDictUnifier.get(orePrefix, material, 1));
+    }
+
+    public R mufflerDust(OrePrefix orePrefix, Material material, int count) {
+        return mufflerDust(OreDictUnifier.get(orePrefix, material, count));
+    }
+
+    public R mufflerDust(ItemStack dustStack) {
+        if (dustStack != null && !dustStack.isEmpty()) {
+            this.mufflerDustList.add(dustStack);
+        }
+        return (R) this;
+    }
+    public R mufflerDust(ItemStack... outputs) {
+        return mufflerDust(Arrays.asList(outputs));
+    }
+    public R mufflerDust(Collection<ItemStack> outputs) {
+        outputs = new ArrayList<>(outputs);
+        outputs.removeIf(stack -> stack == null || stack.isEmpty());
+        this.mufflerDustList.addAll(outputs);
+        return (R) this;
+    }
 
     public R fluidInput(@NotNull Fluid fluid) {
         return fluidInputs(new GTRecipeFluidInput(fluid, 1));
@@ -585,6 +651,49 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
     public R fluidInputs(GTRecipeInput fluidIngredient) {
         this.fluidInputs.add(fluidIngredient);
         return (R) this;
+    }
+
+    public R fluidInputNBT(@NotNull GTRecipeInput fluidIngredient, NBTMatcher matcher, NBTCondition condition) {
+        if (fluidIngredient.getAmount() <= 0) {
+            GTLog.logger.error("Fluid Input count cannot be less than 1. Actual: {}.",
+                    fluidIngredient.getAmount(), new Throwable());
+            recipeStatus = EnumValidationResult.INVALID;
+            return (R) this;
+        }
+        if (matcher == null) {
+            GTLog.logger.error("NBTMatcher must not be null", new Throwable());
+            recipeStatus = EnumValidationResult.INVALID;
+            return (R) this;
+        }
+        if (condition == null) {
+            GTLog.logger.error("NBTCondition must not be null", new Throwable());
+            recipeStatus = EnumValidationResult.INVALID;
+            return (R) this;
+        }
+        this.fluidInputs.add(fluidIngredient.setNBTMatchingCondition(matcher, condition));
+        return (R) this;
+    }
+
+    public R fluidInputNBT(@NotNull FluidStack stack, NBTMatcher matcher, NBTCondition condition) {
+        FluidStack stripped = new FluidStack(stack.getFluid(), stack.amount);
+        return fluidInputNBT(new GTRecipeFluidInput(stripped), matcher, condition);
+    }
+
+    public R fluidInputNBT(@NotNull Fluid fluid, int amount, NBTMatcher matcher, NBTCondition condition) {
+        return fluidInputNBT(new GTRecipeFluidInput(fluid, amount), matcher, condition);
+    }
+
+    public R notConsumableFluidNBT(@NotNull Fluid fluid, int amount, NBTMatcher matcher, NBTCondition condition) {
+        return fluidInputNBT(new GTRecipeFluidInput(fluid, amount).setNonConsumable(), matcher, condition);
+    }
+
+    public R notConsumableFluidNBT(@NotNull Fluid fluid, NBTMatcher matcher, NBTCondition condition) {
+        return notConsumableFluidNBT(fluid, 1, matcher, condition);
+    }
+
+    public R notConsumableFluidNBT(@NotNull FluidStack stack, NBTMatcher matcher, NBTCondition condition) {
+        FluidStack stripped = new FluidStack(stack.getFluid(), stack.amount);
+        return fluidInputNBT(new GTRecipeFluidInput(stripped).setNonConsumable(), matcher, condition);
     }
 
     public R fluidInputs(FluidStack input) {
@@ -865,6 +974,45 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         return (R) this;
     }
 
+    public R batch(Recipe recipe, int multiplier,int baseDuration) {
+        for (Map.Entry<RecipeProperty<?>, Object> property : recipe.propertyStorage().entrySet()) {
+            this.applyPropertyCT(property.getKey().getKey(), property.getValue());
+        }
+
+        // Create holders for the various parts of the new multiplied Recipe
+        List<GTRecipeInput> newRecipeInputs = new ArrayList<>();
+        List<GTRecipeInput> newFluidInputs = new ArrayList<>();
+        List<ItemStack> outputItems = new ArrayList<>();
+        List<FluidStack> outputFluids = new ArrayList<>();
+
+        // Populate the various holders of the multiplied Recipe
+        multiplyInputsAndOutputs(newRecipeInputs, newFluidInputs, outputItems, outputFluids, recipe, multiplier);
+
+        this.inputs.clear();
+        this.fluidInputs.clear();
+        this.outputs.clear();
+        this.fluidOutputs.clear();
+
+        // Build the new Recipe with multiplied components
+        this.inputIngredients(newRecipeInputs);
+        this.fluidInputs(newFluidInputs);
+
+        this.outputs(outputItems);
+        this.fluidOutputs(outputFluids);
+
+        chancedOutputsMultiply(recipe, multiplier);
+
+        this.EUt(recipe.getEUt());
+        this.duration(baseDuration  * multiplier );
+
+        if (this.parallel == 0) {
+            this.parallel = multiplier;
+        } else {
+            this.parallel += multiplier;
+        }
+        return (R) this;
+    }
+
     protected static void multiplyInputsAndOutputs(List<GTRecipeInput> newRecipeInputs,
                                                    List<GTRecipeInput> newFluidInputs,
                                                    List<ItemStack> outputItems,
@@ -911,7 +1059,7 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
     }
 
     public R duration(int duration) {
-        this.duration = duration;
+        this.duration = Math.max(duration, 1);
         return (R) this;
     }
 
@@ -927,11 +1075,6 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
 
     public R category(@NotNull GTRecipeCategory category) {
         this.category = category;
-        return (R) this;
-    }
-
-    public R isCTRecipe() {
-        this.isCTRecipe = true;
         return (R) this;
     }
 
@@ -969,21 +1112,13 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         return (R) this;
     }
 
-    /**
-     * Generate Recycling Data based on this recipe's Items
-     */
-    public R withRecycling() {
-        this.withItemRecycling = true;
-        return (R) this;
-    }
-
     public ValidationResult<Recipe> build() {
         EnumValidationResult result = recipePropertyStorageErrored ? EnumValidationResult.INVALID : validate();
         return ValidationResult.newResult(result, new Recipe(inputs, outputs,
                 new ChancedOutputList<>(this.chancedOutputLogic, chancedOutputs),
                 fluidInputs, fluidOutputs,
-                new ChancedOutputList<>(this.chancedFluidOutputLogic, chancedFluidOutputs),
-                duration, EUt, hidden, isCTRecipe, recipePropertyStorage, category));
+                new ChancedOutputList<>(this.chancedFluidOutputLogic, chancedFluidOutputs),mufflerDustList,
+                duration, EUt, hidden, recipePropertyStorage, category));
     }
 
     protected EnumValidationResult validate() {
@@ -994,31 +1129,18 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         }
         if (EUt == 0) {
             GTLog.logger.error("EU/t cannot be equal to 0", new Throwable());
-            if (isCTRecipe) {
-                CraftTweakerAPI.logError("EU/t cannot be equal to 0", new Throwable());
-            }
             recipeStatus = EnumValidationResult.INVALID;
         }
         if (duration <= 0) {
             GTLog.logger.error("Duration cannot be less or equal to 0", new Throwable());
-            if (isCTRecipe) {
-                CraftTweakerAPI.logError("Duration cannot be less or equal to 0", new Throwable());
-            }
             recipeStatus = EnumValidationResult.INVALID;
         }
         if (recipeMap != null) { // recipeMap can be null in tests
             if (category == null) {
                 GTLog.logger.error("Recipes must have a category", new Throwable());
-                if (isCTRecipe) {
-                    CraftTweakerAPI.logError("Recipes must have a category", new Throwable());
-                }
                 recipeStatus = EnumValidationResult.INVALID;
             } else if (category.getRecipeMap() != this.recipeMap) {
                 GTLog.logger.error("Cannot apply Category with incompatible RecipeMap", new Throwable());
-                if (isCTRecipe) {
-                    CraftTweakerAPI.logError("Cannot apply Category with incompatible RecipeMap",
-                            new Throwable());
-                }
                 recipeStatus = EnumValidationResult.INVALID;
             }
         }
@@ -1085,16 +1207,34 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
             }
         }
         if (hasItemRecycling()) {
-            // ignore input fluids for item-only recycling
-            ItemStack outputStack = getOutputs().get(0);
-            RecyclingData data = RecyclingHandler.getRecyclingIngredients(getInputs(), outputStack.getCount());
+            RecyclingData data;
+            if (hasFluidRecycling()) {
+                data = RecyclingHandler.getRecyclingIngredients(getOutputs().get(0).getCount(),
+                        getInputs(), getFluidInputs());
+            } else {
+                data = RecyclingHandler.getRecyclingIngredients(getOutputs().get(0).getCount(),
+                        getInputs(), null);
+            }
             if (data != null) {
-                GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(outputStack, data);
+                GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(getOutputs().get(0), data);
+            }
+        } else if (hasFluidRecycling()) {
+            RecyclingData data = RecyclingHandler.getRecyclingIngredients(getOutputs().get(0).getCount(),
+                    null, getFluidInputs());
+            if (data != null) {
+                GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(getOutputs().get(0), data);
             }
         }
 
         ValidationResult<Recipe> validationResult = build();
         recipeMap.addRecipe(validationResult);
+    }
+    public boolean hasItemRecycling() {
+        return withItemRecycling;
+    }
+
+    public boolean hasFluidRecycling() {
+        return withFluidRecycling;
     }
 
     ///////////////////
@@ -1140,6 +1280,10 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         return fluidOutputs;
     }
 
+    public List<ItemStack> getMuffererDustList() {
+        return mufflerDustList;
+    }
+
     public long getEUt() {
         return EUt;
     }
@@ -1173,10 +1317,6 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         return ignoredBuildActions;
     }
 
-    public boolean hasItemRecycling() {
-        return withItemRecycling;
-    }
-
     @Override
     public String toString() {
         return new ToStringBuilder(this)
@@ -1187,12 +1327,15 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
                 .append("chancedFluidOutputs", chancedFluidOutputs)
                 .append("fluidInputs", fluidInputs)
                 .append("fluidOutputs", fluidOutputs)
+                .append("mufflerDustList", mufflerDustList)
                 .append("duration", duration)
                 .append("EUt", EUt)
                 .append("hidden", hidden)
                 .append("cleanroom", getCleanroom())
                 .append("dimensions", getDimensionIDs().toString())
                 .append("dimensions_blocked", getBlockedDimensionIDs().toString())
+                .append("itemRecycling", withItemRecycling)
+                .append("fluidRecycling", withFluidRecycling)
                 .append("recipeStatus", recipeStatus)
                 .append("ignoresBuildActions", ignoresAllBuildActions())
                 .append("ignoredBuildActions", getIgnoredBuildActions())

@@ -7,7 +7,10 @@ import gregtech.api.util.NetworkUtil;
 import net.minecraft.network.PacketBuffer;
 import net.minecraftforge.fluids.Fluid;
 
-import com.cleanroommc.modularui.utils.serialization.*;
+import com.cleanroommc.modularui.utils.serialization.IByteBufAdapter;
+import com.cleanroommc.modularui.utils.serialization.IByteBufDeserializer;
+import com.cleanroommc.modularui.utils.serialization.IByteBufSerializer;
+import com.cleanroommc.modularui.utils.serialization.IEquals;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;

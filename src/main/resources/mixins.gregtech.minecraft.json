@@ -14,13 +14,16 @@
     "DamageSourceMixin",
     "EnchantmentCanApplyMixin",
     "MinecraftMixin",
-    "RecipeRepairItemMixin"
+    "RecipeRepairItemMixin",
+    "WorldBlockStateMixin"
   ],
   "client": [
+    "BlockFluidBaseMixin",
     "BlockMixin",
     "EntityRendererMixin",
     "LayerArmorBaseMixin",
     "LayerCustomHeadMixin",
+    "PlayerControllerMPMixin",
     "RegionRenderCacheBuilderMixin",
     "RenderChunkMixin",
     "RenderGlobalMixin",

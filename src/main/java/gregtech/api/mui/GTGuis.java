@@ -10,16 +10,20 @@ import gregtech.api.mui.factory.MetaTileEntityGuiFactory;
 import net.minecraft.item.ItemStack;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
+import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.drawable.ItemDrawable;
 import com.cleanroommc.modularui.factory.GuiManager;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.cleanroommc.modularui.widgets.layout.Flow;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 public class GTGuis {
 
-    public static final int DEFAULT_WIDTH = 176, DEFAULT_HIEGHT = 166;
+    public static final int DEFAULT_WIDTH = 176, DEFAULT_HEIGHT = 166;
 
     @ApiStatus.Internal
     public static void registerFactories() {
@@ -53,7 +57,7 @@ public class GTGuis {
     }
 
     public static ModularPanel createPanel(String name) {
-        return ModularPanel.defaultPanel(name, DEFAULT_WIDTH, DEFAULT_HIEGHT);
+        return ModularPanel.defaultPanel(name, DEFAULT_WIDTH, DEFAULT_HEIGHT);
     }
 
     public static ModularPanel defaultPanel(MetaTileEntity mte) {
@@ -65,7 +69,7 @@ public class GTGuis {
     }
 
     public static ModularPanel defaultPanel(ItemStack stack) {
-        return createPanel(stack, DEFAULT_WIDTH, DEFAULT_HIEGHT);
+        return createPanel(stack, DEFAULT_WIDTH, DEFAULT_HEIGHT);
     }
 
     public static ModularPanel defaultPanel(MetaItem<?>.MetaValueItem valueItem) {
@@ -83,8 +87,32 @@ public class GTGuis {
     }
 
     public static PopupPanel defaultPopupPanel(String name) {
-        return new PopupPanel(name)
-                .size(DEFAULT_WIDTH, DEFAULT_HIEGHT);
+        return new PopupPanel(name, true)
+                .size(DEFAULT_WIDTH, DEFAULT_HEIGHT);
+    }
+
+    public static PopupPanel blankPopupPanel(String name, int width, int height) {
+        return new PopupPanel(name, false)
+                .size(width, height);
+    }
+
+    public static PopupPanel blankPopupPanel(String name) {
+        return blankPopupPanel(name, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+    }
+
+    /**
+     * 浮动面板统一的标题行：机器图标 + 标题文字。
+     *
+     * <p>
+     * 设备设置、IO 设置、升级插件、方向预览四个弹窗都用它，保证顶部样式一致。
+     */
+    public static @NotNull Flow popupTitle(@NotNull ItemStack stack, @NotNull String title) {
+        return Flow.row()
+                .pos(4, 4)
+                .height(16)
+                .coverChildrenWidth()
+                .child(new ItemDrawable(stack).asWidget().size(16).marginRight(4))
+                .child(IKey.lang(title).asWidget().heightRel(1.0f));
     }
 
     public static PopupPanel defaultPopupPanel(String name, boolean disableBelow,
@@ -100,17 +128,21 @@ public class GTGuis {
         private boolean disableBelow;
         private boolean closeOnOutsideClick;
         private boolean deleteCachedPanel;
+        @Nullable
+        private Runnable closeListener;
 
-        private PopupPanel(@NotNull String name) {
+        private PopupPanel(@NotNull String name, boolean addCloseButton) {
             super(name);
-            align(Alignment.Center);
+            posRel(Alignment.Center);
             background(GTGuiTextures.BACKGROUND_POPUP);
-            child(ButtonWidget.panelCloseButton().top(5).right(5)
+            childIf(addCloseButton, () -> ButtonWidget.panelCloseButton()
+                    .top(5).right(5)
                     .onMousePressed(mouseButton -> {
                         if (mouseButton == 0 || mouseButton == 1) {
-                            this.closeIfOpen();
+                            closeIfOpen();
                             return true;
                         }
+
                         return false;
                     }));
         }
@@ -120,6 +152,10 @@ public class GTGuis {
             super.onClose();
             if (deleteCachedPanel && isSynced() && getSyncHandler() instanceof IPanelHandler handler) {
                 handler.deleteCachedPanel();
+            }
+
+            if (closeListener != null) {
+                closeListener.run();
             }
         }
 
@@ -158,6 +194,11 @@ public class GTGuis {
         @Override
         public boolean closeOnOutOfBoundsClick() {
             return closeOnOutsideClick;
+        }
+
+        public PopupPanel closeListener(@Nullable Runnable closeListener) {
+            this.closeListener = closeListener;
+            return this;
         }
     }
 }
