@@ -1,11 +1,13 @@
 package gregtech.api.mui.sync;
 
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.metatileentity.MetaTileEntityUIFactory;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.mui.factory.MetaTileEntityGuiFactory;
 
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.math.BlockPos;
@@ -99,7 +101,13 @@ public class MultiblockPartsSyncHandler extends SyncHandler {
             if (!(part instanceof MetaTileEntity mte)) continue;
             if (!mte.getPos().equals(pos) || !mte.isValid()) continue;
 
-            MetaTileEntityGuiFactory.open(player, mte);
+            // 不是每个仓都有界面（例如纯数据仓）。MUI2 工厂不判空，空面板会在客户端
+            // WidgetTree.collectSyncValues 里 NPE；旧式工厂对 createUI()==null 是安全的空操作。
+            if (mte.usesMui2()) {
+                MetaTileEntityGuiFactory.open(player, mte);
+            } else if (player instanceof EntityPlayerMP serverPlayer) {
+                MetaTileEntityUIFactory.INSTANCE.openUI(mte.getHolder(), serverPlayer);
+            }
             return;
         }
     }
