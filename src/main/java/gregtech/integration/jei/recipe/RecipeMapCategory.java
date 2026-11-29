@@ -1,6 +1,7 @@
 package gregtech.integration.jei.recipe;
 
 import gregtech.api.GTValues;
+import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.gui.BlankUIHolder;
 import gregtech.api.gui.IRenderContext;
@@ -30,6 +31,7 @@ import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
+import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.SlotItemHandler;
 
@@ -179,8 +181,8 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
                 }
             } else if (uiWidget instanceof TankWidget) {
                 TankWidget tankWidget = (TankWidget) uiWidget;
-                if (importFluids.getFluidTanks().contains(tankWidget.fluidTank)) {
-                    int importIndex = importFluids.getFluidTanks().indexOf(tankWidget.fluidTank);
+                int importIndex = indexOfTank(importFluids, tankWidget.fluidTank);
+                if (importIndex >= 0) {
                     List<List<FluidStack>> inputsList = ingredients.getInputs(VanillaTypes.FLUID);
                     int fluidAmount = 0;
                     if (inputsList.size() > importIndex && !inputsList.get(importIndex).isEmpty())
@@ -196,25 +198,26 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
                             tankWidget.getSize().width - (2 * tankWidget.fluidRenderOffset),
                             tankWidget.getSize().height - (2 * tankWidget.fluidRenderOffset), 0, 0);
 
-                } else if (exportFluids.getFluidTanks().contains(tankWidget.fluidTank)) {
-                    int exportIndex = exportFluids.getFluidTanks().indexOf(tankWidget.fluidTank);
-                    List<List<FluidStack>> inputsList = ingredients.getOutputs(VanillaTypes.FLUID);
-                    int fluidAmount = 0;
-                    if (inputsList.size() > exportIndex && !inputsList.get(exportIndex).isEmpty())
-                        fluidAmount = inputsList.get(exportIndex).get(0).amount;
-                    // this is output tank widget, so add it to fluid group
-                    fluidStackGroup.init(importFluids.getFluidTanks().size() + exportIndex, false,
-                            new FluidStackTextRenderer(fluidAmount, false,
-                                    tankWidget.getSize().width - (2 * tankWidget.fluidRenderOffset),
-                                    tankWidget.getSize().height - (2 * tankWidget.fluidRenderOffset), null,
-                                    recipeWrapper.getFluidOutputChance(
-                                            exportIndex - recipeWrapper.getRecipe().getFluidOutputs().size()),
-                                    recipeWrapper.getChancedFluidOutputLogic()),
-                            tankWidget.getPosition().x + tankWidget.fluidRenderOffset,
-                            tankWidget.getPosition().y + tankWidget.fluidRenderOffset,
-                            tankWidget.getSize().width - (2 * tankWidget.fluidRenderOffset),
-                            tankWidget.getSize().height - (2 * tankWidget.fluidRenderOffset), 0, 0);
-
+                } else {
+                    int exportIndex = indexOfTank(exportFluids, tankWidget.fluidTank);
+                    if (exportIndex >= 0) {
+                        List<List<FluidStack>> inputsList = ingredients.getOutputs(VanillaTypes.FLUID);
+                        int fluidAmount = 0;
+                        if (inputsList.size() > exportIndex && !inputsList.get(exportIndex).isEmpty())
+                            fluidAmount = inputsList.get(exportIndex).get(0).amount;
+                        // this is output tank widget, so add it to fluid group
+                        fluidStackGroup.init(importFluids.getFluidTanks().size() + exportIndex, false,
+                                new FluidStackTextRenderer(fluidAmount, false,
+                                        tankWidget.getSize().width - (2 * tankWidget.fluidRenderOffset),
+                                        tankWidget.getSize().height - (2 * tankWidget.fluidRenderOffset), null,
+                                        recipeWrapper.getFluidOutputChance(
+                                                exportIndex - recipeWrapper.getRecipe().getFluidOutputs().size()),
+                                        recipeWrapper.getChancedFluidOutputLogic()),
+                                tankWidget.getPosition().x + tankWidget.fluidRenderOffset,
+                                tankWidget.getPosition().y + tankWidget.fluidRenderOffset,
+                                tankWidget.getSize().width - (2 * tankWidget.fluidRenderOffset),
+                                tankWidget.getSize().height - (2 * tankWidget.fluidRenderOffset), 0, 0);
+                    }
                 }
             }
         }
@@ -338,6 +341,19 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
      */
     private static int voltageTierOf(@NotNull GTRecipeWrapper recipeWrapper) {
         return GTUtility.getTierByVoltage(recipeWrapper.getRecipe().getEUt());
+    }
+
+    public static int indexOfTank(@NotNull FluidTankList tankList, @Nullable IFluidTank tank) {
+        if (tank == null) return -1;
+        IFluidTank target = tank instanceof IMultipleTankHandler.ITankEntry entry ? entry.getDelegate() : tank;
+        List<IMultipleTankHandler.ITankEntry> tanks = tankList.getFluidTanks();
+        for (int i = 0; i < tanks.size(); i++) {
+            IMultipleTankHandler.ITankEntry entry = tanks.get(i);
+            if (entry == tank || entry.getDelegate().equals(target)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     @Nullable

@@ -23,19 +23,22 @@ import java.util.List;
 public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBTTagCompound> {
 
     private final ITankEntry[] fluidTanks;
+    private final List<ITankEntry> fluidTanksView;
     private final boolean allowSameFluidFill;
 
     public FluidTankList(boolean allowSameFluidFill, IFluidTank... fluidTanks) {
-        ArrayList<MultiFluidTankEntry> list = new ArrayList<>();
+        ArrayList<MultiFluidTankEntry> list = new ArrayList<>(fluidTanks.length);
         for (IFluidTank tank : fluidTanks) list.add(wrapIntoEntry(tank));
         this.fluidTanks = list.toArray(new MultiFluidTankEntry[0]);
+        this.fluidTanksView = Collections.unmodifiableList(Arrays.asList(this.fluidTanks));
         this.allowSameFluidFill = allowSameFluidFill;
     }
 
     public FluidTankList(boolean allowSameFluidFill, @NotNull List<? extends IFluidTank> fluidTanks) {
-        ArrayList<MultiFluidTankEntry> list = new ArrayList<>();
+        ArrayList<MultiFluidTankEntry> list = new ArrayList<>(fluidTanks.size());
         for (IFluidTank tank : fluidTanks) list.add(wrapIntoEntry(tank));
         this.fluidTanks = list.toArray(new MultiFluidTankEntry[0]);
+        this.fluidTanksView = Collections.unmodifiableList(Arrays.asList(this.fluidTanks));
         this.allowSameFluidFill = allowSameFluidFill;
     }
 
@@ -44,6 +47,7 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
         ArrayList<ITankEntry> list = new ArrayList<>(parent.getFluidTanks());
         for (IFluidTank tank : additionalTanks) list.add(wrapIntoEntry(tank));
         this.fluidTanks = list.toArray(new ITankEntry[0]);
+        this.fluidTanksView = Collections.unmodifiableList(Arrays.asList(this.fluidTanks));
         this.allowSameFluidFill = allowSameFluidFill;
     }
 
@@ -54,7 +58,7 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
     @NotNull
     @Override
     public List<ITankEntry> getFluidTanks() {
-        return Collections.unmodifiableList(Arrays.asList(fluidTanks));
+        return fluidTanksView;
     }
 
     @Override
@@ -93,8 +97,11 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
         // flag value indicating whether the fluid was stored in 'distinct' slot at least once
         boolean distinctSlotVisited = false;
 
-        ITankEntry[] fluidTanks = this.fluidTanks.clone();
-        Arrays.sort(fluidTanks, IMultipleTankHandler.ENTRY_COMPARATOR);
+        ITankEntry[] fluidTanks = this.fluidTanks;
+        if (fluidTanks.length > 1) {
+            fluidTanks = fluidTanks.clone();
+            Arrays.sort(fluidTanks, IMultipleTankHandler.ENTRY_COMPARATOR);
+        }
 
         // search for tanks with same fluid type first
         for (ITankEntry tank : fluidTanks) {
@@ -313,9 +320,14 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
         }
 
         @Override
-        @SuppressWarnings("EqualsWhichDoesntCheckParameterClass")
         public boolean equals(Object obj) {
-            return this == obj || delegate.equals(obj);
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof MultiFluidTankEntry other)) {
+                return false;
+            }
+            return delegate.equals(other.delegate);
         }
 
         @Override

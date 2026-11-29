@@ -30,7 +30,7 @@ public class ListNBTCondition extends NBTCondition {
 
     @Override
     public int hashCode() {
-        return Objects.hash(tagType, nbtKey, value, listTagType);
+        return 31 * super.hashCode() + Objects.hashCode(listTagType);
     }
 
     @Override
@@ -38,11 +38,10 @@ public class ListNBTCondition extends NBTCondition {
         if (obj == this) {
             return true;
         }
-        if (obj instanceof ListNBTCondition) {
-            ListNBTCondition o = (ListNBTCondition) obj;
-            return this.tagType == o.tagType && this.nbtKey.equals(o.nbtKey) && this.value.equals(o.value) &&
-                    this.listTagType == o.listTagType;
+        if (obj == null || getClass() != obj.getClass()) {
+            return false;
         }
-        return false;
+        ListNBTCondition o = (ListNBTCondition) obj;
+        return super.equals(o) && this.listTagType == o.listTagType;
     }
 }

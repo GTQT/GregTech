@@ -2,12 +2,12 @@ package gregtech.common.items.behaviors;
 
 import gregtech.api.items.metaitem.stats.IItemBehaviour;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.LocalizationUtils;
 import gregtech.common.items.MetaItems;
 import gregtech.common.items.behaviors.multiblock.MultiblockToolMode;
 import gregtech.common.items.behaviors.multiblock.mover.MoverSessionManager;
 import gregtech.core.sound.GTSoundEvents;
 
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
@@ -19,14 +19,16 @@ import net.minecraft.util.EnumHand;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
-import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** One item component dispatching preview/build, removal and transactional movement modes. */
+/** One item component dispatching preview/build, removal and movement modes. */
 public final class MultiblockToolBehavior implements IItemBehaviour {
 
     private final MultiblockBuilderBehavior projector = new MultiblockBuilderBehavior();
@@ -56,7 +58,6 @@ public final class MultiblockToolBehavior implements IItemBehaviour {
             case REMOVE:
             case PROJECT:
             default:
-                // 面板是工具级配置入口（通道/尺寸/比较），在没有其它空气动作的模式下都可打开。
                 return projector.onItemRightClick(world, player, hand);
         }
     }
@@ -68,11 +69,12 @@ public final class MultiblockToolBehavior implements IItemBehaviour {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, List<String> lines) {
         MultiblockToolMode mode = MultiblockToolMode.get(stack);
-        lines.add(TextFormatting.AQUA + I18n.format("gregtech.multiblock_tool.current_mode",
-                I18n.format(mode.getTranslationKey())));
-        lines.add(TextFormatting.GRAY + I18n.format("gregtech.multiblock_tool.switch_hint"));
+        lines.add(LocalizationUtils.format("gregtech.multiblock_tool.current_mode",
+                LocalizationUtils.format(mode.getTranslationKey())));
+        lines.add(LocalizationUtils.format("gregtech.multiblock_tool.switch_hint"));
         switch (mode) {
             case REMOVE:
                 remover.addInformation(stack, lines);
@@ -85,20 +87,30 @@ public final class MultiblockToolBehavior implements IItemBehaviour {
         }
     }
 
-    /** 参与模式切换与搬运系统的物品：通用工具与独立的移动器。 */
-    public static boolean isMultiblockTool(ItemStack stack) {
+    /** Items participating in mover permissions: universal multiblock tool and standalone mover. */
+    public static boolean isMultiblockTool(@Nullable ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        return MetaItems.MULTIBLOCK_TOOL != null && MetaItems.MULTIBLOCK_TOOL.isItemEqual(stack)
-                || MetaItems.MULTIBLOCK_MOVER != null && MetaItems.MULTIBLOCK_MOVER.isItemEqual(stack);
+        return (MetaItems.MULTIBLOCK_TOOL != null && MetaItems.MULTIBLOCK_TOOL.isItemEqual(stack))
+                || (MetaItems.MULTIBLOCK_MOVER != null && MetaItems.MULTIBLOCK_MOVER.isItemEqual(stack));
     }
 
-    /** 只有三合一工具带模式系统；独立建造/拆除/移动器不该响应模式切换。 */
-    public static boolean isModeSwitchable(ItemStack stack) {
+    /** Whether the held item is actively in mover mode (standalone mover, or universal tool switched to MOVE). */
+    public static boolean isActiveMover(@Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (MetaItems.MULTIBLOCK_MOVER != null && MetaItems.MULTIBLOCK_MOVER.isItemEqual(stack)) {
+            return true;
+        }
+        return MetaItems.MULTIBLOCK_TOOL != null && MetaItems.MULTIBLOCK_TOOL.isItemEqual(stack)
+                && MultiblockToolMode.get(stack) == MultiblockToolMode.MOVE;
+    }
+
+    /** Only the 3-in-1 universal tool supports mode cycling. */
+    public static boolean isModeSwitchable(@Nullable ItemStack stack) {
         return stack != null && !stack.isEmpty()
                 && MetaItems.MULTIBLOCK_TOOL != null && MetaItems.MULTIBLOCK_TOOL.isItemEqual(stack);
     }
 
-    public static void cycleMode(EntityPlayerMP player, EnumHand hand) {
+    public static void cycleMode(@NotNull EntityPlayerMP player, @NotNull EnumHand hand) {
         ItemStack stack = player.getHeldItem(hand);
         if (!isModeSwitchable(stack)) return;
         MultiblockToolMode oldMode = MultiblockToolMode.get(stack);

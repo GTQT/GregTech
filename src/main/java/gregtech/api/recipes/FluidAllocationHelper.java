@@ -1,20 +1,87 @@
 package gregtech.api.recipes;
 
+import gregtech.api.recipes.ingredients.GTRecipeInput;
+
+import net.minecraftforge.fluids.FluidStack;
+
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Exact bipartite augmenting-path solver for assigning potentially overlapping fluid ingredient demands
- * (e.g. {@code NBTMatcher.ANY} alongside a specific {@code NBTCondition} on the same fluid) across fluid tanks/buckets
- * without order sensitivity.
+ * (e.g. {@code NBTMatcher.ANY} alongside a specific {@code NBTCondition}, or consumable + non-consumable fluids)
+ * across fluid tanks/buckets without order sensitivity.
  */
 @ApiStatus.Internal
 public final class FluidAllocationHelper {
 
     private FluidAllocationHelper() {}
+
+    public static boolean needsExactAllocation(@NotNull List<GTRecipeInput> fluidInputs) {
+        if (fluidInputs.size() <= 1) {
+            return false;
+        }
+        for (GTRecipeInput input : fluidInputs) {
+            if (input.hasNBTMatchingCondition() || input.isNonConsumable()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Plans exact per-tank consumable drain amounts for {@code recipeFluids} at {@code multiplier} parallels,
+     * while simultaneously reserving non-consumable catalyst amounts. Returns {@code null} if infeasible.
+     */
+    @Nullable
+    public static int[] planFluidConsumption(@NotNull List<GTRecipeInput> recipeFluids,
+                                             @NotNull List<FluidStack> tankFluids,
+                                             int multiplier) {
+        int m = recipeFluids.size();
+        int n = tankFluids.size();
+        if (m == 0) {
+            return new int[n];
+        }
+        if (n == 0 || multiplier <= 0) {
+            return null;
+        }
+
+        long[] supplies = new long[n];
+        for (int j = 0; j < n; j++) {
+            FluidStack f = tankFluids.get(j);
+            supplies[j] = (f == null || f.amount <= 0) ? 0L : f.amount;
+        }
+
+        long[] demands = new long[m];
+        boolean[][] compat = new boolean[m][n];
+        for (int i = 0; i < m; i++) {
+            GTRecipeInput req = recipeFluids.get(i);
+            long base = Math.max(0, req.getAmount());
+            demands[i] = req.isNonConsumable() ? base : base * multiplier;
+            for (int j = 0; j < n; j++) {
+                FluidStack f = tankFluids.get(j);
+                compat[i][j] = f != null && f.amount > 0 && req.acceptsFluid(f);
+            }
+        }
+
+        long[][] flow = solveBipartiteAllocation(demands, supplies, compat);
+        if (flow == null) {
+            return null;
+        }
+
+        int[] drain = new int[n];
+        for (int i = 0; i < m; i++) {
+            if (recipeFluids.get(i).isNonConsumable()) continue;
+            for (int j = 0; j < n; j++) {
+                drain[j] += (int) flow[i][j];
+            }
+        }
+        return drain;
+    }
 
     /**
      * Computes an exact allocation matrix {@code flow[m][n]} satisfying {@code sum_j flow[i][j] == demands[i]} for all

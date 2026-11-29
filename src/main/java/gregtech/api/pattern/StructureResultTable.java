@@ -58,10 +58,25 @@ public final class StructureResultTable {
         return semanticFingerprint;
     }
 
+    boolean semanticallyEquals(@NotNull StructureResultTable other) {
+        if (this == other) {
+            return true;
+        }
+        if (semanticFingerprint != other.semanticFingerprint || results.size() != other.results.size()) {
+            return false;
+        }
+        for (int i = 0; i < results.size(); i++) {
+            if (!results.get(i).semanticallyEquals(other.results.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static long computeFingerprint(@NotNull List<PieceEvaluationResult> results) {
-        long result = 1125899906842597L;
+        long result = 0x9E3779B97F4A7C15L;
         for (PieceEvaluationResult pieceResult : results) {
-            result = 31L * result + pieceResult.getSemanticFingerprint();
+            result = PieceEvaluationResult.mixLong(result, pieceResult.getSemanticFingerprint());
         }
         return result;
     }

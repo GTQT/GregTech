@@ -60,10 +60,7 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     public static final int UPDATE_MATRIX = 0;
 
     private final World world;
-    private final ItemStackHashStrategy strategy = ItemStackHashStrategy.builder()
-            .compareItem(true)
-            .compareMetadata(true)
-            .build();
+    private final ItemStackHashStrategy strategy = CraftingChainSolver.ITEM_STRATEGY;
     /**
      * Used to lookup a list of slots for a given stack filled by {@link CraftingRecipeLogic#refreshStackMap()}
      **/

@@ -1,0 +1,791 @@
+package gregtech.integration.jei.multiblock;
+
+import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
+import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
+import gregtech.api.pattern.AbilityGroupLimit;
+import gregtech.api.pattern.AbilityPlacementTracker;
+import gregtech.api.pattern.MultiPiecePattern;
+import gregtech.api.pattern.StructureCellOverrides;
+import gregtech.api.pattern.StructureElementPreviewEntry;
+import gregtech.api.pattern.StructureRuntime;
+import gregtech.api.pattern.casing.StructureChannel;
+import gregtech.api.pattern.element.StructureElementPreview;
+import gregtech.api.util.BlockInfo;
+import gregtech.api.util.GTLog;
+import gregtech.api.util.GTUtility;
+import gregtech.api.util.ItemStackHashStrategy;
+import gregtech.client.renderer.scene.StructurePreviewRenderer;
+import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.AbilityCountControl;
+import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.CandidateChoice;
+import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.PreviewCandidate;
+
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.I18n;
+import net.minecraft.client.util.ITooltipFlag;
+import net.minecraft.client.util.ITooltipFlag.TooltipFlags;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
+import net.minecraft.item.EnumRarity;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.RayTraceResult;
+import net.minecraft.util.text.TextFormatting;
+import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
+
+import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenCustomHashSet;
+import it.unimi.dsi.fastutil.objects.ObjectOpenCustomHashSet;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.BiConsumer;
+
+/**
+ * Holds non-GL multiblock preview state: channels, ability limits, cell overrides,
+ * selection/candidates, highlights, part visibility, and tooltip/item resolution.
+ */
+public final class StructurePreviewModel {
+
+    private static final long CANDIDATE_CYCLE_INTERVAL_MS = 1000L;
+    private static final ItemStackHashStrategy ITEM_AND_DAMAGE = ItemStackHashStrategy.builder()
+            .compareItem(true).compareDamage(true).build();
+
+    private final MultiblockControllerBase controller;
+    private final List<ItemStack> ingredientInputs = new ArrayList<>();
+    private final List<PreviewCandidate> previewCandidates = new ArrayList<>();
+    private final List<PreviewCandidate> cachedCandidateGroups = new ArrayList<>();
+    private final List<BlockInfo> cachedCandidateBlocks = new ArrayList<>();
+    private final Set<ItemStack> hiddenPreviewParts = new ObjectOpenCustomHashSet<>(ITEM_AND_DAMAGE);
+    private final Map<String, Integer> channelValues = new HashMap<>();
+    private final Map<BlockPos, ItemStack> cellOverrides = new HashMap<>();
+    private final ChannelSliderDrag channelDrag = new ChannelSliderDrag();
+    private final Set<BlockPos> partHighlightGreen = new HashSet<>();
+    private final Set<BlockPos> partHighlightRed = new HashSet<>();
+
+    private Map<BlockPos, StructureElementPreviewEntry> previewEntries = Collections.emptyMap();
+    @Nullable
+    private BlockPos previewNormalizationOffset;
+    private List<StructureChannel> supportedChannels = Collections.emptyList();
+    private int[][] channelRanges = new int[0][];
+    private int compactControlsHeight = CompactPreviewLayout.CONTROLS_HEIGHT;
+    @NotNull
+    private Map<MultiblockAbility<?>, Integer> previewAbilityCounts = Collections.emptyMap();
+    @NotNull
+    private Map<MultiblockAbility<?>, Integer> previewAbilityGroupCounts = Collections.emptyMap();
+    private boolean metadataInitialized;
+    private boolean ingredientInputsInitialized;
+    private boolean selectionHighlight = true;
+    private boolean partHighlightMode;
+    private int layerIndex = -1;
+    @Nullable
+    private BlockPos selected;
+    @Nullable
+    private List<String> previewTips;
+    private int candidateCycleIndex;
+    private long lastCandidateCycleTime;
+
+    StructurePreviewModel(@NotNull MultiblockControllerBase controller) {
+        this.controller = controller;
+    }
+
+    @NotNull
+    public MultiblockControllerBase getController() {
+        return controller;
+    }
+
+    @SideOnly(Side.CLIENT)
+    @NotNull
+    public String getMultiblockName() {
+        return I18n.format(controller.getMetaFullName());
+    }
+
+    public boolean hasWorldController() {
+        return controller.getWorld() != null && controller.getPos() != null;
+    }
+
+    @Nullable
+    public MultiPiecePattern getMultiPiecePattern() {
+        StructureRuntime runtime = controller.getOrCreateStructureRuntime();
+        return runtime == null ? null : runtime.getMultiPiecePattern();
+    }
+
+    void initializeMetadata() {
+        if (metadataInitialized) return;
+        this.supportedChannels = controller.getSupportedChannels();
+        this.channelRanges = new int[supportedChannels.size()][];
+        for (int i = 0; i < supportedChannels.size(); i++) {
+            channelRanges[i] = controller.getChannelRange(supportedChannels.get(i));
+        }
+        this.compactControlsHeight = CompactPreviewLayout.controlsHeight(supportedChannels.size());
+        this.metadataInitialized = true;
+    }
+
+    void applyMinimumAbilityCounts() {
+        MultiPiecePattern current = hasWorldController() ? getMultiPiecePattern() : null;
+        if (current == null) return;
+        Set<MultiblockAbility<?>> grouped = groupedAbilities(current);
+        for (Map.Entry<MultiblockAbility<?>, int[]> entry : current.getAbilityLimits().entrySet()) {
+            if (!grouped.contains(entry.getKey())) {
+                clampAbilityCount(AbilityPlacementTracker.channelKey(entry.getKey()), entry.getValue());
+            }
+        }
+        for (AbilityGroupLimit group : current.getAbilityGroupLimits()) {
+            clampAbilityCount(AbilityPlacementTracker.channelKey(group.getDisplayAbility()),
+                    new int[] { group.getMin(), group.getMax() });
+        }
+    }
+
+    @NotNull
+    private static Set<MultiblockAbility<?>> groupedAbilities(@NotNull MultiPiecePattern pattern) {
+        Set<MultiblockAbility<?>> grouped = new HashSet<>();
+        for (AbilityGroupLimit group : pattern.getAbilityGroupLimits()) {
+            grouped.addAll(group.getAbilities());
+        }
+        return grouped;
+    }
+
+    private void clampAbilityCount(@NotNull String key, int[] range) {
+        if (range == null || range.length < 2 || range[1] < 0) return;
+        Integer configured = channelValues.get(key);
+        if (configured == null) {
+            if (range[0] > 0) channelValues.put(key, range[0]);
+        } else {
+            channelValues.put(key, Math.max(range[0], Math.min(range[1], configured)));
+        }
+    }
+
+    @NotNull
+    List<ItemStack> getIngredientInputs() {
+        if (!ingredientInputsInitialized) {
+            Set<ItemStack> inputs = new ObjectOpenCustomHashSet<>(ItemStackHashStrategy.comparingAllButCount());
+            controller.getStructureDefinitionForTooling().forEachToolingPreviewGroup(group -> {
+                for (BlockInfo info : group.getCandidates()) {
+                    ItemStack stack = blockInfoToItemStack(info, false);
+                    if (!stack.isEmpty()) inputs.add(stack);
+                }
+            });
+            ingredientInputs.addAll(inputs);
+            ingredientInputsInitialized = true;
+        }
+        return ingredientInputs;
+    }
+
+    void resetForReload() {
+        previewAbilityCounts = Collections.emptyMap();
+        previewAbilityGroupCounts = Collections.emptyMap();
+    }
+
+    void resetForRegenerate() {
+        clearSelectionState();
+        clearPartHighlight();
+        previewEntries = Collections.emptyMap();
+        previewNormalizationOffset = null;
+        initializeMetadata();
+    }
+
+    void onPreviewAssembled(@Nullable BlockPos normalizationOffset) {
+        this.previewNormalizationOffset = normalizationOffset;
+    }
+
+    void onPreviewLoaded(@NotNull Map<BlockPos, StructureElementPreviewEntry> entries,
+                         @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
+                         @NotNull Map<MultiblockAbility<?>, Integer> abilityGroupCounts) {
+        this.previewEntries = new HashMap<>(entries);
+        this.previewAbilityCounts = abilityCounts;
+        this.previewAbilityGroupCounts = abilityGroupCounts;
+    }
+
+    // ---- Channels & sliders ----
+
+    @NotNull
+    public List<StructureChannel> getSupportedChannels() {
+        initializeMetadata();
+        return supportedChannels;
+    }
+
+    int getCompactControlsHeight() {
+        return compactControlsHeight;
+    }
+
+    int[] getChannelRangeUnchecked(int index) {
+        return channelRanges[index];
+    }
+
+    @NotNull
+    Map<String, Integer> getChannelValues() {
+        return channelValues;
+    }
+
+    @NotNull
+    public Map<String, Integer> copyPreviewChannels() {
+        return new TreeMap<>(channelValues);
+    }
+
+    public void seedPreviewChannels(@NotNull Map<String, Integer> values) {
+        for (Map.Entry<String, Integer> entry : values.entrySet()) {
+            if (entry.getValue() != null && entry.getValue() > 0) {
+                channelValues.put(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    public int getChannelValue(@NotNull StructureChannel channel) {
+        int index = supportedChannels.indexOf(channel);
+        int committed = channelValues.getOrDefault(channel.getName(), 0);
+        if (index < 0) return committed;
+        int min = channelRanges[index][0], max = channelRanges[index][1];
+        return sliderIndexToChannelValue(
+                channelDrag.indexFor(index, channelValueToSliderIndex(committed, min, max)), min, max);
+    }
+
+    public int getPreviewChannelValue(@NotNull String name) {
+        return channelValues.getOrDefault(name, 0);
+    }
+
+    boolean commitChannelValue(@NotNull String name, int value) {
+        if (value <= 0) {
+            return channelValues.remove(name) != null;
+        }
+        if (channelValues.getOrDefault(name, 0) == value) {
+            return false;
+        }
+        channelValues.put(name, value);
+        return true;
+    }
+
+    boolean stepChannel(int channelIndex, int delta) {
+        if (channelIndex < 0 || channelIndex >= supportedChannels.size()) return false;
+        String name = supportedChannels.get(channelIndex).getName();
+        int min = channelRanges[channelIndex][0], max = channelRanges[channelIndex][1];
+        int currentIndex = channelValueToSliderIndex(channelValues.getOrDefault(name, 0), min, max);
+        int newIndex = Math.max(0, Math.min(getSliderStepCount(min, max), currentIndex + delta));
+        int newValue = sliderIndexToChannelValue(newIndex, min, max);
+        if (newValue == 0) channelValues.remove(name);
+        else channelValues.put(name, newValue);
+        return true;
+    }
+
+    boolean applyChannelSliderValue(int channelIndex, int sliderIndex) {
+        if (channelIndex < 0 || channelIndex >= supportedChannels.size()) return false;
+        int min = channelRanges[channelIndex][0], max = channelRanges[channelIndex][1];
+        int requested = sliderIndexToChannelValue(sliderIndex, min, max);
+        int firstValue = Math.max(1, min);
+        int clamped = requested <= 0 || max < firstValue ? 0 : Math.max(firstValue, Math.min(max, requested));
+        return commitChannelValue(supportedChannels.get(channelIndex).getName(), clamped);
+    }
+
+    void beginChannelDrag(int channelIndex, int trackX, int trackWidth, int mouseX) {
+        int steps = channelIndex < 0 || channelIndex >= channelRanges.length ? 0
+                : getSliderStepCount(channelRanges[channelIndex][0], channelRanges[channelIndex][1]);
+        channelDrag.begin(channelIndex, trackX, trackWidth, steps, mouseX);
+    }
+
+    boolean isDraggingChannel() {
+        return channelDrag.isActive();
+    }
+
+    void updateChannelDrag(int mouseX, boolean held, @NotNull BiConsumer<Integer, Integer> commit) {
+        channelDrag.update(mouseX, held, commit);
+    }
+
+    public void cancelChannelDrag() {
+        channelDrag.cancel();
+    }
+
+    static int getSliderStepCount(int min, int max) {
+        int firstValue = Math.max(1, min);
+        return max < firstValue ? 0 : max - firstValue + 1;
+    }
+
+    static int channelValueToSliderIndex(int value, int min, int max) {
+        int firstValue = Math.max(1, min);
+        if (value <= 0 || max < firstValue) return 0;
+        return Math.max(firstValue, Math.min(max, value)) - firstValue + 1;
+    }
+
+    static int sliderIndexToChannelValue(int index, int min, int max) {
+        int firstValue = Math.max(1, min);
+        return index <= 0 || max < firstValue ? 0 : Math.min(max, firstValue + index - 1);
+    }
+
+    // ---- Ability counts ----
+
+    @NotNull
+    public List<AbilityCountControl> getAbilityCountControls() {
+        MultiPiecePattern pattern = getMultiPiecePattern();
+        if (pattern == null) return Collections.emptyList();
+        Map<String, AbilityCountControl> byKey = new HashMap<>();
+        Set<MultiblockAbility<?>> grouped = groupedAbilities(pattern);
+        for (Map.Entry<MultiblockAbility<?>, int[]> entry : pattern.getAbilityLimits().entrySet()) {
+            int[] range = entry.getValue();
+            if (range != null && range[1] > range[0] && !grouped.contains(entry.getKey())) {
+                addAbilityControl(byKey, entry.getKey(), range[0], range[1], previewAbilityCounts);
+            }
+        }
+        for (AbilityGroupLimit group : pattern.getAbilityGroupLimits()) {
+            if (group.getMax() > group.getMin()) {
+                addAbilityControl(byKey, group.getDisplayAbility(), group.getMin(), group.getMax(),
+                        previewAbilityGroupCounts);
+            }
+        }
+        List<AbilityCountControl> controls = new ArrayList<>(byKey.values());
+        controls.sort((one, two) -> one.getTranslationKey().compareToIgnoreCase(two.getTranslationKey()));
+        return controls;
+    }
+
+    private void addAbilityControl(@NotNull Map<String, AbilityCountControl> byKey,
+                                   @NotNull MultiblockAbility<?> ability, int min, int max,
+                                   @NotNull Map<MultiblockAbility<?>, Integer> counts) {
+        String key = AbilityPlacementTracker.channelKey(ability);
+        if (byKey.containsKey(key)) return;
+        Integer configured = channelValues.get(key);
+        int value = configured != null ? configured : Math.max(min, counts.getOrDefault(ability, min));
+        byKey.put(key, new AbilityCountControl(key, ability, min, max, value));
+    }
+
+    boolean stepAbilityCount(@NotNull String key, int delta) {
+        for (AbilityCountControl control : getAbilityCountControls()) {
+            if (control.getKey().equals(key)) {
+                int value = Math.max(control.getMin(), Math.min(control.getMax(), control.getValue() + delta));
+                Integer existing = channelValues.get(key);
+                if (existing != null && existing == value) return false;
+                channelValues.put(key, value);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @NotNull
+    public Map<String, Integer> getPreviewAbilityCountsByName() {
+        return toAbilityNameMap(previewAbilityCounts);
+    }
+
+    @NotNull
+    public Map<String, Integer> getPreviewAbilityGroupCountsByName() {
+        return toAbilityNameMap(previewAbilityGroupCounts);
+    }
+
+    @NotNull
+    private static Map<String, Integer> toAbilityNameMap(@NotNull Map<MultiblockAbility<?>, Integer> source) {
+        Map<String, Integer> counts = new HashMap<>(source.size());
+        for (Map.Entry<MultiblockAbility<?>, Integer> entry : source.entrySet()) {
+            counts.put(entry.getKey().toString(), entry.getValue());
+        }
+        return counts;
+    }
+
+    // ---- Cell overrides & part visibility ----
+
+    @NotNull
+    Map<BlockPos, ItemStack> getCellOverrides() {
+        return cellOverrides;
+    }
+
+    @NotNull
+    public Map<BlockPos, ItemStack> copyCellOverrides() {
+        return new HashMap<>(cellOverrides);
+    }
+
+    @NotNull
+    private BlockPos toStructurePos(@NotNull BlockPos previewPos) {
+        return previewNormalizationOffset == null ? previewPos : previewPos.add(previewNormalizationOffset);
+    }
+
+    boolean setCellOverride(@NotNull BlockPos pos, @NotNull ItemStack stack) {
+        ItemStack normalized = StructureCellOverrides.normalize(stack);
+        if (normalized.isEmpty()) return false;
+        cellOverrides.put(toStructurePos(pos), normalized);
+        return true;
+    }
+
+    boolean clearCellOverride(@NotNull BlockPos pos) {
+        return cellOverrides.remove(toStructurePos(pos)) != null;
+    }
+
+    public boolean isPartHidden(@NotNull ItemStack stack) {
+        return hiddenPreviewParts.contains(stack);
+    }
+
+    void togglePartVisibility(@NotNull ItemStack stack, @Nullable StructurePreviewRenderer renderer) {
+        if (!hiddenPreviewParts.remove(stack)) {
+            hiddenPreviewParts.add(stack.copy());
+        }
+        applyHiddenParts(renderer);
+    }
+
+    void clearHiddenParts(@Nullable StructurePreviewRenderer renderer) {
+        if (!hiddenPreviewParts.isEmpty()) {
+            hiddenPreviewParts.clear();
+            applyHiddenParts(renderer);
+        }
+    }
+
+    private void applyHiddenParts(@Nullable StructurePreviewRenderer renderer) {
+        if (renderer == null) return;
+        if (hiddenPreviewParts.isEmpty()) {
+            renderer.setHiddenBlocks(Collections.emptySet());
+            return;
+        }
+        Set<BlockPos> hidden = new HashSet<>();
+        for (BlockPos pos : renderer.renderedBlocks) {
+            IBlockState state = renderer.world.getBlockState(pos);
+            if (state.getBlock() != Blocks.AIR && hiddenPreviewParts.contains(GTUtility.toItem(state))) {
+                hidden.add(pos);
+            }
+        }
+        renderer.setHiddenBlocks(hidden);
+    }
+
+    // ---- Highlights ----
+
+    public boolean isSelectionHighlightEnabled() {
+        return selectionHighlight;
+    }
+
+    public void setSelectionHighlightEnabled(boolean enabled) {
+        this.selectionHighlight = enabled;
+    }
+
+    public boolean isPartHighlightMode() {
+        return partHighlightMode;
+    }
+
+    public void togglePartHighlightMode() {
+        this.partHighlightMode = !this.partHighlightMode;
+        if (!this.partHighlightMode) clearPartHighlight();
+    }
+
+    public void setHighlightedPart(@Nullable ItemStack part) {
+        partHighlightGreen.clear();
+        partHighlightRed.clear();
+        if (part == null || part.isEmpty()) return;
+        ItemStack reference = part.copy();
+        reference.setCount(1);
+        for (Map.Entry<BlockPos, StructureElementPreviewEntry> entryPair : previewEntries.entrySet()) {
+            StructureElementPreviewEntry entry = entryPair.getValue();
+            if (entry == null) continue;
+            Set<ItemStack> candidates = collectCellCandidates(entry);
+            if (candidates.isEmpty()) continue;
+            if (candidates.contains(reference)) {
+                partHighlightGreen.add(entryPair.getKey());
+            } else if (hasAbilityPartCandidate(entry)) {
+                partHighlightRed.add(entryPair.getKey());
+            }
+        }
+    }
+
+    void clearPartHighlight() {
+        partHighlightGreen.clear();
+        partHighlightRed.clear();
+    }
+
+    @NotNull
+    Set<BlockPos> getPartHighlightGreen() {
+        return partHighlightGreen;
+    }
+
+    @NotNull
+    Set<BlockPos> getPartHighlightRed() {
+        return partHighlightRed;
+    }
+
+    private static boolean hasAbilityPartCandidate(@NotNull StructureElementPreviewEntry entry) {
+        return hasAbilityPartCandidate(entry.getPreview().getLimited()) ||
+                hasAbilityPartCandidate(entry.getPreview().getCommon());
+    }
+
+    private static boolean hasAbilityPartCandidate(@NotNull List<StructureElementPreview.CandidateGroup> groups) {
+        for (StructureElementPreview.CandidateGroup group : groups) {
+            for (BlockInfo info : group.getCandidates()) {
+                if (info != null && info.getTileEntity() instanceof IGregTechTileEntity gtte &&
+                        gtte.getMetaTileEntity() instanceof IMultiblockAbilityPart) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // ---- Selection, candidates, layer & tooltips ----
+
+    public int getLayerIndex() {
+        return layerIndex;
+    }
+
+    void setLayerIndex(int layerIndex) {
+        this.layerIndex = layerIndex;
+    }
+
+    @Nullable
+    public BlockPos getSelectedBlock() {
+        return selected;
+    }
+
+    void clearSelectedBlockOnly() {
+        this.selected = null;
+    }
+
+    @NotNull
+    public List<PreviewCandidate> getCandidates() {
+        return previewCandidates;
+    }
+
+    @NotNull
+    public List<String> getSelectionTips() {
+        return previewTips == null ? Collections.emptyList() : previewTips;
+    }
+
+    void setPreviewTips(@Nullable List<String> tips) {
+        this.previewTips = tips;
+    }
+
+    void clearSelectionState() {
+        cachedCandidateGroups.clear();
+        cachedCandidateBlocks.clear();
+        selected = null;
+        candidateCycleIndex = 0;
+        lastCandidateCycleTime = 0L;
+        previewCandidates.clear();
+        previewTips = null;
+    }
+
+    @SideOnly(Side.CLIENT)
+    boolean selectBlock(@NotNull BlockPos pos) {
+        if (Objects.equals(this.selected, pos)) return false;
+        previewCandidates.clear();
+        this.selected = pos;
+        this.candidateCycleIndex = 0;
+        this.lastCandidateCycleTime = 0L;
+        previewCandidates.addAll(loadPreviewCandidates(pos));
+        return true;
+    }
+
+    public void advanceCandidateCycle() {
+        if (previewCandidates.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        if (now - lastCandidateCycleTime >= CANDIDATE_CYCLE_INTERVAL_MS) {
+            lastCandidateCycleTime = now;
+            candidateCycleIndex++;
+        }
+    }
+
+    @Nullable
+    BlockInfo getCurrentCyclingCandidateBlock() {
+        if (previewCandidates.isEmpty()) return null;
+        if (!cachedCandidateGroups.equals(previewCandidates)) {
+            cachedCandidateGroups.clear();
+            cachedCandidateGroups.addAll(previewCandidates);
+            cachedCandidateBlocks.clear();
+            for (PreviewCandidate candidate : previewCandidates) {
+                for (BlockInfo info : candidate.getBlockCandidates()) {
+                    if (info != null && info.getBlockState().getBlock() != Blocks.AIR) {
+                        cachedCandidateBlocks.add(info);
+                    }
+                }
+            }
+        }
+        return cachedCandidateBlocks.isEmpty() ? null
+                : cachedCandidateBlocks.get(Math.floorMod(candidateCycleIndex, cachedCandidateBlocks.size()));
+    }
+
+    @NotNull
+    public List<ItemStack> getCellCandidates(@NotNull BlockPos pos) {
+        StructureElementPreviewEntry entry = previewEntries.get(pos);
+        return entry == null ? Collections.emptyList() : new ArrayList<>(collectCellCandidates(entry));
+    }
+
+    @Nullable
+    public ItemStack getDominantPartAt(@NotNull BlockPos pos) {
+        StructureElementPreviewEntry entry = previewEntries.get(pos);
+        if (entry == null) return null;
+        Set<ItemStack> candidates = collectCellCandidates(entry);
+        return candidates.isEmpty() ? null : candidates.iterator().next();
+    }
+
+    @NotNull
+    private static Set<ItemStack> collectCellCandidates(@NotNull StructureElementPreviewEntry entry) {
+        Set<ItemStack> out = new ObjectLinkedOpenCustomHashSet<>(ITEM_AND_DAMAGE);
+        appendCellCandidates(out, entry.getPreview().getLimited());
+        appendCellCandidates(out, entry.getPreview().getCommon());
+        return out;
+    }
+
+    private static void appendCellCandidates(@NotNull Set<ItemStack> out,
+                                             @NotNull List<StructureElementPreview.CandidateGroup> groups) {
+        for (StructureElementPreview.CandidateGroup group : groups) {
+            for (BlockInfo info : group.getCandidates()) {
+                ItemStack stack = blockInfoToItemStack(info, true);
+                if (!stack.isEmpty()) out.add(stack);
+            }
+        }
+    }
+
+    @NotNull
+    public List<CandidateChoice> getCandidateChoices() {
+        List<CandidateChoice> choices = new ArrayList<>();
+        for (PreviewCandidate candidate : previewCandidates) {
+            String channelName = candidate.getChannelName();
+            if (channelName == null || channelName.isEmpty()) continue;
+            List<ItemStack> items = candidate.getItemCandidates();
+            for (int i = 0; i < items.size(); i++) {
+                ItemStack stack = items.get(i);
+                if (stack != null && !stack.isEmpty()) {
+                    choices.add(new CandidateChoice(candidate, i, stack));
+                }
+            }
+        }
+        return choices;
+    }
+
+    @SideOnly(Side.CLIENT)
+    @NotNull
+    List<String> previewTooltipFor(@NotNull BlockPos pos) {
+        StructureElementPreviewEntry entry = previewEntries.get(pos);
+        if (entry != null && !entry.getTooltip().isEmpty()) {
+            return localizeTooltip(entry.getTooltip());
+        }
+        if (entry == null && GTLog.logger.isDebugEnabled()) {
+            GTLog.logger.debug("Missing typed JEI preview tooltip for {} at {} channels={}",
+                    controller.metaTileEntityId, pos, channelValues);
+        }
+        return Collections.emptyList();
+    }
+
+    @SideOnly(Side.CLIENT)
+    @NotNull
+    private List<PreviewCandidate> loadPreviewCandidates(@NotNull BlockPos pos) {
+        StructureElementPreviewEntry entry = previewEntries.get(pos);
+        if (entry != null && !entry.getPreview().isEmpty()) {
+            List<PreviewCandidate> candidates = new ArrayList<>();
+            appendPreviewCandidates(candidates, entry, entry.getPreview().getCommon());
+            appendPreviewCandidates(candidates, entry, entry.getPreview().getLimited());
+            if (!candidates.isEmpty()) return candidates;
+        }
+        if (GTLog.logger.isDebugEnabled()) {
+            GTLog.logger.debug("Missing typed JEI preview candidate for {} at {} channels={}",
+                    controller.metaTileEntityId, pos, channelValues);
+        }
+        return Collections.emptyList();
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void appendPreviewCandidates(@NotNull List<PreviewCandidate> out,
+                                                @NotNull StructureElementPreviewEntry entry,
+                                                @NotNull List<StructureElementPreview.CandidateGroup> groups) {
+        for (StructureElementPreview.CandidateGroup group : groups) {
+            PreviewCandidate candidate = PreviewCandidate.fromGroup(entry, group);
+            if (candidate.hasCandidates()) out.add(candidate);
+        }
+    }
+
+    @NotNull
+    ItemStack getPreviewBlockStack(@NotNull World world, @NotNull BlockPos pos, @NotNull IBlockState blockState,
+                                   @NotNull RayTraceResult hitResult, @Nullable EntityPlayer player) {
+        if (pos.equals(selected)) {
+            BlockInfo displayed = getCurrentCyclingCandidateBlock();
+            if (displayed != null) return blockInfoToItemStack(displayed, false);
+        }
+        ItemStack teStack = stackFromTileEntity(world.getTileEntity(pos));
+        return !teStack.isEmpty() ? teStack
+                : blockState.getBlock().getPickBlock(blockState, hitResult, world, pos, player);
+    }
+
+    @NotNull
+    static ItemStack stackFromTileEntity(@Nullable TileEntity tileEntity) {
+        if (tileEntity instanceof IGregTechTileEntity gregTechTile) {
+            MetaTileEntity metaTileEntity = gregTechTile.getMetaTileEntity();
+            if (metaTileEntity != null) return metaTileEntity.getStackForm();
+        }
+        return ItemStack.EMPTY;
+    }
+
+    @NotNull
+    static ItemStack blockInfoToItemStack(@Nullable BlockInfo info, boolean useDamageDropped) {
+        if (info == null || info.getBlockState() == null || info.getBlockState().getBlock() == Blocks.AIR) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack teStack = stackFromTileEntity(info.getTileEntity());
+        if (!teStack.isEmpty()) return teStack;
+        IBlockState state = info.getBlockState();
+        if (!useDamageDropped) return GTUtility.toItem(state);
+        Item item = Item.getItemFromBlock(state.getBlock());
+        return item == null ? ItemStack.EMPTY : new ItemStack(item, 1, state.getBlock().damageDropped(state));
+    }
+
+    @NotNull
+    static List<ItemStack> itemCandidatesFrom(@NotNull BlockInfo[] infos) {
+        List<ItemStack> result = new ArrayList<>();
+        for (BlockInfo info : infos) {
+            ItemStack stack = blockInfoToItemStack(info, true);
+            if (!stack.isEmpty()) result.add(stack);
+        }
+        return result;
+    }
+
+    @SideOnly(Side.CLIENT)
+    @NotNull
+    static List<String> formatBlockTooltip(@Nullable ItemStack stack, @Nullable List<String> extraTips) {
+        if (stack == null || stack.isEmpty()) return Collections.emptyList();
+        Minecraft minecraft = Minecraft.getMinecraft();
+        ITooltipFlag flag = minecraft.gameSettings.advancedItemTooltips ? TooltipFlags.ADVANCED : TooltipFlags.NORMAL;
+        List<String> tooltip = new ArrayList<>(stack.getTooltip(minecraft.player, flag));
+        EnumRarity rarity = stack.getRarity();
+        for (int i = 0; i < tooltip.size(); i++) {
+            tooltip.set(i, i == 0 ? rarity.color + tooltip.get(i) : TextFormatting.GRAY + tooltip.get(i));
+        }
+        if (extraTips != null) tooltip.addAll(extraTips);
+        return tooltip;
+    }
+
+    @SideOnly(Side.CLIENT)
+    @NotNull
+    static List<String> localizeTooltip(@NotNull List<String> tooltip) {
+        List<String> localized = new ArrayList<>(tooltip.size());
+        for (String line : tooltip) {
+            if (line != null && !line.isEmpty()) localized.add(localizeTooltipLine(line));
+        }
+        return localized;
+    }
+
+    @SideOnly(Side.CLIENT)
+    @NotNull
+    private static String localizeTooltipLine(@NotNull String line) {
+        int separator = line.indexOf(' ');
+        String key = separator < 0 ? line : line.substring(0, separator);
+        if (!I18n.hasKey(key)) return line;
+        return separator < 0 ? I18n.format(key)
+                : I18n.format(key, parseTooltipArguments(line.substring(separator + 1)));
+    }
+
+    @SideOnly(Side.CLIENT)
+    @NotNull
+    private static Object[] parseTooltipArguments(@NotNull String arguments) {
+        String[] tokens = arguments.split(" ");
+        Object[] parsed = new Object[tokens.length];
+        for (int i = 0; i < tokens.length; i++) {
+            try {
+                parsed[i] = Integer.valueOf(tokens[i]);
+            } catch (NumberFormatException ignored) {
+                parsed[i] = tokens[i];
+            }
+        }
+        return parsed;
+    }
+}

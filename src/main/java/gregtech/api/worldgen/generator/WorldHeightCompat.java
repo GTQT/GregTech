@@ -1,11 +1,14 @@
 package gregtech.api.worldgen.generator;
 
+import gregtech.api.util.GTLog;
 import gregtech.api.util.Mods;
 
 import net.minecraft.world.World;
 
 import xy177.farmersfuturedelight.core.FFDHeightHooks;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -79,12 +82,8 @@ public final class WorldHeightCompat {
         if (!Mods.FarmersFutureDelight.isModLoaded() || !isExtended(world)) {
             return NO_OP_SCOPE;
         }
-        try {
-            AutoCloseable scope = FFDHeightAccess.enterExtended(world);
-            return scope != null ? scope : NO_OP_SCOPE;
-        } catch (Throwable ignored) {
-            return NO_OP_SCOPE;
-        }
+        AutoCloseable scope = FFDHeightAccess.enterExtended();
+        return scope != null ? scope : NO_OP_SCOPE;
     }
 
     /**
@@ -129,9 +128,7 @@ public final class WorldHeightCompat {
                 && FFD_WORLD_TYPE.equals(info.getTerrainType().getName())) {
             return true;
         }
-        Boolean extended = FFDHeightAccess.isExtended(world);
-        // A failure inside the hook must never stop world generation.
-        return Boolean.TRUE.equals(extended);
+        return FFDHeightAccess.isExtended(world);
     }
 }
 
@@ -140,30 +137,41 @@ public final class WorldHeightCompat {
  */
 final class FFDHeightAccess {
 
+    private static final boolean AVAILABLE = probe();
+
     private FFDHeightAccess() {}
 
-    /**
-     * @return whether the world uses Farmer's Future Delight's extended height, or {@code null} if the hook could not
-     *         be evaluated
-     */
-    static Boolean isExtended(World world) {
+    private static boolean probe() {
         try {
-            // usesExtendedHeight is private; minY is the public view of the same decision (-64 only for extended
-            // overworlds). It also covers height extensions granted by the Cave Biomes API / Depths Update.
-            return FFDHeightHooks.minY(world) < 0;
-        } catch (Throwable ignored) {
-            return null;
+            Method minY = FFDHeightHooks.class.getMethod("minY", World.class);
+            Method enterExtended = FFDHeightHooks.class.getMethod("enterExtendedWorldgenHeight");
+            if (!Modifier.isStatic(minY.getModifiers()) || minY.getReturnType() != int.class
+                    || !Modifier.isStatic(enterExtended.getModifiers())
+                    || !AutoCloseable.class.isAssignableFrom(enterExtended.getReturnType())) {
+                GTLog.logger.error(
+                        "Farmer's Future Delight is loaded, but FFDHeightHooks method modifiers or return types do not match expected API; extended height worldgen disabled.");
+                return false;
+            }
+            return true;
+        } catch (LinkageError | NoSuchMethodException e) {
+            GTLog.logger.error(
+                    "Farmer's Future Delight is loaded, but FFDHeightHooks API signature mismatch; extended height worldgen disabled.",
+                    e);
+            return false;
         }
     }
 
     /**
-     * @return a handle that restores the previous worldgen height scope, or {@code null} if the hook failed
+     * @return whether the world uses Farmer's Future Delight's extended height
      */
-    static AutoCloseable enterExtended(World world) {
-        try {
-            return FFDHeightHooks.enterExtendedWorldgenHeight();
-        } catch (Throwable ignored) {
-            return null;
-        }
+    static boolean isExtended(World world) {
+        return AVAILABLE && FFDHeightHooks.minY(world) < 0;
+    }
+
+    /**
+     * @return a handle that restores the previous worldgen height scope, or {@code null} if the hook is unavailable
+     */
+    static AutoCloseable enterExtended() {
+        return AVAILABLE ? FFDHeightHooks.enterExtendedWorldgenHeight() : null;
     }
 }

@@ -340,11 +340,7 @@ public class MetaTileEntityForgeOfGods extends MultiblockWithDisplayBase {
         if (failure != null && failure.getErrorPos() != null) {
             return failure.getErrorPos();
         }
-        try {
-            return error.getPos();
-        } catch (RuntimeException ignored) {
-            return null;
-        }
+        return error.getPos();
     }
 
     // ==================== Block State Helpers ====================

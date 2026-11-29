@@ -78,9 +78,6 @@ public class ConfigHolder {
         @Config.RangeInt(min = 0)
         public int rotationEnergyPerQuarterTurn = 250000;
 
-        @Config.RangeInt(min = 1, max = 60000)
-        public int performanceWarnMillis = 50;
-
         @Config.RangeInt(min = 0)
         public int baseEnergyCost = 100000;
 

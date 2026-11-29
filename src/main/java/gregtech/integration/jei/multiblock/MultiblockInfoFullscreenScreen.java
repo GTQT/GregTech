@@ -105,24 +105,11 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     private static final ResourceLocation MINIMAP_TEXTURE = new ResourceLocation("gregtech",
             "structure_preview_minimap");
 
-    // ---------------------------------------------------------------------------------------------
-    // Cross-screen state: only one fullscreen viewer may exist at a time because it takes the shared
-    // FBO/preview of a wrapper with it.
-    // ---------------------------------------------------------------------------------------------
-
-    @Nullable
-    private static MultiblockInfoFullscreenScreen openScreen;
-
-    @Nullable
-    public static MultiblockInfoFullscreenScreen getOpenScreen() {
-        return openScreen;
-    }
-
     private final MultiblockInfoRecipeWrapper wrapper;
     private final boolean builderMode;
 
     @Nullable
-    private static GuiScreen previousScreen;
+    private GuiScreen previousScreen;
 
     @Nullable
     private StructurePreviewRenderer syncedRenderer;
@@ -203,18 +190,21 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         applyLayout(width, height);
         rebuildConfigTree();
         wrapper.setLayer(-1);
-        wrapper.setPreviewReadyListener(() -> GhostBlockRenderer.refreshFromPreview(
-                wrapper.getPreviewController(), wrapper.copyPreviewChannels()));
+        wrapper.scene.setPreviewReadyListener(() -> GhostBlockRenderer.refreshFromPreview(
+                wrapper.model.getController(), wrapper.model.copyPreviewChannels()));
         wrapper.ensurePreviewLoading();
     }
 
     public void openFromCurrentScreen() {
         Minecraft minecraft = Minecraft.getMinecraft();
         GuiScreen current = minecraft.currentScreen;
-        if (current != null && current != this) {
-            previousScreen = current;
+        if (current instanceof MultiblockInfoFullscreenScreen previous && previous != this) {
+            this.previousScreen = previous.previousScreen;
+            previous.previousScreen = null;
+            previous.close();
+        } else if (current != null && current != this) {
+            this.previousScreen = current;
         }
-        openScreen = this;
         minecraft.displayGuiScreen(this);
     }
 
@@ -225,12 +215,9 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     public void close() {
-        wrapper.setPreviewReadyListener(null);
-        wrapper.cancelChannelDrag();
-        wrapper.resetCameraDrag();
-        if (openScreen == this) {
-            openScreen = null;
-        }
+        wrapper.scene.setPreviewReadyListener(null);
+        wrapper.model.cancelChannelDrag();
+        wrapper.camera.resetDrag();
         wrapper.restoreCompactLayout();
     }
 
@@ -248,7 +235,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
 
     @Override
     public void onGuiClosed() {
-        wrapper.cancelChannelDrag();
+        wrapper.model.cancelChannelDrag();
         close();
         super.onGuiClosed();
     }
@@ -356,14 +343,14 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         hits.clear();
 
         wrapper.updateChannelDrag(mouseX, Mouse.isButtonDown(0));
-        wrapper.advancePreviewLoadingStep();
+        wrapper.scene.advanceLoading();
         syncFullscreenRenderer();
-        wrapper.advanceCandidateCycle();
+        wrapper.model.advanceCandidateCycle();
 
         drawWindowPanel();
 
-        if (wrapper.isPreviewReady()) {
-            wrapper.renderScene(mc, sceneX, sceneY, sceneWidth, sceneHeight, mouseX, mouseY);
+        if (wrapper.scene.hasLivePreview()) {
+            wrapper.scene.renderScene(sceneX, sceneY, sceneWidth, sceneHeight, mouseX, mouseY, true);
         } else {
             drawLoadingPlaceholder();
         }
@@ -389,9 +376,9 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private void drawLoadingPlaceholder() {
-        if (wrapper.hasPreviewFailure()) {
+        if (wrapper.scene.hasFailure()) {
             String failure = I18n.format("gregtech.multiblock.preview.fullscreen.loading_failed",
-                    wrapper.getPreviewFailureMessage());
+                    wrapper.scene.getFailureMessage());
             fontRenderer.drawString(failure, sceneX + 8, sceneY + sceneHeight / 2 - 4, 0xFFB00020, false);
             return;
         }
@@ -403,7 +390,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         int barY = sceneY + sceneHeight / 2 + 4;
         drawRect(barX, barY, barX + barWidth, barY + 4, WINDOW_EDGE);
         drawRect(barX + 1, barY + 1, barX + barWidth - 1, barY + 3, 0xFFE4E4E4);
-        int filled = (int) (Math.max(0.0F, Math.min(1.0F, wrapper.getPreviewProgress())) * (barWidth - 2));
+        int filled = (int) (Math.max(0.0F, Math.min(1.0F, wrapper.scene.getProgress())) * (barWidth - 2));
         drawRect(barX + 1, barY + 1, barX + 1 + filled, barY + 3, ACCENT);
     }
 
@@ -413,11 +400,11 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             return;
         }
         syncedRenderer = renderer;
-        wrapper.setPreviewFrameApplied(true);
+        wrapper.camera.setFrameApplied(true);
         wrapper.applyDefaultCameraFraming();
-        fitZoom = Math.max(2.5F, wrapper.getZoom());
-        wrapper.applyCamera();
-        wrapper.markRendererDirty();
+        fitZoom = Math.max(2.5F, wrapper.camera.getZoom());
+        wrapper.camera.applyCamera(wrapper.getCurrentRenderer(), wrapper.model.getLayerIndex());
+        wrapper.scene.markDirty();
     }
 
     private boolean isSceneHovered(int mouseX, int mouseY) {
@@ -435,7 +422,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     // ---------------------------------------------------------------------------------------------
 
     private void drawTitleRow(int mouseX, int mouseY) {
-        String title = I18n.format("gregtech.multiblock.preview.fullscreen.title", wrapper.getMultiblockName());
+        String title = I18n.format("gregtech.multiblock.preview.fullscreen.title", wrapper.model.getMultiblockName());
         fontRenderer.drawString(title, frameX + PADDING, frameY + PADDING + 3, TEXT_PRIMARY, false);
 
         int y = frameY + PADDING;
@@ -454,15 +441,15 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         hit(settingsX, y, BUTTON_SIZE, BUTTON_SIZE, () -> configVisible = !configVisible);
 
         boolean highlightHovered = inside(mouseX, mouseY, highlightToggleX, y, BUTTON_SIZE, BUTTON_SIZE);
-        drawButton(highlightToggleX, y, BUTTON_SIZE, highlightHovered, wrapper.isSelectionHighlightEnabled());
+        drawButton(highlightToggleX, y, BUTTON_SIZE, highlightHovered, wrapper.model.isSelectionHighlightEnabled());
         drawHighlightIcon(highlightToggleX, y, highlightHovered ? TEXT_PRIMARY : TEXT_SECONDARY,
-                wrapper.isSelectionHighlightEnabled());
+                wrapper.model.isSelectionHighlightEnabled());
         if (highlightHovered) {
             hoveredTooltip = Collections.singletonList(
                     TextFormatting.GRAY + I18n.format("gregtech.multiblock.preview.fullscreen.highlight"));
         }
         hit(highlightToggleX, y, BUTTON_SIZE, BUTTON_SIZE,
-                () -> wrapper.setSelectionHighlightEnabled(!wrapper.isSelectionHighlightEnabled()));
+                () -> wrapper.model.setSelectionHighlightEnabled(!wrapper.model.isSelectionHighlightEnabled()));
 
         boolean fitHovered = inside(mouseX, mouseY, fitX, y, BUTTON_SIZE, BUTTON_SIZE);
         drawButton(fitX, y, BUTTON_SIZE, fitHovered, false);
@@ -474,8 +461,8 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         hit(fitX, y, BUTTON_SIZE, BUTTON_SIZE, () -> {
             // Reset rotation and orbit target as well, not just the zoom.
             wrapper.applyDefaultCameraFraming();
-            fitZoom = Math.max(2.5F, wrapper.getZoom());
-            wrapper.applyCamera();
+            fitZoom = Math.max(2.5F, wrapper.camera.getZoom());
+            wrapper.camera.applyCamera(wrapper.getCurrentRenderer(), wrapper.model.getLayerIndex());
         });
 
         boolean mapHovered = inside(mouseX, mouseY, minimapToggleX, y, BUTTON_SIZE, BUTTON_SIZE);
@@ -500,13 +487,13 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         hit(helpButtonX, y, BUTTON_SIZE, BUTTON_SIZE, () -> helpVisible = !helpVisible);
 
         boolean partHovered = inside(mouseX, mouseY, partHighlightX, y, BUTTON_SIZE, BUTTON_SIZE);
-        drawButton(partHighlightX, y, BUTTON_SIZE, partHovered, wrapper.isPartHighlightMode());
+        drawButton(partHighlightX, y, BUTTON_SIZE, partHovered, wrapper.model.isPartHighlightMode());
         drawPartHighlightIcon(partHighlightX, y, partHovered ? TEXT_PRIMARY : TEXT_SECONDARY);
         if (partHovered) {
             hoveredTooltip = Collections.singletonList(
                     TextFormatting.GRAY + I18n.format("gregtech.multiblock.preview.fullscreen.part_highlight"));
         }
-        hit(partHighlightX, y, BUTTON_SIZE, BUTTON_SIZE, wrapper::togglePartHighlightMode);
+        hit(partHighlightX, y, BUTTON_SIZE, BUTTON_SIZE, wrapper.model::togglePartHighlightMode);
 
         boolean minusHovered = inside(mouseX, mouseY, zoomMinusX, y, BUTTON_SIZE, BUTTON_SIZE);
         boolean plusHovered = inside(mouseX, mouseY, zoomPlusX, y, BUTTON_SIZE, BUTTON_SIZE);
@@ -521,17 +508,17 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
                 zoomLabelX + (ZOOM_LABEL_WIDTH - fontRenderer.getStringWidth(zoomText)) / 2,
                 y + (BUTTON_SIZE - fontRenderer.FONT_HEIGHT) / 2 + 1, TEXT_SECONDARY, false);
         hit(zoomMinusX, y, BUTTON_SIZE, BUTTON_SIZE, () -> {
-            wrapper.setZoom(Math.max(3.0F, wrapper.getZoom() * 1.15F));
-            wrapper.applyCamera();
+            wrapper.camera.setZoom(Math.max(3.0F, wrapper.camera.getZoom() * 1.15F));
+            wrapper.camera.applyCamera(wrapper.getCurrentRenderer(), wrapper.model.getLayerIndex());
         });
         hit(zoomPlusX, y, BUTTON_SIZE, BUTTON_SIZE, () -> {
-            wrapper.setZoom(Math.min(999.0F, wrapper.getZoom() / 1.15F));
-            wrapper.applyCamera();
+            wrapper.camera.setZoom(Math.min(999.0F, wrapper.camera.getZoom() / 1.15F));
+            wrapper.camera.applyCamera(wrapper.getCurrentRenderer(), wrapper.model.getLayerIndex());
         });
     }
 
     private int zoomPercent() {
-        float zoom = Math.max(0.01F, wrapper.getZoom());
+        float zoom = Math.max(0.01F, wrapper.camera.getZoom());
         return Math.max(5, Math.min(400, Math.round(fitZoom / zoom * 100.0F)));
     }
 
@@ -579,14 +566,14 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
                 minimapTexWidth, minimapTexHeight, drawWidth, drawHeight, minimapTexWidth, minimapTexHeight);
         GlStateManager.disableBlend();
 
-        Vector3f eye = wrapper.getPreviewCameraEye();
+        Vector3f eye = wrapper.scene.getCameraEye();
         if (eye != null) {
             int eyeX = MathHelper.clamp(minimapOriginX + Math.round((eye.x - minimapMinX) * minimapScale),
                     minimapOriginX, minimapOriginX + drawWidth - 1);
             int eyeY = MathHelper.clamp(minimapOriginY + Math.round((eye.z - minimapMinZ) * minimapScale),
                     minimapOriginY, minimapOriginY + drawHeight - 1);
             // View direction: eye -> orbit target.
-            Vector3f target = wrapper.getPreviewCameraTarget();
+            Vector3f target = wrapper.camera.getCenter();
             if (target != null) {
                 int targetX = MathHelper.clamp(minimapOriginX + Math.round((target.x - minimapMinX) * minimapScale),
                         minimapOriginX, minimapOriginX + drawWidth - 1);
@@ -672,11 +659,11 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         localZ = Math.max(0.0F, Math.min(minimapTexHeight - 1, localZ));
         float worldX = minimapMinX + localX;
         float worldZ = minimapMinZ + localZ;
-        wrapper.panPreviewTo(worldX, worldZ);
+        wrapper.camera.panTo(wrapper.getCurrentRenderer(), worldX, worldZ);
     }
 
     private void drawCandidatesCard(int mouseX, int mouseY) {
-        List<PreviewCandidate> candidates = wrapper.getCandidates();
+        List<PreviewCandidate> candidates = wrapper.model.getCandidates();
         if (candidates.isEmpty()) {
             return;
         }
@@ -729,7 +716,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
      * the scene only has room for one slot per candidate group.
      */
     private void openCandidatePopup(int mouseX, int mouseY) {
-        List<MultiblockInfoRecipeWrapper.CandidateChoice> choices = wrapper.getCandidateChoices();
+        List<MultiblockInfoRecipeWrapper.CandidateChoice> choices = wrapper.model.getCandidateChoices();
         if (choices.size() <= 1) {
             closeCandidatePopup();
             return;
@@ -820,7 +807,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
      * compact summary of that cell, so clicking a slot must keep the substitution scoped to the cell.
      */
     private void openCellPopupForSelection(int popupMouseX, int popupMouseY) {
-        BlockPos selected = wrapper.getSelectedBlock();
+        BlockPos selected = wrapper.model.getSelectedBlock();
         if (selected != null) {
             openCellPopup(selected, popupMouseX, popupMouseY);
         }
@@ -831,7 +818,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
      * one specific block to this cell (controller-relative {@code BlockPos} + serialized {@code ItemStack}).
      */
     private void openCellPopup(@NotNull BlockPos pos, int mouseX, int mouseY) {
-        List<ItemStack> candidates = wrapper.getCellCandidates(pos);
+        List<ItemStack> candidates = wrapper.model.getCellCandidates(pos);
         if (candidates.size() <= 1) {
             closeCellPopup();
             return;
@@ -1015,7 +1002,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         if (!builderMode) {
             return 0;
         }
-        int rows = Math.max(1, wrapper.getAbilityCountControls().size());
+        int rows = Math.max(1, wrapper.model.getAbilityCountControls().size());
         return CARD_HEADER + 3 + rows * (9 + NODE_ROW + 2) + PADDING;
     }
 
@@ -1029,7 +1016,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         fontRenderer.drawString(I18n.format("gregtech.multiblock.preview.fullscreen.ability_counts"),
                 hatchX + PADDING, hatchY + 3, TEXT_PRIMARY, false);
 
-        List<MultiblockInfoRecipeWrapper.AbilityCountControl> controls = wrapper.getAbilityCountControls();
+        List<MultiblockInfoRecipeWrapper.AbilityCountControl> controls = wrapper.model.getAbilityCountControls();
         int rowY = hatchY + CARD_HEADER + 3;
         if (controls.isEmpty()) {
             fontRenderer.drawString(I18n.format("gregtech.multiblock.build_wizard.no_ability_counts"),
@@ -1069,10 +1056,10 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         int contentX = cfgX + PADDING;
         int contentTop = cfgY + CARD_HEADER + 3;
         int contentBottom = cfgY + cfgHeight - PADDING
-                - (wrapper.hasWorldController() ? CARD_ACTION_HEIGHT : 0);
+                - (wrapper.model.hasWorldController() ? CARD_ACTION_HEIGHT : 0);
         int contentHeight = contentBottom - contentTop;
 
-        if (configNodes.isEmpty() && wrapper.isPreviewReady()) {
+        if (configNodes.isEmpty() && wrapper.scene.hasLivePreview()) {
             rebuildConfigTree();
         }
 
@@ -1084,7 +1071,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         pushClip(contentX - 1, contentTop, CARD_CONTENT_WIDTH + 2, clipBottom - contentTop);
 
         int y = contentTop - configScroll;
-        int selected = wrapper.getPreviewChannelValue(PIECE_CHANNEL);
+        int selected = wrapper.model.getPreviewChannelValue(PIECE_CHANNEL);
         List<StructureChannel> channels = configChannels();
         for (int n = 0; n < configNodes.size(); n++) {
             PieceNode node = configNodes.get(n);
@@ -1108,7 +1095,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
                 if (inside(mouseX, mouseY, contentX, y, CARD_CONTENT_WIDTH, nodeHeight)) {
                     int pieceIndex = node.pieceIndex;
                     hit(contentX, y, CARD_CONTENT_WIDTH, nodeHeight, () -> {
-                        int current = wrapper.getPreviewChannelValue(PIECE_CHANNEL);
+                        int current = wrapper.model.getPreviewChannelValue(PIECE_CHANNEL);
                         wrapper.setPreviewChannel(PIECE_CHANNEL, current == pieceIndex ? 0 : pieceIndex);
                     });
                 }
@@ -1137,7 +1124,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
 
     private void drawConfigActions(int mouseX, int mouseY) {
         // The JEI preview is read-only: projection and the build dialog need a real controller.
-        if (!wrapper.hasWorldController()) {
+        if (!wrapper.model.hasWorldController()) {
             return;
         }
         int y = cfgY + cfgHeight - PADDING - BUTTON_SIZE;
@@ -1148,8 +1135,8 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         drawButton(x, y, width, projectHovered, false);
         String project = I18n.format("gregtech.multiblock.preview.actions.project");
         fontRenderer.drawString(project, x + (width - fontRenderer.getStringWidth(project)) / 2, y + 3,
-                wrapper.hasWorldController() ? TEXT_PRIMARY : TEXT_DIM, false);
-        if (wrapper.hasWorldController() && mc.world != null) {
+                wrapper.model.hasWorldController() ? TEXT_PRIMARY : TEXT_DIM, false);
+        if (wrapper.model.hasWorldController() && mc.world != null) {
             hit(x, y, width, BUTTON_SIZE, this::projectToWorld);
         }
 
@@ -1158,26 +1145,26 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         drawButton(buildX, y, width, buildHovered, false);
         String build = I18n.format("gregtech.multiblock.build_wizard.open");
         fontRenderer.drawString(build, buildX + (width - fontRenderer.getStringWidth(build)) / 2, y + 3,
-                wrapper.hasWorldController() ? TEXT_PRIMARY : TEXT_DIM, false);
-        if (wrapper.hasWorldController()) {
+                wrapper.model.hasWorldController() ? TEXT_PRIMARY : TEXT_DIM, false);
+        if (wrapper.model.hasWorldController()) {
             hit(buildX, y, width, BUTTON_SIZE,
                     () -> gregtech.client.gui.MultiblockBuildWizardScreen.open(wrapper, this));
         }
     }
 
     private void projectToWorld() {
-        if (!wrapper.hasWorldController() || mc.world == null) {
+        if (!wrapper.model.hasWorldController() || mc.world == null) {
             return;
         }
-        GhostBlockRenderer.setChannelValues(wrapper.copyPreviewChannels());
-        if (GhostBlockRenderer.toggleGhostPreview(wrapper.getPreviewController())) {
+        GhostBlockRenderer.setChannelValues(wrapper.model.copyPreviewChannels());
+        if (GhostBlockRenderer.toggleGhostPreview(wrapper.model.getController())) {
             mc.displayGuiScreen(null);
         }
     }
 
     private List<StructureChannel> configChannels() {
         List<StructureChannel> channels = new ArrayList<>();
-        for (StructureChannel channel : wrapper.getSupportedChannels()) {
+        for (StructureChannel channel : wrapper.model.getSupportedChannels()) {
             if (PIECE_CHANNEL.equals(channel.getName())) {
                 continue;
             }
@@ -1203,10 +1190,10 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             fontRenderer.drawString(fontRenderer.trimStringToWidth(channel.getName(), CARD_CONTENT_WIDTH - 8),
                     x + 4, rowY, TEXT_SECONDARY, false);
             rowY += 9;
-            int value = wrapper.getChannelValue(channel);
+            int value = wrapper.model.getChannelValue(channel);
             String text = value <= 0 ? I18n.format("gregtech.multiblock.preview.fullscreen.auto")
                     : String.valueOf(value);
-            int channelIndex = wrapper.getSupportedChannels().indexOf(channel);
+            int channelIndex = wrapper.model.getSupportedChannels().indexOf(channel);
             drawStepperRow(x, rowY, text, mouseX, mouseY, channelIndex);
             rowY += NODE_ROW + 2;
         }
@@ -1214,7 +1201,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         fontRenderer.drawString(I18n.format("gregtech.multiblock.preview.fullscreen.display_layer"), x + 4,
                 rowY, TEXT_SECONDARY, false);
         rowY += 9;
-        int layer = wrapper.getLayerIndex();
+        int layer = wrapper.model.getLayerIndex();
         String layerText = layer == -1 ? I18n.format("gregtech.multiblock.preview.fullscreen.layer_all")
                 : String.valueOf(layer);
         drawStepperRow(x, rowY, layerText, mouseX, mouseY, -1);
@@ -1252,8 +1239,8 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private void stepLayer(int delta) {
-        int max = wrapper.getMaxLayerIndex();
-        int current = wrapper.getLayerIndex();
+        int max = wrapper.scene.getMaxLayerIndex();
+        int current = wrapper.model.getLayerIndex();
         if (current == -1 && delta < 0) {
             wrapper.setLayer(Math.max(0, max - 1));
             return;
@@ -1284,7 +1271,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private boolean isPieceExcluded(int pieceIndex) {
-        return wrapper.getPreviewChannelValue(StructureExclusions.key(pieceIndex)) != 0;
+        return wrapper.model.getPreviewChannelValue(StructureExclusions.key(pieceIndex)) != 0;
     }
 
     private void togglePieceExclusion(int pieceIndex) {
@@ -1318,7 +1305,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private int partsRows() {
-        List<ItemStack> parts = wrapper.getPreviewParts();
+        List<ItemStack> parts = wrapper.scene.getPreviewParts();
         return Math.max(1, (parts.size() + partsColumns() - 1) / partsColumns());
     }
 
@@ -1330,7 +1317,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         partCells.clear();
         fontRenderer.drawString(I18n.format("gregtech.multiblock.preview.fullscreen.parts"), x + 2, y,
                 TEXT_SECONDARY, false);
-        List<ItemStack> parts = wrapper.getPreviewParts();
+        List<ItemStack> parts = wrapper.scene.getPreviewParts();
         if (parts.isEmpty()) {
             fontRenderer.drawString(I18n.format("gregtech.multiblock.preview.fullscreen.parts_none"), x + 2,
                     y + PARTS_HEADER_HEIGHT, TEXT_DIM, false);
@@ -1345,7 +1332,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             }
             ItemStack stack = parts.get(i);
             partCells.add(new PartCell(cellX, cellY, stack));
-            boolean hidden = wrapper.isPartHidden(stack);
+            boolean hidden = wrapper.model.isPartHidden(stack);
             drawRect(cellX, cellY, cellX + PARTS_CELL_SIZE, cellY + PARTS_CELL_SIZE, 0xFFEDEDED);
             drawBorder(cellX, cellY, PARTS_CELL_SIZE, PARTS_CELL_SIZE, NODE_EDGE);
             ItemStack icon = stack.copy();
@@ -1373,7 +1360,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     private void rebuildConfigTree() {
         configNodes.clear();
         configNodes.add(new PieceNode(0, I18n.format("gregtech.multiblock.preview.config_root"), false, false));
-        MultiPiecePattern pattern = wrapper.getMultiPiecePattern();
+        MultiPiecePattern pattern = wrapper.model.getMultiPiecePattern();
         if (pattern != null) {
             List<StructurePiece> pieces = pattern.getToolingPieceList();
             for (int i = 0; i < pieces.size(); i++) {
@@ -1470,7 +1457,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         }
         Vector3f size = ((TrackedDummyWorld) renderer.world).getSize();
         String text = I18n.format("gregtech.multiblock.preview.fullscreen.summary",
-                (int) size.x, (int) size.y, (int) size.z, wrapper.getPreviewBlockCount());
+                (int) size.x, (int) size.y, (int) size.z, wrapper.scene.getPreviewBlockCount());
         fontRenderer.drawString(text, sceneX + PADDING, sceneY + sceneHeight - 11, TEXT_SECONDARY, false);
     }
 
@@ -1488,7 +1475,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             drawHoveringText(blockTooltip, mouseX, mouseY);
             return;
         }
-        List<String> tips = wrapper.getSelectionTips();
+        List<String> tips = wrapper.model.getSelectionTips();
         if (tips != null && !tips.isEmpty()) {
             drawHoveringText(tips, mouseX, mouseY);
         }
@@ -1548,7 +1535,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             }
             if (isSceneHovered(mouseX, mouseY)) {
                 draggingLeft = true;
-                wrapper.resetCameraDrag();
+                wrapper.camera.resetDrag();
             }
             return;
         }
@@ -1570,12 +1557,12 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             return;
         }
         if (clickedMouseButton == 0 && draggingLeft) {
-            wrapper.updateCameraDrag(CameraDragMode.ROTATE, mouseX, mouseY, sceneHeight);
+            wrapper.camera.updateDrag(CameraDragMode.ROTATE, mouseX, mouseY, sceneHeight, wrapper.getCurrentRenderer(), wrapper.model.getLayerIndex());
             return;
         }
         if (clickedMouseButton == 1 && dragRightCandidate) {
             if (Math.abs(mouseX - rightPressX) > 2 || Math.abs(mouseY - rightPressY) > 2) {
-                wrapper.updateCameraDrag(CameraDragMode.PAN, mouseX, mouseY, sceneHeight);
+                wrapper.camera.updateDrag(CameraDragMode.PAN, mouseX, mouseY, sceneHeight, wrapper.getCurrentRenderer(), wrapper.model.getLayerIndex());
             }
         }
     }
@@ -1586,20 +1573,20 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             draggingLeft = false;
             minimapDragging = false;
             cellScrollbarDragging = false;
-            wrapper.cancelChannelDrag();
+            wrapper.model.cancelChannelDrag();
         }
         if (state == 1) {
             if (dragRightCandidate && Math.abs(mouseX - rightPressX) <= 2 &&
                     Math.abs(mouseY - rightPressY) <= 2) {
-                RayTraceResult hit = wrapper.pickPreview(mouseX, mouseY, sceneX, sceneY, sceneWidth, sceneHeight);
+                RayTraceResult hit = wrapper.scene.pick(mouseX, mouseY, sceneX, sceneY, sceneWidth, sceneHeight);
                 if (hit != null && hit.typeOfHit == RayTraceResult.Type.BLOCK) {
                     wrapper.selectBlock(hit.getBlockPos());
-                    if (wrapper.isPartHighlightMode()) {
-                        wrapper.setHighlightedPart(wrapper.getDominantPartAt(hit.getBlockPos()));
+                    if (wrapper.model.isPartHighlightMode()) {
+                        wrapper.model.setHighlightedPart(wrapper.model.getDominantPartAt(hit.getBlockPos()));
                     }
                     // A click opens the alternative picker right away; with a single choice the popup simply
                     // stays closed. Cells with several candidates get the per-cell picker first.
-                    if (wrapper.getCellCandidates(hit.getBlockPos()).size() > 1) {
+                    if (wrapper.model.getCellCandidates(hit.getBlockPos()).size() > 1) {
                         openCellPopup(hit.getBlockPos(), mouseX, mouseY);
                     } else {
                         openCandidatePopup(mouseX, mouseY);
@@ -1610,7 +1597,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             }
             dragRightCandidate = false;
         }
-        wrapper.resetCameraDrag();
+        wrapper.camera.resetDrag();
         super.mouseReleased(mouseX, mouseY, state);
     }
 
@@ -1636,10 +1623,10 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             configScroll = Math.max(0, Math.min(configScrollMax, configScroll - wheel / 120 * 18));
             return;
         }
-        float zoom = wrapper.getZoom();
+        float zoom = wrapper.camera.getZoom();
         zoom = Math.max(3.0F, Math.min(999.0F, zoom + (wheel > 0 ? -0.5F : 0.5F)));
-        wrapper.setZoom(zoom);
-        wrapper.applyCamera();
+        wrapper.camera.setZoom(zoom);
+        wrapper.camera.applyCamera(wrapper.getCurrentRenderer(), wrapper.model.getLayerIndex());
     }
 
     @Override
@@ -1732,7 +1719,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
 
     /** Two vertical bars: green accepts the reference part, red marks the remaining part slots. */
     private void drawPartHighlightIcon(int x, int y, int color) {
-        boolean active = wrapper.isPartHighlightMode();
+        boolean active = wrapper.model.isPartHighlightMode();
         drawRect(x + 4, y + 3, x + 7, y + 11, active ? 0xFF2E7D32 : 0xFF8B8B8B);
         drawRect(x + 8, y + 3, x + 11, y + 11, active ? 0xFFC62828 : 0xFF8B8B8B);
         drawBorder(x + 3, y + 2, 9, 10, color);

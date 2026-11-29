@@ -16,8 +16,7 @@ public class GTRecipeFluidInput extends GTRecipeInput {
     }
 
     public GTRecipeFluidInput(FluidStack inputStack) {
-        this.inputStack = inputStack;
-        this.amount = inputStack.amount;
+        this(inputStack, inputStack.amount);
     }
 
     public GTRecipeFluidInput(FluidStack inputStack, int amount) {
@@ -86,8 +85,13 @@ public class GTRecipeFluidInput extends GTRecipeInput {
 
     @Override
     protected int computeHash() {
-        return Objects.hash(this.inputStack.getFluid().getName(), this.amount, this.nbtMatcher, this.nbtCondition,
-                this.nbtMatcher == null ? this.inputStack.tag : 0);
+        int hash = this.inputStack.getFluid().getName().hashCode();
+        hash = 31 * hash + this.amount;
+        hash = 31 * hash + (this.isConsumable ? 1 : 0);
+        hash = 31 * hash + Objects.hashCode(this.nbtMatcher);
+        hash = 31 * hash + Objects.hashCode(this.nbtCondition);
+        hash = 31 * hash + (this.nbtMatcher == null ? Objects.hashCode(this.inputStack.tag) : 0);
+        return hash;
     }
 
     @Override

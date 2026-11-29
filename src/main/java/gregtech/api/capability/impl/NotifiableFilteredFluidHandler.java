@@ -13,7 +13,9 @@ public class NotifiableFilteredFluidHandler extends FilteredFluidHandler impleme
 
     public NotifiableFilteredFluidHandler(int capacity, MetaTileEntity entityToNotify, boolean isExport) {
         super(capacity);
-        this.notifiableEntities.add(entityToNotify);
+        if (entityToNotify != null) {
+            this.notifiableEntities.add(entityToNotify);
+        }
         this.isExport = isExport;
     }
 

@@ -17,6 +17,7 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -31,13 +32,30 @@ public final class CleanroomRecipeCondition implements IRecipeCondition {
     private static final String NBT_KEY_TYPE = "type";
     public static final String MISSING_CLEANROOM_REASON = "当前配方需要超净环境！";
 
-    private final Supplier<MetaTileEntity> mteSupplier;
+    private final Supplier<ICleanroomReceiver> receiverSupplier;
+    private final BooleanSupplier isMultiblockSupplier;
     @Nullable
     private final Consumer<String> failureReasonSink;
 
     public CleanroomRecipeCondition(@NotNull Supplier<MetaTileEntity> mteSupplier,
                                     @Nullable Consumer<String> failureReasonSink) {
-        this.mteSupplier = mteSupplier;
+        this(() -> {
+            MetaTileEntity mte = mteSupplier.get();
+            return mte instanceof ICleanroomReceiver receiver ? receiver : null;
+        }, () -> mteSupplier.get() instanceof IMultiblockController, failureReasonSink);
+    }
+
+    public CleanroomRecipeCondition(@NotNull Supplier<ICleanroomReceiver> receiverSupplier,
+                                    boolean isMultiblock,
+                                    @Nullable Consumer<String> failureReasonSink) {
+        this(receiverSupplier, () -> isMultiblock, failureReasonSink);
+    }
+
+    private CleanroomRecipeCondition(@NotNull Supplier<ICleanroomReceiver> receiverSupplier,
+                                     @NotNull BooleanSupplier isMultiblockSupplier,
+                                     @Nullable Consumer<String> failureReasonSink) {
+        this.receiverSupplier = receiverSupplier;
+        this.isMultiblockSupplier = isMultiblockSupplier;
         this.failureReasonSink = failureReasonSink;
     }
 
@@ -65,6 +83,14 @@ public final class CleanroomRecipeCondition implements IRecipeCondition {
     }
 
     @Override
+    public boolean requiresTickCheck(@Nullable Recipe recipe, @NotNull NBTTagCompound extraData) {
+        if (recipe != null) {
+            return recipe.hasProperty(CleanroomProperty.getInstance());
+        }
+        return extraData.hasKey(CONDITION_ID, Constants.NBT.TAG_COMPOUND);
+    }
+
+    @Override
     public boolean testTick(@NotNull RecipeExecutionContext context) {
         return checkType(resolveRequiredType(context), false);
     }
@@ -72,11 +98,6 @@ public final class CleanroomRecipeCondition implements IRecipeCondition {
     @Override
     public boolean handlesEnergyShortage() {
         return false;
-    }
-
-    @Override
-    public boolean checksLegacyProgress() {
-        return true;
     }
 
     @Override
@@ -111,9 +132,9 @@ public final class CleanroomRecipeCondition implements IRecipeCondition {
     private boolean checkType(@Nullable CleanroomType requiredType, boolean recordReason) {
         if (requiredType == null) return true;
 
-        MetaTileEntity mte = mteSupplier.get();
-        if (mte instanceof ICleanroomReceiver receiver) {
-            if (ConfigHolder.machines.cleanMultiblocks && mte instanceof IMultiblockController) {
+        ICleanroomReceiver receiver = receiverSupplier.get();
+        if (receiver != null) {
+            if (ConfigHolder.machines.cleanMultiblocks && isMultiblockSupplier.getAsBoolean()) {
                 return true;
             }
             ICleanroomProvider provider = receiver.getCleanroom();

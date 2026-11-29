@@ -42,8 +42,6 @@ import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.items.MetaItems;
 import gregtech.common.items.ToolItems;
 import gregtech.common.items.behaviors.spray.CreativeSprayBehavior;
-import gregtech.common.network.multiblock.ClearMoverPreviewPacket;
-import gregtech.common.network.multiblock.StartMoverPreviewPacket;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
@@ -472,15 +470,5 @@ public class ClientProxy extends CommonProxy {
     @Override
     public boolean isFancyGraphics() {
         return Minecraft.getMinecraft().gameSettings.fancyGraphics;
-    }
-
-    @Override
-    public void startMultiblockMoverPreview(StartMoverPreviewPacket packet) {
-        MultiblockMoverPreviewRenderer.start(packet);
-    }
-
-    @Override
-    public void clearMultiblockMoverPreview(ClearMoverPreviewPacket packet) {
-        MultiblockMoverPreviewRenderer.clear(packet.getSessionId());
     }
 }

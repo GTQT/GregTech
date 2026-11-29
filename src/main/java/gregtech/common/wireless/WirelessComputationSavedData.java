@@ -11,9 +11,9 @@ import net.minecraft.world.storage.WorldSavedData;
 import net.minecraftforge.fml.common.FMLCommonHandler;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * WorldSavedData for the wireless computation network system.
@@ -27,7 +27,7 @@ public class WirelessComputationSavedData extends WorldSavedData {
 
     private static WirelessComputationSavedData instance;
 
-    private final Map<UUID, WirelessComputationNetwork> networks = new ConcurrentHashMap<>();
+    private final Map<UUID, WirelessComputationNetwork> networks = new HashMap<>();
 
     public WirelessComputationSavedData() {
         super(DATA_NAME);
@@ -91,12 +91,12 @@ public class WirelessComputationSavedData extends WorldSavedData {
 
         NBTTagList list = nbt.getTagList(NBT_NETWORKS, 10);
         for (NBTBase tag : list) {
+            NBTTagCompound networkTag = (NBTTagCompound) tag;
             try {
-                NBTTagCompound networkTag = (NBTTagCompound) tag;
                 WirelessComputationNetwork network = WirelessComputationNetwork.readFromNBT(networkTag);
                 networks.put(network.getNetworkId(), network);
-            } catch (RuntimeException e) {
-                GTLog.logger.warn("WirelessComputationSavedData: Skipping malformed network entry", e);
+            } catch (IllegalArgumentException e) {
+                GTLog.logger.error("WirelessComputationSavedData: Malformed network entry NBT: {}", networkTag, e);
             }
         }
     }

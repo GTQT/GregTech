@@ -29,6 +29,8 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
 
     private Int2ObjectMap<IItemHandler> handlerBySlotIndex;
     private final Object2IntMap<IItemHandler> baseIndexOffset = new Object2IntArrayMap<>();
+    private final Collection<IItemHandler> backingHandlersView;
+    private final List<INotifiableHandler> backingNotifiers;
     /** 缓存的总槽位数，在构造函数中计算 */
     private final int totalSlots;
 
@@ -38,6 +40,7 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
 
     public ItemHandlerList(@NotNull List<? extends @NotNull IItemHandler> itemHandlerList) {
         int currentSlotIndex = 0;
+        ImmutableList.Builder<INotifiableHandler> notifiers = ImmutableList.builder();
         for (IItemHandler itemHandler : itemHandlerList) {
             Objects.requireNonNull(itemHandler, "Handler passed to ItemHandlerList was null.");
             if (baseIndexOffset.containsKey(itemHandler)) {
@@ -45,8 +48,13 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
             }
             baseIndexOffset.put(itemHandler, currentSlotIndex);
             currentSlotIndex += itemHandler.getSlots();
+            if (itemHandler instanceof INotifiableHandler notifiableHandler) {
+                notifiers.add(notifiableHandler);
+            }
         }
         this.totalSlots = currentSlotIndex;
+        this.backingHandlersView = Collections.unmodifiableCollection(baseIndexOffset.keySet());
+        this.backingNotifiers = notifiers.build();
     }
 
     /**
@@ -125,20 +133,12 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
 
     @NotNull
     public Collection<IItemHandler> getBackingHandlers() {
-        return Collections.unmodifiableCollection(baseIndexOffset.keySet());
+        return backingHandlersView;
     }
 
     @Override
     public @NotNull Collection<INotifiableHandler> getBackingNotifiers() {
-        ImmutableList.Builder<INotifiableHandler> notifiableHandlers = ImmutableList.builder();
-
-        for (var handler : getBackingHandlers()) {
-            if (handler instanceof INotifiableHandler notifiableHandler) {
-                notifiableHandlers.add(notifiableHandler);
-            }
-        }
-
-        return notifiableHandlers.build();
+        return backingNotifiers;
     }
 
 

@@ -1,175 +1,167 @@
 package gregtech.common.items.behaviors.multiblock.mover;
 
+import gregtech.api.GregTechAPI;
 import gregtech.api.util.GTLog;
 import gregtech.common.ConfigHolder;
-import gregtech.common.network.NetworkHandler;
-import gregtech.common.network.multiblock.ClearMoverPreviewPacket;
-import gregtech.common.network.multiblock.StartMoverPreviewPacket;
+import gregtech.common.items.behaviors.multiblock.MultiblockToolNbt;
+import gregtech.common.items.behaviors.multiblock.mover.MoverTransform.RotationStep;
+import gregtech.common.items.behaviors.multiblock.mover.MultiblockSnapshot.BlockEntry;
+import gregtech.core.network.packets.PacketMultiblockMover;
+import gregtech.core.network.packets.PacketStructureBuildRequest;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.PlayerEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
-import java.util.ArrayList;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Server-thread session lifecycle and item NBT binding for the multiblock mover.
+ */
 public final class MoverSessionManager {
+
     public static final MoverSessionManager INSTANCE = new MoverSessionManager();
+
+    private static final String KEY_ID = "Id";
+    private static final String KEY_DIMENSION = "Dimension";
+    private static final String KEY_CONTROLLER = "Controller";
+    private static final long ROTATION_COOLDOWN_TICKS = 3L;
+
     private static boolean registered;
+    private final Map<UUID, Session> sessions = new HashMap<>();
 
-    private final Map<UUID, MoverSession> sessions = new ConcurrentHashMap<>();
+    private MoverSessionManager() {}
 
-    private MoverSessionManager() {
-    }
-
-    public static synchronized void init() {
+    public static void init() {
         if (!registered) {
             MinecraftForge.EVENT_BUS.register(INSTANCE);
             registered = true;
         }
     }
 
-    public boolean hasSession(EntityPlayerMP player) {
+    public void clearAll() {
+        sessions.clear();
+    }
+
+    public boolean hasSession(@NotNull EntityPlayerMP player) {
         return sessions.containsKey(player.getUniqueID());
     }
 
-    public void select(EntityPlayerMP player, ItemStack mover, BlockPos controllerPos) {
+    public void select(@NotNull EntityPlayerMP player, @NotNull ItemStack mover, @NotNull BlockPos controllerPos) {
         cancel(player, mover, false, null);
         try {
-            long captureStarted = System.nanoTime();
-            MultiblockSnapshot snapshot = MultiblockCaptureService.capture(player, controllerPos, true);
-            long captureNanos = System.nanoTime() - captureStarted;
-            UUID id = UUID.randomUUID();
-            MoverSession session = new MoverSession(
-                    id, player.getUniqueID(), snapshot, captureNanos);
+            MultiblockSnapshot snapshot = MultiblockSnapshot.capture(player, controllerPos);
+            Session session = new Session(UUID.randomUUID(), snapshot);
             sessions.put(player.getUniqueID(), session);
-            MoverBinding.bind(mover, session);
-            GTLog.logger.info("Multiblock mover session {} selected by {} ({}) in dimension {} at {}; blocks={}, tileEntities={}",
-                    id, player.getName(), player.getUniqueID(), snapshot.getDimension(),
-                    snapshot.getControllerPos(), snapshot.getBlockCount(), snapshot.getTileEntityCount());
+            bindItem(mover, session);
 
             sendPreview(player, session, snapshot.getBlocks());
+            long estimatedCost = MoverTransform.calculateEnergyCost(
+                    snapshot.getBlockCount(), snapshot.getTileEntityCount(), RotationStep.NONE);
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.multiblock_mover.selected",
-                    snapshot.getBlockCount(), snapshot.getTileEntityCount(),
-                    MoverEnergyService.calculateCost(snapshot)), true);
-            MoverEffectsService.selection(player, snapshot.getControllerPos());
-        } catch (MoverException error) {
+                    snapshot.getBlockCount(), snapshot.getTileEntityCount(), estimatedCost), true);
+            MultiblockRelocator.playSelectionEffect(player, snapshot.getControllerPos());
+        } catch (MoverFailure error) {
             GTLog.logger.warn("Multiblock mover selection at {} rejected for {}: {}",
                     controllerPos, player.getName(), error.getTranslationKey());
             player.sendStatusMessage(new TextComponentTranslation(error.getTranslationKey()), true);
         }
     }
 
-    public void rotate(EntityPlayerMP player, UUID requestedSession, int direction) {
-        GTLog.logger.info("Received multiblock mover rotation request from {}; session={}; direction={}",
-                player.getName(), requestedSession, direction);
+    public void rotate(@NotNull EntityPlayerMP player, @NotNull UUID requestedSession, int direction) {
         if (!ConfigHolder.multiblockMover.enableRotation) {
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.multiblock_mover.error.rotation_disabled"), true);
             return;
         }
-        MoverSession session = sessions.get(player.getUniqueID());
-        if (session == null || !session.getId().equals(requestedSession) || session.isCommitting()) {
+        Session session = sessions.get(player.getUniqueID());
+        if (session == null || !session.id.equals(requestedSession) || session.committing) {
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.multiblock_mover.error.invalid_session"), true);
             return;
         }
-        ItemStack mover = MoverBinding.findBound(player, session);
-        if (mover.isEmpty()) {
+        if (findBoundItem(player, session).isEmpty()) {
             cancel(player, ItemStack.EMPTY, true, "gregtech.multiblock_mover.item_missing");
             return;
         }
-        if (!MoverBinding.matches(player.getHeldItemMainhand(), session)
-                && !MoverBinding.matches(player.getHeldItemOffhand(), session)) {
+        if (!matchesBinding(player.getHeldItemMainhand(), session)
+                && !matchesBinding(player.getHeldItemOffhand(), session)) {
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.multiblock_mover.error.invalid_session"), true);
             return;
         }
         long worldTick = player.world.getTotalWorldTime();
         if (!session.canRotateAt(worldTick)) return;
-        MoverRotation candidate = session.getRotation().step(direction);
+
+        RotationStep candidate = session.rotation.step(direction);
         try {
-            List<MovingBlockSnapshot> transformed = MultiblockRotationService.rotate(
-                    player, session.getSnapshot(), candidate);
-            session.setRotation(candidate);
-            session.markRotatedAt(worldTick);
+            List<BlockEntry> transformed = session.snapshot.rotate(candidate);
+            session.rotation = candidate;
+            session.lastRotationTick = worldTick;
             sendPreview(player, session, transformed);
-            long energyCost = MoverEnergyService.calculateCost(
-                    session.getSnapshot(), candidate);
+            long energyCost = MoverTransform.calculateEnergyCost(
+                    session.snapshot.getBlockCount(), session.snapshot.getTileEntityCount(), candidate);
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.multiblock_mover.rotated", candidate.getDegrees(), energyCost), true);
-        } catch (MoverException error) {
-            GTLog.logger.warn("Multiblock mover rotation request {} for {} rejected: {}",
+        } catch (MoverFailure error) {
+            GTLog.logger.warn("Multiblock mover rotation {} for {} rejected: {}",
                     requestedSession, player.getName(), error.getTranslationKey());
             player.sendStatusMessage(new TextComponentTranslation(error.getTranslationKey()), true);
         }
     }
 
-    private static void sendPreview(EntityPlayerMP player, MoverSession session,
-                                    List<MovingBlockSnapshot> transformed) {
-        MultiblockSnapshot source = session.getSnapshot();
-        List<PreviewBlockData> preview = new ArrayList<>(source.getBlockCount());
-        for (int i = 0; i < source.getBlockCount(); i++) {
-            preview.add(PreviewBlockData.fromSnapshots(
-                    source.getBlocks().get(i), transformed.get(i)));
-        }
-        NetworkHandler.INSTANCE.sendTo(new StartMoverPreviewPacket(
-                session.getId(), source.getDimension(), source.getControllerPos(),
-                session.getRotation(), preview), player);
-    }
-
-    public void confirm(EntityPlayerMP player, ItemStack mover, BlockPos targetControllerPos) {
-        MoverSession session = sessions.get(player.getUniqueID());
+    public void confirm(@NotNull EntityPlayerMP player, @NotNull ItemStack mover,
+                        @NotNull BlockPos targetControllerPos) {
+        Session session = sessions.get(player.getUniqueID());
         if (session == null) {
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.multiblock_mover.error.no_session"), true);
-            MoverBinding.clear(mover);
+            clearBinding(mover);
             return;
         }
-        if (session.isCommitting() || !MoverBinding.matches(mover, session)) {
+        if (session.committing || !matchesBinding(mover, session)) {
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.multiblock_mover.error.invalid_session"), true);
             cancel(player, mover, true, null);
             return;
         }
 
-        long energyCost = MoverEnergyService.calculateCost(
-                session.getSnapshot(), session.getRotation());
-        if (!MoverEnergyService.canConsume(player, mover, energyCost)) {
+        long energyCost = MoverTransform.calculateEnergyCost(
+                session.snapshot.getBlockCount(), session.snapshot.getTileEntityCount(), session.rotation);
+        if (!MultiblockRelocator.canConsumeEnergy(player, mover, energyCost)) {
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.multiblock_mover.error.no_energy", energyCost), true);
             return;
         }
 
-        session.setCommitting(true);
+        session.committing = true;
         try {
-            GTLog.logger.info("Multiblock mover session {} committing for {} from {} to {} with rotation {} degrees",
-                    session.getId(), player.getName(), session.getSnapshot().getControllerPos(),
-                    targetControllerPos, session.getRotation().getDegrees());
-            int moved = MultiblockMoveTransaction.move(
-                    player, session, targetControllerPos, mover, energyCost);
-            GTLog.logger.info("Multiblock mover session {} completed; moved {} blocks; consumed {} EU",
-                    session.getId(), moved,
-                    player.capabilities.isCreativeMode ? 0L : energyCost);
+            int moved = MultiblockRelocator.relocate(
+                    player, session.id, session.snapshot, session.rotation, targetControllerPos, mover, energyCost);
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.multiblock_mover.success", moved), true);
-            MoverEffectsService.success(player, session.getSnapshot().getControllerPos(),
-                    targetControllerPos, moved);
+            MultiblockRelocator.playSuccessEffect(
+                    player, session.snapshot.getControllerPos(), targetControllerPos, moved);
             cancel(player, mover, true, null);
-        } catch (MoverException error) {
-            session.setCommitting(false);
+        } catch (MoverFailure error) {
+            session.committing = false;
             GTLog.logger.warn("Multiblock mover session {} rejected for {}: {}",
-                    session.getId(), player.getName(), error.getTranslationKey());
+                    session.id, player.getName(), error.getTranslationKey());
             player.sendStatusMessage(new TextComponentTranslation(error.getTranslationKey()), true);
             if ("gregtech.multiblock_mover.error.source_changed".equals(error.getTranslationKey())
                     || "gregtech.multiblock_mover.error.move_failed".equals(error.getTranslationKey())
@@ -179,74 +171,180 @@ public final class MoverSessionManager {
         }
     }
 
-    public void cancel(EntityPlayerMP player, ItemStack mover, boolean notifyClient,
-                       String messageKey) {
-        MoverSession removed = sessions.remove(player.getUniqueID());
+    public void cancel(@NotNull EntityPlayerMP player, @NotNull ItemStack mover,
+                       boolean notifyClient, @Nullable String messageKey) {
+        Session removed = sessions.remove(player.getUniqueID());
         if (removed != null) {
-            MoverBinding.clear(MoverBinding.findBound(player, removed));
+            clearBinding(findBoundItem(player, removed));
         }
-        MoverBinding.clear(mover);
+        clearBinding(mover);
         if (removed != null && notifyClient) {
-            NetworkHandler.INSTANCE.sendTo(new ClearMoverPreviewPacket(removed.getId()), player);
+            GregTechAPI.networkHandler.sendTo(PacketMultiblockMover.Client.clear(removed.id), player);
         }
         if (removed != null && "gregtech.multiblock_mover.cancelled".equals(messageKey)) {
-            MoverEffectsService.cancellation(player, removed.getSnapshot().getControllerPos());
+            MultiblockRelocator.playCancelEffect(player, removed.snapshot.getControllerPos());
         }
         if (messageKey != null) {
             player.sendStatusMessage(new TextComponentTranslation(messageKey), true);
         }
     }
 
+    private static void sendPreview(@NotNull EntityPlayerMP player, @NotNull Session session,
+                                    @NotNull List<BlockEntry> transformed) {
+        GregTechAPI.networkHandler.sendTo(PacketMultiblockMover.Client.start(
+                session.id, session.snapshot.getDimension(), session.snapshot.getControllerPos(),
+                session.rotation, MultiblockSnapshot.toPreviewBlocks(transformed)), player);
+    }
+
+    // --- Item NBT session binding (preserves legacy GTMultiblockMoverSession schema) ---
+
+    public static void writeBindingTag(@NotNull NBTTagCompound root, @NotNull UUID sessionId,
+                                       int dimension, @NotNull BlockPos controllerPos) {
+        NBTTagCompound tag = root.getCompoundTag(MultiblockToolNbt.SESSION);
+        tag.setUniqueId(KEY_ID, sessionId);
+        tag.setInteger(KEY_DIMENSION, dimension);
+        tag.setLong(KEY_CONTROLLER, controllerPos.toLong());
+        root.setTag(MultiblockToolNbt.SESSION, tag);
+    }
+
+    @Nullable
+    public static UUID readBoundSessionId(@Nullable NBTTagCompound root) {
+        if (root == null || !root.hasKey(MultiblockToolNbt.SESSION, Constants.NBT.TAG_COMPOUND)) {
+            return null;
+        }
+        NBTTagCompound tag = root.getCompoundTag(MultiblockToolNbt.SESSION);
+        return tag.hasUniqueId(KEY_ID) ? tag.getUniqueId(KEY_ID) : null;
+    }
+
+    public static boolean clearBindingTag(@Nullable NBTTagCompound root) {
+        if (root == null) return false;
+        root.removeTag(MultiblockToolNbt.SESSION);
+        return root.getKeySet().isEmpty();
+    }
+
+    public static boolean hasBinding(@Nullable ItemStack stack) {
+        return stack != null && !stack.isEmpty() && readBoundSessionId(stack.getTagCompound()) != null;
+    }
+
+    private static void bindItem(@NotNull ItemStack stack, @NotNull Session session) {
+        NBTTagCompound root = stack.getTagCompound();
+        if (root == null) {
+            root = new NBTTagCompound();
+            stack.setTagCompound(root);
+        }
+        writeBindingTag(root, session.id, session.snapshot.getDimension(), session.snapshot.getControllerPos());
+    }
+
+    private static boolean matchesBinding(@Nullable ItemStack stack, @NotNull Session session) {
+        if (stack == null || stack.isEmpty()) return false;
+        UUID bound = readBoundSessionId(stack.getTagCompound());
+        return bound != null && bound.equals(session.id);
+    }
+
+    private static void clearBinding(@Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return;
+        if (clearBindingTag(stack.getTagCompound())) {
+            stack.setTagCompound(null);
+        }
+    }
+
+    @NotNull
+    private static ItemStack findBoundItem(@NotNull EntityPlayerMP player, @NotNull Session session) {
+        for (ItemStack stack : player.inventory.mainInventory) {
+            if (matchesBinding(stack, session)) return stack;
+        }
+        for (ItemStack stack : player.inventory.offHandInventory) {
+            if (matchesBinding(stack, session)) return stack;
+        }
+        return ItemStack.EMPTY;
+    }
+
+    // --- Player lifecycle hooks ---
+
     @SubscribeEvent
     public void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || event.player.world.isRemote
-                || !(event.player instanceof EntityPlayerMP) || event.player.ticksExisted % 20 != 0) {
+                || !(event.player instanceof EntityPlayerMP player) || player.ticksExisted % 20 != 0) {
             return;
         }
-        EntityPlayerMP player = (EntityPlayerMP) event.player;
-        MoverSession session = sessions.get(player.getUniqueID());
+        Session session = sessions.get(player.getUniqueID());
         if (session == null) return;
-        ItemStack boundMover = MoverBinding.findBound(player, session);
+        ItemStack boundMover = findBoundItem(player, session);
         if (boundMover.isEmpty()) {
-            GTLog.logger.info("Multiblock mover session {} cancelled because {} no longer carries the bound item",
-                    session.getId(), player.getName());
-            cancel(player, ItemStack.EMPTY, true,
-                    "gregtech.multiblock_mover.item_missing");
+            cancel(player, ItemStack.EMPTY, true, "gregtech.multiblock_mover.item_missing");
             return;
         }
         long timeoutMillis = ConfigHolder.multiblockMover.sessionTimeoutTicks * 50L;
-        if (System.currentTimeMillis() - session.getCreatedAt() >= timeoutMillis) {
-            cancel(player, boundMover, true,
-                    "gregtech.multiblock_mover.expired");
+        if (System.currentTimeMillis() - session.createdAt >= timeoutMillis) {
+            cancel(player, boundMover, true, "gregtech.multiblock_mover.expired");
         }
     }
 
     @SubscribeEvent
     public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.player instanceof EntityPlayerMP) {
-            cancelForLifecycle((EntityPlayerMP) event.player, "logout");
+        if (event.player instanceof EntityPlayerMP player) {
+            cancelForLifecycle(player);
+            PacketStructureBuildRequest.clearCooldown(player.getUniqueID());
         }
     }
 
     @SubscribeEvent
     public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.player instanceof EntityPlayerMP) {
-            cancelForLifecycle((EntityPlayerMP) event.player, "dimension change");
+        if (event.player instanceof EntityPlayerMP player) {
+            cancelForLifecycle(player);
         }
     }
 
     @SubscribeEvent
     public void onPlayerDeath(LivingDeathEvent event) {
-        if (event.getEntityLiving() instanceof EntityPlayerMP) {
-            cancelForLifecycle((EntityPlayerMP) event.getEntityLiving(), "player death");
+        if (event.getEntityLiving() instanceof EntityPlayerMP player) {
+            cancelForLifecycle(player);
         }
     }
 
-    private void cancelForLifecycle(EntityPlayerMP player, String reason) {
-        MoverSession session = sessions.get(player.getUniqueID());
-        if (session == null) return;
-        GTLog.logger.info("Multiblock mover session {} cancelled due to {} for {}",
-                session.getId(), reason, player.getName());
-        cancel(player, MoverBinding.findBound(player, session), true, null);
+    private void cancelForLifecycle(@NotNull EntityPlayerMP player) {
+        Session session = sessions.get(player.getUniqueID());
+        if (session != null) {
+            cancel(player, findBoundItem(player, session), true, null);
+        }
+    }
+
+    private static final class Session {
+
+        private final UUID id;
+        private final MultiblockSnapshot snapshot;
+        private final long createdAt = System.currentTimeMillis();
+        private boolean committing;
+        private RotationStep rotation = RotationStep.NONE;
+        private long lastRotationTick = Long.MIN_VALUE;
+
+        private Session(@NotNull UUID id, @NotNull MultiblockSnapshot snapshot) {
+            this.id = id;
+            this.snapshot = snapshot;
+        }
+
+        private boolean canRotateAt(long worldTick) {
+            return lastRotationTick == Long.MIN_VALUE || worldTick - lastRotationTick >= ROTATION_COOLDOWN_TICKS;
+        }
+    }
+
+    public static final class MoverFailure extends Exception {
+
+        private final String translationKey;
+
+        public MoverFailure(@NotNull String translationKey) {
+            super(translationKey);
+            this.translationKey = translationKey;
+        }
+
+        public MoverFailure(@NotNull String translationKey, @NotNull Throwable cause) {
+            super(translationKey, cause);
+            this.translationKey = translationKey;
+        }
+
+        @NotNull
+        public String getTranslationKey() {
+            return translationKey;
+        }
     }
 }

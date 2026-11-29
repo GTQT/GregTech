@@ -1,12 +1,11 @@
 package gregtech.client.renderer.handler.multiblock;
 
 import gregtech.common.ConfigHolder;
-import gregtech.common.network.multiblock.StartMoverPreviewPacket;
-import gregtech.common.items.MetaItems;
 import gregtech.common.items.behaviors.MultiblockToolBehavior;
-import gregtech.common.items.behaviors.multiblock.MultiblockToolMode;
-import gregtech.common.items.behaviors.multiblock.mover.PreviewBlockData;
-import gregtech.common.items.behaviors.multiblock.mover.MoverTargeting;
+import gregtech.common.items.behaviors.multiblock.mover.MoverTransform;
+import gregtech.common.items.behaviors.multiblock.mover.MoverTransform.RotationStep;
+import gregtech.common.items.behaviors.multiblock.mover.MultiblockSnapshot.PreviewBlock;
+
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BufferBuilder;
@@ -14,13 +13,17 @@ import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.entity.Entity;
-import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.client.event.TextureStitchEvent;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
+
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
@@ -30,32 +33,34 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+@SideOnly(Side.CLIENT)
 public final class MultiblockMoverPreviewRenderer {
+
     private static UUID sessionId;
     private static int dimension = Integer.MIN_VALUE;
     private static BlockPos sourceController;
-    private static List<PreviewBlockData> blocks = Collections.emptyList();
+    private static List<PreviewBlock> blocks = Collections.emptyList();
     private static Set<BlockPos> sourcePositions = Collections.emptySet();
     private static List<CachedPreviewBlock> cachedPreview = Collections.emptyList();
     private static BlockPos cachedTargetController;
     private static long lastCollisionRefreshTick = Long.MIN_VALUE;
 
-    public static void start(StartMoverPreviewPacket packet) {
-        sessionId = packet.getSessionId();
-        dimension = packet.getDimension();
-        sourceController = packet.getSourceController();
-        blocks = Collections.unmodifiableList(new ArrayList<>(packet.getBlocks()));
-        Set<BlockPos> positions = new HashSet<>();
-        for (PreviewBlockData block : blocks) {
-            positions.add(sourceController.add(
-                    packet.getRotation().inverse(block.getRelativePos())));
+    public static void start(@NotNull UUID id, int dim, @NotNull BlockPos controller,
+                             @NotNull RotationStep rotation, @NotNull List<PreviewBlock> previewBlocks) {
+        sessionId = id;
+        dimension = dim;
+        sourceController = controller.toImmutable();
+        blocks = Collections.unmodifiableList(new ArrayList<>(previewBlocks));
+        Set<BlockPos> positions = new HashSet<>(blocks.size());
+        for (PreviewBlock block : blocks) {
+            positions.add(sourceController.add(rotation.inverseOffset(block.getRelativePos())));
         }
         sourcePositions = Collections.unmodifiableSet(positions);
         invalidateCollisionCache();
         MoverGhostModelRenderer.rebuild(blocks);
     }
 
-    public static void clear(UUID requestedSession) {
+    public static void clear(@Nullable UUID requestedSession) {
         if (sessionId == null || requestedSession == null || sessionId.equals(requestedSession)) {
             clearAll();
         }
@@ -65,6 +70,7 @@ public final class MultiblockMoverPreviewRenderer {
         return sessionId != null;
     }
 
+    @Nullable
     public static UUID getSessionId() {
         return sessionId;
     }
@@ -88,8 +94,7 @@ public final class MultiblockMoverPreviewRenderer {
         }
 
         RayTraceResult hit = minecraft.objectMouseOver;
-        BlockPos targetController = MoverTargeting.resolve(
-                minecraft.player, hit, event.getPartialTicks());
+        BlockPos targetController = MoverTransform.resolveTarget(minecraft.player, hit, event.getPartialTicks());
         refreshCollisionCache(minecraft, targetController);
 
         Entity camera = minecraft.getRenderViewEntity();
@@ -115,7 +120,6 @@ public final class MultiblockMoverPreviewRenderer {
         BufferBuilder buffer = tessellator.getBuffer();
         buffer.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
         for (CachedPreviewBlock block : cachedPreview) {
-            BlockPos destination = block.destination;
             float red;
             float green;
             float blue;
@@ -136,7 +140,7 @@ public final class MultiblockMoverPreviewRenderer {
                 green = 0.18F;
                 blue = 0.18F;
             }
-            appendBox(buffer, destination, cameraX, cameraY, cameraZ, red, green, blue, 0.9F);
+            appendBox(buffer, block.destination, cameraX, cameraY, cameraZ, red, green, blue, 0.9F);
         }
         tessellator.draw();
 
@@ -159,7 +163,7 @@ public final class MultiblockMoverPreviewRenderer {
         double maxDistance = ConfigHolder.multiblockMover.maxDistance;
         boolean globallyInvalid = targetController.equals(sourceController)
                 || minecraft.player.getDistanceSqToCenter(targetController) > maxDistance * maxDistance;
-        for (PreviewBlockData block : blocks) {
+        for (PreviewBlock block : blocks) {
             BlockPos destination = targetController.add(block.getRelativePos());
             byte status;
             if (globallyInvalid || !isDestinationInWorld(minecraft, destination)) {
@@ -187,12 +191,8 @@ public final class MultiblockMoverPreviewRenderer {
     }
 
     private static boolean isHoldingMover(Minecraft minecraft) {
-        ItemStack main = minecraft.player.getHeldItemMainhand();
-        ItemStack off = minecraft.player.getHeldItemOffhand();
-        return MultiblockToolBehavior.isMultiblockTool(main)
-                && MultiblockToolMode.get(main) == MultiblockToolMode.MOVE
-                || MultiblockToolBehavior.isMultiblockTool(off)
-                && MultiblockToolMode.get(off) == MultiblockToolMode.MOVE;
+        return MultiblockToolBehavior.isActiveMover(minecraft.player.getHeldItemMainhand())
+                || MultiblockToolBehavior.isActiveMover(minecraft.player.getHeldItemOffhand());
     }
 
     private static boolean canReplace(Minecraft minecraft, BlockPos pos) {
@@ -203,7 +203,7 @@ public final class MultiblockMoverPreviewRenderer {
     }
 
     private static boolean isDestinationInWorld(Minecraft minecraft, BlockPos pos) {
-        return pos.getY() >= 0 && pos.getY() < minecraft.world.getActualHeight()
+        return MoverTransform.isWithinWorldHeight(pos.getY(), minecraft.world.getActualHeight())
                 && minecraft.world.isBlockLoaded(pos);
     }
 
@@ -250,6 +250,7 @@ public final class MultiblockMoverPreviewRenderer {
     }
 
     private static final class CachedPreviewBlock {
+
         private static final byte CONTROLLER = 0;
         private static final byte OVERLAP = 1;
         private static final byte REPLACEABLE = 2;

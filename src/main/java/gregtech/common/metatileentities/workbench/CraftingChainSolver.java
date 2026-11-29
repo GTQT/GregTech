@@ -1,5 +1,6 @@
 package gregtech.common.metatileentities.workbench;
 
+import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
 import gregtech.common.metatileentities.workbench.CraftingRecipeMemory.MemorizedRecipe;
 
@@ -10,18 +11,17 @@ import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.world.World;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
-import it.unimi.dsi.fastutil.Hash;
+import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenCustomHashMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
-
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 
 /**
  * 合成链求解器。
@@ -30,10 +30,38 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
  */
 public class CraftingChainSolver {
 
-    private final Hash.Strategy<ItemStack> strategy = ItemStackHashStrategy.builder()
+    public static final ItemStackHashStrategy ITEM_STRATEGY = ItemStackHashStrategy.builder()
             .compareItem(true)
             .compareMetadata(true)
             .build();
+
+    public static Object2IntLinkedOpenCustomHashMap<ItemStack> createMissingItemsMap() {
+        return new Object2IntLinkedOpenCustomHashMap<>(ITEM_STRATEGY);
+    }
+
+    public static boolean missingMapsEqual(Map<ItemStack, Integer> a, Map<ItemStack, Integer> b) {
+        if (a.size() != b.size()) return false;
+        if (a.isEmpty()) return true;
+        if (b instanceof Object2IntLinkedOpenCustomHashMap<?> fastB && fastB.strategy() == ITEM_STRATEGY) {
+            for (Map.Entry<ItemStack, Integer> entry : a.entrySet()) {
+                if (!fastB.containsKey(entry.getKey()) || fastB.getInt(entry.getKey()) != entry.getValue()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        for (Map.Entry<ItemStack, Integer> entryA : a.entrySet()) {
+            boolean found = false;
+            for (Map.Entry<ItemStack, Integer> entryB : b.entrySet()) {
+                if (ITEM_STRATEGY.equals(entryA.getKey(), entryB.getKey())) {
+                    found = entryA.getValue().equals(entryB.getValue());
+                    break;
+                }
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
 
     /**
      * 合成链中的一个步骤。
@@ -87,20 +115,20 @@ public class CraftingChainSolver {
                              IItemHandlerModifiable availableHandlers, World world,
                              ToIntFunction<ItemStack> countItemFunc) {
         List<ChainStep> steps = new ArrayList<>();
-        Map<ItemStack, Integer> missingItems = new LinkedHashMap<>();
+        Object2IntLinkedOpenCustomHashMap<ItemStack> missingItems = createMissingItemsMap();
         // 使用 identity-based Set 防止循环引用（兼容虚拟配方的 index=-1）
         Set<MemorizedRecipe> visiting = Collections.newSetFromMap(new IdentityHashMap<>());
 
         // 预建 output→recipe 索引，将 findRecipeProducing 从 O(N) 降为 O(1)
-        Map<ItemStack, MemorizedRecipe> outputIndex = new Object2ObjectOpenCustomHashMap<>(strategy);
+        Map<ItemStack, MemorizedRecipe> outputIndex = new Object2ObjectOpenCustomHashMap<>(ITEM_STRATEGY);
         for (MemorizedRecipe recipe : allRecipes) {
             if (recipe != null) {
-                outputIndex.putIfAbsent(recipe.getRecipeResult(), recipe);
+                outputIndex.putIfAbsent(GTUtility.copy(1, recipe.getRecipeResult()), recipe);
             }
         }
 
         // 预建库存可用数量缓存，同物品只扫描一次
-        Map<ItemStack, Integer> availableCache = new Object2ObjectOpenCustomHashMap<>(strategy);
+        Object2IntOpenCustomHashMap<ItemStack> availableCache = new Object2IntOpenCustomHashMap<>(ITEM_STRATEGY);
 
         resolveRecipe(targetRecipe, 1, availableHandlers, world,
                 steps, missingItems, visiting, outputIndex, availableCache, countItemFunc);
@@ -119,10 +147,10 @@ public class CraftingChainSolver {
                                   IItemHandlerModifiable availableHandlers,
                                   World world,
                                   List<ChainStep> steps,
-                                  Map<ItemStack, Integer> missingItems,
+                                  Object2IntLinkedOpenCustomHashMap<ItemStack> missingItems,
                                   Set<MemorizedRecipe> visiting,
                                   Map<ItemStack, MemorizedRecipe> outputIndex,
-                                  Map<ItemStack, Integer> availableCache,
+                                  Object2IntOpenCustomHashMap<ItemStack> availableCache,
                                   ToIntFunction<ItemStack> countItemFunc) {
         if (!visiting.add(recipe)) return false;
 
@@ -156,8 +184,13 @@ public class CraftingChainSolver {
             int totalNeeded = isTool ? 1 : ingredient.getCount() * timesToCraft;
 
             // 查询库存可用量（首次查询使用索引 O(1) 查找并缓存）
-            int available = availableCache.computeIfAbsent(ingredient,
-                    countItemFunc::applyAsInt);
+            int available;
+            if (availableCache.containsKey(ingredient)) {
+                available = availableCache.getInt(ingredient);
+            } else {
+                available = countItemFunc.applyAsInt(ingredient);
+                availableCache.put(GTUtility.copy(1, ingredient), available);
+            }
 
             if (isTool) {
                 // 工具只需检查库存中是否存在，不从 availableCache 扣除（合成后仍在）
@@ -204,53 +237,18 @@ public class CraftingChainSolver {
     }
 
     /**
-     * 查找能够生产指定物品的记忆配方。
-     * @deprecated 已被 outputIndex Map 替代，保留仅供参考
-     */
-    @SuppressWarnings("unused")
-    private MemorizedRecipe findRecipeProducing(ItemStack target, List<MemorizedRecipe> allRecipes) {
-        for (MemorizedRecipe recipe : allRecipes) {
-            if (recipe == null) continue;
-            if (strategy.equals(recipe.getRecipeResult(), target)) {
-                return recipe;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * 统计库存中某种物品的可用数量。
-     */
-    private int countAvailable(ItemStack target, IItemHandlerModifiable handlers) {
-        int count = 0;
-        for (int i = 0; i < handlers.getSlots(); i++) {
-            ItemStack stack = handlers.getStackInSlot(i);
-            if (!stack.isEmpty() && strategy.equals(stack, target)) {
-                count += stack.getCount();
-            }
-        }
-        return count;
-    }
-
-    /**
      * 更新 availableCache 中某种物品的可用数量。
      * delta 为正数表示增加（子配方产出），负数表示扣除（预定材料）。
      */
-    private void updateAvailable(Map<ItemStack, Integer> availableCache, ItemStack stack, int delta) {
-        int current = availableCache.getOrDefault(stack, 0);
-        availableCache.put(stack, Math.max(0, current + delta));
+    private void updateAvailable(Object2IntOpenCustomHashMap<ItemStack> availableCache, ItemStack stack, int delta) {
+        int current = availableCache.getInt(stack);
+        availableCache.put(GTUtility.copy(1, stack), Math.max(0, current + delta));
     }
 
     /**
      * 将缺失材料累加到缺失列表中。
      */
-    private void addMissing(Map<ItemStack, Integer> missingItems, ItemStack stack, int amount) {
-        for (Map.Entry<ItemStack, Integer> entry : missingItems.entrySet()) {
-            if (strategy.equals(entry.getKey(), stack)) {
-                entry.setValue(entry.getValue() + amount);
-                return;
-            }
-        }
-        missingItems.put(stack.copy(), amount);
+    static void addMissing(Object2IntLinkedOpenCustomHashMap<ItemStack> missingItems, ItemStack stack, int amount) {
+        missingItems.addTo(GTUtility.copy(1, stack), amount);
     }
 }

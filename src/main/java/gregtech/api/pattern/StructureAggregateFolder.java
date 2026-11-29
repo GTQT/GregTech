@@ -9,7 +9,6 @@ import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -36,7 +35,8 @@ public final class StructureAggregateFolder {
                               @NotNull StructureResultTable table,
                               @Nullable CommittedStructureGraph foldCache) {
         if (foldCache != null
-                && foldCache.getResultTableFingerprint() == table.getSemanticFingerprint()) {
+                && foldCache.getResultTableFingerprint() == table.getSemanticFingerprint()
+                && foldCache.getResultTable().semanticallyEquals(table)) {
             return foldCache.getAggregate();
         }
         if (table.size() != pattern.getPieceCount()) {

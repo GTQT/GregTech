@@ -30,9 +30,9 @@ public class SimpleItemInfo implements IItemInfo {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof SimpleItemInfo)) return false;
+        if (o == null || getClass() != o.getClass()) return false;
         SimpleItemInfo that = (SimpleItemInfo) o;
-        return itemStack.equals(that.itemStack);
+        return ItemStackHashStrategy.comparingAllButCount().equals(this.itemStack, that.itemStack);
     }
 
     @Override

@@ -15,49 +15,34 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Coordinator for the split structure operation services.
- *
- * <p>The public runtime surface exposes this evaluator while the actual
- * operation implementations live in small check, snapshot, build, hint,
- * preview, and iterate services.
+ * Coordinator for typed structure operations (check, snapshot, build, hint, preview, iterate).
  */
 public final class StructureOperationEvaluator {
 
     @NotNull
-    private final StructureOperationContext operationContext;
+    private final StructureOperationContext context;
     @NotNull
     private final StructureCheckOperationService checkOperations;
     @NotNull
     private final StructureSnapshotOperationService snapshotOperations;
     @NotNull
     private final StructureBuildOperationService buildOperations;
-    @NotNull
-    private final StructureHintOperationService hintOperations;
-    @NotNull
-    private final StructurePreviewOperationService previewOperations;
-    @NotNull
-    private final StructureIterateOperationService iterateOperations;
 
     public StructureOperationEvaluator(@Nullable StructureDefinition<?> definition,
                                        @NotNull MultiPiecePattern multiPiecePattern,
                                        @NotNull PieceRuntimes pieceRuntimes) {
-        this.operationContext = new StructureOperationContext(
-                definition, multiPiecePattern, pieceRuntimes);
-        this.checkOperations = new StructureCheckOperationService(operationContext);
-        this.snapshotOperations = new StructureSnapshotOperationService(operationContext);
-        this.buildOperations = new StructureBuildOperationService(operationContext);
-        this.hintOperations = new StructureHintOperationService(operationContext);
-        this.previewOperations = new StructurePreviewOperationService(operationContext);
-        this.iterateOperations = new StructureIterateOperationService(operationContext);
+        this.context = new StructureOperationContext(definition, multiPiecePattern, pieceRuntimes);
+        this.checkOperations = new StructureCheckOperationService(context);
+        this.snapshotOperations = new StructureSnapshotOperationService(context);
+        this.buildOperations = new StructureBuildOperationService(context);
     }
 
     @NotNull
-    public StructureCheckResult check(
-            @NotNull World world,
-            @NotNull BlockPos controllerPos,
-            @NotNull StructureOrientation orientation,
-            boolean doRandomCheck,
-            @Nullable MultiblockControllerBase controller) {
+    public StructureCheckResult check(@NotNull World world,
+                                      @NotNull BlockPos controllerPos,
+                                      @NotNull StructureOrientation orientation,
+                                      boolean doRandomCheck,
+                                      @Nullable MultiblockControllerBase controller) {
         return checkOperations.check(world, controllerPos, orientation, doRandomCheck, controller);
     }
 
@@ -77,12 +62,11 @@ public final class StructureOperationEvaluator {
     }
 
     @NotNull
-    public StructureCheckResult checkIncremental(
-            @NotNull StructureOperationRequest request,
-            @NotNull CommittedStructureGraph baseline,
-            @NotNull Set<String> dirtyRoots,
-            @NotNull StructureEligibilityPlan plan,
-            @Nullable StructureDirtyPrecheck.Result detachedPrecheck) {
+    public StructureCheckResult checkIncremental(@NotNull StructureOperationRequest request,
+                                                 @NotNull CommittedStructureGraph baseline,
+                                                 @NotNull Set<String> dirtyRoots,
+                                                 @NotNull StructureEligibilityPlan plan,
+                                                 @Nullable StructureDirtyPrecheck.Result detachedPrecheck) {
         return checkOperations.checkIncremental(request, baseline, dirtyRoots, plan, detachedPrecheck);
     }
 
@@ -110,17 +94,15 @@ public final class StructureOperationEvaluator {
         return buildOperations.creativeBuildSingle(request);
     }
 
-    void creativeBuildSingle(
-            @NotNull EntityPlayer player,
-            @NotNull MultiblockControllerBase controller,
-            @Nullable Map<String, Integer> channelValues) {
+    void creativeBuildSingle(@NotNull EntityPlayer player,
+                             @NotNull MultiblockControllerBase controller,
+                             @Nullable Map<String, Integer> channelValues) {
         buildOperations.creativeBuildSingle(player, controller, channelValues);
     }
 
-    void creativeBuildSingle(
-            @NotNull EntityPlayer player,
-            @NotNull MultiblockControllerBase controller,
-            int tier) {
+    void creativeBuildSingle(@NotNull EntityPlayer player,
+                             @NotNull MultiblockControllerBase controller,
+                             int tier) {
         buildOperations.creativeBuildSingle(player, controller, tier);
     }
 
@@ -150,63 +132,106 @@ public final class StructureOperationEvaluator {
     }
 
     public void spawnHintsSingle(@NotNull StructureOperationRequest request) {
-        hintOperations.spawnHintsSingle(request);
+        hintSingle(request);
     }
 
     @NotNull
     public StructureHintResult hintSingle(@NotNull StructureOperationRequest request) {
-        return hintOperations.hintSingle(request);
+        request.requireKind(StructureOperationRequest.Kind.HINT);
+        StructureTrace.debug(request.requireController(), "hint-single",
+                "path=v3-typed-single, operation=" + request.getEvaluationOperation());
+        StructureHintResult result = hintAllPieces(request);
+        StructureTrace.debug(request.requireController(), "hint-single-result", result.describeCounts());
+        return result;
     }
 
     public boolean spawnHintsAllPieces(@NotNull StructureOperationRequest request) {
-        return hintOperations.spawnHintsAllPieces(request);
+        return hintAllPieces(request).isAttempted();
     }
 
     @NotNull
     public StructureHintResult hintAllPieces(@NotNull StructureOperationRequest request) {
-        return hintOperations.hintAllPieces(request);
+        request.requireKind(StructureOperationRequest.Kind.HINT);
+        StructureTrace.debug(request.requireController(), "hint-all-pieces",
+                "path=v3-typed-pattern, operation=" + request.getEvaluationOperation());
+        StructureHintResult result = context.pattern().spawnHintsAllPiecesWithResult(
+                        request.requireWorld(), request.requireController(), request.requireOrientation(),
+                        request.getChannelValues(), context.runtimes(), request.requireTriggerStack())
+                .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
+        StructureTrace.debug(request.requireController(), "hint-all-pieces-result", result.describeCounts());
+        return result;
     }
 
     @NotNull
     public BlockInfo[][][] previewSingle(@NotNull StructureOperationRequest request) {
-        return previewOperations.previewSingle(request);
+        return previewSingleResult(request).toBlockArray();
     }
 
     @NotNull
     public StructurePreviewResult previewSingleResult(@NotNull StructureOperationRequest request) {
-        return previewOperations.previewSingleResult(request);
+        request.requireKind(StructureOperationRequest.Kind.PREVIEW);
+        PieceRuntime runtime = context.runtimes().getPrimary();
+        if (runtime == null) {
+            return StructurePreviewResult.unsupported(StructurePreviewResult.Source.SINGLE_PIECE)
+                    .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
+        }
+        AbilityPlacementTracker abilityTracker = request.getAbilityTracker();
+        if (abilityTracker == null) {
+            abilityTracker = context.pattern().createAbilityPlacementTracker(request.getChannelValues());
+        }
+        return StructurePreviewResult.single(runtime.getState().createPreviewCells(
+                        request.requireRepetitions(), request.getChannelValues(), abilityTracker))
+                .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
     }
 
     @NotNull
     public MultiPiecePreviewAssembler.Result previewMultiPiece(@NotNull StructureOperationRequest request) {
-        return previewOperations.previewMultiPiece(request);
+        MultiPiecePreviewAssembler.Result multiPieceResult = previewMultiPieceResult(request).getMultiPieceResult();
+        if (multiPieceResult == null) {
+            throw new IllegalStateException("Multi-piece preview did not produce a multi-piece result");
+        }
+        return multiPieceResult;
     }
 
     @NotNull
     public StructurePreviewResult previewMultiPieceResult(@NotNull StructureOperationRequest request) {
-        return previewOperations.previewMultiPieceResult(request);
+        request.requireKind(StructureOperationRequest.Kind.PREVIEW);
+        return StructurePreviewResult.multi(MultiPiecePreviewAssembler.assemble(
+                        context.pattern(), context.runtimes(),
+                        request.getChannelValues(), request.getController(),
+                        request.getPieceIndex(), request.isCumulativeToolingPieceSelection()))
+                .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
     }
 
     @NotNull
     public Map<BlockPos, BlockInfo> iterateSingle(@NotNull StructureOperationRequest request) {
-        return iterateOperations.iterateSingle(request);
+        return iterateSingleResult(request).getBlocks();
     }
 
     @NotNull
-    Map<BlockPos, BlockInfo> iterateSingle(
-            @NotNull World world,
-            @NotNull BlockPos centerPos,
-            @NotNull StructureOrientation orientation) {
-        return iterateOperations.iterateSingle(world, centerPos, orientation);
+    Map<BlockPos, BlockInfo> iterateSingle(@NotNull World world,
+                                           @NotNull BlockPos centerPos,
+                                           @NotNull StructureOrientation orientation) {
+        return iterateSingle(StructureOperationRequest.iterate(world, centerPos, orientation));
     }
 
     @NotNull
     public StructureIterateResult iterateSingleResult(@NotNull StructureOperationRequest request) {
-        return iterateOperations.iterateSingleResult(request);
+        request.requireKind(StructureOperationRequest.Kind.ITERATE);
+        PieceRuntime runtime = context.runtimes().getPrimary();
+        if (runtime == null) {
+            return StructureIterateResult.unsupported(StructureIterateResult.Source.SINGLE_PIECE)
+                    .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
+        }
+        return StructureIterateResult.single(runtime.getState().getAllStructureBlocks(
+                        request.requireWorld(), request.requireControllerPos(), request.requireOrientation()))
+                .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
     }
 
     @NotNull
     public StructureIterateResult iterateMultiPiece(@NotNull StructureOperationRequest request) {
-        return iterateOperations.iterateMultiPiece(request);
+        request.requireKind(StructureOperationRequest.Kind.ITERATE);
+        return context.pattern().iteratePositions(context.runtimes(), request.getController())
+                .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
     }
 }

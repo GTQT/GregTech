@@ -311,16 +311,43 @@ public final class StructureFailureTrace {
         return "{}".equals(result) ? "{}" : result;
     }
 
+    @NotNull
+    public static Builder builderFor(@Nullable MultiblockControllerBase controller,
+                                     @NotNull BlockPos controllerPos,
+                                     @NotNull StructureOrientation orientation) {
+        Builder builder = new Builder(
+                controller == null ? "unknown" : controller.getMetaName(), controllerPos)
+                .orientation(orientation);
+        if (controller != null) {
+            builder.formed(controller.isStructureFormed());
+        }
+        return builder;
+    }
+
+    @NotNull
+    public static Kind classifyError(@Nullable PatternError error,
+                                     @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities) {
+        if (!missingAbilities.isEmpty()) {
+            return Kind.MISSING_ABILITY;
+        }
+        if (error instanceof CountLimitError) {
+            return Kind.COUNT_LIMIT;
+        }
+        return Kind.BLOCK_MISMATCH;
+    }
+
     @Nullable
-    private static BlockPos getErrorPos(@Nullable PatternError error) {
+    public static String describeCell(@Nullable PatternError error) {
         if (error == null) {
             return null;
         }
-        try {
-            return error.getPos();
-        } catch (RuntimeException ignored) {
-            return null;
-        }
+        BlockPos pos = error.getPos();
+        return pos == null ? null : pos.toString();
+    }
+
+    @Nullable
+    private static BlockPos getErrorPos(@Nullable PatternError error) {
+        return error == null ? null : error.getPos();
     }
 
     @Nullable
@@ -328,26 +355,22 @@ public final class StructureFailureTrace {
         if (error == null) {
             return null;
         }
-        try {
-            List<List<ItemStack>> candidates = error.getCandidates();
-            if (candidates == null || candidates.isEmpty()) {
-                return null;
-            }
-            StringJoiner joiner = new StringJoiner(", ");
-            for (List<ItemStack> group : candidates) {
-                if (group == null || group.isEmpty()) {
-                    continue;
-                }
-                ItemStack stack = group.get(0);
-                if (stack != null && !stack.isEmpty()) {
-                    joiner.add(stack.getDisplayName());
-                }
-            }
-            String result = joiner.toString();
-            return result.isEmpty() ? null : result;
-        } catch (RuntimeException ignored) {
+        List<List<ItemStack>> candidates = error.getCandidates();
+        if (candidates.isEmpty()) {
             return null;
         }
+        StringJoiner joiner = new StringJoiner(", ");
+        for (List<ItemStack> group : candidates) {
+            if (group == null || group.isEmpty()) {
+                continue;
+            }
+            ItemStack stack = group.get(0);
+            if (stack != null && !stack.isEmpty()) {
+                joiner.add(stack.getDisplayName());
+            }
+        }
+        String result = joiner.toString();
+        return result.isEmpty() ? null : result;
     }
 
     @Nullable
@@ -355,18 +378,13 @@ public final class StructureFailureTrace {
         if (error == null) {
             return null;
         }
-        try {
-            BlockWorldState worldState = error.getWorldState();
-            if (worldState == null) {
-                return null;
-            }
-            IBlockState blockState = worldState.getBlockState();
-            TileEntity tileEntity = worldState.getTileEntity();
-            String block = blockState == null ? "null" : String.valueOf(blockState);
-            return tileEntity == null ? block : block + ", tile=" + tileEntity.getClass().getName();
-        } catch (RuntimeException ignored) {
+        IBlockState blockState = error.getSnapshotBlockState();
+        TileEntity tileEntity = error.getSnapshotTileEntity();
+        if (blockState == null && tileEntity == null) {
             return null;
         }
+        String block = blockState == null ? "null" : String.valueOf(blockState);
+        return tileEntity == null ? block : block + ", tile=" + tileEntity.getClass().getName();
     }
 
     public static final class Builder {

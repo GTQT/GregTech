@@ -9,7 +9,6 @@ import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.pattern.element.StructureElementCapability;
 import gregtech.api.util.GTLog;
 
-import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
@@ -408,6 +407,14 @@ public class AsyncStructureChecker {
                 continue;
             }
 
+            if (result.failed) {
+                // Worker threw while checking snapshot: stop looping in async worker and run a live check
+                // on the server thread so snapshot-only incompatibilities recover and real bugs surface cleanly.
+                unregister(controller);
+                controller.checkStructurePattern();
+                continue;
+            }
+
             if (result.matched) {
                 // Pattern matched in snapshot — do a confirmatory check on main thread
                 // This handles the rare case where world changed between snapshot and now
@@ -623,14 +630,15 @@ public class AsyncStructureChecker {
                     resultQueue.offer(AsyncCheckResult.completed(task.token, matched));
                 } catch (RuntimeException e) {
                     GTLog.logger.error(
-                            "Error checking async structure snapshot for {}",
-                            task.token.controller.getMetaName(), e);
-                    resultQueue.offer(AsyncCheckResult.completed(task.token, false));
+                            "Error checking async structure snapshot for {} at {}",
+                            task.token.controller.getMetaName(),
+                            task.token.commitToken.getCenterPos(), e);
+                    resultQueue.offer(AsyncCheckResult.failed(task.token));
                 }
             }
         } catch (Exception e) {
             // Catch all exceptions to prevent the scheduled task from dying
-            gregtech.api.util.GTLog.logger.error("Error in async structure check", e);
+            GTLog.logger.error("Error in async structure check", e);
         }
     }
 
@@ -831,22 +839,28 @@ public class AsyncStructureChecker {
 
         final AsyncCheckToken token;
         final boolean matched;
+        final boolean failed;
         @Nullable
         final String staleReason;
 
-        private AsyncCheckResult(AsyncCheckToken token, boolean matched,
+        private AsyncCheckResult(AsyncCheckToken token, boolean matched, boolean failed,
                                  @Nullable String staleReason) {
             this.token = token;
             this.matched = matched;
+            this.failed = failed;
             this.staleReason = staleReason;
         }
 
         static AsyncCheckResult completed(AsyncCheckToken token, boolean matched) {
-            return new AsyncCheckResult(token, matched, null);
+            return new AsyncCheckResult(token, matched, false, null);
+        }
+
+        static AsyncCheckResult failed(AsyncCheckToken token) {
+            return new AsyncCheckResult(token, false, true, null);
         }
 
         static AsyncCheckResult stale(AsyncCheckToken token, String reason) {
-            return new AsyncCheckResult(token, false, reason);
+            return new AsyncCheckResult(token, false, false, reason);
         }
     }
 
