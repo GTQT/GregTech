@@ -10,6 +10,9 @@ import gregtech.api.pattern.PieceTemplateCompiler;
 import gregtech.api.pattern.RepeatGroupPiece;
 import gregtech.api.pattern.StructureIncrementalSupport;
 import gregtech.api.pattern.StructurePiece;
+import gregtech.api.pattern.element.impl.AbilityElement;
+import gregtech.api.pattern.element.impl.ChainElement;
+import gregtech.api.pattern.element.impl.CountedElement;
 import gregtech.api.util.RelativeDirection;
 
 import net.minecraft.util.math.BlockPos;
@@ -186,8 +189,52 @@ public final class StructureCompiler {
                 def.getAbilityLimits().entrySet()) {
             abilityLimits.put(entry.getKey(), new int[]{entry.getValue().min, entry.getValue().max});
         }
+        // Hatch limits declared by structure elements are invisible here by default, which hides the
+        // minimum counts from JEI and makes the auto-builder place no hatches.
+        for (StructureDefinition.PieceEntry entry : def.getPieceEntries()) {
+            for (IStructureElement element : entry.piece.getSymbolMap().values()) {
+                collectInheritedAbilityLimits(element, abilityLimits);
+            }
+        }
         List<AbilityGroupLimit> abilityGroupLimits = new ArrayList<>(def.getAbilityGroupLimits());
         return new MultiPiecePattern(pieces, abilityLimits, abilityGroupLimits);
+    }
+
+    private static void collectInheritedAbilityLimits(@Nullable IStructureElement element,
+                                                      @NotNull Map<MultiblockAbility<?>, int[]> limits) {
+        if (element instanceof AbilityElement) {
+            AbilityElement abilityElement = (AbilityElement) element;
+            MultiblockAbility<?>[] abilities = abilityElement.getAbilities();
+            int min = abilityElement.getMinGlobalCount();
+            int max = abilityElement.getMaxGlobalCount();
+            // Alternatives (energy OR laser ...): only single-ability declarations carry a minimum.
+            if (abilities.length == 1 && (min > 0 || max >= 0)) {
+                mergeAbilityLimit(limits, abilities[0], min, max);
+            }
+            return;
+        }
+        if (element instanceof CountedElement) {
+            collectInheritedAbilityLimits(((CountedElement) element).getDelegate(), limits);
+            return;
+        }
+        if (element instanceof ChainElement) {
+            // Alternatives again: max semantics keeps the widest accepted range.
+            for (IStructureElement child : ((ChainElement) element).getElements()) {
+                collectInheritedAbilityLimits(child, limits);
+            }
+        }
+    }
+
+    private static void mergeAbilityLimit(@NotNull Map<MultiblockAbility<?>, int[]> limits,
+                                          @NotNull MultiblockAbility<?> ability, int min, int max) {
+        int[] existing = limits.get(ability);
+        if (existing == null) {
+            limits.put(ability, new int[]{min, max});
+            return;
+        }
+        int mergedMin = Math.max(existing[0], min);
+        int mergedMax = existing[1] < 0 || max < 0 ? -1 : Math.max(existing[1], max);
+        limits.put(ability, new int[]{mergedMin, mergedMax});
     }
 
     // --- AABB computation ---

@@ -1,13 +1,9 @@
 package gregtech.api.metatileentity.multiblock;
 
-import gregtech.api.pattern.StructureFailureTrace;
-import gregtech.api.pattern.StructureRuntime;
-import gregtech.api.pattern.StructureTrace;
 import gregtech.api.pattern.element.StructureElementCapability;
-import gregtech.common.ConfigHolder;
-
 import gregtech.api.util.GTLog;
 import gregtech.api.util.world.DummyWorld;
+import gregtech.common.ConfigHolder;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -117,16 +113,8 @@ public interface StructureSchedulerPolicy {
         private static void recordCapabilityUnsupported(
                 MultiblockControllerBase controller,
                 StructureElementCapability capability) {
-            StructureRuntime runtime = controller.getStructureRuntime();
-            if (runtime == null) {
-                return;
-            }
-            runtime.recordLifecycleFailure(StructureTrace.lifecycleFailure(
-                    controller,
-                    "definition",
-                    "ASYNC",
-                    StructureFailureTrace.Kind.CAPABILITY_UNSUPPORTED,
-                    "Structure definition does not support " + capability));
+            // Missing SNAPSHOT_MATCH only disables the async pre-check; as a lifecycle failure it would
+            // outrank and hide the real rejection (BLOCK_MISMATCH, COMMIT_REJECTION, ...).
             if (ConfigHolder.machines.debugStructureCheck) {
                 GTLog.logger.debug("[StructureCheck] Async disabled for {}: unsupported {}",
                         controller.getMetaName(), capability);

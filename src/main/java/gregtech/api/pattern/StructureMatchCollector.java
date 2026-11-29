@@ -1,5 +1,6 @@
 package gregtech.api.pattern;
 
+import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 
@@ -205,14 +206,23 @@ public final class StructureMatchCollector {
 
     @NotNull
     static Validation validate(@NotNull StructureOperationState operationState) {
-        return validate(operationState.requirements, operationState.counts);
+        return validate(operationState.requirements, operationState.counts, operationState.parts);
+    }
+
+    @NotNull
+    static Validation validate(
+            @NotNull Map<Object, CountRequirement> requirements,
+            @NotNull Map<Object, ?> counts) {
+        return validate(requirements, counts, Collections.emptySet());
     }
 
     @NotNull
     private static Validation validate(
             @NotNull Map<Object, CountRequirement> requirements,
-            @NotNull Map<Object, ?> counts) {
+            @NotNull Map<Object, ?> counts,
+            @NotNull Set<IMultiblockPart> parts) {
         Map<MultiblockAbility<?>, Integer> missingAbilities = new LinkedHashMap<>();
+        Map<MultiblockAbility<?>, Integer> abilityCounts = new LinkedHashMap<>();
         CountRequirement firstMissing = null;
         CountRequirement firstMissingAbility = null;
         CountRequirement firstExceeded = null;
@@ -220,7 +230,11 @@ public final class StructureMatchCollector {
 
         for (Map.Entry<Object, CountRequirement> entry : requirements.entrySet()) {
             CountRequirement requirement = entry.getValue();
-            int count = countValue(counts.get(entry.getKey()));
+            // Count by ability across all parts: a combined hatch must satisfy every ability it provides.
+            int count = requirement.ability != null && !parts.isEmpty()
+                    ? abilityCounts.computeIfAbsent(requirement.ability,
+                            ability -> countPartsWithAbility(parts, ability))
+                    : countValue(counts.get(entry.getKey()));
             if (count < requirement.min) {
                 if (firstMissing == null) {
                     firstMissing = requirement;
@@ -229,7 +243,7 @@ public final class StructureMatchCollector {
                     if (firstMissingAbility == null) {
                         firstMissingAbility = requirement;
                     }
-                    missingAbilities.merge(requirement.ability, requirement.min - count, Integer::sum);
+                    missingAbilities.merge(requirement.ability, requirement.min - count, Math::max);
                 }
             } else if (requirement.max >= 0 && count > requirement.max) {
                 if (firstExceeded == null) {
@@ -262,6 +276,18 @@ public final class StructureMatchCollector {
     @NotNull
     private Map<Object, CountRequirement> requirements() {
         return operationState.requirements;
+    }
+
+    private static int countPartsWithAbility(@NotNull Set<IMultiblockPart> parts,
+                                             @NotNull MultiblockAbility<?> ability) {
+        int count = 0;
+        for (IMultiblockPart part : parts) {
+            if (part instanceof IMultiblockAbilityPart<?> abilityPart
+                    && abilityPart.getAbilities().contains(ability)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static int countValue(@Nullable Object count) {

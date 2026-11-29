@@ -28,7 +28,8 @@ public final class StructureFailureTrace {
     private static final AtomicLong SEQUENCES = new AtomicLong();
 
     public enum Kind {
-        BLOCK_MISMATCH(40, "block-mismatch"),
+        // Actionable, and often the cause of a "missing ability" report, so it outranks MISSING_ABILITY.
+        BLOCK_MISMATCH(95, "block-mismatch"),
         MISSING_ABILITY(90, "missing-ability"),
         COUNT_LIMIT(80, "count-limit"),
         CAPABILITY_UNSUPPORTED(70, "capability-unsupported"),

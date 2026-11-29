@@ -61,8 +61,86 @@ final class PieceAutoBuilder {
                         cell, layerCounts, player, controllerBase, channelValues,
                         abilityTracker, buildState, operation));
 
+        if (operation.isCreativeBuild() && abilityTracker != null) {
+            upgradeRequiredAbilities(state, player, controllerBase, abilityTracker, buildState, operation,
+                    repetitions, traversal);
+        }
+
         orientPlacedMetaTileEntities(world, controllerBase, buildState);
         return buildState.result.build();
+    }
+
+    /**
+     * Creative only: the regular pass never replaces a solid block, so walls that already hold plain
+     * casings would never receive the hatches the structure still requires. This pass upgrades them.
+     */
+    private static void upgradeRequiredAbilities(@NotNull PieceRuntimeState state,
+                                                 @NotNull EntityPlayer player,
+                                                 @NotNull MultiblockControllerBase controllerBase,
+                                                 @NotNull AbilityPlacementTracker abilityTracker,
+                                                 @NotNull BuildTraversalState buildState,
+                                                 @NotNull StructureEvaluationContext.Operation operation,
+                                                 int[] repetitions,
+                                                 @NotNull StructureCellTraversal traversal) {
+        World world = player.world;
+        state.visitFixedStructureCells(repetitions, traversal.getCenterPos(), traversal.getOrientation(),
+                traversal.getXOffset(), traversal.getYOffset(), traversal.getZOffset(), (cell, layerCounts) -> {
+                    BlockPos pos = cell.worldPos;
+                    buildState.worldState.update(world, pos, null);
+                    buildState.evaluationContext.update(controllerBase, null, buildState.worldState, operation);
+                    if (!buildState.evaluationContext.probe(eval -> elementMatches(cell.element, eval))) {
+                        return;
+                    }
+                    if (world.getTileEntity(pos) != null) {
+                        return;
+                    }
+                    BlockInfo replacement = findRequiredAbilityCandidate(cell, abilityTracker, buildState);
+                    if (replacement == null) {
+                        return;
+                    }
+                    IBlockState previousState = world.getBlockState(pos);
+                    if (!world.setBlockState(pos, replacement.getBlockState())) {
+                        return;
+                    }
+                    if (replacement.getTileEntity() instanceof IGregTechTileEntity igtteInfo) {
+                        TileEntity holder = world.getTileEntity(pos);
+                        if (holder instanceof IGregTechTileEntity igtte) {
+                            MetaTileEntity sample = igtteInfo.getMetaTileEntity();
+                            if (sample != null) {
+                                MetaTileEntity placed = igtte.setMetaTileEntity(sample, null, null);
+                                if (placed != null) {
+                                    placed.onPlacement(player);
+                                    abilityTracker.record(replacement);
+                                    buildState.result.recordPlacedCell();
+                                    buildState.blocks.put(pos, placed);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    world.setBlockState(pos, previousState);
+                    buildState.result.recordPlacementFailureCell();
+                });
+    }
+
+    @Nullable
+    private static BlockInfo findRequiredAbilityCandidate(@NotNull PieceRuntimeState.FixedStructureCell cell,
+                                                          @NotNull AbilityPlacementTracker abilityTracker,
+                                                          @NotNull BuildTraversalState buildState) {
+        StructureElementPreview preview = getElementPreview(cell.element, buildState.evaluationContext);
+        if (preview == null) {
+            return null;
+        }
+        for (StructureElementPreview.CandidateGroup group : preview.getLimited()) {
+            for (BlockInfo info : buildState.candidatesOf(group)) {
+                if (info.getTileEntity() instanceof IGregTechTileEntity
+                        && abilityTracker.isStillRequired(info)
+                        && abilityTracker.canPlace(info)) {
+                    return info;
+                }
+            }
+        }
+        return null;
     }
 
     @NotNull

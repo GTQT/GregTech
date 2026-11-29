@@ -1,5 +1,6 @@
 package gregtech.api.metatileentity.multiblock;
 
+import gregtech.api.GTValues;
 import gregtech.api.GregTechAPI;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IControllable;
@@ -120,6 +121,9 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     /** V3 per-controller structure runtime. */
     @Nullable
     private StructureRuntime structureRuntime;
+    /** Last channel values passed to {@link #onFormedChannelsChanged}, used to avoid repeated callbacks. */
+    @Nullable
+    private StructureChannelValues lastNotifiedChannelValues;
     /** Invalidates detached async work whenever compiled runtime objects are rebuilt. */
     private volatile long structureRuntimeGeneration;
     private volatile long structureControllerModeGeneration;
@@ -213,6 +217,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
             // DummyWorld is the world for the JEI preview. We do not want to update the Multi in this world,
             // besides initially forming it in checkStructurePattern
             if (isStructureFormed() && !(getWorld() instanceof DummyWorld)) {
+                notifyFormedChannelsChanged();
                 updateFormedValid();
             }
         }
@@ -297,8 +302,27 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         }
     }
 
+    /**
+     * Base texture of the controller and its parts; derived from the current casing state, so casing
+     * upgrades show up automatically.
+     */
     @SideOnly(Side.CLIENT)
-    public abstract ICubeRenderer getBaseTexture(IMultiblockPart sourcePart);
+    public ICubeRenderer getBaseTexture(@Nullable IMultiblockPart sourcePart) {
+        IBlockState casing = getCasingBlock(sourcePart);
+        if (casing != null) {
+            return new VisualStateRenderer(casing);
+        }
+        return getDefaultBaseTexture(sourcePart);
+    }
+
+    /**
+     * Fallback for machines that neither expose a casing state nor override {@link #getBaseTexture}.
+     */
+    @SideOnly(Side.CLIENT)
+    @NotNull
+    protected ICubeRenderer getDefaultBaseTexture(@Nullable IMultiblockPart sourcePart) {
+        return Textures.VOLTAGE_CASINGS[GTValues.LV];
+    }
 
     public boolean shouldRenderOverlay(IMultiblockPart sourcePart) {
         return true;
@@ -748,6 +772,22 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         return structureRuntime == null ? null : structureRuntime.getFormedMetadata();
     }
 
+    /**
+     * Called on the logical server when the formed structure's channel values change (e.g. a tiered
+     * casing upgrade).
+     */
+    protected void onFormedChannelsChanged(@NotNull StructureChannelValues channelValues) {}
+
+    private void notifyFormedChannelsChanged() {
+        StructureChannelValues current = getFormedChannelValues();
+        if (lastNotifiedChannelValues != null &&
+                lastNotifiedChannelValues.getEntries().equals(current.getEntries())) {
+            return;
+        }
+        lastNotifiedChannelValues = current.copy();
+        onFormedChannelsChanged(current);
+    }
+
     @Nullable
     public StructureRuntime getStructureRuntime() {
         return structureRuntime;
@@ -893,6 +933,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
             structureRuntime.clearFormedState();
         }
         this.structureCheckScheduler.resetAsyncFallbackTicks();
+        this.lastNotifiedChannelValues = null;
         this.setFlipped(false);
         writeCustomData(STRUCTURE_FORMED, buf -> buf.writeBoolean(false));
     }

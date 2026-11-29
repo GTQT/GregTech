@@ -106,6 +106,12 @@ public class AbilityElement implements ITypedStructureElement<Object> {
         return preview;
     }
 
+    /** @return the abilities this element accepts (never null) */
+    @NotNull
+    public MultiblockAbility<?>[] getAbilities() {
+        return abilities.clone();
+    }
+
     @Override
     public int getMinGlobalCount() {
         return minCount;

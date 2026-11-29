@@ -38,6 +38,12 @@ public class ChainElement implements IStructureElement<Object> {
         this.elements = elements;
     }
 
+    /** @return the alternatives chained by this element (never null) */
+    @NotNull
+    public IStructureElement[] getElements() {
+        return elements.clone();
+    }
+
     @NotNull
     @Override
     public Set<StructureElementCapability> getCapabilities() {

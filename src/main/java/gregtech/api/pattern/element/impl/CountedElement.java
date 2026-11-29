@@ -50,6 +50,12 @@ public final class CountedElement implements IStructureElement<Object> {
         return delegate.getCapabilities();
     }
 
+    /** @return the wrapped element */
+    @NotNull
+    public IStructureElement getDelegate() {
+        return delegate;
+    }
+
     @NotNull
     @Override
     public StructureIncrementalSupport getIncrementalSupport() {
@@ -123,9 +129,16 @@ public final class CountedElement implements IStructureElement<Object> {
 
     @NotNull
     private StructureElementPreview limitedPreview() {
+        // Keep the delegate's channel, otherwise counted(tieredCasing) hides the tier channel from JEI.
+        StructureElementPreview.CandidateGroup delegateGroup = findDelegateGroup();
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
         StructureElementPreview.CandidateGroup.Builder group =
                 StructureElementPreview.CandidateGroup.builder(this::getCandidates);
+        if (delegateGroup != null) {
+            group.channel(delegateGroup.getChannelName())
+                    .defaultCandidate(delegateGroup.getDefaultCandidate())
+                    .tooltip(delegateGroup::getTooltip);
+        }
         if (hasGlobalLimit()) {
             group.global(minGlobalCount, maxGlobalCount);
         }
@@ -137,6 +150,16 @@ public final class CountedElement implements IStructureElement<Object> {
         }
         builder.limited(group.build());
         return builder.build();
+    }
+
+    @Nullable
+    private StructureElementPreview.CandidateGroup findDelegateGroup() {
+        StructureElementPreview preview = delegate.getPreview();
+        List<StructureElementPreview.CandidateGroup> groups = preview.getLimited();
+        if (groups.isEmpty()) {
+            groups = preview.getCommon();
+        }
+        return groups.isEmpty() ? null : groups.get(0);
     }
 
     private boolean hasAnyLimit() {
