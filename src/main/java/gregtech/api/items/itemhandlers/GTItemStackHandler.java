@@ -43,10 +43,16 @@ public class GTItemStackHandler extends ItemStackHandler {
 
     @Override
     public void setStackInSlot(int slot, ItemStack stack) {
-        if (ItemStack.areItemStacksEqual(stack, getStackInSlot(slot)))
+        ItemStack existing = getStackInSlot(slot);
+        ItemStack normalized = stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack;
+        if (existing == ItemStack.EMPTY && normalized == ItemStack.EMPTY) {
             return;
+        }
+        if (!normalized.isEmpty() && ItemStack.areItemStacksEqual(normalized, existing)) {
+            return;
+        }
 
-        super.setStackInSlot(slot, stack);
+        super.setStackInSlot(slot, normalized);
     }
 
     @Override

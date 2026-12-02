@@ -161,7 +161,21 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         if (getLockedRecipe() != null) {
             return matchLockedRecipe(recipeMap, maxVoltage, inputs, fluidInputs);
         }
-        return recipeMap.findRecipe(maxVoltage, inputs, fluidInputs);
+        return selectCandidateRecipe(recipeMap, maxVoltage, inputs, fluidInputs,
+                recipe -> probeCandidateRecipeForMap(recipe, recipeMap, inputs, fluidInputs));
+    }
+
+    private boolean probeCandidateRecipeForMap(@NotNull Recipe recipe,
+                                               @NotNull RecipeMap<?> recipeMap,
+                                               @NotNull IItemHandlerModifiable inputs,
+                                               @NotNull IMultipleTankHandler fluidInputs) {
+        RecipeMap<?> prevRouted = this.routedRecipeMap;
+        this.routedRecipeMap = recipeMap;
+        try {
+            return probeCandidateRecipe(recipe, inputs, fluidInputs);
+        } finally {
+            this.routedRecipeMap = prevRouted;
+        }
     }
 
     @Override
@@ -449,7 +463,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
             this.routedRecipeMap = recipeMap;
             try {
-                Recipe recipe = findRecipe(recipeMap, budget.remainingBasePower, bus, busFluidTank);
+                Recipe effectiveLocked = getEffectiveSchedulerLockedRecipe(budget);
+                Recipe recipe = effectiveLocked != null ?
+                        matchTargetRecipe(effectiveLocked, recipeMap, isRecipeMapValid(recipeMap),
+                                budget.remainingBasePower, bus, busFluidTank) :
+                        findRecipe(recipeMap, budget.remainingBasePower, bus, busFluidTank);
                 if (recipe != null) {
                     if (colorChannel == NO_CHANNEL && budget.allAllocatedRecipes.contains(recipe)) {
                         skippedDuplicate = true;
@@ -563,7 +581,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             channelUsedRecipes.addAll(budget.allAllocatedRecipes);
         }
 
-        Recipe locked = getLockedRecipe();
+        Recipe locked = getEffectiveSchedulerLockedRecipe(budget);
         if (locked != null) {
             if (canUseCombinedCandidate(locked, recipeMap, importInventory, importFluids,
                     publicInventory, publicFluids, budget, channelUsedRecipes)) {
@@ -649,11 +667,24 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         return result;
     }
 
+    @Nullable
+    private Recipe getEffectiveSchedulerLockedRecipe(@NotNull AllocationBudget budget) {
+        Recipe locked = getLockedRecipe();
+        if (locked != null) {
+            return locked;
+        }
+        if (isRecipeLockEnable() && !budget.allocations.isEmpty()) {
+            return budget.allocations.get(0).sourceRecipe;
+        }
+        return null;
+    }
+
     // ==================== Two-Phase Slot Setup (Parallel-first, then Overclock) ====================
 
     protected static class SlotAllocation {
 
         final RecipeSlot slot;
+        final Recipe sourceRecipe;
         final Recipe trimmed;
         final RecipeMap<?> recipeMap;
         final IItemHandlerModifiable importInventory;
@@ -668,7 +699,16 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         SlotAllocation(@NotNull RecipeSlot slot, @NotNull Recipe trimmed, @NotNull RecipeMap<?> recipeMap,
                        @NotNull IItemHandlerModifiable importInventory, @NotNull IMultipleTankHandler importFluids,
                        long baseEUt, int baseDuration, int inputParallel) {
+            this(slot, trimmed, trimmed, recipeMap, importInventory, importFluids,
+                    baseEUt, baseDuration, inputParallel);
+        }
+
+        SlotAllocation(@NotNull RecipeSlot slot, @NotNull Recipe sourceRecipe, @NotNull Recipe trimmed,
+                       @NotNull RecipeMap<?> recipeMap,
+                       @NotNull IItemHandlerModifiable importInventory, @NotNull IMultipleTankHandler importFluids,
+                       long baseEUt, int baseDuration, int inputParallel) {
             this.slot = slot;
+            this.sourceRecipe = sourceRecipe;
             this.trimmed = trimmed;
             this.recipeMap = recipeMap;
             this.importInventory = importInventory;
@@ -727,7 +767,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             return null;
         }
 
-        SlotAllocation alloc = new SlotAllocation(slot, trimmed, recipeMap, importInventory, importFluids,
+        SlotAllocation alloc = new SlotAllocation(slot, recipe, trimmed, recipeMap, importInventory, importFluids,
                 baseEUt, baseDuration, outputParallel);
         if (!shouldParallelMultiplyPower()) {
             alloc.basePowerDemand = baseEUt;
@@ -849,6 +889,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 condition.onRecipeStart(ctx);
             }
         }
+        captureLockedRecipeIfArmed(alloc.sourceRecipe);
         return true;
     }
 
@@ -1424,25 +1465,30 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         long maxVoltage = getMaxVoltage();
         boolean matchedAnyRecipe = false;
         this.whyFailed = "";
+        Recipe locked = getLockedRecipe();
         for (int color : getChannelOrder(mask)) {
             IItemHandlerModifiable channelInventory = new ItemHandlerList(getInputBusesForColor(color));
             IMultipleTankHandler channelFluids = getInputTankForColor(color);
-            Recipe currentRecipe = checkPreviousRecipeForChannel(channelInventory, channelFluids)
-                    ? this.previousRecipe
-                    : findRecipe(maxVoltage, channelInventory, channelFluids);
+            Recipe currentRecipe = locked != null
+                    ? matchLockedRecipe(getRecipeMap(), maxVoltage, channelInventory, channelFluids)
+                    : (checkPreviousRecipeForChannel(channelInventory, channelFluids)
+                            ? this.previousRecipe
+                            : findRecipe(maxVoltage, channelInventory, channelFluids));
             if (currentRecipe != null) {
                 matchedAnyRecipe = true;
-                this.previousRecipe = currentRecipe;
-                if (checkRecipe(currentRecipe, channelInventory, channelFluids) &&
-                        prepareCheckedRecipe(() -> prepareRecipe(currentRecipe, channelInventory, channelFluids))) {
-                    this.lastColorChannel = color;
-                    return;
+                if (checkRecipe(currentRecipe, channelInventory, channelFluids)) {
+                    this.previousRecipe = currentRecipe;
+                    if (prepareCheckedRecipe(() -> prepareRecipe(currentRecipe, channelInventory, channelFluids))) {
+                        captureLockedRecipeIfArmed(currentRecipe);
+                        this.lastColorChannel = color;
+                        return;
+                    }
                 }
             }
         }
         if (!matchedAnyRecipe) {
             this.invalidInputsForRecipes = true;
-            this.whyFailed = getLockedRecipe() != null ? "无法运行锁定的配方" : "NoneRecipes";
+            this.whyFailed = locked != null ? "无法运行锁定的配方" : "NoneRecipes";
         } else if (this.whyFailed.isEmpty()) {
             this.whyFailed = "配方的特殊条件不满足（例如温度，算力等额外条件）";
         }
@@ -1454,12 +1500,14 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         RecipeMap<?> map = getRecipeMap();
         if (map == null || !isRecipeMapValid(map) || !map.ownsRecipe(this.previousRecipe)) return false;
         return this.previousRecipe.getEUt() <= this.getMaxVoltage() &&
-                this.previousRecipe.matches(false, channelInventory, channelFluids);
+                this.previousRecipe.matches(false, channelInventory, channelFluids) &&
+                probeCandidateRecipe(this.previousRecipe, channelInventory, channelFluids);
     }
 
     private void trySearchSingleDistinct(short mask) {
         long maxVoltage = getMaxVoltage();
         this.routedRecipeMap = null;
+        Recipe locked = getLockedRecipe();
 
         if (mask == 0) {
             List<IItemHandlerModifiable> importInventory = getInputBuses();
@@ -1467,10 +1515,14 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 IItemHandlerModifiable previousBus = importInventory.get(lastRecipeIndex);
                 RecipeMap<?> previousMap = getRecipeMapForInput(previousBus);
                 IMultipleTankHandler previousFluids = getInputTank(previousBus);
-                if (previousRecipe != null && previousMap != null && previousMap == previousDistinctRecipeMap &&
-                        previousMap.ownsRecipe(previousRecipe) && previousRecipe.getEUt() <= maxVoltage &&
-                        previousRecipe.matches(false, previousBus, previousFluids) &&
-                        tryStartSingleDistinctRecipe(previousRecipe, previousMap, previousBus, previousFluids,
+                Recipe cached = locked != null ? locked : previousRecipe;
+                if (cached != null && previousMap != null &&
+                        (locked != null || previousMap == previousDistinctRecipeMap) &&
+                        previousMap.ownsRecipe(cached) && cached.getEUt() <= maxVoltage &&
+                        cached.matches(false, previousBus, previousFluids) &&
+                        (locked != null ||
+                                probeCandidateRecipeForMap(cached, previousMap, previousBus, previousFluids)) &&
+                        tryStartSingleDistinctRecipe(cached, previousMap, previousBus, previousFluids,
                                 lastRecipeIndex, UNTRACKED_CHANNEL)) {
                     return;
                 }
@@ -1481,6 +1533,9 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 if (searchDistinctBus(bus, getInputTank(bus), maxVoltage, i, UNTRACKED_CHANNEL, null, null)) {
                     return;
                 }
+            }
+            if (locked != null && this.whyFailed.isEmpty()) {
+                this.whyFailed = "无法运行锁定的配方";
             }
             return;
         }
@@ -1509,6 +1564,9 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         }
         if (failedPublicBuses != null) {
             invalidateFailedPublicBuses(failedPublicBuses, null, matchedPublicBuses, invalidatedInputList);
+        }
+        if (locked != null && this.whyFailed.isEmpty()) {
+            this.whyFailed = "无法运行锁定的配方";
         }
     }
 
@@ -1563,6 +1621,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 this.previousDistinctRecipeMap = recipeMap;
                 this.currentDistinctInputBus = bus;
                 if (prepareCheckedRecipe(() -> prepareRecipe(recipe, bus, busFluids))) {
+                    captureLockedRecipeIfArmed(recipe);
                     if (busIndex >= 0) {
                         this.lastRecipeIndex = busIndex;
                     }
@@ -1596,6 +1655,8 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             } else {
                 this.setActive(true);
             }
+        } else if (!scheduler.hasWorkingSlots() && getLockedRecipe() != null && this.whyFailed.isEmpty()) {
+            this.whyFailed = "无法运行锁定的配方";
         }
     }
 
@@ -1681,12 +1742,14 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     @Override
     public boolean checkRecipe(@NotNull Recipe recipe) {
         IRecipeMapHolder holder = (IRecipeMapHolder) metaTileEntity;
-        if (holder.checkRecipe(recipe, false)) {
-            holder.checkRecipe(recipe, true);
-            return checkDimensionRequirement(recipe) &&
-                    canStartConditions(recipe, resolveActiveInputInventory(), resolveActiveInputFluids());
+        if (!holder.checkRecipe(recipe, false)) {
+            return false;
         }
-        return false;
+        if (!checkDimensionRequirement(recipe) ||
+                !canStartConditions(recipe, resolveActiveInputInventory(), resolveActiveInputFluids())) {
+            return false;
+        }
+        return isProbingCandidate() || holder.checkRecipe(recipe, true);
     }
 
     protected boolean checkRecipe(@NotNull Recipe recipe,

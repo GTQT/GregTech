@@ -9,6 +9,7 @@ import gregtech.api.gui.widgets.TankWidget;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.mui.widget.GTModularSlot;
 import gregtech.api.mui.widget.RecipeProgressWidget;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
@@ -28,7 +29,6 @@ import com.cleanroommc.modularui.widget.sizer.Area;
 import com.cleanroommc.modularui.widgets.ProgressWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
-import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import it.unimi.dsi.fastutil.bytes.Byte2ObjectArrayMap;
 import it.unimi.dsi.fastutil.bytes.Byte2ObjectMap;
@@ -920,15 +920,7 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
         protected ItemSlot makeItemSlot(SlotGroup group, int slotIndex, IItemHandlerModifiable itemHandler,
                                         boolean isOutputs) {
             return new ItemSlot().name("item.slot." + slotIndex + ":" + group.getName())
-                    .slot(
-                            new ModularSlot(itemHandler, slotIndex) {
-                                /*
-                                @Override public int getSlotStackLimit() {
-                                return Integer.MAX_VALUE;}
-
-                                 */
-                            }
-                            //.ignoreMaxStackSize(true)
+                    .slot(new GTModularSlot(itemHandler, slotIndex)
                             .slotGroup(group)
                             .accessibility(!isOutputs, true))
                     .background(getDrawableOverlaysForSlot(isOutputs, false, slotIndex));

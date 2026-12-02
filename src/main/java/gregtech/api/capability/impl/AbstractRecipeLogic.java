@@ -54,6 +54,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import static gregtech.api.GTValues.ULV;
 import static gregtech.api.recipes.logic.OverclockingLogic.PERFECT_DURATION_FACTOR;
@@ -79,6 +80,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
     public RecipeMap<?> recipeMap;
     public int progressTime;
     protected Recipe previousRecipe;
+    protected Recipe lockedRecipe;
     protected Recipe showRecipes;
     protected int parallelRecipesPerformed;
     protected int singleTotalOperations = 1;
@@ -116,6 +118,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
     @Nullable
     private transient IMultipleTankHandler activePreparationFluids;
     private transient boolean skipNextStartConditionCheck;
+    private transient boolean probingCandidate;
 
     /**
      * DO NOT use the parallelLimit field directly, EVER use {@link AbstractRecipeLogic#setParallelLimit(int)} instead
@@ -786,30 +789,35 @@ public abstract class AbstractRecipeLogic extends MTETrait
         IItemHandlerModifiable importInventory = getInputInventory();
         IMultipleTankHandler importFluids = getInputTank();
 
-        // 检查上一个配方是否仍然有效
-        if (checkPreviousRecipe()) {
-            currentRecipe = this.previousRecipe;
-        }
-
-        // 如果上一个配方不存在，则尝试从配方列表中寻找
-        if (currentRecipe == null) {
-            currentRecipe = findRecipe(maxVoltage, importInventory, importFluids);
-        }
-
-        // If a recipe was found, then inputs were valid. Cache found recipe.
-        if (currentRecipe != null) {
-            this.previousRecipe = currentRecipe;
+        Recipe locked = getLockedRecipe();
+        if (locked != null) {
+            currentRecipe = matchLockedRecipe(getRecipeMap(), maxVoltage, importInventory, importFluids);
         } else {
+            // 检查上一个配方是否仍然有效
+            if (checkPreviousRecipe()) {
+                currentRecipe = this.previousRecipe;
+            }
+
+            // 如果上一个配方不存在，则尝试从配方列表中寻找
+            if (currentRecipe == null) {
+                currentRecipe = findRecipe(maxVoltage, importInventory, importFluids);
+            }
+        }
+
+        if (currentRecipe == null) {
             // If no recipe was found, then inputs were invalid.
             this.invalidInputsForRecipes = true;
-            whyFailed = getLockedRecipe() != null ? "无法运行锁定的配方" : "NoneRecipes";
+            whyFailed = locked != null ? "无法运行锁定的配方" : "NoneRecipes";
             return;
         }
 
         // proceed if we have a usable recipe.
         if (checkRecipe(currentRecipe)) {
+            this.previousRecipe = currentRecipe;
             final Recipe recipeToRun = currentRecipe;
-            prepareCheckedRecipe(() -> prepareRecipe(recipeToRun));
+            if (prepareCheckedRecipe(() -> prepareRecipe(recipeToRun))) {
+                captureLockedRecipeIfArmed(recipeToRun);
+            }
         } else {
             if (whyFailed.isEmpty())
                 whyFailed = "配方的特殊条件不满足（例如温度，算力等额外条件）";
@@ -824,7 +832,10 @@ public abstract class AbstractRecipeLogic extends MTETrait
         RecipeMap<?> map = getRecipeMap();
         if (map == null || !isRecipeMapValid(map) || !map.ownsRecipe(this.previousRecipe)) return false;
         if (this.previousRecipe.getEUt() > this.getMaxVoltage()) return false;
-        return this.previousRecipe.matches(false, getInputInventory(), getInputTank());
+        IItemHandlerModifiable inputs = getInputInventory();
+        IMultipleTankHandler fluids = getInputTank();
+        return this.previousRecipe.matches(false, inputs, fluids) &&
+                probeCandidateRecipe(this.previousRecipe, inputs, fluids);
     }
 
     /**
@@ -834,8 +845,26 @@ public abstract class AbstractRecipeLogic extends MTETrait
      * @return true if the recipe is allowed to be used, else false
      */
     public boolean checkRecipe(@NotNull Recipe recipe) {
-        return checkDimensionRequirement(recipe)
-                && canStartConditions(recipe, resolveActiveInputInventory(), resolveActiveInputFluids());
+        return checkDimensionRequirement(recipe) &&
+                canStartConditions(recipe, resolveActiveInputInventory(), resolveActiveInputFluids());
+    }
+
+    protected final boolean isProbingCandidate() {
+        return probingCandidate;
+    }
+
+    protected boolean probeCandidateRecipe(@NotNull Recipe recipe,
+                                           @NotNull IItemHandlerModifiable inputs,
+                                           @NotNull IMultipleTankHandler fluidInputs) {
+        String savedWhyFailed = this.whyFailed;
+        boolean savedProbing = this.probingCandidate;
+        this.probingCandidate = true;
+        try {
+            return runWithScopedInputs(inputs, fluidInputs, () -> checkRecipe(recipe));
+        } finally {
+            this.probingCandidate = savedProbing;
+            this.whyFailed = savedWhyFailed;
+        }
     }
 
     /**
@@ -845,7 +874,14 @@ public abstract class AbstractRecipeLogic extends MTETrait
     protected boolean canStartConditions(@NotNull Recipe recipe,
                                          @NotNull IItemHandlerModifiable importInventory,
                                          @NotNull IMultipleTankHandler importFluids) {
-        for (IRecipeCondition condition : recipeConditions) {
+        return canStartAllConditions(recipe, importInventory, importFluids, recipeConditions);
+    }
+
+    public static boolean canStartAllConditions(@NotNull Recipe recipe,
+                                                @NotNull IItemHandlerModifiable importInventory,
+                                                @NotNull IMultipleTankHandler importFluids,
+                                                @NotNull List<IRecipeCondition> conditions) {
+        for (IRecipeCondition condition : conditions) {
             if (!condition.canStart(recipe, importInventory, importFluids)) {
                 return false;
             }
@@ -858,7 +894,8 @@ public abstract class AbstractRecipeLogic extends MTETrait
         if (list == null) {
             return true;
         }
-        if (list.checkDimension(this.getMetaTileEntity().getWorld().provider.getDimension())) {
+        if (this.getMetaTileEntity() != null && this.getMetaTileEntity().getWorld() != null &&
+                list.checkDimension(this.getMetaTileEntity().getWorld().provider.getDimension())) {
             return true;
         }
         whyFailed = "当前配方需要特定的维度!";
@@ -1120,7 +1157,41 @@ public abstract class AbstractRecipeLogic extends MTETrait
      */
     @Nullable
     protected Recipe getLockedRecipe() {
-        return isRecipeLockEnable() ? this.previousRecipe : null;
+        return isRecipeLockEnable() ? this.lockedRecipe : null;
+    }
+
+    protected void captureLockedRecipeIfArmed(@NotNull Recipe startedRecipe) {
+        this.lockedRecipe = resolveCapturedLockedRecipe(this.lockRecipe, this.lockedRecipe, startedRecipe);
+    }
+
+    @Nullable
+    static Recipe resolveLockedRecipeOnToggle(boolean enable,
+                                              boolean changed,
+                                              @Nullable Recipe currentLocked,
+                                              boolean isActive,
+                                              @Nullable Recipe activeShowRecipe,
+                                              @Nullable Recipe previousRecipe,
+                                              @Nullable RecipeMap<?> recipeMap) {
+        if (!enable) {
+            return null;
+        }
+        if (currentLocked != null || !changed) {
+            return currentLocked;
+        }
+        if (isActive && activeShowRecipe != null && recipeMap != null && recipeMap.ownsRecipe(activeShowRecipe)) {
+            return activeShowRecipe;
+        }
+        if (previousRecipe != null && (recipeMap == null || recipeMap.ownsRecipe(previousRecipe))) {
+            return previousRecipe;
+        }
+        return null;
+    }
+
+    @Nullable
+    static Recipe resolveCapturedLockedRecipe(boolean lockEnabled,
+                                              @Nullable Recipe currentLocked,
+                                              @NotNull Recipe startedRecipe) {
+        return lockEnabled && currentLocked == null ? startedRecipe : currentLocked;
     }
 
     /**
@@ -1130,15 +1201,29 @@ public abstract class AbstractRecipeLogic extends MTETrait
     protected Recipe matchLockedRecipe(@Nullable RecipeMap<?> recipeMap, long maxVoltage,
                                        @NotNull IItemHandlerModifiable inputs,
                                        @NotNull IMultipleTankHandler fluidInputs) {
-        Recipe locked = getLockedRecipe();
-        if (locked == null || recipeMap == null || !isRecipeMapValid(recipeMap)) {
+        return matchTargetRecipe(getLockedRecipe(), recipeMap, isRecipeMapValidSafe(recipeMap),
+                maxVoltage, inputs, fluidInputs);
+    }
+
+    private boolean isRecipeMapValidSafe(@Nullable RecipeMap<?> recipeMap) {
+        return recipeMap != null && isRecipeMapValid(recipeMap);
+    }
+
+    @Nullable
+    static Recipe matchTargetRecipe(@Nullable Recipe target,
+                                    @Nullable RecipeMap<?> recipeMap,
+                                    boolean mapValid,
+                                    long maxVoltage,
+                                    @NotNull IItemHandlerModifiable inputs,
+                                    @NotNull IMultipleTankHandler fluidInputs) {
+        if (target == null || recipeMap == null || !mapValid) {
             return null;
         }
-        if (!recipeMap.ownsRecipe(locked)) {
+        if (!recipeMap.ownsRecipe(target)) {
             return null;
         }
-        if (locked.getEUt() <= maxVoltage && locked.matches(false, inputs, fluidInputs)) {
-            return locked;
+        if (target.getEUt() <= maxVoltage && target.matches(false, inputs, fluidInputs)) {
+            return target;
         }
         return null;
     }
@@ -1176,7 +1261,50 @@ public abstract class AbstractRecipeLogic extends MTETrait
         if (getLockedRecipe() != null) {
             return matchLockedRecipe(map, maxVoltage, inputs, fluidInputs);
         }
-        return map.findRecipe(maxVoltage, inputs, fluidInputs);
+        return selectCandidateRecipe(map, maxVoltage, inputs, fluidInputs,
+                recipe -> probeCandidateRecipe(recipe, inputs, fluidInputs));
+    }
+
+    @Nullable
+    public static Recipe selectCandidateRecipe(@NotNull RecipeMap<?> recipeMap,
+                                               long maxVoltage,
+                                               @NotNull IItemHandlerModifiable inputs,
+                                               @NotNull IMultipleTankHandler fluidInputs,
+                                               @NotNull Predicate<Recipe> runnablePredicate) {
+        List<ItemStack> rawItems = GTUtility.itemHandlerToList(inputs);
+        List<FluidStack> rawFluids = GTUtility.fluidHandlerToList(fluidInputs);
+        List<ItemStack> items = new ArrayList<>(rawItems.size());
+        for (ItemStack stack : rawItems) {
+            if (!stack.isEmpty()) {
+                items.add(stack);
+            }
+        }
+        List<FluidStack> fluids = new ArrayList<>(rawFluids.size());
+        for (FluidStack fluid : rawFluids) {
+            if (fluid != null && fluid.amount != 0) {
+                fluids.add(fluid);
+            }
+        }
+        if (items.isEmpty() && fluids.isEmpty()) {
+            return null;
+        }
+        Recipe[] firstMatched = new Recipe[1];
+        Recipe runnable = recipeMap.find(items, fluids, recipe -> {
+            if (recipe.getEUt() > maxVoltage || !recipe.matches(false, rawItems, rawFluids)) {
+                return false;
+            }
+            if (firstMatched[0] == null) {
+                firstMatched[0] = recipe;
+            }
+            return runnablePredicate.test(recipe);
+        });
+        if (runnable != null) {
+            return runnable;
+        }
+        if (firstMatched[0] != null) {
+            return firstMatched[0];
+        }
+        return recipeMap.findRecipe(maxVoltage, rawItems, rawFluids);
     }
 
     /**
@@ -1870,6 +1998,9 @@ public abstract class AbstractRecipeLogic extends MTETrait
     public void setRecipeLockEnable(boolean enable) {
         boolean changed = this.lockRecipe != enable;
         lockRecipe = enable;
+        this.lockedRecipe = resolveLockedRecipeOnToggle(
+                enable, changed, this.lockedRecipe, this.isActive, this.showRecipes,
+                this.previousRecipe, getRecipeMap());
         if (changed) {
             resetInvalidatedInputs();
         }
@@ -1918,6 +2049,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         this.workingEnabled = other.workingEnabled;
         this.enableBatch = other.enableBatch;
         this.lockRecipe = other.lockRecipe;
+        this.lockedRecipe = other.lockRecipe ? other.lockedRecipe : null;
         this.overflowMode = other.overflowMode;
         this.lackEnergyWarning = other.lackEnergyWarning;
         // Assigned directly rather than through setAllowOverclocking, which would also rewrite overclockVoltage.
@@ -2137,6 +2269,9 @@ public abstract class AbstractRecipeLogic extends MTETrait
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
         this.enableBatch = compound.getBoolean("Batch");
         this.lockRecipe = compound.getBoolean("LockRecipe");
+        if (!this.lockRecipe) {
+            this.lockedRecipe = null;
+        }
         this.overflowMode = compound.getBoolean("overflowMode");
         this.lackEnergyWarning = compound.getBoolean("lackEnergyWarning");
         this.workingEnabled = compound.getBoolean("WorkEnabled");

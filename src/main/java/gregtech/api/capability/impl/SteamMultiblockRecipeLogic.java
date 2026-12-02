@@ -164,14 +164,18 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
 
         // Our caching implementation
         // This guarantees that if we get a recipe cache hit, our efficiency is no different from other machines
+        Recipe locked = getLockedRecipe();
         if (lastRecipeIndex >= 0 && lastRecipeIndex < importInventory.size()) {
             IItemHandlerModifiable previousBus = importInventory.get(lastRecipeIndex);
             IMultipleTankHandler previousFluids = getInputTank(previousBus);
-            Recipe cached = previousRecipe;
-            if (checkPreviousRecipeDistinct(previousBus) &&
+            Recipe cached = locked != null ? locked : previousRecipe;
+            if ((locked != null
+                    ? matchLockedRecipe(getRecipeMap(), maxVoltage, previousBus, previousFluids) != null
+                    : checkPreviousRecipeDistinct(previousBus)) &&
                     runWithScopedInputs(previousBus, previousFluids, () -> checkRecipe(cached))) {
                 currentDistinctInputBus = previousBus;
                 if (prepareCheckedRecipe(() -> prepareRecipe(cached, previousBus, previousFluids))) {
+                    captureLockedRecipeIfArmed(cached);
                     return;
                 }
             }
@@ -194,6 +198,7 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
                 this.previousRecipe = currentRecipe;
                 currentDistinctInputBus = bus;
                 if (prepareCheckedRecipe(() -> prepareRecipe(currentRecipe, bus, busFluids))) {
+                    captureLockedRecipeIfArmed(currentRecipe);
                     lastRecipeIndex = i;
                     return;
                 }
@@ -219,17 +224,18 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
         RecipeMap<?> map = getRecipeMap();
         if (map == null || !isRecipeMapValid(map) || !map.ownsRecipe(previousRecipe)) return false;
         if (previousRecipe.getEUt() > getMaxVoltage()) return false;
-        return previousRecipe.matches(false, previousBus, getInputTank(previousBus));
+        IMultipleTankHandler busFluids = getInputTank(previousBus);
+        return previousRecipe.matches(false, previousBus, busFluids) &&
+                probeCandidateRecipe(previousRecipe, previousBus, busFluids);
     }
 
     @Override
     public boolean checkRecipe(@NotNull Recipe recipe) {
         RecipeMapSteamMultiblockController controller = (RecipeMapSteamMultiblockController) metaTileEntity;
-        if (controller.checkRecipe(recipe, false)) {
-            controller.checkRecipe(recipe, true);
-            return super.checkRecipe(recipe);
+        if (!controller.checkRecipe(recipe, false) || !super.checkRecipe(recipe)) {
+            return false;
         }
-        return false;
+        return isProbingCandidate() || controller.checkRecipe(recipe, true);
     }
 
     @Nullable

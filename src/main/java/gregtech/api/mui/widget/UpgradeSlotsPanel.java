@@ -16,7 +16,6 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.layout.Grid;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
-import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -94,7 +93,7 @@ public final class UpgradeSlotsPanel {
                 int index = row * 4 + column;
                 if (index >= slots) break;
                 rowWidgets.add(new ItemSlot()
-                        .slot(new ModularSlot(inventory, index).slotGroup(SLOT_GROUP)));
+                        .slot(new GTModularSlot(inventory, index).slotGroup(SLOT_GROUP)));
             }
             rows.add(rowWidgets);
         }
