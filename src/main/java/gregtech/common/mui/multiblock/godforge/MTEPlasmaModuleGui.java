@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.widget.IWidget;
@@ -42,7 +43,7 @@ public class MTEPlasmaModuleGui extends MTEBaseModuleGui<MTEPlasmaModule> {
                 }
                 return true;
             })
-            .tooltip(t -> t.addLine(translateToLocal("tt.gui.tooltip.plasma_module.debug_window")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("tt.gui.tooltip.plasma_module.debug_window")))
             .tooltipShowUpTimer(TOOLTIP_DELAY)
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound());
     }

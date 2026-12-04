@@ -1,6 +1,7 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
+import gregtech.api.util.LocalizationUtils;
+
 
 import net.minecraft.util.text.TextFormatting;
 
@@ -93,7 +94,7 @@ public class MilestonePanel {
                     }
                     return true;
                 })
-                .tooltip(t -> t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.milestoneinfo")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.milestoneinfo")))
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound()));
 
         // Milestone progress bar

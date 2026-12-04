@@ -27,8 +27,8 @@ public interface IActiveOutputSide {
     void setOutputFacingFluids(EnumFacing facing);
 
     /**
-     * 未配置输出面时返回 null。{@link #getOutputFacingItems()} 为了兼容旧逻辑会兜底一个面，
-     * 侧面总览需要区分“未配置”和“输出面恰好是兜底面”。
+     * 未配置输出面时返回 null。{@link #getOutputFacingItems()} 为了兼容旧逻辑会返回默认面，
+     * 侧面总览需要区分“未配置”和“输出面恰好是默认面”。
      */
     default EnumFacing getConfiguredOutputFacingItems() {
         return getOutputFacingItems();

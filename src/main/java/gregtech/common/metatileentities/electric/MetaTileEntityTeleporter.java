@@ -109,7 +109,6 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
     public void update() {
         super.update();
         if (!getWorld().isRemote) {
-            // 处理冷却时间
             if (cooldownTicks > 0) {
                 cooldownTicks--;
             }
@@ -124,31 +123,28 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
         World world = getWorld();
         BlockPos currentPos = getPos();
 
-        // 检查目标位置是否有效
         if (!isPosValid(world, x, y, z)) {
             return;
         }
 
-        // 计算距离
         double range = calculateRange(x, y, z);
         if (!isValidRange(range)) {
             return;
         }
 
-        // 检查能量是否足够
         if (!consumeEnergy(true, range)) {
             return;
         }
         consumeEnergy(false, range);
 
-        // 获取站在当前传送器上方的所有实体（玩家、生物、物品等）
         AxisAlignedBB detectionBox = new AxisAlignedBB(
                 currentPos.getX(), currentPos.getY() + 1, currentPos.getZ(),
-                currentPos.getX() + 1, currentPos.getY() + 3, currentPos.getZ() + 1
+                currentPos.getX() + 1, currentPos.getY() + 3, currentPos.getZ()
+                        + 1
         );
 
         List<Entity> entitiesOnTeleporter = world.getEntitiesWithinAABB(Entity.class, detectionBox,
-                entity -> !entity.isDead && entity.isEntityAlive()); // 只传送活着的实体
+                entity -> !entity.isDead && entity.isEntityAlive());
 
         if (!entitiesOnTeleporter.isEmpty()) {
             BlockPos targetPos = new BlockPos(x, y, z);
@@ -158,33 +154,28 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
             }
         }
 
-        // 设置冷却时间（20 ticks = 1秒）
         cooldownTicks = 20;
     }
 
     private void teleportEntity(Entity entity, BlockPos targetPos, double range) {
         World world = getWorld();
 
-        // 再次验证目标位置（防止在循环期间发生变化）
         if (!isPosValid(world, targetPos.getX(), targetPos.getY(), targetPos.getZ())) {
             return;
         }
 
-        // 计算目标位置（传送到目标传送器上方）
         double targetX = targetPos.getX() + 0.5;
         double targetY = targetPos.getY() + 1.0;
         double targetZ = targetPos.getZ() + 0.5;
 
-        // 对于物品实体，可以添加一些随机偏移以避免堆叠在一起
+        // 随机偏移避免多个掉落物重叠在同一坐标
         if (entity instanceof EntityItem) {
             targetX += (world.rand.nextDouble() - 0.5) * 0.5;
             targetZ += (world.rand.nextDouble() - 0.5) * 0.5;
         }
 
-        // 执行传送
         entity.setPositionAndUpdate(targetX, targetY, targetZ);
 
-        // 只对玩家发送提示消息
         if (!world.isRemote && entity instanceof EntityPlayer player) {
             player.sendStatusMessage(new TextComponentTranslation(
                     "gregtech.machine.teleporter.teleport_success",

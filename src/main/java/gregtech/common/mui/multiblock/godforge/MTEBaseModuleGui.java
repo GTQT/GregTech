@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import net.minecraft.util.text.TextFormatting;
 
@@ -159,7 +160,7 @@ public abstract class MTEBaseModuleGui<T extends MTEBaseModule> extends Godforge
                 }
                 return true;
             })
-            .tooltip(t -> t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.powerpanel")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.powerpanel")))
             .tooltipShowUpTimer(TOOLTIP_DELAY)
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound());
     }
@@ -232,12 +233,12 @@ public abstract class MTEBaseModuleGui<T extends MTEBaseModule> extends Godforge
             String status;
             if (connectionSyncer.getBoolValue()) {
                 color = TextFormatting.GREEN;
-                status = translateToLocal("gt.blockmachines.multimachine.FOG.modulestatus.true");
+                status = LocalizationUtils.format("gt.blockmachines.multimachine.FOG.modulestatus.true");
             } else {
                 color = TextFormatting.RED;
-                status = translateToLocal("gt.blockmachines.multimachine.FOG.modulestatus.false");
+                status = LocalizationUtils.format("gt.blockmachines.multimachine.FOG.modulestatus.false");
             }
-            return translateToLocal("gt.blockmachines.multimachine.FOG.modulestatus") + " " + color + status;
+            return LocalizationUtils.format("gt.blockmachines.multimachine.FOG.modulestatus") + " " + color + status;
         })
             .style(TextFormatting.BLACK)
             .alignment(Alignment.CENTER)
@@ -260,7 +261,7 @@ public abstract class MTEBaseModuleGui<T extends MTEBaseModule> extends Godforge
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.clickhere")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.clickhere")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 

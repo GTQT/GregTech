@@ -256,7 +256,7 @@ public class MetaTileEntityBuffer extends MetaTileEntity implements ITieredMetaT
         this.outputFacingFluids = outputFacing;
         if (!getWorld().isRemote) {
             notifyBlockUpdate();
-            // 用 getter 而非原始字段：字段可能为 null，getter 有兜底面
+            // 用 getter 而非原始字段：字段可能为 null，getter 会返回默认面
             writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
                 buf.writeByte(getOutputFacingItems().getIndex());
                 buf.writeByte(getOutputFacingFluids().getIndex());

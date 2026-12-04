@@ -1,8 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
-import static net.minecraft.util.text.translation.I18n.translateToLocalFormatted;
 
 import net.minecraft.util.text.TextFormatting;
 
@@ -103,9 +103,9 @@ public class VoltageConfigPanel {
                 .tooltipDynamic(t -> {
                     int maxParallel = maxParallelSyncer.getIntValue();
                     if (alwaysMaxParallelSyncer.getBoolValue()) {
-                        t.addLine(translateToLocalFormatted("gt.blockmachines.multimachine.FOG.parallel.locked", maxParallel));
+                        t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.parallel.locked", maxParallel));
                     } else {
-                        t.addLine(translateToLocalFormatted("gt.blockmachines.multimachine.FOG.parallel.range", 1, maxParallel));
+                        t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.parallel.range", 1, maxParallel));
                     }
                 })
                 .tooltipAutoUpdate(true)
@@ -127,7 +127,7 @@ public class VoltageConfigPanel {
                     setMaxParallelSyncer.setValue(maxParallelSyncer.getIntValue());
                     return true;
                 })
-                .tooltip(t -> t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.parallel.alwaysmax")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.parallel.alwaysmax")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY)
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound()));
 
@@ -159,8 +159,8 @@ public class VoltageConfigPanel {
                 .alignX(1)
                 .alignY(0.2f)
                 .tooltip(t -> {
-                    t.addLine(translateToLocal("fog.text.tooltip.voltageadjustment"));
-                    t.addLine(translateToLocal("fog.text.tooltip.voltageadjustment.1"));
+                    t.addLine(LocalizationUtils.format("fog.text.tooltip.voltageadjustment"));
+                    t.addLine(LocalizationUtils.format("fog.text.tooltip.voltageadjustment.1"));
                 })
                 .tooltipShowUpTimer(TOOLTIP_DELAY)
                 .setEnabledIf($ -> voltageConfigSyncer.getBoolValue()));
@@ -180,7 +180,7 @@ public class VoltageConfigPanel {
             GTGuiTextures.OVERLAY_BUTTON_CROSS.asWidget()
                 .size(20)
                 .align(Alignment.BottomCenter)
-                .tooltip(t -> t.addLine(translateToLocal("fog.button.voltageconfig.tooltip.02")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.voltageconfig.tooltip.02")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY)
                 .setEnabledIf($ -> !voltageConfigSyncer.getBoolValue()));
 

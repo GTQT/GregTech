@@ -180,14 +180,10 @@ public final class PacketStructureBuildResponse implements IPacket, IClientExecu
                      boolean networkLinked) {
             this.requestId = requestId;
             this.placedCells = placedCells;
-            this.requiredItems = Collections.unmodifiableList(new ArrayList<>(requiredItems));
-            this.missingItems = Collections.unmodifiableList(new ArrayList<>(missingItems));
+            this.requiredItems = requiredItems;
+            this.missingItems = missingItems;
             this.networkLinked = networkLinked;
-            Map<String, List<ItemStack>> roles = new HashMap<>(roleItems.size());
-            for (Map.Entry<String, List<ItemStack>> entry : roleItems.entrySet()) {
-                roles.put(entry.getKey(), Collections.unmodifiableList(new ArrayList<>(entry.getValue())));
-            }
-            this.roleItems = Collections.unmodifiableMap(roles);
+            this.roleItems = roleItems;
         }
 
         public int getRequestId() {
@@ -227,7 +223,7 @@ public final class PacketStructureBuildResponse implements IPacket, IClientExecu
         BuildResultSnapshot(int placedCells, boolean handledByController, @NotNull List<ItemStack> missingItems) {
             this.placedCells = placedCells;
             this.handledByController = handledByController;
-            this.missingItems = Collections.unmodifiableList(new ArrayList<>(missingItems));
+            this.missingItems = missingItems;
         }
 
         public int getPlacedCells() {

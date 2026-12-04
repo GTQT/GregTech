@@ -116,7 +116,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
     @Override
     protected void initializeInventory() {
         super.initializeInventory();
-        // 创建4个独立的流体储罐
         FluidTank[] tanks = new FluidTank[TANK_COUNT];
         for (int i = 0; i < TANK_COUNT; i++) {
             tanks[i] = new QuantumFluidTank(maxFluidCapacity, i);
@@ -126,15 +125,12 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         this.importFluids = fluidTanks;
         this.exportFluids = fluidTanks;
 
-        // 创建输出代理
         this.outputFluidInventory = new FluidHandlerProxy(new FluidTankList(false), exportFluids);
 
-        // 初始化同步数组
         this.previousFluids = new FluidStack[TANK_COUNT];
         this.lockedFluids = new FluidStack[TANK_COUNT];
     }
 
-    // 获取指定槽位的 FluidTank
     protected FluidTank getTankAt(int index) {
         IMultipleTankHandler.ITankEntry entry = fluidTanks.getTankAt(index);
         IFluidTank delegate = entry.getDelegate();
@@ -155,14 +151,12 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 pushFluidsIntoNearbyHandlers(currentOutputFacing);
             }
 
-            // 检查每个流体槽的变化并同步
             for (int i = 0; i < TANK_COUNT; i++) {
                 checkFluidSlotChanges(i);
             }
         }
     }
 
-    // 检查单个流体槽的变化
     protected void checkFluidSlotChanges(int slotIndex) {
         FluidTank tank = getTankAt(slotIndex);
         if (tank == null) return;
@@ -207,7 +201,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound data) {
         super.writeToNBT(data);
-        // 保存4个流体槽的数据
         NBTTagList tankList = new NBTTagList();
         for (int i = 0; i < TANK_COUNT; i++) {
             FluidTank tank = getTankAt(i);
@@ -219,7 +212,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         }
         data.setTag("FluidTanks", tankList);
 
-        // 保存锁定流体
         if (locked) {
             NBTTagList lockedList = new NBTTagList();
             for (int i = 0; i < TANK_COUNT; i++) {
@@ -238,7 +230,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
 
-        // 读取4个流体槽
         NBTTagList tankList = data.getTagList("FluidTanks", Constants.NBT.TAG_COMPOUND);
         for (int i = 0; i < Math.min(tankList.tagCount(), TANK_COUNT); i++) {
             FluidTank tank = getTankAt(i);
@@ -247,7 +238,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             }
         }
 
-        // 读取锁定流体
         this.lockedFluids = new FluidStack[TANK_COUNT];
         if (data.hasKey("LockedFluids", Constants.NBT.TAG_LIST)) {
             NBTTagList lockedList = data.getTagList("LockedFluids", Constants.NBT.TAG_COMPOUND);
@@ -264,7 +254,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
     public void initFromItemStackData(NBTTagCompound tag) {
         super.initFromItemStackData(tag);
 
-        // 读取4个流体槽
         for (int i = 0; i < TANK_COUNT; i++) {
             String key = FLUID_NBT_KEY + "_" + i;
             if (tag.hasKey(key, Constants.NBT.TAG_COMPOUND)) {
@@ -279,7 +268,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             setVoiding(true);
         }
 
-        // 读取锁定流体
         this.lockedFluids = new FluidStack[TANK_COUNT];
         for (int i = 0; i < TANK_COUNT; i++) {
             String key = "LockedFluid_" + i;
@@ -294,7 +282,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
     public void writeItemStackData(NBTTagCompound tag) {
         super.writeItemStackData(tag);
 
-        // 写入4个流体槽
         for (int i = 0; i < TANK_COUNT; i++) {
             FluidTank tank = getTankAt(i);
             if (tank != null) {
@@ -309,7 +296,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             tag.setBoolean("IsVoiding", true);
         }
 
-        // 写入锁定流体
         for (int i = 0; i < TANK_COUNT; i++) {
             if (this.lockedFluids[i] != null) {
                 tag.setTag("LockedFluid_" + i, this.lockedFluids[i].writeToNBT(new NBTTagCompound()));
@@ -346,12 +332,10 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 Textures.FLUID_OUTPUT_OVERLAY.renderSided(outputFacing, renderState, translation, pipeline);
             }
         }
-        // 渲染4个流体的液位
         renderMultiTankFluids(renderState, translation, pipeline);
         renderIndicatorOverlay(renderState, translation, pipeline);
     }
 
-    // 渲染4个流体槽的液位
     protected void renderMultiTankFluids(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         FluidTank[] tanks = new FluidTank[TANK_COUNT];
         for (int i = 0; i < TANK_COUNT; i++) {

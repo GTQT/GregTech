@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import java.awt.Desktop;
 import java.awt.Toolkit;
@@ -115,7 +116,7 @@ public class CustomStarColorPanel {
                     ForgeOfGodsStarColor starColor = getClickedStarColor(hypervisor);
                     starColor.setCycleSpeed(val);
                 }))
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.cyclespeed")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.cyclespeed")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY)
                 .size(21, 16)
                 .marginLeft(1));
@@ -199,8 +200,8 @@ public class CustomStarColorPanel {
                 })
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
                 .tooltipDynamic(t -> {
-                    t.addLine(translateToLocal("fog.cosmetics.colorlist.tooltip.1"));
-                    t.addLine(translateToLocal("fog.cosmetics.colorlist.tooltip.2"));
+                    t.addLine(LocalizationUtils.format("fog.cosmetics.colorlist.tooltip.1"));
+                    t.addLine(LocalizationUtils.format("fog.cosmetics.colorlist.tooltip.2"));
 
                     ForgeOfGodsStarColor newStarColor = getClickedStarColor(hypervisor);
                     if (index < newStarColor.numColors()) {
@@ -247,18 +248,18 @@ public class CustomStarColorPanel {
                 .background(GTGuiTextures.BUTTON_OUTLINE_HOLLOW)
                 .overlay(IKey.dynamic(() -> {
                     if (editingIndex.intValue() >= 0) {
-                        return translateToLocal("fog.cosmetics.applycolor");
+                        return LocalizationUtils.format("fog.cosmetics.applycolor");
                     }
-                    return translateToLocal("fog.cosmetics.addcolor");
+                    return LocalizationUtils.format("fog.cosmetics.addcolor");
                 })
                     .alignment(Alignment.CENTER))
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
                 .tooltipDynamic(t -> {
                     if (editingIndex.intValue() >= 0) {
-                        t.addLine(translateToLocal("fog.cosmetics.applycolor.tooltip"));
+                        t.addLine(LocalizationUtils.format("fog.cosmetics.applycolor.tooltip"));
                         return;
                     }
-                    t.addLine(translateToLocal("fog.cosmetics.addcolor.tooltip"));
+                    t.addLine(LocalizationUtils.format("fog.cosmetics.addcolor.tooltip"));
                 })
                 .tooltipAutoUpdate(true)
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
@@ -281,7 +282,7 @@ public class CustomStarColorPanel {
                     IKey.lang("fog.cosmetics.resetcolor")
                         .alignment(Alignment.CENTER))
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.resetcolor.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.resetcolor.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         return row;
@@ -312,8 +313,8 @@ public class CustomStarColorPanel {
                 .setTextColor(0xFFFFAA00)
                 .setMaxLength(15)
                 .tooltip(t -> {
-                    t.addLine(translateToLocal("fog.cosmetics.starcolorname.tooltip.1"));
-                    t.addLine(translateToLocal("fog.cosmetics.starcolorname.tooltip.2"));
+                    t.addLine(LocalizationUtils.format("fog.cosmetics.starcolorname.tooltip.1"));
+                    t.addLine(LocalizationUtils.format("fog.cosmetics.starcolorname.tooltip.2"));
                 })
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
@@ -350,7 +351,7 @@ public class CustomStarColorPanel {
                     IKey.lang("fog.cosmetics.exportcolors")
                         .alignment(Alignment.CENTER))
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.exportcolors.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.exportcolors.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         row.child(
@@ -366,7 +367,7 @@ public class CustomStarColorPanel {
                     IKey.lang("fog.cosmetics.importcolors")
                         .alignment(Alignment.CENTER))
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.importcolors.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.importcolors.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         row.child(
@@ -395,7 +396,7 @@ public class CustomStarColorPanel {
                     IKey.lang("fog.cosmetics.deletecolors")
                         .alignment(Alignment.CENTER))
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.deletecolors.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.deletecolors.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         row.child(
@@ -426,7 +427,7 @@ public class CustomStarColorPanel {
                     IKey.lang("fog.cosmetics.savecolors")
                         .alignment(Alignment.CENTER))
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.savecolors.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.savecolors.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         return row;
