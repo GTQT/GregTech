@@ -171,7 +171,6 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
         if (world == null || world.isRemote) return;
 
         world.createExplosion(null, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 2.0f, true);
-        // 爆炸通常已经把管子拆掉了，这里兜底
         if (!isInvalid()) {
             world.setBlockToAir(pos);
         }

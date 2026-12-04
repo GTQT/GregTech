@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import net.minecraft.util.text.TextFormatting;
 
@@ -69,13 +70,13 @@ public class MTEExoticModuleGui extends MTEBaseModuleGui<MTEExoticModule> {
             })
             .tooltipDynamic(t -> {
                 if (!magmatterMode.getBoolValue()) {
-                    t.addLine(translateToLocal("fog.button.magmattermode.tooltip.01"));
+                    t.addLine(LocalizationUtils.format("fog.button.magmattermode.tooltip.01"));
                 }
                 if (magmatterCapable.getBoolValue() && magmatterMode.getBoolValue()) {
-                    t.addLine(translateToLocal("fog.button.magmattermode.tooltip.02"));
+                    t.addLine(LocalizationUtils.format("fog.button.magmattermode.tooltip.02"));
                 }
                 if (!magmatterCapable.getBoolValue()) {
-                    t.addLine(TextFormatting.GRAY + translateToLocal("fog.button.magmattermode.tooltip.03"));
+                    t.addLine(TextFormatting.GRAY + LocalizationUtils.format("fog.button.magmattermode.tooltip.03"));
                 }
             })
             .tooltipAutoUpdate(true)
@@ -104,7 +105,7 @@ public class MTEExoticModuleGui extends MTEBaseModuleGui<MTEExoticModule> {
                 }
                 return true;
             })
-            .tooltip(t -> t.addLine(translateToLocal("fog.button.exoticinputs.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.exoticinputs.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY)
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound());
     }

@@ -1,10 +1,11 @@
 package gregtech.common.metatileentities.multi.electric.godforge.data;
 
+import gregtech.api.util.LocalizationUtils;
+
 import gregtech.common.metatileentities.multi.electric.godforge.color.ForgeOfGodsStarColor;
 
 import net.minecraft.util.text.TextFormatting;
 
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 public final class StarColors {
 
@@ -28,7 +29,7 @@ public final class StarColors {
 
         @Override
         public String getTitle() {
-            return color + translateToLocal(title);
+            return color + LocalizationUtils.format(title);
         }
 
         @Override
@@ -72,7 +73,7 @@ public final class StarColors {
 
         @Override
         public String getTitle() {
-            return color + translateToLocal(title);
+            return color + LocalizationUtils.format(title);
         }
 
         @Override
@@ -117,7 +118,7 @@ public final class StarColors {
 
         @Override
         public String getTitle() {
-            return color + translateToLocal(title);
+            return color + LocalizationUtils.format(title);
         }
 
         @Override

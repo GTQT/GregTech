@@ -1,8 +1,9 @@
 package gregtech.common.metatileentities.multi.electric.godforge.color;
 
+import gregtech.api.util.LocalizationUtils;
+
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
-import net.minecraft.util.text.translation.I18n;
 
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.drawable.Rectangle;
@@ -233,7 +234,7 @@ public class ForgeOfGodsStarColor {
         if (this.nameKey.isEmpty()) {
             return this.getName();
         }
-        return I18n.translateToLocal(this.nameKey);
+        return LocalizationUtils.format(this.nameKey);
     }
 
     public int getCycleSpeed() {

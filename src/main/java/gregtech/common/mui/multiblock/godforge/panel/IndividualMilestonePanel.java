@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 import static gregtech.common.metatileentities.multi.electric.godforge.util.ForgeOfGodsData.DEFAULT_FORMATTER;
 import static gregtech.common.metatileentities.multi.electric.godforge.util.ForgeOfGodsData.FUEL_MILESTONE_T7_CONSTANT;
 import static gregtech.common.metatileentities.multi.electric.godforge.util.ForgeOfGodsData.POWER_MILESTONE_T7_CONSTANT;
@@ -68,7 +69,7 @@ public class IndividualMilestonePanel {
                 .marginLeft(5)
                 .marginBottom(5)
                 .align(Alignment.BottomLeft)
-                .tooltip(t -> t.addLine(translateToLocal("fog.button.formatting.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.formatting.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         Flow column = new Column().coverChildren()
@@ -77,7 +78,7 @@ public class IndividualMilestonePanel {
 
         column.child(IKey.dynamic(() -> {
             Milestones milestone = milestoneSyncer.getValue();
-            return translateToLocal(milestone.getTitleLangKey());
+            return LocalizationUtils.format(milestone.getTitleLangKey());
         })
             .style(TextFormatting.GOLD)
             .alignment(Alignment.CENTER)
@@ -160,12 +161,12 @@ public class IndividualMilestonePanel {
             .lookupFrom(Panels.INDIVIDUAL_MILESTONE, hypervisor)
             .getValue();
 
-        return TextFormatting.WHITE + translateToLocal("gt.blockmachines.multimachine.FOG.totalprogress")
+        return TextFormatting.WHITE + LocalizationUtils.format("gt.blockmachines.multimachine.FOG.totalprogress")
             + ": "
             + TextFormatting.GRAY
             + formatter.format(progress)
             + " "
-            + translateToLocal(milestone.getProgressLangKey());
+            + LocalizationUtils.format(milestone.getProgressLangKey());
     }
 
     private static String getLevel(Milestones milestone, boolean inversion, SyncHypervisor hypervisor) {
@@ -174,7 +175,7 @@ public class IndividualMilestonePanel {
             .getValue();
         int level = inversion ? rawLevel : Math.min(rawLevel, 7);
 
-        return TextFormatting.WHITE + translateToLocal("gt.blockmachines.multimachine.FOG.milestoneprogress")
+        return TextFormatting.WHITE + LocalizationUtils.format("gt.blockmachines.multimachine.FOG.milestoneprogress")
             + ": "
             + TextFormatting.GRAY
             + level;
@@ -187,7 +188,7 @@ public class IndividualMilestonePanel {
             .getValue();
 
         if (level >= 7 && !inversion) {
-            return TextFormatting.WHITE + translateToLocal("gt.blockmachines.multimachine.FOG.milestonecomplete")
+            return TextFormatting.WHITE + LocalizationUtils.format("gt.blockmachines.multimachine.FOG.milestonecomplete")
                 + (formatter != DEFAULT_FORMATTER ? TextFormatting.DARK_RED + "?" : "");
         }
 
@@ -214,12 +215,12 @@ public class IndividualMilestonePanel {
             case COMPOSITION -> level + 1;
         };
 
-        return TextFormatting.WHITE + translateToLocal("gt.blockmachines.multimachine.FOG.progress")
+        return TextFormatting.WHITE + LocalizationUtils.format("gt.blockmachines.multimachine.FOG.progress")
             + ": "
             + TextFormatting.GRAY
             + formatter.format(max)
             + " "
-            + translateToLocal(milestone.getProgressLangKey());
+            + LocalizationUtils.format(milestone.getProgressLangKey());
     }
 
     public static String getShardsGained(Milestones milestone, Formatters formatter, boolean inversion,
@@ -230,7 +231,7 @@ public class IndividualMilestonePanel {
         int level = inversion ? rawLevel : Math.min(rawLevel, 7);
         int sum = level * (level + 1) / 2;
 
-        return TextFormatting.WHITE + translateToLocal("gt.blockmachines.multimachine.FOG.shardgain")
+        return TextFormatting.WHITE + LocalizationUtils.format("gt.blockmachines.multimachine.FOG.shardgain")
             + ": "
             + TextFormatting.GRAY
             + formatter.format(sum);

@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import net.minecraft.util.text.TextFormatting;
 
@@ -107,9 +108,9 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
             .align(Alignment.TopCenter)
             .child(IKey.dynamic(() -> {
                 if (data.getInternalBattery() == 0) {
-                    return translateToLocal("gt.blockmachines.multimachine.FOG.storedstartupfuel");
+                    return LocalizationUtils.format("gt.blockmachines.multimachine.FOG.storedstartupfuel");
                 }
-                return translateToLocal("gt.blockmachines.multimachine.FOG.storedfuel");
+                return LocalizationUtils.format("gt.blockmachines.multimachine.FOG.storedfuel");
             })
                 .color(Color.WHITE.main)
                 .alignment(Alignment.CENTER)
@@ -153,7 +154,7 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("fog.button.milestones.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.milestones.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 
@@ -172,7 +173,7 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("fog.button.fuelconfig.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.fuelconfig.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 
@@ -204,8 +205,8 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
             .tooltip(t -> {
-                t.addLine(translateToLocal("fog.button.battery.tooltip.01"));
-                t.addLine(TextFormatting.GRAY + translateToLocal("fog.button.battery.tooltip.02"));
+                t.addLine(LocalizationUtils.format("fog.button.battery.tooltip.01"));
+                t.addLine(TextFormatting.GRAY + LocalizationUtils.format("fog.button.battery.tooltip.02"));
             })
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
@@ -225,7 +226,7 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("fog.button.color.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.color.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 
@@ -245,7 +246,7 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("fog.button.upgradetree.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.upgradetree.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 
@@ -261,7 +262,7 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("fog.button.structurecheck.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.structurecheck.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 
@@ -280,7 +281,7 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("fog.button.statistics.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.statistics.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 
@@ -302,7 +303,7 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("fog.button.ejection.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.ejection.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 
@@ -321,7 +322,7 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.clickhere")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.clickhere")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 
@@ -340,7 +341,7 @@ public class MTEForgeOfGodsGui extends GodforgeBaseGui<MetaTileEntityForgeOfGods
                 return true;
             })
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-            .tooltip(t -> t.addLine(translateToLocal("fog.button.thanks.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.thanks.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY);
     }
 }

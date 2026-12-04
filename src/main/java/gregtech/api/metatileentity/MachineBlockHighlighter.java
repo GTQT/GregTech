@@ -23,7 +23,8 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 机器方块高亮系统。
@@ -40,7 +41,7 @@ public final class MachineBlockHighlighter {
     // ==================== 客户端高亮状态 ====================
 
     @SideOnly(Side.CLIENT)
-    private static CopyOnWriteArrayList<HighlightEntry> activeHighlights;
+    private static List<HighlightEntry> activeHighlights;
 
     @SideOnly(Side.CLIENT)
     private static boolean rendererRegistered;
@@ -97,7 +98,7 @@ public final class MachineBlockHighlighter {
     @SideOnly(Side.CLIENT)
     private static void addClientHighlight(@NotNull BlockPos pos) {
         if (activeHighlights == null) {
-            activeHighlights = new CopyOnWriteArrayList<>();
+            activeHighlights = new ArrayList<>();
         }
         if (!rendererRegistered) {
             rendererRegistered = true;

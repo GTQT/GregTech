@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 import static gregtech.common.metatileentities.multi.electric.godforge.upgrade.ForgeOfGodsUpgrade.*;
 
 import java.util.Arrays;
@@ -180,7 +181,7 @@ public class UpgradeTreePanel {
                 }
                 return true;
             })
-            .tooltip(t -> t.addLine(translateToLocal(upgrade.getNameKey())))
+            .tooltip(t -> t.addLine(LocalizationUtils.format(upgrade.getNameKey())))
             .tooltipShowUpTimer(TOOLTIP_DELAY)
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound());
     }
@@ -243,7 +244,7 @@ public class UpgradeTreePanel {
                     syncer.setBoolValue(!syncer.getBoolValue());
                     return true;
                 })
-                .tooltip(t -> t.addLine(translateToLocal("fog.upgrade.tt.secret")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.upgrade.tt.secret")))
                 .tooltipShowUpTimer(20)
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound()));
 
@@ -276,7 +277,7 @@ public class UpgradeTreePanel {
                     .alignment(Alignment.CENTER)
                     .scale(0.57f))
             .size(40, 15)
-            .tooltip(t -> t.addLine(translateToLocal("fog.debug.resetbutton.tooltip")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.debug.resetbutton.tooltip")))
             .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         // Graviton shard amount
@@ -286,7 +287,7 @@ public class UpgradeTreePanel {
                 .setTextAlignment(Alignment.CENTER)
                 .value(SyncValues.AVAILABLE_GRAVITON_SHARDS.lookupFrom(Panels.UPGRADE_TREE, hypervisor))
                 .size(25, 18)
-                .tooltip(t -> t.addLine(translateToLocal("fog.debug.gravitonshardsetter.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.debug.gravitonshardsetter.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         // Unlock all upgrades
@@ -301,7 +302,7 @@ public class UpgradeTreePanel {
                     .alignment(Alignment.CENTER)
                     .scale(0.57f))
             .size(40, 15)
-            .tooltip(t -> t.addLine(translateToLocal("fog.debug.unlockall.text")))
+            .tooltip(t -> t.addLine(LocalizationUtils.format("fog.debug.unlockall.text")))
             .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         return row;

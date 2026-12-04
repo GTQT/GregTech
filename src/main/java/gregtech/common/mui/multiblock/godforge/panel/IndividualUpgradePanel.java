@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import net.minecraft.util.text.TextFormatting;
 
@@ -127,7 +128,7 @@ public class IndividualUpgradePanel {
 
         bottomRow.child(IKey.dynamic(() -> {
             String cost = " " + TextFormatting.BLUE + upgrade.getShardCost();
-            return translateToLocal("gt.blockmachines.multimachine.FOG.shardcost") + cost;
+            return LocalizationUtils.format("gt.blockmachines.multimachine.FOG.shardcost") + cost;
         })
             .alignment(Alignment.CENTER)
             .scale(0.7f)
@@ -148,7 +149,7 @@ public class IndividualUpgradePanel {
             }
 
             String available = " " + enoughShards + formatter.format(shardsAvailable);
-            return translateToLocal("gt.blockmachines.multimachine.FOG.availableshards") + available;
+            return LocalizationUtils.format("gt.blockmachines.multimachine.FOG.availableshards") + available;
         })
             .alignment(Alignment.CENTER)
             .scale(0.7f)
@@ -192,9 +193,9 @@ public class IndividualUpgradePanel {
                 .tooltipDynamic(t -> {
                     ForgeOfGodsData data = hypervisor.getData();
                     if (data.isUpgradeActive(upgrade)) {
-                        t.addLine(translateToLocal("fog.upgrade.respec"));
+                        t.addLine(LocalizationUtils.format("fog.upgrade.respec"));
                     } else {
-                        t.addLine(translateToLocal("fog.upgrade.confirm"));
+                        t.addLine(LocalizationUtils.format("fog.upgrade.confirm"));
                     }
                 })
                 .tooltipAutoUpdate(true)
@@ -229,13 +230,13 @@ public class IndividualUpgradePanel {
                     UpgradeStorage storage = hypervisor.getData()
                         .getUpgrades();
                     if (storage.isCostPaid(upgrade)) {
-                        t.addLine(translateToLocal("fog.button.materialrequirementsmet.tooltip"));
+                        t.addLine(LocalizationUtils.format("fog.button.materialrequirementsmet.tooltip"));
                     } else {
-                        t.addLine(translateToLocal("fog.button.materialrequirements.tooltip"));
+                        t.addLine(LocalizationUtils.format("fog.button.materialrequirements.tooltip"));
                     }
                     t.addLine(
                         TextFormatting.GRAY
-                            + translateToLocal("fog.button.materialrequirements.tooltip.clickhere"));
+                            + LocalizationUtils.format("fog.button.materialrequirements.tooltip.clickhere"));
                 })
                 .tooltipAutoUpdate(true)
                 .tooltipShowUpTimer(TOOLTIP_DELAY)

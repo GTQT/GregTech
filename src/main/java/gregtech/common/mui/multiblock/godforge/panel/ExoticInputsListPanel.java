@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -77,7 +78,7 @@ public class ExoticInputsListPanel {
                     return true;
                 })
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                .tooltip(t -> t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.refreshexoticrecipe.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.refreshexoticrecipe.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY)
                 .marginTop(8));
 

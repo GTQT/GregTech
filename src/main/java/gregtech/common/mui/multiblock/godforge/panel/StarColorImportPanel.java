@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import net.minecraft.util.text.TextFormatting;
 
@@ -88,9 +89,9 @@ public class StarColorImportPanel {
                 if (colorStr == null || colorStr.isEmpty()) {
                     return "";
                 }
-                return TextFormatting.RED + translateToLocal("fog.cosmetics.importer.error");
+                return TextFormatting.RED + LocalizationUtils.format("fog.cosmetics.importer.error");
             }
-            return TextFormatting.GREEN + translateToLocal("fog.cosmetics.importer.valid");
+            return TextFormatting.GREEN + LocalizationUtils.format("fog.cosmetics.importer.valid");
         })
             .alignment(Alignment.CENTER)
             .asWidget()
@@ -124,7 +125,7 @@ public class StarColorImportPanel {
                     .alignment(Alignment.CENTER))
                 .size(21, 16)
                 .marginLeft(1)
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.cyclespeed")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.cyclespeed")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         return row;
@@ -175,7 +176,7 @@ public class StarColorImportPanel {
                     IKey.lang("fog.cosmetics.importer.reset")
                         .alignment(Alignment.CENTER))
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.importer.reset.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.importer.reset.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         row.child(
@@ -195,7 +196,7 @@ public class StarColorImportPanel {
                     IKey.lang("fog.cosmetics.importer.apply")
                         .alignment(Alignment.CENTER))
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.importer.apply.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.importer.apply.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         return row;

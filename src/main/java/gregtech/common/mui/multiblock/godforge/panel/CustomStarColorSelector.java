@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.util.math.MathHelper;
@@ -124,7 +125,7 @@ public class CustomStarColorSelector {
                 .marginLeft(2)
                 .setTextAlignment(Alignment.CENTER)
                 .setTextColor(color.getHexColor())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.onlyintegers")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.onlyintegers")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         return row;
@@ -214,7 +215,7 @@ public class CustomStarColorSelector {
                 .marginLeft(2)
                 .setTextAlignment(Alignment.CENTER)
                 .setTextColor(color.getHexColor())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.onlydecimals")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.onlydecimals")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         return row;
@@ -249,7 +250,7 @@ public class CustomStarColorSelector {
                 .marginLeft(2)
                 .setTextAlignment(Alignment.CENTER)
                 .setTextColor(gamma.getHexColor())
-                .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.onlydecimals")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.onlydecimals")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         return row;

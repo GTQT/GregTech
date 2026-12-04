@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import net.minecraft.util.text.TextFormatting;
 
@@ -100,7 +101,7 @@ public class StarCosmeticsPanel {
                         return true;
                     })
                     .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                    .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.starcolor")))
+                    .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.starcolor")))
                     .tooltipShowUpTimer(TOOLTIP_DELAY)
                     .marginLeft(5));
 
@@ -166,7 +167,7 @@ public class StarCosmeticsPanel {
                                 .callFrom(Panels.STAR_COSMETICS, hypervisor, !rendererDisabledSyncer.getBoolValue());
                             return true;
                         })
-                        .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.animations.tooltip")))
+                        .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.animations.tooltip")))
                         .tooltipShowUpTimer(TOOLTIP_DELAY)));
 
         panel.child(miscColumn);
@@ -236,8 +237,8 @@ public class StarCosmeticsPanel {
                 })
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
                 .tooltip(t -> {
-                    t.addLine(translateToLocal("fog.cosmetics.selectcolor.tooltip.1"));
-                    t.addLine(translateToLocal("fog.cosmetics.selectcolor.tooltip.2"));
+                    t.addLine(LocalizationUtils.format("fog.cosmetics.selectcolor.tooltip.1"));
+                    t.addLine(LocalizationUtils.format("fog.cosmetics.selectcolor.tooltip.2"));
                 })
                 .tooltipShowUpTimer(TOOLTIP_DELAY)
                 .marginLeft(5));
@@ -272,7 +273,7 @@ public class StarCosmeticsPanel {
                     .setNumbers(0, maxValue)
                     .setTextAlignment(Alignment.CENTER)
                     .value(syncValue)
-                    .tooltip(t -> t.addLine(translateToLocal("fog.cosmetics.onlyintegers")))
+                    .tooltip(t -> t.addLine(LocalizationUtils.format("fog.cosmetics.onlyintegers")))
                     .tooltipShowUpTimer(TOOLTIP_DELAY)
                     .size(35, 18));
     }

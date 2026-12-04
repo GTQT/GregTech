@@ -1,14 +1,14 @@
 package gregtech.common.metatileentities.multi.electric.godforge.data;
 
+import gregtech.api.util.LocalizationUtils;
+
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.common.metatileentities.multi.electric.godforge.module.MTEBaseModule;
 import gregtech.common.metatileentities.multi.electric.godforge.util.ForgeOfGodsData;
 import gregtech.common.metatileentities.multi.electric.godforge.util.GodforgeMath;
 
 import net.minecraft.util.text.TextFormatting;
-import net.minecraft.util.text.translation.I18n;
 
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 public enum Statistics {
 
@@ -30,11 +30,11 @@ public enum Statistics {
 
     @Override
     public String toString() {
-        return TextFormatting.GOLD + translateToLocal(key);
+        return TextFormatting.GOLD + LocalizationUtils.format(key);
     }
 
     public String tooltip() {
-        return I18n.translateToLocal(tooltipKey);
+        return LocalizationUtils.format(tooltipKey);
     }
 
     public String calculate(MTEBaseModule module, int fuelFactor, ForgeOfGodsData data, Formatters format) {

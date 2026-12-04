@@ -22,26 +22,23 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
     /** 超过最大温度的这个倍数才真正爆炸，余量以内只封顶。 */
     private static final float OVERHEAT_EXPLODE_FACTOR = 1.2f;
 
-    protected long maxHeatCapacity;      // 最大热容量（HU）
-    protected int maxTemperature;        // 最大工作温度（K）
-    protected long heatStored;           // 当前存储的热量（HU）
+    protected long maxHeatCapacity;
+    protected int maxTemperature;
+    protected long heatStored;
 
-    private long maxInputHeatFlow;       // 最大输入热流量（HU/tick）
-    private long maxOutputHeatFlow;      // 最大输出热流量（HU/tick）
+    private long maxInputHeatFlow;
+    private long maxOutputHeatFlow;
 
     private Predicate<EnumFacing> sideInputCondition;
     private Predicate<EnumFacing> sideOutputCondition;
 
-    // 热量流量统计
     protected long lastHeatInputPerSec = 0;
     protected long lastHeatOutputPerSec = 0;
     protected long heatInputPerSec = 0;
     protected long heatOutputPerSec = 0;
 
-    // 温度相关
-    private int currentTemperature = AMBIENT_TEMPERATURE; // 当前温度（K），默认室温
+    private int currentTemperature = AMBIENT_TEMPERATURE;
 
-    // 热流限制
     protected long inputHeatFlowThisTick = 0;
     protected long outputHeatFlowThisTick = 0;
 
@@ -132,7 +129,6 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
         long oldHeatStored = this.heatStored;
         this.heatStored = Math.max(0, Math.min(heatStored, maxHeatCapacity));
 
-        // 更新热量流量统计
         if (this.heatStored > oldHeatStored) {
             heatInputPerSec += this.heatStored - oldHeatStored;
         } else {
@@ -142,13 +138,11 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
 
     @Override
     public void update() {
-        // 重置每tick的热流计数器
         inputHeatFlowThisTick = 0;
         outputHeatFlowThisTick = 0;
 
         if (metaTileEntity.getWorld().isRemote) return;
 
-        // 更新每秒流量统计
         if (metaTileEntity.getOffsetTimer() % 20 == 0) {
             lastHeatInputPerSec = heatInputPerSec;
             lastHeatOutputPerSec = heatOutputPerSec;
@@ -156,7 +150,6 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
             heatOutputPerSec = 0;
         }
 
-        // 如果存储了热量并且可以输出，尝试向周围输出
         if (getHeatStored() > 0 && getMaxOutputHeatFlow() > 0) {
             // 预算同时受"存量"和"本 tick 剩余输出额度"限制
             long budget = Math.min(getHeatStored(),
@@ -177,14 +170,12 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
                 long offered = Math.min(budget, getMaxOutputHeatFlow());
                 if (offered <= 0) break;
 
-                // 输出热量，同时传递当前温度
                 long accepted = heatable.transferHeat(offered, getTemperature());
                 if (accepted <= 0) continue;
 
                 budget -= accepted;
                 outputHeatFlowThisTick += accepted;
 
-                // 从存储中减去输出的热量
                 setHeatStored(getHeatStored() - accepted);
             }
         }
@@ -192,10 +183,8 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
 
     @Override
     public long transferHeat(long heatToTransfer, int sourceTemperature) {
-        // 检查是否可以接受热量
         if (heatToTransfer <= 0 || !canAcceptHeat()) return 0;
 
-        // 计算可接受的热量
         long availableSpace = maxHeatCapacity - heatStored;
         long availableInput = getMaxInputHeatFlow() - inputHeatFlowThisTick;
 
@@ -258,9 +247,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
 
     @Override
     public void setTemperature(int temperature) {
-        // 安全地设置温度
         if (metaTileEntity == null || metaTileEntity.getWorld() == null) {
-            // 在初始化阶段，直接设置温度
             this.currentTemperature = Math.max(AMBIENT_TEMPERATURE, Math.min(temperature, maxTemperature));
             return;
         }

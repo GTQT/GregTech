@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import net.minecraft.util.math.MathHelper;
 
@@ -71,12 +72,12 @@ public class FuelConfigPanel {
                 .size(10)
                 .pos(SIZE_W - 10 - 4, 24)
                 .tooltip(t -> {
-                    t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.fuelinfo.0"));
-                    t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.fuelinfo.1"));
-                    t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.fuelinfo.2"));
-                    t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.fuelinfo.3"));
-                    t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.fuelinfo.4"));
-                    t.addLine(translateToLocal("gt.blockmachines.multimachine.FOG.fuelinfo.5"));
+                    t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.fuelinfo.0"));
+                    t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.fuelinfo.1"));
+                    t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.fuelinfo.2"));
+                    t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.fuelinfo.3"));
+                    t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.fuelinfo.4"));
+                    t.addLine(LocalizationUtils.format("gt.blockmachines.multimachine.FOG.fuelinfo.5"));
                 })
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 

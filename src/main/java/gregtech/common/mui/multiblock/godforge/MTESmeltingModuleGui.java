@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.DynamicDrawable;
@@ -66,13 +67,13 @@ public class MTESmeltingModuleGui extends MTEBaseModuleGui<MTESmeltingModule> {
             })
             .tooltipDynamic(t -> {
                 if (routingSyncer.getBoolValue()) {
-                    t.addLine(translateToLocal("fog.button.recipemap_routing.mode_locked"));
+                    t.addLine(LocalizationUtils.format("fog.button.recipemap_routing.mode_locked"));
                     return;
                 }
                 if (furnaceModeSyncer.getBoolValue()) {
-                    t.addLine(translateToLocal("fog.button.furnacemode.tooltip.02"));
+                    t.addLine(LocalizationUtils.format("fog.button.furnacemode.tooltip.02"));
                 } else {
-                    t.addLine(translateToLocal("fog.button.furnacemode.tooltip.01"));
+                    t.addLine(LocalizationUtils.format("fog.button.furnacemode.tooltip.01"));
                 }
             })
             .tooltipAutoUpdate(true)
@@ -89,7 +90,7 @@ public class MTESmeltingModuleGui extends MTEBaseModuleGui<MTESmeltingModule> {
                 routingSyncer.setBoolValue(!routingSyncer.getBoolValue());
                 return true;
             })
-            .tooltipDynamic(t -> t.addLine(translateToLocal(routingSyncer.getBoolValue() ?
+            .tooltipDynamic(t -> t.addLine(LocalizationUtils.format(routingSyncer.getBoolValue() ?
                 "fog.button.recipemap_routing.tooltip.02" : "fog.button.recipemap_routing.tooltip.01")))
             .tooltipAutoUpdate(true)
             .tooltipShowUpTimer(TOOLTIP_DELAY)

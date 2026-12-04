@@ -1,6 +1,7 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
+import gregtech.api.util.LocalizationUtils;
+
 
 import net.minecraft.util.text.TextFormatting;
 
@@ -191,7 +192,7 @@ public class GeneralInfoPanel {
             + TextFormatting.RESET
             + TextFormatting.WHITE
             + TextFormatting.BOLD
-            + translateToLocal("gt.blockmachines.multimachine.FOG.inversion")
+            + LocalizationUtils.format("gt.blockmachines.multimachine.FOG.inversion")
             + TextFormatting.DARK_GRAY
             + TextFormatting.BOLD
             + TextFormatting.OBFUSCATED

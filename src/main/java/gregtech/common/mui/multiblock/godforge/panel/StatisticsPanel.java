@@ -1,7 +1,8 @@
 package gregtech.common.mui.multiblock.godforge.panel;
 
+import gregtech.api.util.LocalizationUtils;
+
 import static gregtech.api.metatileentity.MetaTileEntity.TOOLTIP_DELAY;
-import static net.minecraft.util.text.translation.I18n.translateToLocal;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -104,7 +105,7 @@ public class StatisticsPanel {
                 .size(16)
                 .alignY(Alignment.BottomLeft)
                 .left(8)
-                .tooltip(t -> t.addLine(translateToLocal("fog.button.formatting.tooltip")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.button.formatting.tooltip")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         panel.child(createPreviewRow(usingPreview, previewFuelFactor));
@@ -180,7 +181,7 @@ public class StatisticsPanel {
                 .value(new IntValue.Dynamic(previewFuelFactor::intValue, previewFuelFactor::setValue))
                 .setNumbers(1, Integer.MAX_VALUE)
                 .setTextAlignment(Alignment.CENTER)
-                .tooltip(t -> t.addLine(translateToLocal("fog.text.tooltip.factorpreview")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.text.tooltip.factorpreview")))
                 .marginRight(4));
 
         previewRow.child(
@@ -192,7 +193,7 @@ public class StatisticsPanel {
                     return true;
                 })
                 .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
-                .tooltip(t -> t.addLine(translateToLocal("fog.text.tooltip.applysimulationchanges")))
+                .tooltip(t -> t.addLine(LocalizationUtils.format("fog.text.tooltip.applysimulationchanges")))
                 .tooltipShowUpTimer(TOOLTIP_DELAY));
 
         return previewRow;
