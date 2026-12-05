@@ -50,6 +50,10 @@ import static gregtech.common.items.MetaItems.ROBOT_ARM_LV;
  * {@link UpgradeSlotsPanel}、{@link SideOverviewPage} 里。
  */
 public final class MetaTileEntityUIBuilder {
+    
+    private static final int TAB_HEIGHT = GuiTextures.TAB_TOP.getHeight();
+    private static final int TAB_OVERLAP = 3;
+    private static final int TAB_TOP_OFFSET = TAB_OVERLAP - TAB_HEIGHT;
 
     private final MetaTileEntity machine;
 
@@ -144,11 +148,10 @@ public final class MetaTileEntityUIBuilder {
         pages.addPage(machinePage);
 
         Flow tabRow = Flow.row().name("mte_tab_row")
-                .widthRel(1f)
-                .leftRel(0.5f)
-                .margin(3, 0)
+                .coverChildrenWidth()
+                .left(0)
                 .coverChildrenHeight()
-                .topRel(0f, 3, 1f)
+                .top(TAB_TOP_OFFSET)
                 .child(new GTPageButton(0, controller).tab(GuiTextures.TAB_TOP, 0)
                         .addTooltipLine(IKey.lang("gregtech.mui.mte.tab.machine"))
                         .overlay(new ItemDrawable(this.machine.getStackForm()).asIcon().size(16)));

@@ -383,7 +383,7 @@ public class MultiblockUIFactory {
         // 页签条悬在面板上沿之外：页签 0 是原有的信息页，页签 1 是仓室索引页
         panel.child(Flow.row()
                 .name("tab_row")
-                .widthRel(1f)
+                .coverChildrenWidth()
                 .leftRel(0.5f)
                 .margin(3, 0)
                 .coverChildrenHeight()
