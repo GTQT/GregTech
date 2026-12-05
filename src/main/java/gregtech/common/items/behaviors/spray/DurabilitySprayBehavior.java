@@ -110,7 +110,7 @@ public class DurabilitySprayBehavior extends AbstractSprayBehavior implements II
             lines.add(I18n.format("behaviour.paintspray.solvent.tooltip"));
         }
 
-        lines.add(I18n.format("behaviour.paintspray.uses", remainingUses));
+        lines.add(I18n.format("behaviour.paintspray.uses", remainingUses, maxUses));
 
         if (color != null) {
             lines.add(I18n.format("behaviour.paintspray.offhand"));

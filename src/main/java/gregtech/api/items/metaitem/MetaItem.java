@@ -655,10 +655,11 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
             IFluidTankProperties fluidTankProperties = fluidHandler.getTankProperties()[0];
             FluidStack fluid = fluidTankProperties.getContents();
 
+            String fluidName = fluid == null ? I18n.format("fluid.empty") : fluid.getLocalizedName();
             lines.add(I18n.format("metaitem.generic.fluid_container.tooltip",
+                    fluidName,
                     fluid == null ? 0 : fluid.amount,
-                    fluidTankProperties.getCapacity(),
-                    fluid == null ? "" : fluid.getLocalizedName()));
+                    fluidTankProperties.getCapacity()));
 
             if (fluidHandler instanceof IFilteredFluidContainer filtered &&
                     filtered.getFilter() instanceof IPropertyFluidFilter<?>propertyFilter) {
