@@ -8494,7 +8494,7 @@ gregtech.machine.tiered_hatch.uxv.name=§eUXV§r控制单元
 gregtech.machine.tiered_hatch.opv.name=§9OpV§r控制单元
 gregtech.machine.tiered_hatch.max.name=§c§lMAX§r控制单元
 
-gregtech.machine.tiered_hatch.tooltip=最高允许%s§7的电压.
+gregtech.multiblock.tiered_hatch.tooltip=最高允许%s§7的电压.
 
 gregtech.machine.thread_hatch.lv.name=§7LV§r线程控制仓
 gregtech.machine.thread_hatch.mv.name=§bMV§r线程控制仓

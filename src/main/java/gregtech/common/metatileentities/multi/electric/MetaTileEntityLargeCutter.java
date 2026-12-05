@@ -23,8 +23,6 @@ import net.minecraftforge.fml.common.Loader;
 
 import org.jetbrains.annotations.NotNull;
 
-import static gregtech.api.util.Mods.Names.GTFO;
-
 public class MetaTileEntityLargeCutter extends GCYMRecipeMapMultiblockController {
 
     private static final StructureDefinition<?> STRUCTURE_DEFINITION = StructureDefinition.getOrBuild("gcym:large_cutter", () ->
@@ -64,7 +62,7 @@ public class MetaTileEntityLargeCutter extends GCYMRecipeMapMultiblockController
 
     private static @NotNull RecipeMap<?> @NotNull [] determineRecipeMaps() {
         RecipeMap<?> slicerMap = RecipeMap.getByName("slicer");
-        if (Loader.isModLoaded(GTFO) && slicerMap != null) {
+        if (Loader.isModLoaded("drtech") && slicerMap != null) {
             return new RecipeMap<?>[] { RecipeMaps.CUTTER_RECIPES, RecipeMaps.LATHE_RECIPES,
                     RecipeMaps.POLISHER_RECIPES, RecipeMaps.SAWMILL_RECIPES, slicerMap };
         }

@@ -8506,7 +8506,7 @@ gregtech.machine.tiered_hatch.uxv.name=Epic Voltage Control Unit
 gregtech.machine.tiered_hatch.opv.name=Legendary Voltage Control Unit
 gregtech.machine.tiered_hatch.max.name=Maximum Voltage Control Unit
 
-gregtech.machine.tiered_hatch.tooltip=Enables up to %s§7 Voltage.
+gregtech.multiblock.tiered_hatch.tooltip=Enables up to %s§7 Voltage.
 
 gregtech.machine.thread_hatch.lv.name=LV Thread Hatch
 gregtech.machine.thread_hatch.mv.name=MV Thread Hatch
