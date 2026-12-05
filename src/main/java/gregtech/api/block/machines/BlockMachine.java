@@ -343,16 +343,31 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
             }
             metaTileEntity.dropAllCovers();
             metaTileEntity.onRemoval();
-
-            tileEntities.set(metaTileEntity);
         }
         super.breakBlock(worldIn, pos, state);
     }
 
     @Override
+    public boolean removedByPlayer(@NotNull IBlockState state, @NotNull World world, @NotNull BlockPos pos,
+                                   @NotNull EntityPlayer player, boolean willHarvest) {
+        if (willHarvest) {
+            this.onBlockHarvested(world, pos, state, player);
+            return true;
+        }
+        return super.removedByPlayer(state, world, pos, player, false);
+    }
+
+    @Override
     public void getDrops(@NotNull NonNullList<ItemStack> drops, @NotNull IBlockAccess world, @NotNull BlockPos pos,
                          @NotNull IBlockState state, int fortune) {
-        MetaTileEntity metaTileEntity = tileEntities.get() == null ? getMetaTileEntity(world, pos) : tileEntities.get();
+        MetaTileEntity metaTileEntity = getMetaTileEntity(world, pos);
+        if (metaTileEntity == null) {
+            MetaTileEntity cached = tileEntities.get();
+            if (cached != null && pos.equals(cached.getPos())
+                    && (!(world instanceof World) || cached.getWorld() == world)) {
+                metaTileEntity = cached;
+            }
+        }
         if (metaTileEntity == null) return;
         if (!metaTileEntity.shouldDropWhenDestroyed()) return;
         ItemStack itemStack = metaTileEntity.getStackForm();
@@ -457,9 +472,21 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
     @Override
     public void harvestBlock(@NotNull World worldIn, @NotNull EntityPlayer player, @NotNull BlockPos pos,
                              @NotNull IBlockState state, @Nullable TileEntity te, @NotNull ItemStack stack) {
-        tileEntities.set(te == null ? tileEntities.get() : ((IGregTechTileEntity) te).getMetaTileEntity());
-        super.harvestBlock(worldIn, player, pos, state, te, stack);
-        tileEntities.remove();
+        MetaTileEntity metaTileEntity = te instanceof IGregTechTileEntity gtte ? gtte.getMetaTileEntity() :
+                getMetaTileEntity(worldIn, pos);
+        if (metaTileEntity != null) {
+            tileEntities.set(metaTileEntity);
+        } else {
+            tileEntities.remove();
+        }
+        try {
+            super.harvestBlock(worldIn, player, pos, state, te, stack);
+        } finally {
+            tileEntities.remove();
+            if (worldIn.getBlockState(pos).getBlock() == this) {
+                worldIn.setBlockToAir(pos);
+            }
+        }
     }
 
     @Nullable
