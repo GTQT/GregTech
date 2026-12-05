@@ -50,7 +50,7 @@ import static gregtech.common.items.MetaItems.ROBOT_ARM_LV;
  * {@link UpgradeSlotsPanel}、{@link SideOverviewPage} 里。
  */
 public final class MetaTileEntityUIBuilder {
-    
+
     private static final int TAB_HEIGHT = GuiTextures.TAB_TOP.getHeight();
     private static final int TAB_OVERLAP = 3;
     private static final int TAB_TOP_OFFSET = TAB_OVERLAP - TAB_HEIGHT;
