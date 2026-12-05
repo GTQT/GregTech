@@ -643,9 +643,9 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
                         electricItem.getTier());
             } else {
                 lines.add(I18n.format("metaitem.generic.electric_item.tooltip",
+                        GTValues.VNF[electricItem.getTier()],
                         electricItem.getCharge(),
-                        electricItem.getMaxCharge(),
-                        GTValues.VNF[electricItem.getTier()]));
+                        electricItem.getMaxCharge()));
             }
         }
 
@@ -685,8 +685,8 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
     }
     private static void addDischargeItemTooltip(List<String> tooltip, long maxCharge, long currentCharge, int tier) {
         if (currentCharge == 0) { // do not display when empty
-            tooltip.add(I18n.format("metaitem.generic.electric_item.tooltip", currentCharge, maxCharge,
-                    GTValues.VNF[tier]));
+            tooltip.add(I18n.format("metaitem.generic.electric_item.tooltip", GTValues.VNF[tier], currentCharge,
+                    maxCharge));
             return;
         }
         Instant start = Instant.now();
@@ -706,7 +706,8 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
             timeRemaining = duration.toHours();
             unit = I18n.format("metaitem.battery.charge_unit.hour");
         }
-        tooltip.add(I18n.format("metaitem.battery.charge_detailed", currentCharge, maxCharge, GTValues.VNF[tier],
+        tooltip.add(I18n.format("metaitem.battery.charge_detailed", currentCharge, maxCharge));
+        tooltip.add(I18n.format("metaitem.battery.charge_remaining",
                 percentRemaining < 30 ? 'c' : percentRemaining < 60 ? 'e' : 'a',
                 timeRemaining, unit));
     }

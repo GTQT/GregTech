@@ -278,7 +278,7 @@ gregtech.tooltip.fluid_pipe_hold_shift=按住SHIFT以查看流体容器详情
 gregtech.tooltip.tool_fluid_hold_shift=按住SHIFT以查看流体容器及工具详情
 
 metaitem.generic.fluid_container.tooltip=%,d/%,dL %s
-metaitem.generic.electric_item.tooltip=%,d/%,d EU - %s级
+metaitem.generic.electric_item.tooltip=电量（%s级）：%,d / %,d EU
 metaitem.electric.discharge_mode.enabled=§e释能模式已启用
 metaitem.electric.discharge_mode.disabled=§e释能模式已禁用
 metaitem.electric.discharge_mode.tooltip=潜行右击以开关释能模式
@@ -524,7 +524,8 @@ metaitem.battery.hull.uv.name=大型超能硅岩电池外壳
 metaitem.battery.hull.uv.tooltip=一个空的§3UV§7电池外壳
 
 metaitem.battery.charge_time=§a最大供能时长：%,d%s
-metaitem.battery.charge_detailed=%,d/%,dEU-%s级§7（§%c剩余供能时长：%,d%s§7）
+metaitem.battery.charge_detailed=电量：%,d / %,d EU
+metaitem.battery.charge_remaining=§7（§%c剩余供能时长：%,d%s§7）
 metaitem.battery.charge_unit.second=秒
 metaitem.battery.charge_unit.minute=分钟
 metaitem.battery.charge_unit.hour=小时

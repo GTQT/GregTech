@@ -4,7 +4,6 @@ import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.handler.LampItemOverlayRenderer;
-import gregtech.client.utils.RenderUtil;
 import gregtech.client.utils.ToolChargeBarRenderer;
 import gregtech.common.metatileentities.storage.MetaTileEntityCreativeChest;
 import gregtech.common.metatileentities.storage.MetaTileEntityCreativeTank;
@@ -18,7 +17,6 @@ import net.minecraft.client.renderer.RenderItem;
 import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.init.Enchantments;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidUtil;
 
@@ -42,14 +40,10 @@ public class RenderItemMixin {
 
     @Unique
     private static void gregtech$renderFluidBar(@NotNull ItemStack stack, int xPosition, int yPosition, int tankSize) {
-        if (stack.isEmpty() || stack.getCount() > 1) return; // ignore stacked items
+        if (stack.isEmpty()) return;
 
         FluidStack fluid = FluidUtil.getFluidContained(stack);
-        if (fluid == null || fluid.amount <= 0) return;
-
-        double fillRate = MathHelper.clamp(fluid.amount / (double) tankSize, 0.0, 1.0);
-        Color color = new Color(GTUtility.convertRGBtoOpaqueRGBA_MC(RenderUtil.getFluidColor(fluid)));
-        ToolChargeBarRenderer.render(fillRate, xPosition, yPosition, 0, true, color, color, false);
+        ToolChargeBarRenderer.renderFluidBar(fluid, tankSize, xPosition, yPosition, 0);
     }
 
     @Unique

@@ -797,9 +797,9 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
         // electric info
         if (this.isElectric()) {
             tooltip.add(I18n.format("metaitem.generic.electric_item.tooltip",
+                    GTValues.VNF[getElectricTier()],
                     getCharge(stack),
-                    getMaxCharge(stack),
-                    GTValues.VNF[getElectricTier()]));
+                    getMaxCharge(stack)));
         }
 
         // durability info

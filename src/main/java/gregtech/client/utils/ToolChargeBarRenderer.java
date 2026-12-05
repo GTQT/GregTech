@@ -15,10 +15,17 @@ import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.math.MathHelper;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.fluids.capability.IFluidHandlerItem;
+import net.minecraftforge.fluids.capability.IFluidTankProperties;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
+import net.minecraftforge.items.ItemHandlerHelper;
 
 import org.apache.commons.lang3.tuple.Pair;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.awt.*;
@@ -143,6 +150,50 @@ public final class ToolChargeBarRenderer {
         if (electricItem != null) {
             renderElectricBar(electricItem.getCharge(), electricItem.getMaxCharge(), xPosition, yPosition,
                     renderedDurability);
+        } else {
+            renderFluidBar(stack, xPosition, yPosition, renderedDurability ? 2 : 0);
+        }
+    }
+
+    public static boolean renderFluidBar(@Nullable FluidStack fluid, int capacity, int xPosition, int yPosition,
+                                         int offset) {
+        if (fluid == null || fluid.amount <= 0 || capacity <= 0) {
+            return false;
+        }
+
+        double fillRate = MathHelper.clamp(fluid.amount / (double) capacity, 0.0, 1.0);
+        Color color = new Color(GTUtility.convertRGBtoOpaqueRGBA_MC(RenderUtil.getFluidColor(fluid)));
+        render(fillRate, xPosition, yPosition, offset, true, color, color, false);
+        return true;
+    }
+
+    private static void renderFluidBar(ItemStack stack, int xPosition, int yPosition, int offset) {
+        if (stack.isEmpty()) {
+            return;
+        }
+
+        IFluidHandlerItem fluidHandler = ItemHandlerHelper.copyStackWithSize(stack, 1)
+                .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        if (fluidHandler == null) {
+            return;
+        }
+
+        IFluidTankProperties[] tanks = fluidHandler.getTankProperties();
+        if (tanks == null || tanks.length != 1) {
+            return;
+        }
+
+        IFluidTankProperties tank = tanks[0];
+        if (tank.getCapacity() <= 0) {
+            return;
+        }
+
+        FluidStack fluid = tank.getContents();
+        if (fluid == null || fluid.amount <= 0) {
+            // Empty fluid containers still advertise their capacity, so draw an empty bar for them.
+            render(0.0, xPosition, yPosition, offset, true, colorBG, colorBG, false);
+        } else {
+            renderFluidBar(fluid, tank.getCapacity(), xPosition, yPosition, offset);
         }
     }
 
