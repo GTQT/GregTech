@@ -146,10 +146,19 @@ public abstract class BlockPipe<PipeType extends Enum<PipeType> & IPipeType<Node
         IPipeTile<PipeType, NodeDataType> pipeTile = getPipeTileEntity(worldIn, pos);
         if (pipeTile != null) {
             pipeTile.getCoverableImplementation().dropAllCovers();
-            tileEntities.set(pipeTile);
         }
         super.breakBlock(worldIn, pos, state);
         getWorldPipeNet(worldIn).removeNode(pos);
+    }
+
+    @Override
+    public boolean removedByPlayer(@NotNull IBlockState state, @NotNull World world, @NotNull BlockPos pos,
+                                   @NotNull EntityPlayer player, boolean willHarvest) {
+        if (willHarvest) {
+            this.onBlockHarvested(world, pos, state, player);
+            return true;
+        }
+        return super.removedByPlayer(state, world, pos, player, false);
     }
 
     @Override
@@ -474,20 +483,37 @@ public abstract class BlockPipe<PipeType extends Enum<PipeType> & IPipeType<Node
         }
     }
 
-    @SuppressWarnings("unchecked")
     @Override
     public void harvestBlock(@NotNull World worldIn, @NotNull EntityPlayer player, @NotNull BlockPos pos,
                              @NotNull IBlockState state, @Nullable TileEntity te, @NotNull ItemStack stack) {
-        tileEntities.set(te == null ? tileEntities.get() : (IPipeTile<PipeType, NodeDataType>) te);
-        super.harvestBlock(worldIn, player, pos, state, te, stack);
-        tileEntities.remove();
+        IPipeTile<PipeType, NodeDataType> pipeTile = te != null ? getPipeTileEntity(te) :
+                getPipeTileEntity(worldIn, pos);
+        if (pipeTile != null) {
+            tileEntities.set(pipeTile);
+        } else {
+            tileEntities.remove();
+        }
+        try {
+            super.harvestBlock(worldIn, player, pos, state, te, stack);
+        } finally {
+            tileEntities.remove();
+            if (worldIn.getBlockState(pos).getBlock() == this) {
+                worldIn.setBlockToAir(pos);
+            }
+        }
     }
 
     @Override
     public void getDrops(@NotNull NonNullList<ItemStack> drops, @NotNull IBlockAccess world, @NotNull BlockPos pos,
                          @NotNull IBlockState state, int fortune) {
-        IPipeTile<PipeType, NodeDataType> pipeTile = tileEntities.get() == null ? getPipeTileEntity(world, pos) :
-                tileEntities.get();
+        IPipeTile<PipeType, NodeDataType> pipeTile = getPipeTileEntity(world, pos);
+        if (pipeTile == null) {
+            IPipeTile<PipeType, NodeDataType> cached = tileEntities.get();
+            if (cached != null && pos.equals(cached.getPipePos())
+                    && (!(world instanceof World) || cached.getPipeWorld() == world)) {
+                pipeTile = cached;
+            }
+        }
         if (pipeTile == null) return;
         if (pipeTile.getFrameMaterial() != null) {
             BlockFrame blockFrame = MetaBlocks.FRAMES.get(pipeTile.getFrameMaterial());
