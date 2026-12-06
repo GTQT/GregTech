@@ -79,6 +79,9 @@ public interface ILDEndpoint extends ILDNetworkPart, INeighborCache {
 
     @Nullable
     static ILDEndpoint tryGet(World world, BlockPos pos) {
+        if (world == null || pos == null || !world.isBlockLoaded(pos, false)) {
+            return null;
+        }
         TileEntity te = world.getTileEntity(pos);
         if (te instanceof IGregTechTileEntity gte && gte.getMetaTileEntity() instanceof ILDEndpoint endpoint) {
             return endpoint;

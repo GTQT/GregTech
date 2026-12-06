@@ -110,6 +110,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 
 public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         implements IDataInfoProvider, IProgressBarMultiblock, ICustomEnergyCover {
@@ -273,6 +274,10 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
             }
         } else {
             unlockAll();
+            if (lockingState == LockingState.SHOULD_LOCK) {
+                setLockingState(LockingState.UNLOCKED);
+            }
+            transientData = null;
         }
     }
 
@@ -421,18 +426,27 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
      * Uses the center layer to determine the diameter of the structure
      */
     protected int findDiameter() {
-        int i = 1;
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(this.getPos());
-        while (this.getWorld().getBlockState(pos) !=
-                MetaBlocks.FISSION_CASING.getState(BlockFissionCasing.FissionCasingType.REACTOR_VESSEL) && i <= 15) {
-            pos.move(this.getFrontFacing().getOpposite());
-            MetaTileEntity potentialTile = GTUtility.getMetaTileEntity(this.getWorld(), pos);
-            if (potentialTile instanceof IFissionReactorHatch || potentialTile instanceof IMaintenanceHatch) {
+        return countDiameter(this.getPos(), this.getFrontFacing().getOpposite(),
+                pos -> this.getWorld().getBlockState(pos) ==
+                        MetaBlocks.FISSION_CASING.getState(BlockFissionCasing.FissionCasingType.REACTOR_VESSEL),
+                pos -> {
+                    MetaTileEntity potentialTile = GTUtility.getMetaTileEntity(this.getWorld(), pos);
+                    return potentialTile instanceof IFissionReactorHatch || potentialTile instanceof IMaintenanceHatch;
+                });
+    }
+
+    public static int countDiameter(BlockPos controllerPos, EnumFacing inward, Predicate<BlockPos> isCasing,
+                                    Predicate<BlockPos> isHatch) {
+        int diameter = 1;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(controllerPos);
+        while (diameter <= MAX_REACTOR_DIAMETER && !isCasing.test(pos)) {
+            pos.move(inward);
+            diameter++;
+            if (isHatch.test(pos)) {
                 break;
             }
-            i++;
         }
-        return i;
+        return diameter;
     }
 
     /**
@@ -644,11 +658,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     }
 
     protected void shouldLockLogic() {
-        if (fissionReactor == null) {
-            this.fissionReactor = new FissionReactor(this.diameter - 2, this.height - 2, controlRodInsertion);
-        }
         this.lockAndPrepareReactor();
-        this.fissionReactor.deserializeNBT(transientData);
     }
 
 
@@ -793,18 +803,21 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
 
         this.height = heightTop + heightBottom + 1;
 
-        this.diameter = this.getWorld() != null ? Math.max(Math.min(this.findDiameter(), MAX_REACTOR_DIAMETER),
-                MIN_REACTOR_DIAMETER) : MIN_REACTOR_DIAMETER;
+        this.diameter = this.getWorld() != null ? normalizeReactorDiameter(this.findDiameter()) : MIN_REACTOR_DIAMETER;
 
         String key = "gregtech:fission_reactor." + diameter + "." + heightTop + "." + heightBottom;
         return StructureDefinition.getOrBuild(key,
                 () -> buildFissionStructureDefinition(createFissionAisles(diameter, heightTop, heightBottom)));
     }
 
+    public static int normalizeReactorDiameter(int rawDiameter) {
+        int diameter = Math.max(MIN_REACTOR_DIAMETER, Math.min(rawDiameter, MAX_REACTOR_DIAMETER));
+        return diameter % 2 == 0 ? diameter - 1 : diameter;
+    }
+
     @NotNull
-    private static String[][] createFissionAisles(int diameter, int heightTop, int heightBottom) {
-        int radius = diameter % 2 == 0 ? (int) Math.floor(diameter / 2.f) :
-                Math.round((diameter - 1) / 2.f);
+    public static String[][] createFissionAisles(int diameter, int heightTop, int heightBottom) {
+        int radius = diameter / 2;
 
         StringBuilder interiorBuilder = new StringBuilder();
 
@@ -1004,6 +1017,10 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         if (fissionReactor == null) {
             fissionReactor = new FissionReactor(this.diameter - 2, this.height - 2, controlRodInsertion);
         }
+        if (this.transientData != null) {
+            fissionReactor.deserializeNBT(this.transientData);
+            this.transientData = null;
+        }
     }
 
     @Override
@@ -1014,8 +1031,10 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         data.setDouble("controlRodInsertion", this.controlRodInsertion);
         data.setBoolean("locked", this.lockingState == LockingState.LOCKED || this.lockingState == LockingState.SHOULD_LOCK);
         data.setDouble("kEff", this.kEff);
-        if (fissionReactor != null) {
+        if (this.fissionReactor != null) {
             data.setTag("transientData", this.fissionReactor.serializeNBT());
+        } else if (this.transientData != null) {
+            data.setTag("transientData", this.transientData);
         }
 
         return super.writeToNBT(data);
@@ -1024,7 +1043,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.diameter = data.getInteger("diameter");
+        int savedDiameter = data.getInteger("diameter");
+        this.diameter = savedDiameter > 0 ? normalizeReactorDiameter(savedDiameter) : savedDiameter;
         this.heightTop = data.getInteger("heightTop");
         this.heightBottom = data.getInteger("heightBottom");
         this.controlRodInsertion = data.getDouble("controlRodInsertion");
@@ -1117,8 +1137,9 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         for (ICoolantHandler handler : this.getAbilities(SCMultiblockAbility.IMPORT_COOLANT)) {
             handler.setLock(false);
         }
+        double depletion = this.fissionReactor != null ? this.fissionReactor.fuelDepletion : 0.0;
         for (IFuelRodHandler handler : this.getAbilities(SCMultiblockAbility.IMPORT_FUEL_ROD)) {
-            handler.resetDepletion(this.fissionReactor.fuelDepletion); // Must come first
+            handler.resetDepletion(depletion); // Must come first
             handler.setLock(false);
         }
         if (this.fissionReactor != null) {
@@ -1131,6 +1152,12 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     }
 
     private void lockAndPrepareReactor() {
+        if (this.lockingState == LockingState.LOCKED) {
+            return;
+        }
+        if (this.fissionReactor == null) {
+            this.fissionReactor = new FissionReactor(this.diameter - 2, this.height - 2, controlRodInsertion);
+        }
         if (!verifyCorrectness()) {
             return;
         }
@@ -1344,8 +1371,9 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
 
     @NotNull
     private StructureRuntime createFissionToolingRuntime(@Nullable Map<String, Integer> channelValues) {
-        int previewDiameter = resolvePreviewDimension(channelValues, GTStructureChannels.STRUCTURE_WIDTH,
-                MIN_REACTOR_DIAMETER, MIN_REACTOR_DIAMETER, MAX_REACTOR_DIAMETER);
+        int previewDiameter = normalizeReactorDiameter(resolvePreviewDimension(channelValues,
+                GTStructureChannels.STRUCTURE_WIDTH, MIN_REACTOR_DIAMETER, MIN_REACTOR_DIAMETER,
+                MAX_REACTOR_DIAMETER));
         int previewHeightTop = resolvePreviewDimension(channelValues, GTStructureChannels.STRUCTURE_HEIGHT,
                 MIN_REACTOR_EXTENSION, MIN_REACTOR_EXTENSION, MAX_REACTOR_EXTENSION);
         int previewHeightBottom = resolvePreviewDimension(channelValues, GTStructureChannels.STRUCTURE_LENGTH,

@@ -11,6 +11,7 @@ import gregtech.api.util.ItemStackHashStrategy;
 import gregtech.common.crafting.ShapedOreEnergyTransferRecipe;
 import gregtech.common.mui.widget.workbench.CraftingInputSlot;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.InventoryCraftResult;
@@ -19,11 +20,14 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
 import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.item.crafting.Ingredient;
+import net.minecraft.item.crafting.RecipeRepairItem;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.util.NonNullList;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.crafting.IShapedRecipe;
 import net.minecraftforge.items.IItemHandlerModifiable;
+import net.minecraftforge.items.ItemHandlerHelper;
 
 import com.cleanroommc.modularui.network.NetworkUtils;
 import it.unimi.dsi.fastutil.ints.Int2BooleanArrayMap;
@@ -33,6 +37,7 @@ import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntArraySet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.Object2BooleanMap;
@@ -45,8 +50,12 @@ import mezz.jei.api.gui.IRecipeLayout;
 import mezz.jei.api.recipe.transfer.IRecipeTransferError;
 import mezz.jei.transfer.RecipeTransferErrorInternal;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 public class CraftingRecipeLogic extends RecipeSyncHandler {
@@ -219,6 +228,7 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             // 强制刷新 stackLookupMap、requiredItems、compactedIndexes
             snapshotDirty = true;
             updateInputSlots();
+            if (!attemptMatchRecipe()) return false;
 
             // 先计算产物并模拟插入，确认库存有空间后再消耗材料
             ItemStack result = step.matchedRecipe.getCraftingResult(craftingMatrix);
@@ -228,12 +238,21 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             }
 
             // 尝试消耗材料
-            if (!consumeRecipeItems()) return false;
+            EntityPlayer player = isValid() ? getSyncManager().getPlayer() : null;
+            if (!consumeRecipeItems(availableHandlers, requiredItems, stackLookupMap,
+                    step.matchedRecipe, craftingMatrix, player)) {
+                return false;
+            }
 
-            // 产物放入库存（已确认有空间）
             if (!result.isEmpty()) {
                 ItemStack remainder = GTTransferUtils.insertItem(availableHandlers, result.copy(), false);
+                if (!remainder.isEmpty() && player != null) {
+                    ItemHandlerHelper.giveItemToPlayer(player, remainder);
+                    remainder = ItemStack.EMPTY;
+                }
                 success = remainder.isEmpty();
+            } else {
+                success = true;
             }
         } finally {
             // 恢复原来的合成网格
@@ -268,53 +287,140 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     }
 
     protected boolean consumeRecipeItems() {
-        if (requiredItems.isEmpty()) {
-            return false;
-        }
-        Int2IntMap gatheredItems = new Int2IntOpenHashMap();
+        EntityPlayer player = isValid() ? getSyncManager().getPlayer() : null;
+        return consumeRecipeItems(availableHandlers, requiredItems, stackLookupMap,
+                getCachedRecipe(), craftingMatrix, player);
+    }
 
-        for (var entry : requiredItems.entrySet()) {
-            ItemStack stack = entry.getKey();
-            int requestedAmount = entry.getValue();
-            var slotList = stackLookupMap.get(stack);
+    static boolean consumeRecipeItems(IItemHandlerModifiable handlers, Object2IntMap<ItemStack> requiredItems,
+                                      Map<ItemStack, IntSet> stackLookupMap) {
+        return consumeRecipeItems(handlers, requiredItems, stackLookupMap, null, null, null);
+    }
+
+    static boolean consumeRecipeItems(IItemHandlerModifiable handlers, Object2IntMap<ItemStack> requiredItems,
+                                      Map<ItemStack, IntSet> stackLookupMap,
+                                      @Nullable IRecipe recipe, @Nullable InventoryCrafting templateMatrix,
+                                      @Nullable EntityPlayer fallbackPlayer) {
+        if (requiredItems.isEmpty()) return false;
+
+        boolean isToolRepairRecipe = recipe instanceof RecipeRepairItem;
+        Int2IntOpenHashMap gatheredItems = new Int2IntOpenHashMap();
+
+        for (var entry : requiredItems.object2IntEntrySet()) {
+            int requestedAmount = entry.getIntValue();
+            IntSet slotList = stackLookupMap.get(entry.getKey());
+            if (slotList == null) return false;
 
             for (int slot : slotList) {
-                var extracted = availableHandlers.extractItem(slot, requestedAmount, true);
-                // 使用 merge 进行累加，避免同一 slot 被多种物品匹配时覆盖
-                gatheredItems.merge(slot, extracted.getCount(), Integer::sum);
-                requestedAmount -= extracted.getCount();
+                if (requestedAmount <= 0) break;
+                ItemStack inSlot = handlers.getStackInSlot(slot);
+                if (inSlot.isEmpty()) continue;
+
+                int alreadyGathered = gatheredItems.get(slot);
+                int extractTarget = alreadyGathered + requestedAmount;
+                if (!isToolRepairRecipe && inSlot.getItem() instanceof IGTTool tool &&
+                        inSlot.getItem().hasContainerItem(inSlot)) {
+                    int damagePerCraft = tool.getToolStats().getToolDamagePerCraft(inSlot);
+                    if (alreadyGathered > 0 || inSlot.getMaxDamage() - inSlot.getItemDamage() < damagePerCraft) {
+                        continue;
+                    }
+                    extractTarget = 1;
+                }
+
+                ItemStack simulated = handlers.extractItem(slot, extractTarget, true);
+                int available = simulated.getCount() - alreadyGathered;
+                if (available <= 0) continue;
+                gatheredItems.put(slot, alreadyGathered + available);
+                requestedAmount -= available;
             }
-            // not enough to satisfy the recipe, return false
             if (requestedAmount > 0) return false;
         }
 
-        for (var gathered : gatheredItems.entrySet()) {
-            int slot = gathered.getKey(), amount = gathered.getValue();
-            var stack = availableHandlers.getStackInSlot(slot);
-            boolean hasContainer = stack.getItem().hasContainerItem(stack);
-
-            // GT 工具耐久检查：确保工具有足够的耐久完成合成
-            if (hasContainer && stack.getItem() instanceof IGTTool) {
-                int damagePerCraft = ((IGTTool) stack.getItem()).getToolStats()
-                        .getToolDamagePerCraft(stack);
-                int remaining = stack.getMaxDamage() - stack.getItemDamage();
-                if (remaining < damagePerCraft) {
-                    return false;
+        int[] extractedSlots = new int[gatheredItems.size()];
+        ItemStack[] extractedStacks = new ItemStack[gatheredItems.size()];
+        int extractedCount = 0;
+        for (var gathered : gatheredItems.int2IntEntrySet()) {
+            int slot = gathered.getIntKey();
+            int amount = gathered.getIntValue();
+            ItemStack actual = handlers.extractItem(slot, amount, false);
+            if (actual.getCount() < amount) {
+                if (!actual.isEmpty()) returnItem(handlers, slot, actual, fallbackPlayer);
+                for (int i = extractedCount - 1; i >= 0; i--) {
+                    returnItem(handlers, extractedSlots[i], extractedStacks[i], fallbackPlayer);
                 }
+                return false;
             }
+            extractedSlots[extractedCount] = slot;
+            extractedStacks[extractedCount] = actual;
+            extractedCount++;
+        }
 
-            if (!hasContainer) {
-                availableHandlers.extractItem(slot, amount, false);
-            } else if (stack.getCount() > 1) {
-                ItemStack newStack = ForgeHooks.getContainerItem(stack.splitStack(1));
-                if (!newStack.isEmpty())
-                    GTTransferUtils.insertItem(this.availableHandlers, newStack, false);
-            } else {
-                availableHandlers.setStackInSlot(slot, ForgeHooks.getContainerItem(stack));
+        List<ItemStack> unitStacks = new ArrayList<>(9);
+        IntArrayList unitSlots = new IntArrayList(9);
+        for (int i = 0; i < extractedCount; i++) {
+            int count = extractedStacks[i].getCount();
+            for (int c = 0; c < count; c++) {
+                unitSlots.add(extractedSlots[i]);
+                unitStacks.add(GTUtility.copy(1, extractedStacks[i]));
             }
         }
-        // we've checked everything, return true
+
+        if (recipe != null && templateMatrix != null) {
+            InventoryCrafting actualMatrix = new InventoryCrafting(new DummyContainer(), 3, 3);
+            int[] cellSourceSlots = fillActualMatrix(actualMatrix, templateMatrix, unitSlots, unitStacks);
+            NonNullList<ItemStack> remaining = recipe.getRemainingItems(actualMatrix);
+            for (int i = 0; i < remaining.size(); i++) {
+                ItemStack rem = remaining.get(i);
+                if (!rem.isEmpty()) {
+                    returnItem(handlers, i < cellSourceSlots.length ? cellSourceSlots[i] : -1,
+                            rem.copy(), fallbackPlayer);
+                }
+            }
+        } else {
+            for (int i = 0; i < unitStacks.size(); i++) {
+                ItemStack container = ForgeHooks.getContainerItem(unitStacks.get(i).copy());
+                if (!container.isEmpty()) {
+                    returnItem(handlers, unitSlots.getInt(i), container, fallbackPlayer);
+                }
+            }
+        }
         return true;
+    }
+
+    private static int[] fillActualMatrix(InventoryCrafting actualMatrix, InventoryCrafting templateMatrix,
+                                          IntArrayList unitSlots, List<ItemStack> unitStacks) {
+        int[] cellSourceSlots = new int[9];
+        Arrays.fill(cellSourceSlots, -1);
+        boolean[] used = new boolean[unitStacks.size()];
+        for (int pass = 0; pass < 3; pass++) {
+            for (int i = 0; i < 9; i++) {
+                if (cellSourceSlots[i] >= 0) continue;
+                ItemStack template = templateMatrix.getStackInSlot(i);
+                if (template.isEmpty()) continue;
+                for (int u = 0; u < unitStacks.size(); u++) {
+                    if (used[u]) continue;
+                    ItemStack unit = unitStacks.get(u);
+                    if (pass == 0 && !ItemStackHashStrategy.comparingAllButCount().equals(unit, template)) continue;
+                    if (pass == 1 && !CraftingChainSolver.ITEM_STRATEGY.equals(unit, template)) continue;
+                    used[u] = true;
+                    cellSourceSlots[i] = unitSlots.getInt(u);
+                    actualMatrix.setInventorySlotContents(i, unit.copy());
+                    break;
+                }
+            }
+        }
+        return cellSourceSlots;
+    }
+
+    private static void returnItem(IItemHandlerModifiable handlers, int preferredSlot, ItemStack stack,
+                                   @Nullable EntityPlayer fallbackPlayer) {
+        ItemStack left = preferredSlot >= 0 ? handlers.insertItem(preferredSlot, stack, false) : stack;
+        if (!left.isEmpty()) {
+            left = GTTransferUtils.insertItem(handlers, left, false);
+        }
+        if (!left.isEmpty() && fallbackPlayer != null) {
+            ItemHandlerHelper.giveItemToPlayer(fallbackPlayer, left);
+        }
     }
 
     /**

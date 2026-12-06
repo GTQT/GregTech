@@ -14,6 +14,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -58,18 +59,23 @@ public class MetaTileEntityLDItemEndpoint extends MetaTileEntityLongDistanceEndp
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
         if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
-            if (getWorld().isRemote || side != getFrontFacing() || !isInput()) {
+            World world = getWorld();
+            if (world == null || world.isRemote || side != getFrontFacing() || !isInput()) {
                 return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(DEFAULT_INVENTORY);
             }
             ILDEndpoint endpoint = getLink();
             if (endpoint != null) {
                 EnumFacing outputFacing = endpoint.getOutputFacing();
-                TileEntity te = endpoint.getNeighbor(outputFacing);
-                if (te != null) {
-                    T t = te.getCapability(capability, outputFacing.getOpposite());
-                    if (t != null) {
-                        return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY
-                                .cast(new ItemHandlerWrapper((IItemHandler) t));
+                World targetWorld = endpoint.getWorld();
+                if (targetWorld != null && targetWorld.isBlockLoaded(endpoint.pos(), false) &&
+                        targetWorld.isBlockLoaded(endpoint.pos().offset(outputFacing), false)) {
+                    TileEntity te = endpoint.getNeighbor(outputFacing);
+                    if (te != null) {
+                        T t = te.getCapability(capability, outputFacing.getOpposite());
+                        if (t != null) {
+                            return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY
+                                    .cast(new ItemHandlerWrapper((IItemHandler) t));
+                        }
                     }
                 }
             }

@@ -83,15 +83,29 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
 
     @Override
     public void onRemoval() {
-        if (link != null) {
-            // invalidate linked endpoint
-            link.invalidateLink();
-            invalidateLink();
-        }
+        clearLinkPair();
         setIoType(IOType.NONE);
         LongDistanceNetwork network = LongDistanceNetwork.get(getWorld(), getPos());
         // remove endpoint from network
         if (network != null) network.onRemoveEndpoint(this);
+    }
+
+    @Override
+    public void onUnload() {
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
+            LongDistanceNetwork.WorldData data = LongDistanceNetwork.WorldData.getExisting(world);
+            if (data != null) data.onEndpointUnload(this);
+        }
+        invalidateLink();
+        super.onUnload();
+    }
+
+    private void clearLinkPair() {
+        if (link != null) {
+            link.invalidateLink();
+            invalidateLink();
+        }
     }
 
     @Override
@@ -165,20 +179,15 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
 
     @Override
     public ILDEndpoint getLink() {
+        World world = getWorld();
+        if (link != null && (!link.isValid() || (world != null && !world.isBlockLoaded(link.pos(), false)))) {
+            clearLinkPair();
+        }
+        if (world == null || !world.isBlockLoaded(getPos(), false)) return null;
         if (link == null) {
-            LongDistanceNetwork network = LongDistanceNetwork.get(getWorld(), getPos());
+            LongDistanceNetwork network = LongDistanceNetwork.get(world, getPos());
             if (network != null && network.isValid()) {
                 this.link = network.getOtherEndpoint(this);
-            }
-        } else if (!this.link.isValid()) {
-            this.link.invalidateLink();
-            this.link = null;
-            LongDistanceNetwork network = LongDistanceNetwork.get(getWorld(), getPos());
-            if (network != null) {
-                network.invalidateEndpoints();
-                if (network.isValid()) {
-                    this.link = network.getOtherEndpoint(this);
-                }
             }
         }
         return this.link;

@@ -46,35 +46,34 @@ public class NetworkBuilder extends Thread {
 
     @Override
     public void run() {
-        if (this.starts.isEmpty()) return;
-        BlockPos start = this.starts.remove(0);
-        checkNetwork(start);
-        // iterate over each given starting point and try to build a network
-        while (!this.starts.isEmpty()) {
-            start = this.starts.remove(0);
-            LongDistanceNetwork ldn = this.worldData.getNetwork(start);
-            if (ldn == this.originalNetwork) {
-                // this starting point was caught during a previous iteration, so we don't need to create another
-                // network here
-                continue;
-            }
-            // create a new network, since the current was already calculated
-            this.network = this.network.getPipeType().createNetwork(this.worldData);
-            this.currentPoints.clear();
-            this.walked.clear();
-            this.pipes.clear();
-            this.endpoints.clear();
+        if (this.world == null || this.starts.isEmpty()) return;
+        try {
+            BlockPos start = this.starts.remove(0);
             checkNetwork(start);
-        }
-        IChunkProvider chunkProvider = this.world.getChunkProvider();
-        if (chunkProvider instanceof ChunkProviderServer chunkProviderServer) {
-            this.loadedChunks.forEach(chunkProviderServer::queueUnload);
+            // iterate over each given starting point and try to build a network
+            while (!this.starts.isEmpty()) {
+                start = this.starts.remove(0);
+                LongDistanceNetwork ldn = this.worldData.getNetwork(start);
+                if (ldn == this.originalNetwork) continue;
+                // create a new network, since the current was already calculated
+                this.network = this.network.getPipeType().createNetwork(this.worldData);
+                this.currentPoints.clear();
+                this.walked.clear();
+                this.pipes.clear();
+                this.endpoints.clear();
+                checkNetwork(start);
+            }
+        } finally {
+            IChunkProvider chunkProvider = this.world.getChunkProvider();
+            if (chunkProvider instanceof ChunkProviderServer chunkProviderServer) {
+                this.loadedChunks.forEach(chunkProviderServer::queueUnload);
+            }
         }
     }
 
     private void checkNetwork(BlockPos start) {
         // current points stores all current branches of the network
-        checkPos(this.world.getBlockState(start), start);
+        checkPos(getBlockState(start), start);
         while (!this.currentPoints.isEmpty()) {
             // get and remove the first stored branch
             BlockPos current = this.currentPoints.remove(0);

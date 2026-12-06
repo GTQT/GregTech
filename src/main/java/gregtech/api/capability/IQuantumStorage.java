@@ -31,8 +31,10 @@ public interface IQuantumStorage<T> extends CoverableView {
     }
 
     default void tryFindNetwork() {
+        if (getWorld() == null) return;
         for (EnumFacing facing : EnumFacing.VALUES) {
             var offset = getPos().offset(facing);
+            if (!getWorld().isBlockLoaded(offset, false)) continue;
             var state = getWorld().getBlockState(offset);
             if (state.getBlock().isAir(state, getWorld(), offset)) continue;
             MetaTileEntity mte;

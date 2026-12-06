@@ -1,6 +1,7 @@
 package gregtech.testutil;
 
 import gregtech.api.GregTechAPI;
+import gregtech.api.metatileentity.registry.MTEManager;
 import gregtech.api.modules.IModuleManager;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
@@ -29,6 +30,8 @@ import java.util.List;
 public final class RecipeUnitTestFixtures {
 
     private static GTRecipeCategory sharedCategory;
+    private static MTEManager savedMteManager;
+    private static boolean initializedMteManager;
 
     private RecipeUnitTestFixtures() {}
 
@@ -39,10 +42,19 @@ public final class RecipeUnitTestFixtures {
         if (GregTechAPI.moduleManager == null) {
             GregTechAPI.moduleManager = Mockito.mock(IModuleManager.class);
         }
+        if (GregTechAPI.mteManager == null) {
+            savedMteManager = null;
+            initializedMteManager = true;
+            GregTechAPI.mteManager = MTEManager.getInstance();
+        }
         return previous;
     }
 
     public static void restoreModuleManager(@Nullable IModuleManager previous) {
+        if (initializedMteManager) {
+            GregTechAPI.mteManager = savedMteManager;
+            initializedMteManager = false;
+        }
         GregTechAPI.moduleManager = previous;
     }
 

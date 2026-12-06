@@ -71,7 +71,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.FRONT;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 /**
  * Forge of the Gods — the largest multiblock structure in the mod.
@@ -113,8 +115,6 @@ public class MetaTileEntityForgeOfGods extends MultiblockWithDisplayBase {
     private static final int[] FIRST_RING_CENTER = { 63, 14, 0, 0, 0 };
     private static final int[] SECOND_RING_CENTER = { 55, 11, 0, 0, 0 };
     private static final int[] THIRD_RING_CENTER = { 47, 13, 0, 0, 0 };
-    private static final StructureDefinition<MetaTileEntityForgeOfGods>
-            STRUCTURE_DEFINITION = buildGodforgeStructureDefinition();
     /**
      * Offset from controller to render position along the structure's back axis. In GT5, the star is at the center of
      * the ring structure, 122 blocks behind the controller.
@@ -466,7 +466,8 @@ public class MetaTileEntityForgeOfGods extends MultiblockWithDisplayBase {
 
     @Override
     protected StructureDefinition<?> createStructureDefinition() {
-        return STRUCTURE_DEFINITION;
+        return StructureDefinition.getOrBuild("gregtech:forge_of_gods",
+                MetaTileEntityForgeOfGods::buildGodforgeStructureDefinition);
     }
 
     private void notifyGodforgeStructureStateChanged() {
@@ -1025,6 +1026,18 @@ public class MetaTileEntityForgeOfGods extends MultiblockWithDisplayBase {
         return false;
     }
 
+    public static int computeMaxShardAbsorption(ForgeOfGodsData data) {
+        int activeUpgradeCost = 0;
+        for (ForgeOfGodsUpgrade upgrade : ForgeOfGodsUpgrade.VALUES) {
+            if (data.isUpgradeActive(upgrade)) {
+                activeUpgradeCost += upgrade.getShardCost();
+            }
+        }
+        long recoverable = (long) data.getGravitonShardsSpent() - activeUpgradeCost;
+        long availableSpace = (long) Integer.MAX_VALUE - data.getGravitonShardsAvailable();
+        return (int) Math.max(0L, Math.min(recoverable, availableSpace));
+    }
+
     /**
      * Absorbs stellar fuel from input bus for battery startup, or graviton shards if battery is already running and END
      * upgrade is active.
@@ -1051,9 +1064,12 @@ public class MetaTileEntityForgeOfGods extends MultiblockWithDisplayBase {
                     if (itemStack.isEmpty()) continue;
                     if (!itemStack.isItemEqual(itemToAbsorb)) continue;
 
-                    int stackSize = Math.min(itemStack.getCount(),
-                            Integer.MAX_VALUE - data.getStellarFuelAmount());
-                    handler.extractItem(i, stackSize, false);
+                    int maxAbsorb = absorbingShards ? computeMaxShardAbsorption(data) :
+                            Integer.MAX_VALUE - data.getStellarFuelAmount();
+                    int stackSize = Math.min(itemStack.getCount(), maxAbsorb);
+                    if (stackSize <= 0) break;
+
+                    stackSize = handler.extractItem(i, stackSize, false).getCount();
 
                     if (!absorbingShards) {
                         data.setStellarFuelAmount(data.getStellarFuelAmount() + stackSize);

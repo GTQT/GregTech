@@ -361,7 +361,10 @@ public class EventHandlers {
     public static void onWorldUnloadEvent(WorldEvent.Unload event) {
         BedrockFluidVeinSaveData.setDirty();
         if (!event.getWorld().isRemote) {
-            LongDistanceNetwork.WorldData.get(event.getWorld()).markDirty();
+            LongDistanceNetwork.WorldData data = LongDistanceNetwork.WorldData.getExisting(event.getWorld());
+            if (data != null) {
+                data.onWorldUnload();
+            }
         }
     }
 
@@ -369,7 +372,10 @@ public class EventHandlers {
     public static void onWorldSaveEvent(WorldEvent.Save event) {
         BedrockFluidVeinSaveData.setDirty();
         if (!event.getWorld().isRemote) {
-            LongDistanceNetwork.WorldData.get(event.getWorld()).markDirty();
+            LongDistanceNetwork.WorldData data = LongDistanceNetwork.WorldData.getExisting(event.getWorld());
+            if (data != null) {
+                data.markDirty();
+            }
         }
     }
 

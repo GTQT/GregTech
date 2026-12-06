@@ -340,7 +340,8 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
             @Nullable
             @Override
             public FluidStack getContents() {
-                return delegate.getFluid();
+                FluidStack fluid = delegate.getFluid();
+                return fluid == null ? null : fluid.copy();
             }
 
             @Override

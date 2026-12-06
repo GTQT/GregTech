@@ -5,7 +5,10 @@ import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IActiveOutputSide;
 import gregtech.api.capability.impl.EnergyContainerHandler;
 import gregtech.api.capability.impl.FluidTankList;
+import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
+import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.TieredMetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
@@ -29,10 +32,10 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
+import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
-import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
@@ -41,7 +44,9 @@ import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
+import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
+import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.oredict.OreDictionary;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
@@ -58,7 +63,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_OUTPUT_FACING;
@@ -140,6 +145,8 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     private final ItemStack[] cachedRecipeGrid = new ItemStack[9];
     private boolean cachedRecipeValid = false;
     private ItemStack cachedRecipeOutput = ItemStack.EMPTY;
+    private IRecipe cachedMatchedRecipe;
+    private IItemHandler outputSideOnlyHandler;
 
     public MetaTileEntityAutoWorkbench(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
@@ -313,20 +320,32 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
 
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
+        if (capability == null) return null;
         if (capability == GregtechTileCapabilities.CAPABILITY_ACTIVE_OUTPUT_SIDE) {
             return side != null && side == getOutputFacing() ?
                     GregtechTileCapabilities.CAPABILITY_ACTIVE_OUTPUT_SIDE.cast(this) : null;
         }
-        if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY &&
-                side != null && side == getOutputFacing() && !isAllowInputFromOutputSideItems()) {
-            // 输出面是纯输出: 只暴露结果槽
-            return exportItems.getSlots() > 0 ?
-                    CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(exportItems) : null;
+        if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
+            return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(getExternalItemHandler(side));
         }
         return super.getCapability(capability, side);
     }
 
+    IItemHandler getExternalItemHandler(@Nullable EnumFacing side) {
+        if (side != null && side == getOutputFacing() && !isAllowInputFromOutputSideItems()) {
+            return outputSideOnlyHandler;
+        }
+        return itemInventory;
+    }
+
     // ==================== 库存 ====================
+
+    @Override
+    protected void initializeInventory() {
+        super.initializeInventory();
+        this.itemInventory = new ItemHandlerList(Arrays.asList(this.importItems, this.exportItems));
+        this.outputSideOnlyHandler = new ItemHandlerProxy(new ItemStackHandler(0), this.itemInventory);
+    }
 
     /**
      * 内部库存需要在 {@code createImportItemHandler()} 中创建: 该工厂方法由父类构造函数调用, 此时本类的
@@ -365,7 +384,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
 
         @Override
         public int getSlots() {
-            return OUTPUT_SLOT_OFFSET;
+            return RESULT_SLOT;
         }
 
         @NotNull
@@ -377,7 +396,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         @NotNull
         @Override
         public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-            if (mode == 0 ? slot >= INPUT_SLOT_COUNT : slot >= OUTPUT_SLOT_OFFSET) {
+            if (slot < 0 || (mode == 0 ? slot >= INPUT_SLOT_COUNT : slot >= RESULT_SLOT)) {
                 return stack;
             }
             return benchInventory.insertItem(slot, stack, simulate);
@@ -387,7 +406,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         @Override
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
             // 模式 0 下输出区(9-17)是合成返还物, 允许自动化取出; 其余模式下缓冲区只能被机器自身消耗
-            if (mode != 0 || slot < INPUT_SLOT_COUNT) {
+            if (mode != 0 || slot < OUTPUT_SLOT_OFFSET || slot >= RESULT_SLOT) {
                 return ItemStack.EMPTY;
             }
             return benchInventory.extractItem(slot, amount, simulate);
@@ -401,6 +420,11 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         @Override
         public void setStackInSlot(int slot, @NotNull ItemStack stack) {
             benchInventory.setStackInSlot(slot, stack);
+        }
+
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            return slot >= 0 && (mode == 0 ? slot < INPUT_SLOT_COUNT : slot < RESULT_SLOT);
         }
     }
 
@@ -439,14 +463,21 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         public void setStackInSlot(int slot, @NotNull ItemStack stack) {
             benchInventory.setStackInSlot(RESULT_SLOT, stack);
         }
+
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            return false;
+        }
     }
 
     @Override
     public void clearMachineInventory(@NotNull List<@NotNull ItemStack> itemBuffer) {
         // super 会清空 importItems(0-17)与 exportItems(结果槽)
         super.clearMachineInventory(itemBuffer);
-        clearInventory(itemBuffer, templateInventory);
-        clearInventory(itemBuffer, previewInventory);
+        for (int slot = 0; slot < PHANTOM_SLOT_COUNT; slot++) {
+            templateInventory.setStackInSlot(slot, ItemStack.EMPTY);
+        }
+        previewInventory.setStackInSlot(0, ItemStack.EMPTY);
     }
 
     @Override
@@ -548,7 +579,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
      * 用内部储罐给缓冲区(0-17)中的流体容器装罐, 装好的容器放入输入网格(0-8)。
      */
     private void fillFluidContainers() {
-        for (int i = 0; i < OUTPUT_SLOT_OFFSET; i++) {
+        for (int i = 0; i < RESULT_SLOT; i++) {
             if (tank.getFluid() == null) return;
             ItemStack input = getBenchStack(i);
             if (input == null) continue;
@@ -606,9 +637,9 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             }
         } else {
             if (!lastCraftSuccessful) {
-                currentSlot = (currentSlot + 1) % OUTPUT_SLOT_OFFSET;
-                for (int i = 0; i < OUTPUT_SLOT_OFFSET - 1 && getBenchStack(currentSlot) == null; i++) {
-                    currentSlot = (currentSlot + 1) % OUTPUT_SLOT_OFFSET;
+                currentSlot = (currentSlot + 1) % RESULT_SLOT;
+                for (int i = 0; i < RESULT_SLOT - 1 && getBenchStack(currentSlot) == null; i++) {
+                    currentSlot = (currentSlot + 1) % RESULT_SLOT;
                 }
             }
             switch (mode) {
@@ -743,7 +774,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
                         break;
                     }
                     tempStack = singleCopy(current);
-                    for (int i = currentSlot + 1; i < OUTPUT_SLOT_OFFSET; i++) {
+                    for (int i = currentSlot + 1; i < RESULT_SLOT; i++) {
                         ItemStack other = getBenchStack(i);
                         if (other != null && other.getItem() == tempStack.getItem() &&
                                 current.getItemDamage() + other.getItemDamage() > tempStack.getMaxDamage()) {
@@ -778,25 +809,20 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         }
         setRecipePreview(GTUtility.copy(output));
 
-        ArrayList<ItemStack> required = recipeContent(recipe);
-        ArrayList<ItemStack> available = benchContent();
-        if (!required.isEmpty() && !available.isEmpty()) {
-            boolean success = (mode == 6 || mode == 7 || getBenchStack(17) == null);
-            for (int i = 0; i < required.size() && success; i++) {
-                success = false;
-                for (ItemStack content : available) {
-                    if (areStacksEqual(required.get(i), content) &&
-                            required.get(i).getCount() <= content.getCount()) {
-                        success = true;
-                        break;
-                    }
-                }
+        boolean hasGridItems = false;
+        for (ItemStack req : recipe) {
+            if (req != null && !req.isEmpty()) {
+                hasGridItems = true;
+                break;
             }
-
-            if (success) {
+        }
+        if (hasGridItems) {
+            IRecipe matchedRecipe = mode == 5 ? null : findMatchingRecipe(recipe);
+            boolean canCraft = (mode == 6 || mode == 7 || getBenchStack(17) == null);
+            ItemStack craftedOutput = canCraft ? tryConsumeAndReturn(recipe, matchedRecipe, output) : ItemStack.EMPTY;
+            if (!craftedOutput.isEmpty()) {
                 lastCraftSuccessful = true;
-                consumeIngredients(recipe);
-                setBenchStack(RESULT_SLOT, GTUtility.copy(output));
+                setBenchStack(RESULT_SLOT, craftedOutput);
                 energyContainer.removeEnergy(energyCost);
                 this.ticksUntilNextUpdate = 1;
             } else {
@@ -824,38 +850,77 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         }
     }
 
-    /**
-     * 按配方网格消耗缓冲区材料。容器的返还物(空桶/受损工具)放入输出区(9-17)。
-     */
-    private void consumeIngredients(ItemStack[] recipe) {
-        for (int i = 8; i > -1; i--) {
-            for (int j = OUTPUT_SLOT_OFFSET - 1; j > -1; j--) {
-                if (recipe[i] == null || getBenchStack(j) == null) continue;
-                if (!areStacksEqual(recipe[i], getBenchStack(j))) continue;
+    ItemStack tryConsumeAndReturn(ItemStack[] recipe, @Nullable IRecipe matchedRecipe, ItemStack fallbackOutput) {
+        ItemStack[] working = new ItemStack[RESULT_SLOT];
+        for (int s = 0; s < RESULT_SLOT; s++) {
+            working[s] = benchInventory.getStackInSlot(s).copy();
+        }
 
-                ItemStack container = getContainerItem(getBenchStack(j));
-                if (!container.isEmpty()) {
-                    shrinkSlot(j, 1);
-                    if (!container.isItemStackDamageable() || container.getItemDamage() < container.getMaxDamage()) {
-                        for (int k = OUTPUT_SLOT_OFFSET; k < RESULT_SLOT; k++) {
-                            ItemStack out = getBenchStack(k);
-                            if (out == null) {
-                                setBenchStack(k, GTUtility.copy(container));
-                                break;
-                            } else if (areStacksEqual(out, container) &&
-                                    out.getCount() + container.getCount() <= container.getMaxStackSize()) {
-                                        out.grow(container.getCount());
-                                        benchInventory.onContentsChanged(k);
-                                        break;
-                                    }
-                        }
+        InventoryCrafting actualMatrix = new InventoryCrafting(new DummyContainer(), 3, 3);
+        for (int i = 8; i > -1; i--) {
+            if (recipe[i] == null || recipe[i].isEmpty()) continue;
+            boolean matchedSlot = false;
+            for (int j = RESULT_SLOT - 1; j > -1; j--) {
+                ItemStack candidate = working[j];
+                if (candidate.isEmpty() || !areStacksEqual(recipe[i], candidate)) continue;
+                if (mode != 8 && candidate.getItem() instanceof IGTTool tool &&
+                        candidate.getItem().hasContainerItem(candidate)) {
+                    int damagePerCraft = tool.getToolStats().getToolDamagePerCraft(candidate);
+                    if (candidate.getMaxDamage() - candidate.getItemDamage() < damagePerCraft) {
+                        continue;
                     }
-                } else {
-                    shrinkSlot(j, 1);
                 }
+                actualMatrix.setInventorySlotContents(i, GTUtility.copy(1, candidate));
+                candidate.shrink(1);
+                if (candidate.isEmpty()) {
+                    working[j] = ItemStack.EMPTY;
+                }
+                matchedSlot = true;
                 break;
             }
+            if (!matchedSlot) return ItemStack.EMPTY;
         }
+
+        ItemStack finalOutput;
+        NonNullList<ItemStack> remainingItems;
+        if (matchedRecipe != null) {
+            ItemStack crafted = matchedRecipe.getCraftingResult(actualMatrix);
+            if (crafted.isEmpty()) return ItemStack.EMPTY;
+            ItemStack unified = OreDictUnifier.getUnificated(crafted);
+            finalOutput = unified.isEmpty() ? GTUtility.copy(crafted) : GTUtility.copy(crafted.getCount(), unified);
+            remainingItems = matchedRecipe.getRemainingItems(actualMatrix);
+        } else {
+            finalOutput = GTUtility.copy(fallbackOutput);
+            remainingItems = NonNullList.create();
+        }
+
+        for (ItemStack container : remainingItems) {
+            if (container.isEmpty()) continue;
+            if (container.isItemStackDamageable() && !(container.getItem() instanceof IGTTool) &&
+                    container.getItemDamage() > container.getMaxDamage()) {
+                continue;
+            }
+            boolean placed = false;
+            for (int k = OUTPUT_SLOT_OFFSET; k < RESULT_SLOT; k++) {
+                ItemStack out = working[k];
+                if (out.isEmpty()) {
+                    working[k] = GTUtility.copy(container);
+                    placed = true;
+                    break;
+                } else if (areStacksEqual(out, container) &&
+                        out.getCount() + container.getCount() <= container.getMaxStackSize()) {
+                    out.grow(container.getCount());
+                    placed = true;
+                    break;
+                }
+            }
+            if (!placed) return ItemStack.EMPTY;
+        }
+
+        for (int s = 0; s < RESULT_SLOT; s++) {
+            benchInventory.setStackInSlot(s, working[s]);
+        }
+        return finalOutput;
     }
 
     /**
@@ -938,6 +1003,12 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
      * 查询 3x3 网格的合成产物。网格内容未变化时直接返回缓存, 避免每 tick 遍历全部配方。
      */
     private ItemStack findRecipeOutput(ItemStack[] recipe) {
+        IRecipe matched = findMatchingRecipe(recipe);
+        return matched == null ? ItemStack.EMPTY : cachedRecipeOutput;
+    }
+
+    @Nullable
+    private IRecipe findMatchingRecipe(ItemStack[] recipe) {
         boolean empty = true;
         for (ItemStack stack : recipe) {
             if (stack != null && !stack.isEmpty()) {
@@ -945,10 +1016,10 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
                 break;
             }
         }
-        if (empty) return ItemStack.EMPTY;
+        if (empty) return null;
 
         if (cachedRecipeValid && gridMatchesCache(recipe)) {
-            return cachedRecipeOutput;
+            return cachedMatchedRecipe;
         }
 
         InventoryCrafting inventory = new InventoryCrafting(new DummyContainer(), 3, 3);
@@ -961,9 +1032,10 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         for (int i = 0; i < 9; i++) {
             cachedRecipeGrid[i] = recipe[i] == null ? ItemStack.EMPTY : GTUtility.copy(recipe[i]);
         }
+        cachedMatchedRecipe = matched;
         cachedRecipeOutput = result;
         cachedRecipeValid = true;
-        return result;
+        return matched;
     }
 
     private boolean gridMatchesCache(ItemStack[] recipe) {
@@ -979,43 +1051,6 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         return true;
     }
 
-    /** 配方中每种物品的数量统计 */
-    private static ArrayList<ItemStack> recipeContent(ItemStack[] recipe) {
-        ArrayList<ItemStack> list = new ArrayList<>();
-        for (int i = 0; i < 9; i++) {
-            if (recipe[i] == null || recipe[i].isEmpty()) continue;
-            boolean found = false;
-            for (ItemStack stack : list) {
-                if (areStacksEqual(recipe[i], stack)) {
-                    stack.grow(1);
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) list.add(singleCopy(recipe[i]));
-        }
-        return list;
-    }
-
-    /** 缓冲区(0-17)中每种物品的总数量 */
-    private ArrayList<ItemStack> benchContent() {
-        ArrayList<ItemStack> list = new ArrayList<>();
-        for (int i = 0; i < OUTPUT_SLOT_OFFSET; i++) {
-            ItemStack stack = getBenchStack(i);
-            if (stack == null) continue;
-            boolean found = false;
-            for (ItemStack content : list) {
-                if (areStacksEqual(stack, content)) {
-                    content.grow(stack.getCount());
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) list.add(GTUtility.copy(stack));
-        }
-        return list;
-    }
-
     /**
      * 与 GT5U 的 {@code GTUtility.areStacksEqual} 一致: 忽略堆叠数量, 但支持通配耐久。
      */
@@ -1029,13 +1064,6 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             return false;
         }
         return ItemStack.areItemStackTagsEqual(a, b);
-    }
-
-    /** 取得物品的容器返还物, 没有则返回空 */
-    private static ItemStack getContainerItem(ItemStack stack) {
-        if (stack.isEmpty() || !stack.getItem().hasContainerItem(stack)) return ItemStack.EMPTY;
-        ItemStack container = ForgeHooks.getContainerItem(GTUtility.copy(1, stack));
-        return container == null ? ItemStack.EMPTY : container;
     }
 
     /** 取得已装罐流体容器的空容器(如满桶 -> 空桶), 没有则返回空 */

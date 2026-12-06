@@ -684,8 +684,10 @@ public class CoverDigitalInterface extends CoverBase
                 }
                 if (this.getOffsetTimer() % 20 == 0) {
                     writeCustomData(GregtechDataCodes.UPDATE_ENERGY_PER, packetBuffer -> {
-                        packetBuffer.writeLong(pss.getAverageInLastSec() * 20L);
-                        packetBuffer.writeLong(pss.getAverageOutLastSec() * 20L);
+                        long avgIn = pss.getAverageInLastSec();
+                        long avgOut = pss.getAverageOutLastSec();
+                        packetBuffer.writeLong(avgIn > Long.MAX_VALUE / 20L ? Long.MAX_VALUE : avgIn * 20L);
+                        packetBuffer.writeLong(avgOut > Long.MAX_VALUE / 20L ? Long.MAX_VALUE : avgOut * 20L);
                         inputEnergyList.add(energyInputPerDur);
                         outputEnergyList.add(energyOutputPerDur);
                         if (inputEnergyList.size() > 13) {

@@ -397,7 +397,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                         .showTooltip(true)
                         .showAmount(false)
                         .background(IDrawable.NONE)
-                        .slot(itemInventory, 0)
+                        .item(() -> virtualItemStack)
                         // TODO: lock from ghost item .receiveItemFromClient(this::setLocked)
                         .pos(148, 41));
     }
@@ -680,12 +680,12 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 return ItemStack.EMPTY;
             }
 
-            return GTUtility.copy((int) itemsStored, itemStack);
+            return GTUtility.copy((int) Math.min(itemsStored, Integer.MAX_VALUE), itemStack);
         }
 
         @Override
         public int getSlotLimit(int slot) {
-            return (int) MetaTileEntityQuantumChest.this.maxStoredItems;
+            return (int) Math.min(maxStoredItems, Integer.MAX_VALUE);
         }
 
         @NotNull
@@ -771,17 +771,19 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
         protected void updateClient() {
             if (isValid() && !getSyncManager().isClient()) {
-                syncToClient(1, buffer -> {
-                    buffer.writeInt((int) itemsStoredInside);
-                    buffer.writeItemStack(virtualItemStack);
-                });
+                syncToClient(1, this::writeItemSyncData);
             }
+        }
+
+        void writeItemSyncData(PacketBuffer buffer) {
+            buffer.writeLong(itemsStoredInside);
+            buffer.writeItemStack(virtualItemStack);
         }
 
         @Override
         public void readOnClient(int id, PacketBuffer buf) throws IOException {
             if (id == 1) {
-                itemsStoredInside = buf.readInt();
+                itemsStoredInside = buf.readLong();
                 virtualItemStack = buf.readItemStack();
             }
         }
