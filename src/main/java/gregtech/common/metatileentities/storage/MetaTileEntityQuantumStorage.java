@@ -126,28 +126,11 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
 
     @Override
     public final IQuantumController getQuantumController() {
-        if (isConnected()) {
-            World world = getWorld();
-            if (world == null || !world.isBlockLoaded(controllerPos, false)) {
-                controller.clear();
-                return null;
-            }
-            IQuantumController cached = controller.get();
-            if (cached != null && controllerPos.equals(cached.getPos()) &&
-                    (!(cached instanceof MetaTileEntity mte) || mte.isValid())) {
-                return cached;
-            }
-            MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
-            if (mte instanceof IQuantumController quantumController && mte.isValid()) {
-                controller = new WeakReference<>(quantumController);
-                return quantumController;
-            } else {
-                // controller is no longer there for some reason, need to disconnect
-                setDisconnected();
-                tryFindNetwork();
-            }
+        IQuantumController resolved = IQuantumStorage.resolveQuantumController(this, this.controller);
+        if (resolved != null && this.controller.get() != resolved) {
+            this.controller = new WeakReference<>(resolved);
         }
-        return null;
+        return resolved;
     }
 
     @Override

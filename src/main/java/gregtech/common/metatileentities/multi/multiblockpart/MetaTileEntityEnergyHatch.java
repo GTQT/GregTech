@@ -575,22 +575,13 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         this.currentAmperage = buf.readInt();
     }
 
-    // use this to make sure controller is properly initialized
     @Override
     public final IQuantumController getQuantumController() {
-        if (isConnected()) {
-            if (controller.get() != null) return controller.get();
-            MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), controllerPos);
-            if (mte instanceof IQuantumController quantumController) {
-                controller = new WeakReference<>(quantumController);
-                return quantumController;
-            } else {
-                // controller is no longer there for some reason, need to disconnect
-                setDisconnected();
-                tryFindNetwork();
-            }
+        IQuantumController resolved = IQuantumStorage.resolveQuantumController(this, this.controller);
+        if (resolved != null && this.controller.get() != resolved) {
+            this.controller = new WeakReference<>(resolved);
         }
-        return null;
+        return resolved;
     }
 
     @Override

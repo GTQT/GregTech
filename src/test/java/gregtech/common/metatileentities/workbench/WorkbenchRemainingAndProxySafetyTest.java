@@ -12,6 +12,7 @@ import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.IRecipe;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
@@ -19,18 +20,20 @@ import net.minecraft.world.World;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.wrapper.InvWrapper;
-import net.minecraftforge.registries.IForgeRegistryEntry;
 
-import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static gregtech.common.metatileentities.workbench.AutoWorkbenchAndCraftingConsumptionTest.consume;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class WorkbenchRemainingAndProxySafetyTest {
 
@@ -74,12 +77,45 @@ class WorkbenchRemainingAndProxySafetyTest {
         InventoryCrafting matrix = new InventoryCrafting(new DummyContainer(), 3, 3);
         matrix.setInventorySlotContents(0, new ItemStack(filled));
 
-        assertTrue(consume(wrapper, required, new FixedRecipe(new ItemStack(Items.BREAD), true), matrix));
+        assertTrue(consume(wrapper, required, recipeStub(new ItemStack(Items.BREAD), true), matrix));
         assertTrue(chest.getStackInSlot(0).isEmpty());
 
         chest.setInventorySlotContents(0, new ItemStack(filled, 1));
-        assertTrue(consume(wrapper, required, new FixedRecipe(new ItemStack(Items.BREAD), false), matrix));
+        assertTrue(consume(wrapper, required, recipeStub(new ItemStack(Items.BREAD), false), matrix));
         assertSame(Items.BUCKET, chest.getStackInSlot(0).getItem());
+    }
+
+    @Test
+    void rejectsOversizedNbtCellAndPrefersExactNbtMatchBeforeFallback() {
+        Item cell = new Item().setMaxStackSize(1);
+        ItemStack cell1000 = taggedStack(cell, 1000);
+        ItemStack cell8000 = taggedStack(cell, 8000);
+        InventoryCrafting matrix = new InventoryCrafting(new DummyContainer(), 3, 3);
+        matrix.setInventorySlotContents(0, cell1000.copy());
+        IRecipe exact1000Recipe = recipeStub(new ItemStack(Items.CLAY_BALL), true);
+        when(exact1000Recipe.getCraftingResult(any(InventoryCrafting.class))).thenAnswer(call -> {
+            InventoryCrafting inv = call.getArgument(0);
+            NBTTagCompound tag = inv.getStackInSlot(0).getTagCompound();
+            return tag != null && tag.getInteger("Amount") == 1000 ? new ItemStack(Items.CLAY_BALL) : ItemStack.EMPTY;
+        });
+        var required = CraftingChainSolver.createMissingItemsMap();
+        required.put(cell1000.copy(), 1);
+        ItemStackHandler inv = new ItemStackHandler(2);
+        inv.setStackInSlot(0, cell8000.copy());
+        assertFalse(consume(inv, required, exact1000Recipe, matrix));
+        assertEquals(8000, inv.getStackInSlot(0).getTagCompound().getInteger("Amount"));
+        inv.setStackInSlot(1, cell1000.copy());
+        assertTrue(consume(inv, required, exact1000Recipe, matrix));
+        assertEquals(8000, inv.getStackInSlot(0).getTagCompound().getInteger("Amount"));
+        assertTrue(inv.getStackInSlot(1).isEmpty());
+    }
+
+    private static ItemStack taggedStack(Item item, int amount) {
+        ItemStack stack = new ItemStack(item);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setInteger("Amount", amount);
+        stack.setTagCompound(tag);
+        return stack;
     }
 
     @Test
@@ -95,12 +131,12 @@ class WorkbenchRemainingAndProxySafetyTest {
         ItemStack[] grid = new ItemStack[9];
         grid[0] = new ItemStack(containerItem);
         grid[1] = new ItemStack(containerItem);
-        assertTrue(bench.tryConsumeAndReturn(grid, new FixedRecipe(new ItemStack(Items.CAKE), false),
+        assertTrue(bench.tryConsumeAndReturn(grid, recipeStub(new ItemStack(Items.CAKE), false),
                 new ItemStack(Items.CAKE)).isEmpty());
         assertEquals(1, bench.getBenchInventory().getStackInSlot(0).getCount());
         assertEquals(1, bench.getBenchInventory().getStackInSlot(1).getCount());
 
-        ItemStack crafted = bench.tryConsumeAndReturn(grid, new FixedRecipe(new ItemStack(Items.CAKE), true),
+        ItemStack crafted = bench.tryConsumeAndReturn(grid, recipeStub(new ItemStack(Items.CAKE), true),
                 new ItemStack(Items.CAKE));
         assertSame(Items.CAKE, crafted.getItem());
         assertTrue(bench.getBenchInventory().getStackInSlot(17).isEmpty());
@@ -115,15 +151,10 @@ class WorkbenchRemainingAndProxySafetyTest {
         bench.getBenchInventory().setStackInSlot(18, new ItemStack(Items.CAKE));
         ItemStack[] grid = new ItemStack[9];
         grid[0] = new ItemStack(tool, 1, 4);
-        IRecipe toolRecipe = new FixedRecipe(new ItemStack(Items.STICK), false) {
-
-            @Override
-            public @NotNull NonNullList<ItemStack> getRemainingItems(@NotNull InventoryCrafting inv) {
-                NonNullList<ItemStack> rem = NonNullList.withSize(inv.getSizeInventory(), ItemStack.EMPTY);
-                rem.set(0, new ItemStack(tool, 1, 5));
-                return rem;
-            }
-        };
+        IRecipe toolRecipe = recipeStub(new ItemStack(Items.STICK), true);
+        NonNullList<ItemStack> rem = NonNullList.withSize(9, ItemStack.EMPTY);
+        rem.set(0, new ItemStack(tool, 1, 5));
+        when(toolRecipe.getRemainingItems(any(InventoryCrafting.class))).thenReturn(rem);
         assertSame(Items.STICK, bench.tryConsumeAndReturn(grid, toolRecipe, new ItemStack(Items.STICK)).getItem());
         assertEquals(5, bench.getBenchInventory().getStackInSlot(9).getItemDamage());
 
@@ -136,42 +167,16 @@ class WorkbenchRemainingAndProxySafetyTest {
         assertSame(Items.CAKE, outCap.extractItem(18, 1, false).getItem());
     }
 
-    private static class FixedRecipe extends IForgeRegistryEntry.Impl<IRecipe> implements IRecipe {
-
-        private final ItemStack output;
-        private final boolean consumeContainers;
-
-        FixedRecipe(ItemStack output, boolean consumeContainers) {
-            this.output = output;
-            this.consumeContainers = consumeContainers;
-        }
-
-        @Override
-        public boolean matches(@NotNull InventoryCrafting inv, @NotNull World worldIn) {
-            return true;
-        }
-
-        @Override
-        public @NotNull ItemStack getCraftingResult(@NotNull InventoryCrafting inv) {
-            return output.copy();
-        }
-
-        @Override
-        public boolean canFit(int width, int height) {
-            return true;
-        }
-
-        @Override
-        public @NotNull ItemStack getRecipeOutput() {
-            return output;
-        }
-
-        @Override
-        public @NotNull NonNullList<ItemStack> getRemainingItems(@NotNull InventoryCrafting inv) {
-            if (consumeContainers) {
-                return NonNullList.withSize(inv.getSizeInventory(), ItemStack.EMPTY);
-            }
-            return IRecipe.super.getRemainingItems(inv);
-        }
+    private static IRecipe recipeStub(ItemStack output, boolean consumeContainers) {
+        IRecipe recipe = mock(IRecipe.class);
+        when(recipe.matches(any(InventoryCrafting.class), any())).thenReturn(true);
+        when(recipe.getCraftingResult(any(InventoryCrafting.class))).thenAnswer(c -> output.copy());
+        when(recipe.getRecipeOutput()).thenReturn(output);
+        when(recipe.getRemainingItems(any(InventoryCrafting.class))).thenAnswer(call -> {
+            InventoryCrafting inv = call.getArgument(0);
+            if (consumeContainers) return NonNullList.withSize(inv.getSizeInventory(), ItemStack.EMPTY);
+            return net.minecraftforge.common.ForgeHooks.defaultRecipeGetRemainingItems(inv);
+        });
+        return recipe;
     }
 }

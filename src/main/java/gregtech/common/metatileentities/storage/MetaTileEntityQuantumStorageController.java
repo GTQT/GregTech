@@ -110,7 +110,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         if (getWorld().isRemote) return;
 
         if (getOffsetTimer() % 10 == 0) {
-            if (this.needsRebuild) {
+            if (this.needsRebuild || hasChunkLoadStateChanged()) {
                 rebuildNetwork();
                 this.needsRebuild = false;
             }
@@ -284,6 +284,17 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         }
     }
 
+    private boolean hasChunkLoadStateChanged() {
+        World world = getWorld();
+        if (world == null || storagePositions.isEmpty()) return false;
+        for (BlockPos pos : storagePositions) {
+            if (world.isBlockLoaded(pos, false) != storageInstances.containsKey(pos)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Used when this controller is initially placed. Try to find all possible
     // storage instances that are connected and within our distance radius
     @Override
@@ -329,7 +340,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             if (state.getBlock().isAir(state, world, pos)) continue;
 
             MetaTileEntity mte = GTUtility.getMetaTileEntity(world, pos);
-            if (!(mte instanceof IQuantumStorage<?> storage) || !canConnect(storage)) continue;
+            if (!(mte instanceof IQuantumStorage<?> storage) || !mte.isValid() || !canConnect(storage)) continue;
 
             // connected to some other network already, ignore
             if (storage.isConnected() && !storage.getControllerPos().equals(getPos())) continue;

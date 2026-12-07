@@ -242,8 +242,12 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
 
     public void setControlRodInsertion(float value) {
         this.controlRodInsertion = value;
-        if (fissionReactor != null)
+        if (fissionReactor != null) {
             fissionReactor.updateControlRodInsertion(controlRodInsertion);
+        } else if (transientData != null) {
+            transientData.setDouble("ControlRodInsertion", Math.max(0.001, controlRodInsertion));
+        }
+        markDirty();
     }
 
     public boolean isLocked() {
@@ -1019,6 +1023,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         }
         if (this.transientData != null) {
             fissionReactor.deserializeNBT(this.transientData);
+            fissionReactor.updateControlRodInsertion(this.controlRodInsertion);
             this.transientData = null;
         }
     }

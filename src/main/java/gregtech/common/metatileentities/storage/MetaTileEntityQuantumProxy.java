@@ -39,7 +39,7 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         var newPipeline = ArrayUtils.add(pipeline,
                 new ColourMultiplier(GTUtility.convertRGBtoOpaqueRGBA_CL(getPaintingColorForRendering())));
-        if (isConnected() && getQuantumController().isPowered()) {
+        if (getPoweredController() != null) {
             Textures.QUANTUM_PROXY_ACTIVE.render(renderState, translation, newPipeline);
         } else {
             Textures.QUANTUM_PROXY_INACTIVE.render(renderState, translation, newPipeline);
@@ -80,7 +80,7 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
     @Override
     public void setDisconnected() {
         super.setDisconnected();
-        notifyBlockUpdate();
+        MetaTileEntityQuantumStorageController.notifyLoadedNeighbors(this);
     }
 
     @Override

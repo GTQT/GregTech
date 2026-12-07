@@ -192,11 +192,16 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     }
 
     public boolean performRecipe() {
+        return performRecipe(isValid() ? getSyncManager().getPlayer() : null);
+    }
+
+    public boolean performRecipe(@Nullable EntityPlayer player) {
         if (!isRecipeValid()) return false;
         // Chain crafting temporarily swaps the crafting matrix, so recompute inputs right before consuming.
         snapshotDirty = true;
         updateInputSlots();
-        return attemptMatchRecipe() && consumeRecipeItems();
+        return attemptMatchRecipe() && consumeRecipeItems(availableHandlers, requiredItems, stackLookupMap,
+                getCachedRecipe(), craftingMatrix, player);
     }
 
     /**
@@ -206,6 +211,10 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
      * @return 是否成功
      */
     public boolean executeChainStep(CraftingChainSolver.ChainStep step) {
+        return executeChainStep(step, isValid() ? getSyncManager().getPlayer() : null);
+    }
+
+    public boolean executeChainStep(CraftingChainSolver.ChainStep step, @Nullable EntityPlayer player) {
         // 保存当前合成网格
         ItemStack[] savedGrid = new ItemStack[9];
         for (int i = 0; i < 9; i++) {
@@ -238,7 +247,6 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             }
 
             // 尝试消耗材料
-            EntityPlayer player = isValid() ? getSyncManager().getPlayer() : null;
             if (!consumeRecipeItems(availableHandlers, requiredItems, stackLookupMap,
                     step.matchedRecipe, craftingMatrix, player)) {
                 return false;
@@ -305,35 +313,53 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
 
         boolean isToolRepairRecipe = recipe instanceof RecipeRepairItem;
         Int2IntOpenHashMap gatheredItems = new Int2IntOpenHashMap();
+        List<ItemStack> simUnits = new ArrayList<>(9);
+        IntArrayList simSlots = new IntArrayList(9);
 
         for (var entry : requiredItems.object2IntEntrySet()) {
+            ItemStack reqKey = entry.getKey();
             int requestedAmount = entry.getIntValue();
-            IntSet slotList = stackLookupMap.get(entry.getKey());
+            IntSet slotList = stackLookupMap.get(reqKey);
             if (slotList == null) return false;
 
-            for (int slot : slotList) {
-                if (requestedAmount <= 0) break;
-                ItemStack inSlot = handlers.getStackInSlot(slot);
-                if (inSlot.isEmpty()) continue;
+            for (int pass = 0; pass < 2 && requestedAmount > 0; pass++) {
+                for (int slot : slotList) {
+                    if (requestedAmount <= 0) break;
+                    ItemStack inSlot = handlers.getStackInSlot(slot);
+                    if (inSlot.isEmpty()) continue;
+                    if ((pass == 0) != ItemStack.areItemStackTagsEqual(inSlot, reqKey)) continue;
 
-                int alreadyGathered = gatheredItems.get(slot);
-                int extractTarget = alreadyGathered + requestedAmount;
-                if (!isToolRepairRecipe && inSlot.getItem() instanceof IGTTool tool &&
-                        inSlot.getItem().hasContainerItem(inSlot)) {
-                    int damagePerCraft = tool.getToolStats().getToolDamagePerCraft(inSlot);
-                    if (alreadyGathered > 0 || inSlot.getMaxDamage() - inSlot.getItemDamage() < damagePerCraft) {
-                        continue;
+                    int alreadyGathered = gatheredItems.get(slot);
+                    int extractTarget = alreadyGathered + requestedAmount;
+                    if (!isToolRepairRecipe && inSlot.getItem() instanceof IGTTool tool &&
+                            inSlot.getItem().hasContainerItem(inSlot)) {
+                        int damagePerCraft = tool.getToolStats().getToolDamagePerCraft(inSlot);
+                        if (alreadyGathered > 0 || inSlot.getMaxDamage() - inSlot.getItemDamage() < damagePerCraft) {
+                            continue;
+                        }
+                        extractTarget = 1;
                     }
-                    extractTarget = 1;
-                }
 
-                ItemStack simulated = handlers.extractItem(slot, extractTarget, true);
-                int available = simulated.getCount() - alreadyGathered;
-                if (available <= 0) continue;
-                gatheredItems.put(slot, alreadyGathered + available);
-                requestedAmount -= available;
+                    ItemStack simulated = handlers.extractItem(slot, extractTarget, true);
+                    int available = simulated.getCount() - alreadyGathered;
+                    if (available <= 0) continue;
+                    gatheredItems.put(slot, alreadyGathered + available);
+                    for (int c = 0; c < available; c++) {
+                        simSlots.add(slot);
+                        simUnits.add(GTUtility.copy(1, simulated));
+                    }
+                    requestedAmount -= available;
+                }
             }
             if (requestedAmount > 0) return false;
+        }
+
+        if (recipe != null && templateMatrix != null) {
+            InventoryCrafting simMatrix = new InventoryCrafting(new DummyContainer(), 3, 3);
+            fillActualMatrix(simMatrix, templateMatrix, simSlots, simUnits);
+            if (recipe.getCraftingResult(simMatrix).isEmpty()) {
+                return false;
+            }
         }
 
         int[] extractedSlots = new int[gatheredItems.size()];
@@ -368,6 +394,12 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         if (recipe != null && templateMatrix != null) {
             InventoryCrafting actualMatrix = new InventoryCrafting(new DummyContainer(), 3, 3);
             int[] cellSourceSlots = fillActualMatrix(actualMatrix, templateMatrix, unitSlots, unitStacks);
+            if (recipe.getCraftingResult(actualMatrix).isEmpty()) {
+                for (int i = extractedCount - 1; i >= 0; i--) {
+                    returnItem(handlers, extractedSlots[i], extractedStacks[i], fallbackPlayer);
+                }
+                return false;
+            }
             NonNullList<ItemStack> remaining = recipe.getRemainingItems(actualMatrix);
             for (int i = 0; i < remaining.size(); i++) {
                 ItemStack rem = remaining.get(i);
