@@ -14,6 +14,8 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 
 import codechicken.lib.render.CCRenderState;
@@ -35,17 +37,19 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
         return new MetaTileEntityQuantumProxy(metaTileEntityId);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         var newPipeline = ArrayUtils.add(pipeline,
                 new ColourMultiplier(GTUtility.convertRGBtoOpaqueRGBA_CL(getPaintingColorForRendering())));
-        if (isConnected() && getQuantumController().isPowered()) {
+        if (isConnectedControllerPowered()) {
             Textures.QUANTUM_PROXY_ACTIVE.render(renderState, translation, newPipeline);
         } else {
             Textures.QUANTUM_PROXY_INACTIVE.render(renderState, translation, newPipeline);
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public Pair<TextureAtlasSprite, Integer> getParticleTexture() {
         return Pair.of(Textures.QUANTUM_PROXY_INACTIVE.getParticleSprite(), getPaintingColorForRendering());

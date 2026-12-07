@@ -8,13 +8,12 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.util.GTUtility;
-import gregtech.client.renderer.handler.BlockPosHighlightRenderer;
+import gregtech.api.util.LocalizationUtils;
+import gregtech.client.gui.QuantumStorageClientHelper;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.client.utils.RenderUtil;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -87,19 +86,53 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         super(metaTileEntityId);
     }
 
-    @SuppressWarnings("DataFlowIssue")
+    enum IndicatorState {
+        DISCONNECTED,
+        CONNECTED,
+        POWERED
+    }
+
     @SideOnly(Side.CLIENT)
     protected void renderIndicatorOverlay(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
-        SimpleOverlayRenderer texture;
-        if (isConnected()) {
-            texture = getQuantumController().isPowered() ?
-                    Textures.QUANTUM_INDICATOR_POWERED :
-                    Textures.QUANTUM_INDICATOR_CONNECTED;
-        } else {
-            texture = Textures.QUANTUM_INDICATOR;
-        }
+        SimpleOverlayRenderer texture = switch (resolveIndicatorState(isConnected(), this::getQuantumController)) {
+            case POWERED -> Textures.QUANTUM_INDICATOR_POWERED;
+            case CONNECTED -> Textures.QUANTUM_INDICATOR_CONNECTED;
+            case DISCONNECTED -> Textures.QUANTUM_INDICATOR;
+        };
         texture.renderSided(getFrontFacing(), renderState, RenderUtil.adjustTrans(translation, getFrontFacing(), 1),
                 pipeline);
+    }
+
+    public final boolean isConnectedControllerPowered() {
+        return resolveControllerPowered(isConnected(), this::getQuantumController);
+    }
+
+    static boolean resolveControllerPowered(boolean connected,
+                                            @NotNull Supplier<@Nullable IQuantumController> controllerLookup) {
+        if (!connected) {
+            return false;
+        }
+        IQuantumController quantumController = controllerLookup.get();
+        return quantumController != null && quantumController.isPowered();
+    }
+
+    static IndicatorState resolveIndicatorState(boolean connected,
+                                                @NotNull Supplier<@Nullable IQuantumController> controllerLookup) {
+        if (!connected) {
+            return IndicatorState.DISCONNECTED;
+        }
+        return resolveControllerPowered(true, controllerLookup) ?
+                IndicatorState.POWERED :
+                IndicatorState.CONNECTED;
+    }
+
+    static boolean shouldHighlightController(@Nullable BlockPos controllerPos, boolean isClientSide) {
+        return controllerPos != null && isClientSide;
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void highlightControllerOnClient(@NotNull BlockPos controllerPos) {
+        QuantumStorageClientHelper.highlightController(controllerPos, 6000L, 1500L);
     }
 
     @Override
@@ -129,11 +162,15 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     public final IQuantumController getQuantumController() {
         if (isConnected()) {
             if (controller.get() != null) return controller.get();
-            MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), controllerPos);
+            World world = getWorld();
+            if (world == null || !world.isBlockLoaded(controllerPos, false)) {
+                return null;
+            }
+            MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
             if (mte instanceof IQuantumController quantumController) {
                 controller = new WeakReference<>(quantumController);
                 return quantumController;
-            } else {
+            } else if (!world.isRemote) {
                 // controller is no longer there for some reason, need to disconnect
                 setDisconnected();
                 tryFindNetwork();
@@ -454,8 +491,11 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
             scheduleRenderUpdate();
         } else if (dataId == GregtechDataCodes.LOCATE_CONTROLLER) {
             // tell controller to highlight
-            BlockPosHighlightRenderer.renderBlockBoxHighLight(getControllerPos(), 6000, 1500);
-            Minecraft.getMinecraft().player.closeScreen();
+            BlockPos pos = getControllerPos();
+            World world = getWorld();
+            if (shouldHighlightController(pos, world != null && world.isRemote)) {
+                highlightControllerOnClient(pos);
+            }
         } else if (dataId == UPDATE_OUTPUT_FACING) {
             this.outputFacing = EnumFacing.VALUES[buf.readByte()];
             scheduleRenderUpdate();
@@ -511,13 +551,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     protected ButtonWidget<?> createConnectionButton() {
         return new ButtonWidget<>()
                 .disableHoverBackground()
-                .onMousePressed(mouseButton -> {
-                    // tell controller to highlight
-                    if (!isConnected()) return false;
-                    BlockPosHighlightRenderer.renderBlockBoxHighLight(getControllerPos(), 6000, 1500);
-                    Minecraft.getMinecraft().player.closeScreen();
-                    return true;
-                })
+                .onMousePressed(mouseButton -> handleConnectionButtonClick())
                 .tooltip(tooltip -> tooltip.setAutoUpdate(true))
                 .tooltipBuilder(tooltip -> {
                     if (isConnected()) {
@@ -532,9 +566,22 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
                         () -> isConnected() ? GTGuiTextures.GREGTECH_LOGO : GTGuiTextures.GREGTECH_LOGO_DARK));
     }
 
+    protected boolean handleConnectionButtonClick() {
+        BlockPos pos = getControllerPos();
+        if (pos == null) {
+            return false;
+        }
+        World world = getWorld();
+        if (shouldHighlightController(pos, world != null && world.isRemote)) {
+            highlightControllerOnClient(pos);
+        }
+        return true;
+    }
+
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
-        tooltip.add(I18n.format("gregtech.machine.quantum_chest.tooltip"));
+        tooltip.add(LocalizationUtils.format("gregtech.machine.quantum_chest.tooltip"));
     }
 }

@@ -11,9 +11,9 @@ import gregtech.common.metatileentities.storage.MetaTileEntityLongDistanceEndpoi
 
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.item.ItemStack;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -57,28 +57,20 @@ public class MetaTileEntityLDItemEndpoint extends MetaTileEntityLongDistanceEndp
 
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
-        if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
-            if (getWorld().isRemote || side != getFrontFacing() || !isInput()) {
-                return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(DEFAULT_INVENTORY);
-            }
-            ILDEndpoint endpoint = getLink();
-            if (endpoint != null) {
-                EnumFacing outputFacing = endpoint.getOutputFacing();
-                TileEntity te = endpoint.getNeighbor(outputFacing);
-                if (te != null) {
-                    T t = te.getCapability(capability, outputFacing.getOpposite());
-                    if (t != null) {
-                        return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY
-                                .cast(new ItemHandlerWrapper((IItemHandler) t));
-                    }
-                }
-            }
-            return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(DEFAULT_INVENTORY);
+        if (capability != null && capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
+            World world = getWorld();
+            IItemHandler handler = resolveLinkedCapability(
+                    world != null && !world.isRemote, side, getFrontFacing(), isInput(),
+                    CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, this::getLink,
+                    MetaTileEntityLongDistanceEndpoint::isTargetBlockLoaded,
+                    ILDEndpoint::getNeighbor, ItemHandlerWrapper::new, DEFAULT_INVENTORY);
+            return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(handler);
         }
         return super.getCapability(capability, side);
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         IVertexOperation[] colouredPipeline = ArrayUtils.add(pipeline,
                 new ColourMultiplier(GTUtility.convertRGBtoOpaqueRGBA_CL(getPaintingColorForRendering())));

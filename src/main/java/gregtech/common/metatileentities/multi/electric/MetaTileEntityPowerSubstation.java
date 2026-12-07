@@ -66,7 +66,6 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.VisibleForTesting;
 
 import java.math.BigInteger;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -128,7 +127,6 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
                             MultiblockAbility.SUBSTATION_OUTPUT_ENERGY, MultiblockAbility.OUTPUT_LASER), 6)
                     .buildStructureDefinition());
 
-    private static final BigInteger BIG_INTEGER_MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
     private PowerStationEnergyBank energyBank;
     private EnergyContainerList inputHatches;
     private EnergyContainerList outputHatches;
@@ -137,44 +135,18 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
     // Battery tier → count mapping for wireless transfer rate calculation
     private Map<Integer, Integer> batteryTierCounts = new HashMap<>();
     // Stats tracked for UI display
-    private long netInLastSec;
-    private long averageInLastSec;
-    private long netOutLastSec;
-    private long averageOutLastSec;
+    private final PowerSubstationStats stats = new PowerSubstationStats();
 
     public MetaTileEntityPowerSubstation(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
     }
 
     private static IKey getTimeToFillDrainText(BigInteger timeToFillSeconds) {
-        if (timeToFillSeconds.compareTo(BIG_INTEGER_MAX_LONG) > 0) {
-            // too large to represent in a java Duration
-            timeToFillSeconds = BIG_INTEGER_MAX_LONG;
+        PowerSubstationStats.TimeDisplay display = PowerSubstationStats.formatTimeDisplay(timeToFillSeconds);
+        if (display.formattedAmount == null) {
+            return KeyUtil.lang(display.translationKey);
         }
-
-        Duration duration = Duration.ofSeconds(timeToFillSeconds.longValue());
-        String key;
-        long fillTime;
-        if (duration.getSeconds() <= 180) {
-            fillTime = duration.getSeconds();
-            key = "gregtech.multiblock.power_substation.time_seconds";
-        } else if (duration.toMinutes() <= 180) {
-            fillTime = duration.toMinutes();
-            key = "gregtech.multiblock.power_substation.time_minutes";
-        } else if (duration.toHours() <= 72) {
-            fillTime = duration.toHours();
-            key = "gregtech.multiblock.power_substation.time_hours";
-        } else if (duration.toDays() <= 730) { // 2 years
-            fillTime = duration.toDays();
-            key = "gregtech.multiblock.power_substation.time_days";
-        } else if (duration.toDays() / 365 < 1_000_000) {
-            fillTime = duration.toDays() / 365;
-            key = "gregtech.multiblock.power_substation.time_years";
-        } else {
-            return KeyUtil.lang("gregtech.multiblock.power_substation.time_forever");
-        }
-
-        return KeyUtil.lang(key, TextFormattingUtil.formatNumbers(fillTime));
+        return KeyUtil.lang(display.translationKey, display.formattedAmount);
     }
 
     public static IBlockState getCasingState() {
@@ -245,10 +217,7 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         inputHatches = null;
         outputHatches = null;
         passiveDrain = 0;
-        netInLastSec = 0;
-        averageInLastSec = 0;
-        netOutLastSec = 0;
-        averageOutLastSec = 0;
+        stats.reset();
         batteryTierCounts = new HashMap<>();
         super.invalidateStructure();
     }
@@ -259,10 +228,7 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
             if (getOffsetTimer() % 20 == 0) {
                 // active here is just used for rendering
                 setActive(energyBank.hasEnergy());
-                averageInLastSec = netInLastSec / 20;
-                averageOutLastSec = netOutLastSec / 20;
-                netInLastSec = 0;
-                netOutLastSec = 0;
+                stats.tickSecond();
             }
 
             if (isWorkingEnabled()) {
@@ -285,15 +251,11 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
     }
 
     private void recordEnergyIn(long amount) {
-        if (amount > 0) {
-            netInLastSec += amount;
-        }
+        stats.recordEnergyIn(amount);
     }
 
     private void recordEnergyOut(long amount) {
-        if (amount > 0) {
-            netOutLastSec += amount;
-        }
+        stats.recordEnergyOut(amount);
     }
 
     public long getPassiveDrain() {
@@ -381,30 +343,27 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         builder.setWorkingStatusKeys("gregtech.multiblock.idling", "gregtech.multiblock.idling",
                 "gregtech.machine.active_transformer.routing");
         builder.addCustom((manager, syncer) -> {
-            if (isStructureFormed() && syncer.syncBoolean(energyBank != null)) {
-                BigInteger energyStored = syncer
-                        .syncBigInt(energyBank == null ? BigInteger.ZERO : energyBank.getStored());
-                BigInteger energyCapacity = syncer
-                        .syncBigInt(energyBank == null ? BigInteger.ZERO : energyBank.getCapacity());
-
+            PowerSubstationStats.DisplaySnapshot snapshot = stats.syncDisplaySnapshot(
+                    syncer, isStructureFormed(), energyBank, this::getPassiveDrain);
+            if (snapshot != null) {
                 // Stored EU line
                 IKey storedFormatted = KeyUtil.string(
-                        TextFormattingUtil.formatNumbers(energyStored) + " EU");
+                        TextFormattingUtil.formatNumbers(snapshot.stored) + " EU");
 
                 IKey truncated = KeyUtil.string(TextFormatting.GOLD,
-                        TextFormattingUtil.formatBigIntToCompactString(energyStored, 7) + " EU");
+                        TextFormattingUtil.formatBigIntToCompactString(snapshot.stored, 7) + " EU");
 
-                IKey bodyStored = (KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.stored",
-                        truncated));
+                IKey bodyStored = KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.stored",
+                        truncated);
 
                 manager.add(KeyUtil.setHover(bodyStored, storedFormatted));
 
                 // EU Capacity line
                 IKey capacityFormatted = KeyUtil.string(
-                        TextFormattingUtil.formatNumbers(energyCapacity) + " EU");
+                        TextFormattingUtil.formatNumbers(snapshot.capacity) + " EU");
 
                 IKey capCompact = KeyUtil.string(TextFormatting.GOLD,
-                        TextFormattingUtil.formatBigIntToCompactString(energyCapacity, 7) + " EU");
+                        TextFormattingUtil.formatBigIntToCompactString(snapshot.capacity, 7) + " EU");
 
                 IKey bodyCap = KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.capacity",
                         capCompact);
@@ -413,38 +372,35 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
 
                 // Passive Drain line
                 IKey passiveDrain = KeyUtil.string(TextFormatting.DARK_RED,
-                        TextFormattingUtil.formatNumbers(syncer.syncLong(getPassiveDrain())) + " EU/t");
+                        TextFormattingUtil.formatNumbers(snapshot.passiveDrain) + " EU/t");
                 manager.add(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.passive_drain",
                         passiveDrain));
 
                 // Average EU IN line
-                long avgIn = syncer.syncLong(averageInLastSec);
-                long avgOut = syncer.syncLong(averageOutLastSec);
-
-                IKey avgValue = KeyUtil.number(TextFormatting.GREEN, avgIn, " EU/t");
+                IKey avgValue = KeyUtil.string(TextFormatting.GREEN,
+                        TextFormattingUtil.formatNumbers(snapshot.avgIn) + " EU/t");
                 IKey base = KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.average_in",
                         avgValue);
                 IKey hover = KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.average_in_hover");
                 manager.add(KeyUtil.setHover(base, hover));
 
                 // Average EU OUT line
-                avgValue = KeyUtil.number(TextFormatting.RED, avgOut, " EU/t");
+                avgValue = KeyUtil.string(TextFormatting.RED,
+                        TextFormattingUtil.formatNumbers(snapshot.avgOut) + " EU/t");
                 base = KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.average_out", avgValue);
                 hover = KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.average_out_hover");
                 manager.add(KeyUtil.setHover(base, hover));
 
                 // Time to fill/drain line
-                if (avgIn > avgOut) {
-                    IKey timeToFill = getTimeToFillDrainText(energyCapacity.subtract(energyStored)
-                            .divide(BigInteger.valueOf((avgIn - avgOut) * 20)))
+                if (snapshot.timeToFillSeconds != null) {
+                    IKey timeToFill = getTimeToFillDrainText(snapshot.timeToFillSeconds)
                             .style(TextFormatting.GREEN);
 
                     manager.add(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.time_to_fill",
                             timeToFill));
 
-                } else if (avgIn < avgOut) {
-                    IKey timeToDrain = getTimeToFillDrainText(
-                            energyStored.divide(BigInteger.valueOf((avgOut - avgIn) * 20)))
+                } else if (snapshot.timeToDrainSeconds != null) {
+                    IKey timeToDrain = getTimeToFillDrainText(snapshot.timeToDrainSeconds)
                             .style(TextFormatting.RED);
 
                     manager.add(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_substation.time_to_drain",
@@ -458,13 +414,9 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
     protected void configureWarningText(MultiblockUIBuilder builder) {
         super.configureWarningText(builder);
         builder.addCustom((list, syncer) -> {
-            if (isStructureFormed() && averageInLastSec < averageOutLastSec) {
-                BigInteger timeToDrainSeconds = energyBank.getStored()
-                        .divide(BigInteger.valueOf((averageOutLastSec - averageInLastSec) * 20));
-                if (timeToDrainSeconds.compareTo(BigInteger.valueOf(60 * 60)) < 0) { // less than 1 hour left
-                    list.add(KeyUtil.lang(TextFormatting.YELLOW,
-                            "gregtech.multiblock.power_substation.under_one_hour_left"));
-                }
+            if (stats.syncUnderOneHourWarning(syncer, isStructureFormed(), energyBank)) {
+                list.add(KeyUtil.lang(TextFormatting.YELLOW,
+                        "gregtech.multiblock.power_substation.under_one_hour_left"));
             }
         });
     }
@@ -524,6 +476,7 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         return super.getCapability(capability, side);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -544,17 +497,11 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
     }
 
     public long getStoredLong() {
-        if (energyBank == null) {
-            return 0;
-        }
-        return energyBank.getStored().longValue() & ~(1L << 63);
+        return PowerSubstationStats.clampToNonNegativeLong(energyBank == null ? null : energyBank.getStored());
     }
 
     public long getCapacityLong() {
-        if (energyBank == null) {
-            return 0;
-        }
-        return energyBank.getCapacity().longValue() & ~(1L << 63);
+        return PowerSubstationStats.clampToNonNegativeLong(energyBank == null ? null : energyBank.getCapacity());
     }
 
     public String getCapacity() {
@@ -579,11 +526,21 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
     }
 
     public long getAverageInLastSec() {
-        return averageInLastSec;
+        return stats.getAverageInLastSecLong();
     }
 
     public long getAverageOutLastSec() {
-        return averageOutLastSec;
+        return stats.getAverageOutLastSecLong();
+    }
+
+    @NotNull
+    public BigInteger getAverageInLastSecByBigInteger() {
+        return stats.getAverageInLastSec();
+    }
+
+    @NotNull
+    public BigInteger getAverageOutLastSecByBigInteger() {
+        return stats.getAverageOutLastSec();
     }
 
     /**

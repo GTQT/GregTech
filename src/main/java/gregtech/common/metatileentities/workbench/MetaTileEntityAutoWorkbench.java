@@ -11,7 +11,6 @@ import gregtech.api.metatileentity.TieredMetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.ore.OrePrefix;
-import gregtech.api.util.DummyContainer;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.utils.RenderUtil;
@@ -25,6 +24,7 @@ import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
 import net.minecraft.item.crafting.IRecipe;
+import net.minecraft.item.crafting.Ingredient;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
@@ -32,17 +32,13 @@ import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
-import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.capabilities.Capability;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
-import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
-import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
+import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
-import net.minecraftforge.oredict.OreDictionary;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -58,7 +54,6 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_OUTPUT_FACING;
@@ -135,11 +130,11 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     private EnumFacing outputFacing;
     /** 是否允许从输出面输入物品(螺丝刀切换, 参考 SimpleMachineMetaTileEntity) */
     private boolean allowInputFromOutputSide = false;
+    /** 主动向输出面推送成品期间为 true, 确保开启输出面输入时也不会把 9-17 的工具/空容器推出去 */
+    private boolean autoPushingOutput = false;
 
     // 配方查询缓存: 合成网格内容不变时避免重复遍历全部配方
-    private final ItemStack[] cachedRecipeGrid = new ItemStack[9];
-    private boolean cachedRecipeValid = false;
-    private ItemStack cachedRecipeOutput = ItemStack.EMPTY;
+    private final AutoWorkbenchLogic.RecipeLookupCache recipeCache = new AutoWorkbenchLogic.RecipeLookupCache();
 
     public MetaTileEntityAutoWorkbench(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
@@ -312,18 +307,35 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     }
 
     @Override
+    protected void initializeInventory() {
+        super.initializeInventory();
+        this.itemInventory = AutoWorkbenchLogic.createCombinedItemHandler(importItems, exportItems);
+    }
+
+    @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
         if (capability == GregtechTileCapabilities.CAPABILITY_ACTIVE_OUTPUT_SIDE) {
             return side != null && side == getOutputFacing() ?
                     GregtechTileCapabilities.CAPABILITY_ACTIVE_OUTPUT_SIDE.cast(this) : null;
         }
-        if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY &&
-                side != null && side == getOutputFacing() && !isAllowInputFromOutputSideItems()) {
-            // 输出面是纯输出: 只暴露结果槽
-            return exportItems.getSlots() > 0 ?
-                    CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(exportItems) : null;
+        if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
+            IItemHandler handler = AutoWorkbenchLogic.resolveItemCapability(
+                    side, getOutputFacing(), isAllowInputFromOutputSideItems(),
+                    autoPushingOutput, itemInventory, exportItems);
+            return handler.getSlots() > 0 ?
+                    CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(handler) : null;
         }
         return super.getCapability(capability, side);
+    }
+
+    @Override
+    public void pushItemsIntoNearbyHandlers(EnumFacing... allowedFaces) {
+        this.autoPushingOutput = true;
+        try {
+            super.pushItemsIntoNearbyHandlers(allowedFaces);
+        } finally {
+            this.autoPushingOutput = false;
+        }
     }
 
     // ==================== 库存 ====================
@@ -334,22 +346,22 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
      */
     @Override
     protected IItemHandlerModifiable createImportItemHandler() {
-        if (benchInventory == null) {
-            benchInventory = new GTItemStackHandler(this, BENCH_SLOT_COUNT);
-            templateInventory = new GTItemStackHandler(this, PHANTOM_SLOT_COUNT);
-            previewInventory = new GTItemStackHandler(this, 1);
-        }
-        return new BenchImportHandler();
+        ensureBenchInventories();
+        return AutoWorkbenchLogic.createImportHandler(benchInventory, () -> mode);
     }
 
     @Override
     protected IItemHandlerModifiable createExportItemHandler() {
+        ensureBenchInventories();
+        return AutoWorkbenchLogic.createResultHandler(benchInventory);
+    }
+
+    private void ensureBenchInventories() {
         if (benchInventory == null) {
             benchInventory = new GTItemStackHandler(this, BENCH_SLOT_COUNT);
             templateInventory = new GTItemStackHandler(this, PHANTOM_SLOT_COUNT);
             previewInventory = new GTItemStackHandler(this, 1);
         }
-        return new BenchResultHandler();
     }
 
     @Override
@@ -358,97 +370,6 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             tank = new FluidTank(TANK_CAPACITY);
         }
         return new FluidTankList(false, tank);
-    }
-
-    /** 输入侧: 0-8(模式 0)或 0-17(其余模式)可被自动化插入 */
-    private class BenchImportHandler implements IItemHandlerModifiable {
-
-        @Override
-        public int getSlots() {
-            return RESULT_SLOT;
-        }
-
-        @NotNull
-        @Override
-        public ItemStack getStackInSlot(int slot) {
-            if (slot < 0 || slot >= RESULT_SLOT) {
-                return ItemStack.EMPTY;
-            }
-            return benchInventory.getStackInSlot(slot);
-        }
-
-        @NotNull
-        @Override
-        public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-            int maxInsertSlot = mode == 0 ? INPUT_SLOT_COUNT : RESULT_SLOT;
-            if (slot < 0 || slot >= maxInsertSlot) {
-                return stack;
-            }
-            return benchInventory.insertItem(slot, stack, simulate);
-        }
-
-        @NotNull
-        @Override
-        public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            // 模式 0 下输出区(9-17)是合成返还物, 允许自动化取出; 其余模式下缓冲区只能被机器自身消耗
-            if (mode != 0 || slot < INPUT_SLOT_COUNT || slot >= RESULT_SLOT) {
-                return ItemStack.EMPTY;
-            }
-            return benchInventory.extractItem(slot, amount, simulate);
-        }
-
-        @Override
-        public int getSlotLimit(int slot) {
-            if (slot < 0 || slot >= RESULT_SLOT) {
-                return 0;
-            }
-            return benchInventory.getSlotLimit(slot);
-        }
-
-        @Override
-        public void setStackInSlot(int slot, @NotNull ItemStack stack) {
-            if (slot < 0 || slot >= RESULT_SLOT) {
-                return;
-            }
-            benchInventory.setStackInSlot(slot, stack);
-        }
-    }
-
-    /** 输出侧: 仅结果槽 18 */
-    private class BenchResultHandler implements IItemHandlerModifiable {
-
-        @Override
-        public int getSlots() {
-            return 1;
-        }
-
-        @NotNull
-        @Override
-        public ItemStack getStackInSlot(int slot) {
-            return benchInventory.getStackInSlot(RESULT_SLOT);
-        }
-
-        @NotNull
-        @Override
-        public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-            return stack;
-        }
-
-        @NotNull
-        @Override
-        public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            return benchInventory.extractItem(RESULT_SLOT, amount, simulate);
-        }
-
-        @Override
-        public int getSlotLimit(int slot) {
-            return benchInventory.getSlotLimit(RESULT_SLOT);
-        }
-
-        @Override
-        public void setStackInSlot(int slot, @NotNull ItemStack stack) {
-            benchInventory.setStackInSlot(RESULT_SLOT, stack);
-        }
     }
 
     @Override
@@ -525,9 +446,13 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     private void performWork(long energyCost) {
         // 结果槽被占用时停止一切操作, 等待物品被抽出
         if (getBenchStack(RESULT_SLOT) == null) {
-            applyTemplateDamageWorkaround();
-            fillFluidContainers();
-            craftOnce(energyCost);
+            if (AutoWorkbenchLogic.applyTemplateDamageWorkaround(templateInventory)) {
+                markDirty();
+            }
+            IRecipe modeZeroRecipe = mode == 0 ?
+                    AutoWorkbenchLogic.findMatchingModeZeroRecipe(templateInventory, this::lookupRecipe) : null;
+            AutoWorkbenchLogic.fillFluidContainers(benchInventory, tank, mode, modeZeroRecipe, templateInventory);
+            craftOnce(energyCost, modeZeroRecipe);
         }
         if (isItemOutputEnabled()) {
             pushItemsIntoNearbyHandlers(getOutputFacing());
@@ -535,77 +460,14 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     }
 
     /**
-     * 源实现把带容器物品(工具等)的幻影模板耐久设为通配值, 这样模板可以匹配任意耐久的物品。
+     * 单次合成尝试: 依据模式构造 3x3 配方网格 -> 匹配配方 -> 校验缓冲区材料与返还槽空间 -> 消耗材料并输出成品。
      */
-    private void applyTemplateDamageWorkaround() {
-        boolean changed = false;
-        for (int i = 0; i < PHANTOM_SLOT_COUNT; i++) {
-            ItemStack template = getTemplateStack(i);
-            if (template != null && template.isItemStackDamageable() && template.getItem().hasContainerItem(template)) {
-                template.setItemDamage(OreDictionary.WILDCARD_VALUE);
-                changed = true;
-            }
-        }
-        if (changed) {
-            // 原地修改不会触发 onContentsChanged, 手动标记以便保存
-            markDirty();
-        }
-    }
-
-    /**
-     * 用内部储罐给缓冲区(0-17)中的流体容器装罐, 装好的容器放入输入网格(0-8)。
-     */
-    private void fillFluidContainers() {
-        for (int i = 0; i < RESULT_SLOT; i++) {
-            if (tank.getFluid() == null) return;
-            ItemStack input = getBenchStack(i);
-            if (input == null) continue;
-
-            ItemStack single = GTUtility.copy(1, input);
-            IFluidHandlerItem handler = single.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-            if (handler == null) continue;
-
-            FluidStack fluid = tank.getFluid();
-            if (fluid == null) return;
-            int filled = handler.fill(fluid.copy(), true);
-            if (filled <= 0) continue;
-
-            ItemStack filledContainer = handler.getContainer();
-            if (filledContainer.isEmpty()) continue;
-
-            for (int j = 0; j < INPUT_SLOT_COUNT; j++) {
-                if (j == i) {
-                    // 同一槽位: 仅当只剩 1 个时才可以直接替换, 否则会把剩余物品覆盖掉
-                    if (input.getCount() > 1) continue;
-                    tank.drain(filled, true);
-                    benchInventory.setStackInSlot(i, filledContainer);
-                    break;
-                }
-                ItemStack output = getBenchStack(j);
-                if (output == null) {
-                    tank.drain(filled, true);
-                    shrinkSlot(i, 1);
-                    benchInventory.setStackInSlot(j, filledContainer);
-                    break;
-                } else if (areStacksEqual(filledContainer, output) &&
-                        output.getCount() + filledContainer.getCount() <= filledContainer.getMaxStackSize()) {
-                            tank.drain(filled, true);
-                            shrinkSlot(i, 1);
-                            output.grow(filledContainer.getCount());
-                            benchInventory.onContentsChanged(j);
-                            break;
-                        }
-            }
-        }
-    }
-
-    /**
-     * 单次合成尝试: 依据模式构造 3x3 配方网格 -> 匹配配方 -> 校验缓冲区材料 -> 消耗材料并输出成品。
-     */
-    private void craftOnce(long energyCost) {
+    private void craftOnce(long energyCost, @Nullable IRecipe modeZeroRecipe) {
         ItemStack[] recipe = new ItemStack[9];
         ItemStack tempStack;
         ItemStack output = null;
+        Ingredient[] modeZeroIngredients = mode == 0 ?
+                AutoWorkbenchLogic.mapModeZeroIngredients(modeZeroRecipe, templateInventory) : null;
 
         if (getBenchStack(17) != null && isItemOutputEnabled() && mode != 0) {
             // 17 号槽位有物品且允许输出时优先把它送到结果槽
@@ -624,10 +486,13 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             }
             switch (mode) {
                 case 0 -> {
-                    System.arraycopy(buildModeZeroRecipe(), 0, recipe, 0, 9);
-                    if (isStrayBeingEjectedInModeZero()) {
+                    if (isStrayBeingEjectedInModeZero(modeZeroIngredients)) {
                         ejectToResult(currentSlot);
+                        lastCraftSuccessful = false;
+                        return;
                     }
+                    System.arraycopy(buildModeZeroRecipe(), 0, recipe, 0, 9);
+                    output = AutoWorkbenchLogic.resolveModeZeroOutput(modeZeroRecipe, templateInventory, getWorld());
                 }
                 case 1 -> {
                     if (isItemTypeOrItsEmptyLiquidContainerInCraftingGrid(getBenchStack(currentSlot))) {
@@ -698,7 +563,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
                     tempStack = singleCopy(getBenchStack(currentSlot));
                     recipe[0] = tempStack;
                     output = OreDictUnifier.getUnificated(tempStack);
-                    if (areStacksEqual(output, tempStack)) {
+                    if (AutoWorkbenchLogic.areStacksEqual(output, tempStack)) {
                         output = null;
                     }
                     if (output == null) {
@@ -759,7 +624,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
                         if (other != null && other.getItem() == tempStack.getItem() &&
                                 current.getItemDamage() + other.getItemDamage() > tempStack.getMaxDamage()) {
                             recipe[0] = tempStack;
-                            recipe[1] = GTUtility.copy(other);
+                            recipe[1] = singleCopy(other);
                             if (findRecipeOutput(recipe).isEmpty()) {
                                 ejectIfPossible(currentSlot);
                             }
@@ -772,48 +637,37 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             }
         }
 
-        if (output == null || output.isEmpty()) {
-            output = findRecipeOutput(recipe);
+        IRecipe matchedRecipe = null;
+        if (mode != 5) {
+            if (mode == 0) {
+                matchedRecipe = modeZeroRecipe;
+            } else {
+                matchedRecipe = findMatchedRecipe(recipe);
+                if (output == null || output.isEmpty()) {
+                    output = matchedRecipe == null ? ItemStack.EMPTY : findRecipeOutput(recipe);
+                }
+            }
         }
         setRecipePreview(output);
 
-        if (output.isEmpty()) {
+        if (output == null || output.isEmpty()) {
             lastCraftSuccessful = false;
             return;
         }
 
-        ItemStack unified = OreDictUnifier.getUnificated(output);
-        if (!unified.isEmpty()) {
-            unified = GTUtility.copy(output.getCount(), unified);
-            output = unified;
-        }
+        output = unifyOutput(output);
         setRecipePreview(GTUtility.copy(output));
 
-        ArrayList<ItemStack> required = recipeContent(recipe);
-        ArrayList<ItemStack> available = benchContent();
-        if (!required.isEmpty() && !available.isEmpty()) {
-            boolean success = (mode == 6 || mode == 7 || getBenchStack(17) == null);
-            for (int i = 0; i < required.size() && success; i++) {
-                success = false;
-                for (ItemStack content : available) {
-                    if (areStacksEqual(required.get(i), content) &&
-                            required.get(i).getCount() <= content.getCount()) {
-                        success = true;
-                        break;
-                    }
-                }
-            }
-
-            if (success) {
-                lastCraftSuccessful = true;
-                consumeIngredients(recipe);
-                setBenchStack(RESULT_SLOT, GTUtility.copy(output));
-                energyContainer.removeEnergy(energyCost);
-                this.ticksUntilNextUpdate = 1;
-            } else {
-                lastCraftSuccessful = false;
-                ejectIfPossible(mode == 0 ? 8 : 17);
-            }
+        ItemStack crafted = AutoWorkbenchLogic.tryExecuteCraft(
+                benchInventory, mode, recipe, modeZeroIngredients,
+                matchedRecipe, getWorld(), output, MetaTileEntityAutoWorkbench::unifyOutput);
+        if (!crafted.isEmpty()) {
+            lastCraftSuccessful = true;
+            energyContainer.removeEnergy(energyCost);
+            this.ticksUntilNextUpdate = 1;
+        } else {
+            lastCraftSuccessful = false;
+            ejectIfPossible(mode == 0 ? 8 : 17);
         }
 
         // 结果槽空闲时, 把输入网格中重复的整堆物品挪出去, 避免堵塞
@@ -823,7 +677,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
                 if (stack == null || stack.getMaxStackSize() <= 8) continue;
                 boolean moved = false;
                 for (int j = i + 1; j < INPUT_SLOT_COUNT; j++) {
-                    if (areStacksEqual(stack, getBenchStack(j))) {
+                    if (AutoWorkbenchLogic.areStacksEqual(stack, getBenchStack(j))) {
                         ejectToResult(j);
                         moved = true;
                         break;
@@ -836,47 +690,10 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     }
 
     /**
-     * 按配方网格消耗缓冲区材料。容器的返还物(空桶/受损工具)放入输出区(9-17)。
-     */
-    private void consumeIngredients(ItemStack[] recipe) {
-        int sourceLimit = mode == 0 ? INPUT_SLOT_COUNT : RESULT_SLOT;
-        for (int i = 8; i > -1; i--) {
-            for (int j = sourceLimit - 1; j > -1; j--) {
-                if (recipe[i] == null || getBenchStack(j) == null) continue;
-                if (!areStacksEqual(recipe[i], getBenchStack(j))) continue;
-
-                ItemStack container = getContainerItem(getBenchStack(j));
-                if (!container.isEmpty()) {
-                    shrinkSlot(j, 1);
-                    if (!container.isItemStackDamageable() || container.getItemDamage() <= container.getMaxDamage()) {
-                        for (int k = OUTPUT_SLOT_OFFSET; k < RESULT_SLOT; k++) {
-                            ItemStack out = getBenchStack(k);
-                            if (out == null) {
-                                setBenchStack(k, GTUtility.copy(container));
-                                break;
-                            } else if (areStacksEqual(out, container) &&
-                                    out.getCount() + container.getCount() <= container.getMaxStackSize()) {
-                                        out.grow(container.getCount());
-                                        benchInventory.onContentsChanged(k);
-                                        break;
-                                    }
-                        }
-                    }
-                } else {
-                    shrinkSlot(j, 1);
-                }
-                break;
-            }
-        }
-    }
-
-    /**
-     * 模式 0 的配方网格来自幻影模板; 若有非模板物品阻塞在输入网格中, 该 tick 内网格保持为空,
-     * 以免机器"合成掉"正被移出的物品。
+     * 模式 0 的配方网格来自幻影模板。
      */
     private ItemStack[] buildModeZeroRecipe() {
         ItemStack[] recipe = new ItemStack[9];
-        if (isStrayBeingEjectedInModeZero()) return recipe;
         for (int i = 0; i < 9; i++) {
             ItemStack template = getTemplateStack(i);
             recipe[i] = template == null ? null : singleCopy(template);
@@ -894,22 +711,18 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         return recipe;
     }
 
-    /** 模式 0 中, 输入网格里出现的非模板物品会被当作杂物输出 */
-    private boolean isStrayBeingEjectedInModeZero() {
+    /** 模式 0 中, 输入网格里出现的非模板且不满足配方 Ingredient 的物品会被当作杂物输出 */
+    private boolean isStrayBeingEjectedInModeZero(@Nullable Ingredient[] modeZeroIngredients) {
         ItemStack stack = getBenchStack(currentSlot);
-        return stack != null && !isItemTypeOrItsEmptyLiquidContainerInCraftingGrid(stack) &&
-                getBenchStack(RESULT_SLOT) == null && isItemOutputEnabled() && currentSlot < 8;
+        if (stack == null || getBenchStack(RESULT_SLOT) != null || !isItemOutputEnabled() || currentSlot >= 8) {
+            return false;
+        }
+        Ingredient[] ingredients = modeZeroIngredients != null ? modeZeroIngredients : new Ingredient[9];
+        return !AutoWorkbenchLogic.isValidForModeZeroGrid(stack, templateInventory, ingredients);
     }
 
     private boolean isItemTypeOrItsEmptyLiquidContainerInCraftingGrid(@Nullable ItemStack stack) {
-        if (stack == null) return true;
-        for (int i = 0; i < PHANTOM_SLOT_COUNT; i++) {
-            ItemStack template = getTemplateStack(i);
-            if (template == null) continue;
-            if (areStacksEqual(template, stack)) return true;
-            if (areStacksEqual(getContainerForFilledItem(template), stack)) return true;
-        }
-        return false;
+        return AutoWorkbenchLogic.matchesPhantomTemplateOrEmptyContainer(stack, templateInventory);
     }
 
     /** 结果槽空闲且允许输出时, 把指定槽位的物品移到结果槽 */
@@ -946,120 +759,26 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
 
     // ==================== 配方工具 ====================
 
+    @Nullable
+    private IRecipe lookupRecipe(@NotNull InventoryCrafting inventory) {
+        return CraftingManager.findMatchingRecipe(inventory, getWorld());
+    }
+
+    @Nullable
+    private IRecipe findMatchedRecipe(@NotNull ItemStack[] recipe) {
+        return recipeCache.findRecipe(recipe, this::lookupRecipe);
+    }
+
     /**
      * 查询 3x3 网格的合成产物。网格内容未变化时直接返回缓存, 避免每 tick 遍历全部配方。
      */
     private ItemStack findRecipeOutput(ItemStack[] recipe) {
-        boolean empty = true;
-        for (ItemStack stack : recipe) {
-            if (stack != null && !stack.isEmpty()) {
-                empty = false;
-                break;
-            }
-        }
-        if (empty) return ItemStack.EMPTY;
-
-        if (cachedRecipeValid && gridMatchesCache(recipe)) {
-            return cachedRecipeOutput;
-        }
-
-        InventoryCrafting inventory = new InventoryCrafting(new DummyContainer(), 3, 3);
-        for (int i = 0; i < 9; i++) {
-            inventory.setInventorySlotContents(i, recipe[i] == null ? ItemStack.EMPTY : singleCopy(recipe[i]));
-        }
-        IRecipe matched = CraftingManager.findMatchingRecipe(inventory, getWorld());
-        ItemStack result = matched == null ? ItemStack.EMPTY : matched.getCraftingResult(inventory);
-
-        for (int i = 0; i < 9; i++) {
-            cachedRecipeGrid[i] = recipe[i] == null ? ItemStack.EMPTY : GTUtility.copy(recipe[i]);
-        }
-        cachedRecipeOutput = result;
-        cachedRecipeValid = true;
-        return result;
+        return recipeCache.findOutput(recipe, this::lookupRecipe);
     }
 
-    private boolean gridMatchesCache(ItemStack[] recipe) {
-        for (int i = 0; i < 9; i++) {
-            ItemStack cached = cachedRecipeGrid[i];
-            ItemStack current = recipe[i];
-            boolean cachedEmpty = cached == null || cached.isEmpty();
-            boolean currentEmpty = current == null || current.isEmpty();
-            if (cachedEmpty != currentEmpty) return false;
-            if (cachedEmpty) continue;
-            if (!ItemStack.areItemStacksEqual(cached, current)) return false;
-        }
-        return true;
-    }
-
-    /** 配方中每种物品的数量统计 */
-    private static ArrayList<ItemStack> recipeContent(ItemStack[] recipe) {
-        ArrayList<ItemStack> list = new ArrayList<>();
-        for (int i = 0; i < 9; i++) {
-            if (recipe[i] == null || recipe[i].isEmpty()) continue;
-            boolean found = false;
-            for (ItemStack stack : list) {
-                if (areStacksEqual(recipe[i], stack)) {
-                    stack.grow(1);
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) list.add(singleCopy(recipe[i]));
-        }
-        return list;
-    }
-
-    /** 缓冲区中每种物品的总数量(模式 0 仅扫描 0-8 输入区, 避免把 9-17 返还物吸回消耗) */
-    private ArrayList<ItemStack> benchContent() {
-        ArrayList<ItemStack> list = new ArrayList<>();
-        int sourceLimit = mode == 0 ? INPUT_SLOT_COUNT : RESULT_SLOT;
-        for (int i = 0; i < sourceLimit; i++) {
-            ItemStack stack = getBenchStack(i);
-            if (stack == null) continue;
-            boolean found = false;
-            for (ItemStack content : list) {
-                if (areStacksEqual(stack, content)) {
-                    content.grow(stack.getCount());
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) list.add(GTUtility.copy(stack));
-        }
-        return list;
-    }
-
-    /**
-     * 与 GT5U 的 {@code GTUtility.areStacksEqual} 一致: 忽略堆叠数量, 但支持通配耐久。
-     */
-    private static boolean areStacksEqual(@Nullable ItemStack a, @Nullable ItemStack b) {
-        if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
-        if (a.getItem() != b.getItem()) return false;
-        int damageA = a.getItemDamage();
-        int damageB = b.getItemDamage();
-        if (damageA != damageB && damageA != OreDictionary.WILDCARD_VALUE &&
-                damageB != OreDictionary.WILDCARD_VALUE) {
-            return false;
-        }
-        return ItemStack.areItemStackTagsEqual(a, b);
-    }
-
-    /** 取得物品的容器返还物, 没有则返回空 */
-    private static ItemStack getContainerItem(ItemStack stack) {
-        if (stack.isEmpty() || !stack.getItem().hasContainerItem(stack)) return ItemStack.EMPTY;
-        ItemStack container = ForgeHooks.getContainerItem(GTUtility.copy(1, stack));
-        return container == null ? ItemStack.EMPTY : container;
-    }
-
-    /** 取得已装罐流体容器的空容器(如满桶 -> 空桶), 没有则返回空 */
-    private static ItemStack getContainerForFilledItem(@Nullable ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return ItemStack.EMPTY;
-        IFluidHandlerItem handler = GTUtility.copy(1, stack)
-                .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-        if (handler == null) return ItemStack.EMPTY;
-        FluidStack drained = handler.drain(Integer.MAX_VALUE, true);
-        if (drained == null || drained.amount == 0) return ItemStack.EMPTY;
-        return handler.getContainer();
+    private static ItemStack unifyOutput(@NotNull ItemStack output) {
+        ItemStack unified = OreDictUnifier.getUnificated(output);
+        return unified.isEmpty() ? output : GTUtility.copy(output.getCount(), unified);
     }
 
     // ==================== 槽位与库存访问 ====================
@@ -1078,17 +797,6 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     private ItemStack getTemplateStack(int slot) {
         ItemStack stack = templateInventory.getStackInSlot(slot);
         return stack.isEmpty() ? null : stack;
-    }
-
-    private void shrinkSlot(int slot, int amount) {
-        ItemStack stack = benchInventory.getStackInSlot(slot);
-        if (stack.isEmpty()) return;
-        stack.shrink(amount);
-        if (stack.isEmpty()) {
-            benchInventory.setStackInSlot(slot, ItemStack.EMPTY);
-        } else {
-            benchInventory.onContentsChanged(slot);
-        }
     }
 
     private static ItemStack singleCopy(@Nullable ItemStack stack) {

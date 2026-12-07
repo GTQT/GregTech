@@ -35,6 +35,9 @@ public class FissionReactor {
      * Boiling point of air at standard pressure in Kelvin
      */
     public static final double airBoilingPoint = 78.8;
+    public static final double MIN_CONTROL_ROD_INSERTION = 0.001;
+    public static final double MAX_CONTROL_ROD_INSERTION = 1.0;
+    public static final double DEFAULT_MAX_TEMPERATURE = 2000;
 
     private final ReactorComponent[][] reactorLayout;
     private final List<FuelRod> fuelRods;
@@ -98,7 +101,7 @@ public class FissionReactor {
     public double accumulatedHydrogen;
     private double weightedGenerationTime = 2; // The mean generation time in seconds, accounting for delayed neutrons
 
-    public double maxTemperature = 2000;
+    public double maxTemperature = DEFAULT_MAX_TEMPERATURE;
     // Pascals
     public double maxPressure = 15000000;
     // In MW apparently
@@ -177,7 +180,7 @@ public class FissionReactor {
         reactorRadius = (double) size / 2 + 1.5; // Includes the extra block plus the distance from the center of a
         // block to its edge
         // Maps (0, 15) -> (0.01, 1)
-        this.controlRodInsertion = Math.max(0.001, controlRodInsertion);
+        this.controlRodInsertion = clampControlRodInsertion(controlRodInsertion);
         fuelRods = new ArrayList<>();
         controlRods = new ArrayList<>();
         coolantChannels = new ArrayList<>();
@@ -189,10 +192,21 @@ public class FissionReactor {
         structuralMass = reactorDepth * reactorRadius * reactorRadius * Math.PI * 300;
     }
 
+    public static double clampControlRodInsertion(double controlRodInsertion) {
+        if (Double.isNaN(controlRodInsertion)) {
+            return MIN_CONTROL_ROD_INSERTION;
+        }
+        return Math.max(MIN_CONTROL_ROD_INSERTION, Math.min(MAX_CONTROL_ROD_INSERTION, controlRodInsertion));
+    }
+
     /**
      * Should be called before computeGeometry()
      */
     public void prepareThermalProperties() {
+        fuelRods.clear();
+        controlRods.clear();
+        coolantChannels.clear();
+        maxTemperature = DEFAULT_MAX_TEMPERATURE;
         structuralMass = reactorDepth * reactorRadius * reactorRadius * Math.PI *
                 300; // Assuming 300 kg/m^3 when it's basically empty, does not have to be precise
 
@@ -213,15 +227,11 @@ public class FissionReactor {
                         comp.setIndex(idRod);
                         fuelRods.add(fuelRod);
                         idRod++;
-                    }
-
-                    if (comp instanceof ControlRod controlRod) {
+                    } else if (comp instanceof ControlRod controlRod) {
                         comp.setIndex(idControl);
                         controlRods.add(controlRod);
                         idControl++;
-                    }
-
-                    if (comp instanceof CoolantChannel coolantChannel) {
+                    } else if (comp instanceof CoolantChannel coolantChannel) {
                         comp.setIndex(idChannel);
                         coolantChannels.add(coolantChannel);
                         coolantChannel.setWeight(0);
@@ -495,8 +505,16 @@ public class FissionReactor {
         ControlRod.normalizeWeights(effectiveControlRods, totalWeight, totalWorth);
     }
 
+    public int getFuelRodCount() {
+        return fuelRods.size();
+    }
+
     public int getControlRodCount() {
         return controlRods.size();
+    }
+
+    public int getCoolantChannelCount() {
+        return coolantChannels.size();
     }
 
     public int getEffectiveControlRodCount() {
@@ -515,6 +533,22 @@ public class FissionReactor {
 
     public double getBaseK() {
         return k;
+    }
+
+    public double getControlRodFactor() {
+        return controlRodFactor;
+    }
+
+    public double getStructuralMass() {
+        return structuralMass;
+    }
+
+    public boolean isReactorOn() {
+        return isOn;
+    }
+
+    public void turnOn() {
+        this.isOn = true;
     }
 
     public void resetFuelDepletion() {
@@ -788,13 +822,13 @@ public class FissionReactor {
         this.accumulatedHydrogen = tagCompound.getDouble("AccumulatedHydrogen");
         this.neutronPoisonAmount = tagCompound.getDouble("NeutronPoisonAmount");
         this.decayProductsAmount = tagCompound.getDouble("DecayProductsAmount");
-        this.controlRodInsertion = tagCompound.getDouble("ControlRodInsertion");
         this.isOn = tagCompound.getBoolean("IsOn");
         this.controlRodRegulationOn = tagCompound.getBoolean("ControlRodRegulationOn");
+        updateControlRodInsertion(tagCompound.getDouble("ControlRodInsertion"));
     }
 
     public void updateControlRodInsertion(double controlRodInsertion) {
-        this.controlRodInsertion = Math.max(0.001, controlRodInsertion);
+        this.controlRodInsertion = clampControlRodInsertion(controlRodInsertion);
         this.controlRodFactor = ControlRod.controlRodFactor(effectiveControlRods, this.controlRodInsertion);
     }
 

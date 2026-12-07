@@ -17,6 +17,8 @@ import net.minecraft.util.NonNullList;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -26,6 +28,23 @@ import java.util.Collections;
 import java.util.List;
 
 public class BlockLongDistancePipe extends Block implements ILDNetworkPart {
+
+    interface PlacementAccess {
+
+        boolean isChunkAvailable(BlockPos pos);
+
+        @Nullable
+        ILDNetworkPart getNetworkPart(BlockPos pos);
+
+        @Nullable
+        ILDEndpoint getEndpoint(BlockPos pos);
+
+        @Nullable
+        LongDistanceNetwork getNetwork(BlockPos pos);
+
+        @NotNull
+        LongDistanceNetwork createNetwork(LongDistancePipeType type);
+    }
 
     private final LongDistancePipeType pipeType;
 
@@ -44,49 +63,78 @@ public class BlockLongDistancePipe extends Block implements ILDNetworkPart {
                                 @NotNull EntityLivingBase placer, @NotNull ItemStack stack) {
         super.onBlockPlacedBy(worldIn, pos, state, placer, stack);
         if (worldIn.isRemote) return;
-        // first find all neighbouring networks
+        placePipe(this.pipeType, pos, new PlacementAccess() {
+
+            @Override
+            public boolean isChunkAvailable(BlockPos neighborPos) {
+                return worldIn.isBlockLoaded(neighborPos, false) &&
+                        worldIn.isChunkGeneratedAt(neighborPos.getX() >> 4, neighborPos.getZ() >> 4);
+            }
+
+            @Override
+            public @Nullable ILDNetworkPart getNetworkPart(BlockPos neighborPos) {
+                IBlockState neighborState = worldIn.getBlockState(neighborPos);
+                return ILDNetworkPart.tryGet(worldIn, neighborPos, neighborState);
+            }
+
+            @Override
+            public @Nullable ILDEndpoint getEndpoint(BlockPos neighborPos) {
+                return ILDEndpoint.tryGet(worldIn, neighborPos);
+            }
+
+            @Override
+            public @Nullable LongDistanceNetwork getNetwork(BlockPos neighborPos) {
+                return LongDistanceNetwork.get(worldIn, neighborPos);
+            }
+
+            @Override
+            public @NotNull LongDistanceNetwork createNetwork(LongDistancePipeType type) {
+                return type.createNetwork(worldIn);
+            }
+        });
+    }
+
+    static void placePipe(LongDistancePipeType pipeType, BlockPos pos, PlacementAccess access) {
         List<LongDistanceNetwork> networks = new ArrayList<>();
         BlockPos.PooledMutableBlockPos offsetPos = BlockPos.PooledMutableBlockPos.retain();
-        for (EnumFacing facing : EnumFacing.VALUES) {
-            offsetPos.setPos(pos).move(facing);
-            IBlockState neighborState = worldIn.getBlockState(offsetPos);
-            ILDNetworkPart networkPart = ILDNetworkPart.tryGet(worldIn, offsetPos, neighborState);
-            if (networkPart != null && networkPart.getPipeType() == getPipeType()) {
-                // neighbor is a valid pipe block
-                LongDistanceNetwork network = LongDistanceNetwork.get(worldIn, offsetPos);
-                if (network == null) {
-                    // if for some reason there is not a network at the neighbor, create one
-                    network = networkPart.getPipeType().createNetwork(worldIn);
-                    network.recalculateNetwork(Collections.singleton(offsetPos.toImmutable()));
-                    return;
+        try {
+            for (EnumFacing facing : EnumFacing.VALUES) {
+                offsetPos.setPos(pos).move(facing);
+                if (!access.isChunkAvailable(offsetPos)) {
+                    continue;
                 }
-                if (!network.getPipeType().isValidPart(networkPart)) {
-                    throw new IllegalStateException("NetworkPart " + networkPart + " pipeType " +
-                            network.getPipeType() + " is not valid for network type " + network.getPipeType());
-                }
-                ILDEndpoint endpoint = ILDEndpoint.tryGet(worldIn, offsetPos);
-                // only count the network as connected if it's not an endpoint or the endpoints input or output face is
-                // connected
-                if (endpoint == null || endpoint.getFrontFacing().getAxis() == facing.getAxis()) {
-                    networks.add(network);
+                ILDNetworkPart networkPart = access.getNetworkPart(offsetPos);
+                if (networkPart != null && networkPart.getPipeType() == pipeType) {
+                    LongDistanceNetwork network = access.getNetwork(offsetPos);
+                    if (network == null) {
+                        network = access.createNetwork(networkPart.getPipeType());
+                        network.recalculateNetwork(Collections.singleton(offsetPos.toImmutable()));
+                        return;
+                    }
+                    if (!network.getPipeType().isValidPart(networkPart)) {
+                        throw new IllegalStateException("NetworkPart " + networkPart + " pipeType " +
+                                networkPart.getPipeType() + " is not valid for network type " + network.getPipeType());
+                    }
+                    ILDEndpoint endpoint = access.getEndpoint(offsetPos);
+                    if ((endpoint == null || endpoint.getFrontFacing().getAxis() == facing.getAxis()) &&
+                            !networks.contains(network)) {
+                        networks.add(network);
+                    }
                 }
             }
+        } finally {
+            offsetPos.release();
         }
-        offsetPos.release();
         if (networks.isEmpty()) {
-            // create network
-            LongDistanceNetwork network = this.pipeType.createNetwork(worldIn);
+            LongDistanceNetwork network = access.createNetwork(pipeType);
             network.onPlacePipe(pos);
         } else if (networks.size() == 1) {
-            // add to connected network
             networks.get(0).onPlacePipe(pos);
         } else {
-            // merge all connected networks together
             LongDistanceNetwork main = networks.get(0);
             main.onPlacePipe(pos);
-            networks.remove(0);
-            for (LongDistanceNetwork network : networks) {
-                main.mergePipeNet(network);
+            for (int i = 1; i < networks.size(); i++) {
+                main.mergePipeNet(networks.get(i));
             }
         }
     }
@@ -115,6 +163,7 @@ public class BlockLongDistancePipe extends Block implements ILDNetworkPart {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(@NotNull ItemStack stack, @Nullable World worldIn, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag flagIn) {
         super.addInformation(stack, worldIn, tooltip, flagIn);

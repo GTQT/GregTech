@@ -684,8 +684,8 @@ public class CoverDigitalInterface extends CoverBase
                 }
                 if (this.getOffsetTimer() % 20 == 0) {
                     writeCustomData(GregtechDataCodes.UPDATE_ENERGY_PER, packetBuffer -> {
-                        packetBuffer.writeLong(pss.getAverageInLastSec() * 20L);
-                        packetBuffer.writeLong(pss.getAverageOutLastSec() * 20L);
+                        packetBuffer.writeLong(saturatePerSecondFromPerTick(pss.getAverageInLastSec()));
+                        packetBuffer.writeLong(saturatePerSecondFromPerTick(pss.getAverageOutLastSec()));
                         inputEnergyList.add(energyInputPerDur);
                         outputEnergyList.add(energyOutputPerDur);
                         if (inputEnergyList.size() > 13) {
@@ -848,6 +848,16 @@ public class CoverDigitalInterface extends CoverBase
         NBTTagCompound nbt = itemStack.serializeNBT();
         nbt.setInteger("count", itemStack.getCount());
         return nbt;
+    }
+
+    public static long saturatePerSecondFromPerTick(long averagePerTick) {
+        if (averagePerTick <= 0L) {
+            return 0L;
+        }
+        if (averagePerTick > Long.MAX_VALUE / 20L) {
+            return Long.MAX_VALUE;
+        }
+        return averagePerTick * 20L;
     }
 
     public IFluidHandler getFluidCapability() {
