@@ -50,7 +50,7 @@ public class BlockLongDistancePipe extends Block implements ILDNetworkPart {
         try {
             for (EnumFacing facing : EnumFacing.VALUES) {
                 offsetPos.setPos(pos).move(facing);
-                if (!worldIn.isBlockLoaded(offsetPos, false)) continue;
+                if (!worldIn.isChunkGeneratedAt(offsetPos.getX() >> 4, offsetPos.getZ() >> 4)) continue;
                 IBlockState neighborState = worldIn.getBlockState(offsetPos);
                 ILDNetworkPart networkPart = ILDNetworkPart.tryGet(worldIn, offsetPos, neighborState);
                 if (networkPart != null && networkPart.getPipeType() == getPipeType()) {

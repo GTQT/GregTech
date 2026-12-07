@@ -863,13 +863,6 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             for (int j = RESULT_SLOT - 1; j > -1; j--) {
                 ItemStack candidate = working[j];
                 if (candidate.isEmpty() || !areStacksEqual(recipe[i], candidate)) continue;
-                if (mode != 8 && candidate.getItem() instanceof IGTTool tool &&
-                        candidate.getItem().hasContainerItem(candidate)) {
-                    int damagePerCraft = tool.getToolStats().getToolDamagePerCraft(candidate);
-                    if (candidate.getMaxDamage() - candidate.getItemDamage() < damagePerCraft) {
-                        continue;
-                    }
-                }
                 actualMatrix.setInventorySlotContents(i, GTUtility.copy(1, candidate));
                 candidate.shrink(1);
                 if (candidate.isEmpty()) {

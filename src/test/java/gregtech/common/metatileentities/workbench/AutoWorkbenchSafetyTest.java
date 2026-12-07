@@ -1,5 +1,7 @@
 package gregtech.common.metatileentities.workbench;
 
+import gregtech.api.items.toolitem.IGTToolDefinition;
+import gregtech.api.items.toolitem.ItemGTTool;
 import gregtech.api.modules.IModuleManager;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
@@ -14,12 +16,14 @@ import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.oredict.OreDictionary;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -117,6 +121,46 @@ class AutoWorkbenchSafetyTest {
         assertEquals(1, outCap.insertItem(0, new ItemStack(Items.STICK), true).getCount());
         assertSame(tool, outCap.extractItem(9, 1, true).getItem());
         assertSame(Items.CAKE, outCap.extractItem(18, 1, false).getItem());
+    }
+
+    @Test
+    void gtToolConsumesFinalDurabilityUseInsteadOfStallingInBuffer() {
+        MetaTileEntityAutoWorkbench bench = new MetaTileEntityAutoWorkbench(
+                new ResourceLocation("gregtech", "test_auto_workbench_gt_tool"), 1);
+        IGTToolDefinition stats = mock(IGTToolDefinition.class);
+        when(stats.getToolDamagePerCraft(any(ItemStack.class))).thenReturn(2);
+        ItemGTTool gtTool = new ItemGTTool("gregtech", "test_bench_gt_tool", -1, stats, null, false,
+                Collections.emptySet(), "testBenchTool", Collections.emptyList(), null) {
+
+            @Override
+            public int getMaxDamage(ItemStack stack) {
+                return 9;
+            }
+
+            @Override
+            public int getDamage(ItemStack stack) {
+                return stack.getMetadata();
+            }
+
+            @Override
+            public boolean hasContainerItem(ItemStack stack) {
+                return true;
+            }
+
+            @Override
+            public ItemStack getContainerItem(ItemStack stack) {
+                int next = stack.getMetadata() + 2;
+                return next > getMaxDamage(stack) ? ItemStack.EMPTY : new ItemStack(this, 1, next);
+            }
+        };
+
+        bench.getBenchInventory().setStackInSlot(9, new ItemStack(gtTool, 1, 8));
+        ItemStack[] grid = new ItemStack[9];
+        grid[0] = new ItemStack(gtTool, 1, OreDictionary.WILDCARD_VALUE);
+        ItemStack crafted = bench.tryConsumeAndReturn(grid, recipeStub(new ItemStack(Items.STICK), false),
+                new ItemStack(Items.STICK));
+        assertSame(Items.STICK, crafted.getItem());
+        assertTrue(bench.getBenchInventory().getStackInSlot(9).isEmpty());
     }
 
     private static IRecipe recipeStub(ItemStack output, boolean consumeContainers) {
