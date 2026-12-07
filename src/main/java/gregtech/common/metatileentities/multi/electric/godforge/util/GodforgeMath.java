@@ -37,6 +37,23 @@ public class GodforgeMath {
         return (int) Math.min(value, Integer.MAX_VALUE);
     }
 
+    public static int calculateActiveUpgradeShardCost(ForgeOfGodsData data) {
+        int totalCost = 0;
+        for (ForgeOfGodsUpgrade upgrade : ForgeOfGodsUpgrade.VALUES) {
+            if (data.isUpgradeActive(upgrade)) {
+                totalCost += upgrade.getShardCost();
+            }
+        }
+        return totalCost;
+    }
+
+    public static int calculateMaxAbsorbableGravitonShards(int shardsSpent, int activeUpgradeCost,
+                                                           int shardsAvailable) {
+        int reclaimable = Math.max(0, shardsSpent - activeUpgradeCost);
+        int availableHeadroom = Math.max(0, Integer.MAX_VALUE - shardsAvailable);
+        return Math.min(reclaimable, availableHeadroom);
+    }
+
     public static int calculateMaxFuelFactor(ForgeOfGodsData data) {
         int fuelCap = 5;
         int fuelType = data.getSelectedFuelType();

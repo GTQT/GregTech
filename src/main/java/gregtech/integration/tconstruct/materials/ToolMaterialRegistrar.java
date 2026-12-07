@@ -229,13 +229,13 @@ public final class ToolMaterialRegistrar {
             TinkerRegistry.addMaterialStats(ticMaterial, new ExtraMaterialStats(gtExtra));
         }
 
-        // Bow stats — lower drawspeed is faster (better)
+        // Bow stats — higher drawspeed is faster (better)
         var existingBow = (slimeknights.tconstruct.library.materials.BowMaterialStats) ticMaterial.getStats("bow");
         var gtBow = MaterialStatCalc.calcBowStats(toolProp);
         if (existingBow != null) {
             replaceStats(ticMaterial,
                     new slimeknights.tconstruct.library.materials.BowMaterialStats(
-                            Math.min(existingBow.drawspeed, gtBow.drawspeed),
+                            Math.max(existingBow.drawspeed, gtBow.drawspeed),
                             Math.max(existingBow.range, gtBow.range),
                             Math.max(existingBow.bonusDamage, gtBow.bonusDamage)));
         } else {

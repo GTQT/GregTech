@@ -269,13 +269,18 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         }
 
         this.lockedFluids = new FluidStack[TANK_COUNT];
+        boolean hasLocked = tag.getBoolean("IsLocked");
         for (int i = 0; i < TANK_COUNT; i++) {
             String key = "LockedFluid_" + i;
             if (tag.hasKey(key, Constants.NBT.TAG_COMPOUND)) {
-                lockedFluids[i] = FluidStack.loadFluidStackFromNBT(tag.getCompoundTag(key));
+                FluidStack loaded = FluidStack.loadFluidStackFromNBT(tag.getCompoundTag(key));
+                lockedFluids[i] = loaded;
+                if (loaded != null) {
+                    hasLocked = true;
+                }
             }
         }
-        this.locked = true;
+        this.locked = hasLocked;
     }
 
     @Override
@@ -296,6 +301,9 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             tag.setBoolean("IsVoiding", true);
         }
 
+        if (this.locked) {
+            tag.setBoolean("IsLocked", true);
+        }
         for (int i = 0; i < TANK_COUNT; i++) {
             if (this.lockedFluids[i] != null) {
                 tag.setTag("LockedFluid_" + i, this.lockedFluids[i].writeToNBT(new NBTTagCompound()));

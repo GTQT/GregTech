@@ -121,6 +121,7 @@ public class MetaTileEntityWirelessEnergyHatch extends MetaTileEntityMultiblockP
         abilityInstances.add(energyContainer);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack,
                                World player,

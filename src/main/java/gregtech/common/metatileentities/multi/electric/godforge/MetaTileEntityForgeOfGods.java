@@ -902,6 +902,7 @@ public class MetaTileEntityForgeOfGods extends MultiblockWithDisplayBase {
 
     // ==================== Battery Management ====================
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -1045,21 +1046,37 @@ public class MetaTileEntityForgeOfGods extends MultiblockWithDisplayBase {
 
             if (itemToAbsorb == null) return;
 
+            int maxAbsorb;
+            if (absorbingShards) {
+                int activeUpgradeCost = GodforgeMath.calculateActiveUpgradeShardCost(data);
+                maxAbsorb = GodforgeMath.calculateMaxAbsorbableGravitonShards(
+                        data.getGravitonShardsSpent(),
+                        activeUpgradeCost,
+                        data.getGravitonShardsAvailable());
+            } else {
+                maxAbsorb = Math.max(0, Integer.MAX_VALUE - data.getStellarFuelAmount());
+            }
+
             for (IItemHandlerModifiable handler : itemInputs) {
+                if (maxAbsorb <= 0) break;
                 for (int i = 0; i < handler.getSlots(); i++) {
+                    if (maxAbsorb <= 0) break;
                     ItemStack itemStack = handler.getStackInSlot(i);
                     if (itemStack.isEmpty()) continue;
                     if (!itemStack.isItemEqual(itemToAbsorb)) continue;
 
-                    int stackSize = Math.min(itemStack.getCount(),
-                            Integer.MAX_VALUE - data.getStellarFuelAmount());
-                    handler.extractItem(i, stackSize, false);
+                    int toExtract = Math.min(itemStack.getCount(), maxAbsorb);
+                    if (toExtract <= 0) continue;
+                    ItemStack extracted = handler.extractItem(i, toExtract, false);
+                    int absorbed = extracted.getCount();
+                    if (absorbed <= 0) continue;
+                    maxAbsorb -= absorbed;
 
                     if (!absorbingShards) {
-                        data.setStellarFuelAmount(data.getStellarFuelAmount() + stackSize);
+                        data.setStellarFuelAmount(data.getStellarFuelAmount() + absorbed);
                     } else {
-                        data.setGravitonShardsAvailable(data.getGravitonShardsAvailable() + stackSize);
-                        data.setGravitonShardsSpent(data.getGravitonShardsSpent() - stackSize);
+                        data.setGravitonShardsAvailable(data.getGravitonShardsAvailable() + absorbed);
+                        data.setGravitonShardsSpent(data.getGravitonShardsSpent() - absorbed);
                     }
                 }
             }

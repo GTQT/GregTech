@@ -6,8 +6,6 @@
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "MixinDualToolHarvestUtils",
-    "MixinEntityPlayer",
-    "MixinForgeHooks",
     "MixinItemGTTool"
   ]
 }

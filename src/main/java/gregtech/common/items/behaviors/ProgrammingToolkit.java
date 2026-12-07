@@ -14,6 +14,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.EnumHand;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.ItemStackHandler;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
@@ -77,9 +79,9 @@ public class ProgrammingToolkit implements ItemUIFactory, IItemBehaviour, IItemC
         guiSyncManager.addCloseListener(player -> onGuiClosed(player, inputHandler));
 
         return panel
-                .child(IKey.str(I18n.format("metaitem.programming_toolkit.gui_title"))
+                .child(IKey.lang("metaitem.programming_toolkit.gui_title")
                         .asWidget().pos(5, 5))
-                .child(IKey.str(I18n.format("metaitem.programming_toolkit.input"))
+                .child(IKey.lang("metaitem.programming_toolkit.input")
                         .asWidget().pos(30, 30))
                 .child(new ItemSlot()
                         .slot(new ModularSlot(inputHandler, 0)
@@ -90,14 +92,14 @@ public class ProgrammingToolkit implements ItemUIFactory, IItemBehaviour, IItemC
                         .tooltip(t -> t.addLine(IKey.lang("metaitem.programming_toolkit.hint")))
                         .pos(35, 45))
                 .child(IKey.str("->").asWidget().pos(62, 48))
-                .child(IKey.str(I18n.format("metaitem.programming_toolkit.output"))
+                .child(IKey.lang("metaitem.programming_toolkit.output")
                         .asWidget().pos(80, 30))
                 .child(new ItemSlot()
                         .slot(new ModularSlot(outputHandler, 0)
                                 .accessibility(false, true))
                         .background(GTGuiTextures.SLOT)
                         .pos(85, 45))
-                .child(IKey.str(I18n.format("metaitem.programming_toolkit.hint"))
+                .child(IKey.lang("metaitem.programming_toolkit.hint")
                         .asWidget().pos(5, 75))
                 .bindPlayerInventory();
     }
@@ -151,6 +153,7 @@ public class ProgrammingToolkit implements ItemUIFactory, IItemBehaviour, IItemC
         return false;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, List<String> lines) {
         lines.add(I18n.format("metaitem.programming_toolkit.tooltip.1"));

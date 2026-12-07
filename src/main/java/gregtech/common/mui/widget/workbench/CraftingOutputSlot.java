@@ -50,7 +50,6 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                                                                               RecipeViewerIngredientProvider {
 
     private static final int MOUSE_CLICK = 2;
-    private static final int SYNC_STACK = 5;
     private static final int SYNC_CHAIN_MISSING = 6;
     private final CraftingSlotSH syncHandler;
 
@@ -67,8 +66,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             var missing = this.syncHandler.getClientMissingItems();
             if (!missing.isEmpty()) {
                 tooltip.addLine(IKey.EMPTY);
-                tooltip.addLine(IKey.str(TextFormatting.GOLD +
-                        net.minecraft.client.resources.I18n.format("gregtech.workbench.chain_missing_header")));
+                tooltip.addLine(IKey.lang("gregtech.workbench.chain_missing_header").style(TextFormatting.GOLD));
                 for (var entry : missing.entrySet()) {
                     String itemName = entry.getKey().getDisplayName();
                     int count = entry.getValue();
@@ -223,7 +221,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                         ItemStack outputStack = getOutputStack();
                         boolean hasSpace;
                         if (data.shift) {
-                            hasSpace = quickTransfer(getOutputStack(), true);
+                            hasSpace = quickTransfer(outputStack.copy(), true);
                         } else {
                             hasSpace = this.slot.canTakeStack(player);
                         }
@@ -238,28 +236,36 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                                 return;
                             }
 
-                            if (recipeLogic.performRecipe()) {
-                                handleItemCraft(outputStack, player);
-
-                                if (data.shift) {
-                                    ItemStack finalStack = outputStack.copy();
+                            if (data.shift) {
+                                ItemStack firstCrafted = recipeLogic.performRecipeWithResult(
+                                        res -> quickTransfer(res.copy(), true));
+                                if (!firstCrafted.isEmpty()) {
+                                    handleItemCraft(firstCrafted, player);
+                                    ItemStack finalStack = firstCrafted.copy();
                                     int crafted = 1;
                                     while (crafted < MAX_SHIFT_CRAFT &&
-                                            quickTransfer(finalStack, true) &&
-                                            canStack(finalStack, outputStack)) {
-                                        // 每次循环重新求解合成链，避免中间产品过度产出
+                                            finalStack.getCount() < finalStack.getMaxStackSize()) {
                                         var loopChainResult = solveChainResult();
                                         if (loopChainResult == null || !loopChainResult.canExecute) break;
-                                        var loopChainSteps = solveChainDependencies(loopChainResult);
-                                        if (!executeChainSteps(loopChainSteps) ||
-                                                !recipeLogic.performRecipe()) break;
-                                        finalStack.setCount(finalStack.getCount() + outputStack.getCount());
-                                        handleItemCraft(outputStack, player);
+                                        if (!executeChainSteps(solveChainDependencies(loopChainResult))) break;
+                                        ItemStack nextCrafted = recipeLogic.performRecipeWithResult(
+                                                res -> canAccumulateShiftOutput(finalStack, res));
+                                        if (nextCrafted.isEmpty()) break;
+                                        finalStack.grow(nextCrafted.getCount());
+                                        handleItemCraft(nextCrafted, player);
                                         crafted++;
                                     }
                                     quickTransfer(finalStack, false);
-                                } else {
-                                    syncToClient(SYNC_STACK, this::syncCursorStack);
+                                    if (!finalStack.isEmpty()) {
+                                        CraftingRecipeLogic.giveOrDropToPlayer(player, finalStack);
+                                    }
+                                }
+                            } else {
+                                ItemStack craftedResult = recipeLogic.performRecipeWithResult(
+                                        res -> canTakeResultOnCursor(player, res));
+                                if (!craftedResult.isEmpty()) {
+                                    handleItemCraft(craftedResult, player);
+                                    deliverResultToCursor(player, craftedResult);
                                 }
                             }
                         }
@@ -317,68 +323,78 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             return recipe;
         }
 
-        private static boolean canStack(ItemStack a, ItemStack b) {
-            return ItemHandlerHelper.canItemStacksStackRelaxed(a, b) &&
-                    a.getCount() + b.getCount() < b.getMaxStackSize();
+        private boolean canAccumulateShiftOutput(@NotNull ItemStack accumulated, @NotNull ItemStack nextCrafted) {
+            if (!ItemHandlerHelper.canItemStacksStack(accumulated, nextCrafted)) {
+                return false;
+            }
+            int combinedCount = accumulated.getCount() + nextCrafted.getCount();
+            if (combinedCount > accumulated.getMaxStackSize()) {
+                return false;
+            }
+            ItemStack combined = accumulated.copy();
+            combined.setCount(combinedCount);
+            return quickTransfer(combined, true);
+        }
+
+        private static boolean canTakeResultOnCursor(@NotNull EntityPlayer player, @NotNull ItemStack craftedResult) {
+            if (craftedResult.isEmpty()) {
+                return false;
+            }
+            ItemStack curStack = player.inventory.getItemStack();
+            if (curStack.isEmpty()) {
+                return true;
+            }
+            return ItemHandlerHelper.canItemStacksStack(curStack, craftedResult) &&
+                    curStack.getCount() + craftedResult.getCount() <= craftedResult.getMaxStackSize();
         }
 
         private boolean insertStack(ItemStack fromStack, ModularSlot toSlot, boolean simulate) {
             ItemStack toStack = toSlot.getStack().copy();
+            int maxSize = Math.min(toSlot.getSlotStackLimit(), fromStack.getMaxStackSize());
             if (ItemHandlerHelper.canItemStacksStack(fromStack, toStack)) {
-                int combined = toStack.getCount() + fromStack.getCount();
-                int maxSize = Math.min(toSlot.getSlotStackLimit(), fromStack.getMaxStackSize());
-
-                // we can fit all of toStack
-                if (combined <= maxSize) {
-                    if (simulate) return true;
-                    fromStack.setCount(0);
-                    toStack.setCount(combined);
-                    toSlot.putStack(toStack);
-                } else if (toStack.getCount() < maxSize) {
-                    if (simulate) return true;
-                    // we can fit some of toStack, but not all
-                    fromStack.shrink(maxSize - toStack.getCount());
-                    toStack.setCount(maxSize);
+                int room = maxSize - toStack.getCount();
+                if (room <= 0) return false;
+                int move = Math.min(room, fromStack.getCount());
+                fromStack.shrink(move);
+                if (!simulate) {
+                    toStack.grow(move);
                     toSlot.putStack(toStack);
                 }
-
                 return fromStack.isEmpty();
             } else if (toStack.isEmpty()) {
-                if (simulate) return true;
-                int maxSize = Math.min(toSlot.getSlotStackLimit(), fromStack.getCount());
-                toSlot.putStack(fromStack.splitStack(maxSize));
+                int move = Math.min(maxSize, fromStack.getCount());
+                if (move <= 0) return false;
+                ItemStack moved = fromStack.splitStack(move);
+                if (!simulate) {
+                    toSlot.putStack(moved);
+                }
                 return fromStack.isEmpty();
             }
             return false;
         }
 
         public boolean quickTransfer(ItemStack fromStack, boolean simulate) {
+            if (fromStack.isEmpty()) return true;
+            ItemStack target = simulate ? fromStack.copy() : fromStack;
             List<ModularSlot> emptySlots = new ArrayList<>();
             for (ModularSlot toSlot : this.shiftClickSlots) {
-                if (toSlot.isEnabled() && toSlot.isItemValid(fromStack)) {
+                if (toSlot.isEnabled() && toSlot.isItemValid(target)) {
                     if (toSlot.getStack().isEmpty()) {
                         emptySlots.add(toSlot);
                         continue;
                     }
-
-                    if (insertStack(fromStack, toSlot, simulate)) {
-                        if (simulate || fromStack.isEmpty()) return true;
-                    }
+                    if (insertStack(target, toSlot, simulate)) return true;
                 }
             }
             for (ModularSlot emptySlot : emptySlots) {
-                if (insertStack(fromStack, emptySlot, simulate)) {
-                    if (simulate || fromStack.isEmpty()) return true;
-                }
+                if (insertStack(target, emptySlot, simulate)) return true;
             }
-            return false;
+            return target.isEmpty();
         }
 
         @Override
         public void readOnClient(int id, PacketBuffer buf) {
-            if (id == SYNC_STACK && buf.readBoolean()) {
-                getSyncManager().setCursorItem(NetworkUtils.readItemStack(buf));
-            } else if (id == SYNC_CHAIN_MISSING) {
+            if (id == SYNC_CHAIN_MISSING) {
                 int size = buf.readVarInt();
                 Object2IntLinkedOpenCustomHashMap<ItemStack> missing = CraftingChainSolver.createMissingItemsMap();
                 for (int i = 0; i < size; i++) {
@@ -390,19 +406,19 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             }
         }
 
-        private void syncCursorStack(PacketBuffer buf) {
-            ItemStack curStack = getSyncManager().getCursorItem();
-            ItemStack outStack = this.slot.getStack();
-            if (this.slot.canTakeStack(getSyncManager().getPlayer())) {
-                ItemStack toSync = outStack.copy();
-                int combined = curStack.getCount() + outStack.getCount();
-                // clamp to max stack size
-                toSync.setCount(Math.min(combined, outStack.getMaxStackSize()));
-                buf.writeBoolean(true);
-                NetworkUtils.writeItemStack(buf, toSync);
-            } else {
-                buf.writeBoolean(false);
+        private void deliverResultToCursor(@NotNull EntityPlayer player, @NotNull ItemStack craftedResult) {
+            if (!canTakeResultOnCursor(player, craftedResult)) {
+                CraftingRecipeLogic.giveOrDropToPlayer(player, craftedResult);
+                return;
             }
+            ItemStack curStack = player.inventory.getItemStack();
+            ItemStack toSync = craftedResult.copy();
+            if (!curStack.isEmpty()) {
+                int combined = curStack.getCount() + craftedResult.getCount();
+                toSync.setCount(Math.min(combined, craftedResult.getMaxStackSize()));
+            }
+            // Authoritatively updates player.inventory.setItemStack on server and sends one-way S2C cursor sync.
+            getSyncManager().setCursorItem(toSync);
         }
 
         public ItemStack getOutputStack() {
