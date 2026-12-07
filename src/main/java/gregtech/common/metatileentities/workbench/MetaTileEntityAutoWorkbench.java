@@ -9,6 +9,7 @@ import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.items.toolitem.IGTTool;
+import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.TieredMetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
@@ -37,6 +38,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
@@ -64,7 +66,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_OUTPUT_FACING;
 
@@ -409,6 +414,10 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             if (mode != 0 || slot < OUTPUT_SLOT_OFFSET || slot >= RESULT_SLOT) {
                 return ItemStack.EMPTY;
             }
+            ItemStack stack = benchInventory.getStackInSlot(slot);
+            if (stack.isEmpty() || shouldRetainReturnedItem(stack)) {
+                return ItemStack.EMPTY;
+            }
             return benchInventory.extractItem(slot, amount, simulate);
         }
 
@@ -551,6 +560,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             applyTemplateDamageWorkaround();
             fillFluidContainers();
             craftOnce(energyCost);
+            fillFluidContainers();
         }
         if (isItemOutputEnabled()) {
             pushItemsIntoNearbyHandlers(getOutputFacing());
@@ -564,7 +574,9 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         boolean changed = false;
         for (int i = 0; i < PHANTOM_SLOT_COUNT; i++) {
             ItemStack template = getTemplateStack(i);
-            if (template != null && template.isItemStackDamageable() && template.getItem().hasContainerItem(template)) {
+            if (template != null && !(template.getItem() instanceof IGTTool) &&
+                    template.isItemStackDamageable() && template.getItem().hasContainerItem(template) &&
+                    template.getItemDamage() != OreDictionary.WILDCARD_VALUE) {
                 template.setItemDamage(OreDictionary.WILDCARD_VALUE);
                 changed = true;
             }
@@ -958,6 +970,38 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         return false;
     }
 
+    private boolean shouldRetainReturnedItem(@NotNull ItemStack stack) {
+        if (matchesTemplateItem(stack)) {
+            return true;
+        }
+        FluidStack tankFluid = tank.getFluid();
+        if (tankFluid == null || tankFluid.amount <= 0) {
+            return false;
+        }
+        IFluidHandlerItem handler = GTUtility.copy(1, stack)
+                .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        if (handler == null) {
+            return false;
+        }
+        FluidStack probe = tankFluid.copy();
+        probe.amount = Integer.MAX_VALUE;
+        if (handler.fill(probe, true) <= 0) {
+            return false;
+        }
+        ItemStack filled = handler.getContainer();
+        return !filled.isEmpty() && matchesTemplateItem(filled);
+    }
+
+    private boolean matchesTemplateItem(@NotNull ItemStack stack) {
+        for (int i = 0; i < PHANTOM_SLOT_COUNT; i++) {
+            ItemStack template = getTemplateStack(i);
+            if (template != null && areStacksEqual(template, stack)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** 结果槽空闲且允许输出时, 把指定槽位的物品移到结果槽 */
     private void ejectIfPossible(int slot) {
         if (getBenchStack(slot) != null && getBenchStack(RESULT_SLOT) == null && isItemOutputEnabled()) {
@@ -1050,6 +1094,15 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     private static boolean areStacksEqual(@Nullable ItemStack a, @Nullable ItemStack b) {
         if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
         if (a.getItem() != b.getItem()) return false;
+        if (a.getItem() instanceof IGTTool) {
+            int metaA = a.getMetadata();
+            int metaB = b.getMetadata();
+            if (metaA != metaB && metaA != OreDictionary.WILDCARD_VALUE &&
+                    metaB != OreDictionary.WILDCARD_VALUE) {
+                return false;
+            }
+            return areGTToolTagsEqual(a.getTagCompound(), b.getTagCompound());
+        }
         int damageA = a.getItemDamage();
         int damageB = b.getItemDamage();
         if (damageA != damageB && damageA != OreDictionary.WILDCARD_VALUE &&
@@ -1057,6 +1110,47 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             return false;
         }
         return ItemStack.areItemStackTagsEqual(a, b);
+    }
+
+    private static boolean areGTToolTagsEqual(@Nullable NBTTagCompound a, @Nullable NBTTagCompound b) {
+        if (a == b) return true;
+        Set<String> keysA = a == null ? Collections.emptySet() : a.getKeySet();
+        Set<String> keysB = b == null ? Collections.emptySet() : b.getKeySet();
+        for (String key : keysA) {
+            if (ToolHelper.CHARGE_KEY.equals(key)) continue;
+            if (ToolHelper.TOOL_TAG_KEY.equals(key) && a.hasKey(key, Constants.NBT.TAG_COMPOUND) &&
+                    (b == null || !b.hasKey(key) || b.hasKey(key, Constants.NBT.TAG_COMPOUND))) {
+                if (!areToolSubTagsEqual(a.getCompoundTag(key), b == null ? null : b.getCompoundTag(key))) return false;
+            } else if (b == null || !Objects.equals(a.getTag(key), b.getTag(key))) {
+                return false;
+            }
+        }
+        for (String key : keysB) {
+            if (ToolHelper.CHARGE_KEY.equals(key)) continue;
+            if (ToolHelper.TOOL_TAG_KEY.equals(key) && b.hasKey(key, Constants.NBT.TAG_COMPOUND)) {
+                if (a == null || !a.hasKey(key, Constants.NBT.TAG_COMPOUND)) {
+                    if (!areToolSubTagsEqual(null, b.getCompoundTag(key))) return false;
+                }
+            } else if (a == null || !a.hasKey(key)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean areToolSubTagsEqual(@Nullable NBTTagCompound a, @Nullable NBTTagCompound b) {
+        if (a == b) return true;
+        Set<String> keysA = a == null ? Collections.emptySet() : a.getKeySet();
+        Set<String> keysB = b == null ? Collections.emptySet() : b.getKeySet();
+        for (String key : keysA) {
+            if (ToolHelper.DURABILITY_KEY.equals(key) || ToolHelper.LAST_CRAFTING_USE_KEY.equals(key)) continue;
+            if (b == null || !Objects.equals(a.getTag(key), b.getTag(key))) return false;
+        }
+        for (String key : keysB) {
+            if (ToolHelper.DURABILITY_KEY.equals(key) || ToolHelper.LAST_CRAFTING_USE_KEY.equals(key)) continue;
+            if (a == null || !a.hasKey(key)) return false;
+        }
+        return true;
     }
 
     /** 取得已装罐流体容器的空容器(如满桶 -> 空桶), 没有则返回空 */
