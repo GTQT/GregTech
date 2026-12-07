@@ -1,7 +1,6 @@
 package gregtech.api.pipenet.longdist;
 
 import net.minecraft.block.state.IBlockState;
-import net.minecraft.init.Blocks;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
@@ -12,6 +11,7 @@ import net.minecraft.world.gen.ChunkProviderServer;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -19,117 +19,188 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * This bad boy is responsible for building the network
+ * Synchronous server-thread network builder for long-distance pipe graphs.
  */
-public class NetworkBuilder extends Thread {
+public class NetworkBuilder implements Runnable {
+
+    interface WorldAccess {
+
+        boolean isOutsideBuildHeight(BlockPos pos);
+
+        @Nullable
+        Object getLoadedChunk(int chunkX, int chunkZ);
+
+        boolean isChunkGeneratedAt(int chunkX, int chunkZ);
+
+        @Nullable
+        Object loadChunk(int chunkX, int chunkZ);
+
+        @Nullable
+        ILDNetworkPart getNetworkPart(Object chunk, BlockPos pos);
+
+        void unloadChunks(Collection<Object> loadedChunks);
+    }
 
     private final ObjectList<BlockPos> starts = new ObjectArrayList<>();
     private final LongDistanceNetwork.WorldData worldData;
     private final LongDistanceNetwork originalNetwork;
     private LongDistanceNetwork network;
-    private final World world;
+    @Nullable
+    private final WorldAccess worldAccess;
     private final ObjectList<BlockPos> currentPoints = new ObjectArrayList<>();
     private final ObjectOpenHashSet<BlockPos> walked = new ObjectOpenHashSet<>();
     private final List<BlockPos> pipes = new ArrayList<>();
     private final List<ILDEndpoint> endpoints = new ArrayList<>();
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-    private final ObjectOpenHashSet<Chunk> loadedChunks = new ObjectOpenHashSet<>();
+    private final ObjectOpenHashSet<Object> loadedChunks = new ObjectOpenHashSet<>();
 
     public NetworkBuilder(LongDistanceNetwork.WorldData worldData, LongDistanceNetwork network,
                           Collection<BlockPos> starts) {
+        this(worldData, network, starts, wrapWorld(Objects.requireNonNull(worldData).getWorld()));
+    }
+
+    NetworkBuilder(LongDistanceNetwork.WorldData worldData, LongDistanceNetwork network,
+                   Collection<BlockPos> starts, @Nullable WorldAccess worldAccess) {
         this.worldData = Objects.requireNonNull(worldData);
         this.originalNetwork = Objects.requireNonNull(network);
         this.network = network;
-        this.world = worldData.getWorld();
-        this.starts.addAll(starts);
+        this.worldAccess = worldAccess;
+        this.starts.addAll(Objects.requireNonNull(starts));
+    }
+
+    @Nullable
+    static WorldAccess wrapWorld(@Nullable World world) {
+        if (world == null) {
+            return null;
+        }
+        return new WorldAccess() {
+
+            @Override
+            public boolean isOutsideBuildHeight(BlockPos pos) {
+                return world.isOutsideBuildHeight(pos);
+            }
+
+            @Override
+            public @Nullable Object getLoadedChunk(int chunkX, int chunkZ) {
+                return world.getChunkProvider().getLoadedChunk(chunkX, chunkZ);
+            }
+
+            @Override
+            public boolean isChunkGeneratedAt(int chunkX, int chunkZ) {
+                return world.getChunkProvider().isChunkGeneratedAt(chunkX, chunkZ);
+            }
+
+            @Override
+            public @Nullable Object loadChunk(int chunkX, int chunkZ) {
+                return world.getChunkProvider().provideChunk(chunkX, chunkZ);
+            }
+
+            @Override
+            public @Nullable ILDNetworkPart getNetworkPart(Object chunkObj, BlockPos pos) {
+                Chunk chunk = (Chunk) chunkObj;
+                IBlockState state = chunk.getBlockState(pos);
+                if (state.getBlock().isAir(state, world, pos)) {
+                    return null;
+                }
+                return ILDNetworkPart.tryGet(world, pos, state);
+            }
+
+            @Override
+            public void unloadChunks(Collection<Object> loadedChunks) {
+                if (loadedChunks.isEmpty()) {
+                    return;
+                }
+                IChunkProvider chunkProvider = world.getChunkProvider();
+                if (chunkProvider instanceof ChunkProviderServer chunkProviderServer) {
+                    for (Object chunk : loadedChunks) {
+                        chunkProviderServer.queueUnload((Chunk) chunk);
+                    }
+                }
+            }
+        };
     }
 
     @Override
     public void run() {
-        if (this.starts.isEmpty()) return;
-        BlockPos start = this.starts.remove(0);
-        checkNetwork(start);
-        // iterate over each given starting point and try to build a network
-        while (!this.starts.isEmpty()) {
-            start = this.starts.remove(0);
-            LongDistanceNetwork ldn = this.worldData.getNetwork(start);
-            if (ldn == this.originalNetwork) {
-                // this starting point was caught during a previous iteration, so we don't need to create another
-                // network here
-                continue;
-            }
-            // create a new network, since the current was already calculated
-            this.network = this.network.getPipeType().createNetwork(this.worldData);
-            this.currentPoints.clear();
-            this.walked.clear();
-            this.pipes.clear();
-            this.endpoints.clear();
-            checkNetwork(start);
+        if (this.worldAccess == null || this.starts.isEmpty()) {
+            return;
         }
-        IChunkProvider chunkProvider = this.world.getChunkProvider();
-        if (chunkProvider instanceof ChunkProviderServer chunkProviderServer) {
-            this.loadedChunks.forEach(chunkProviderServer::queueUnload);
+        ObjectOpenHashSet<LongDistanceNetwork> builtNetworks = new ObjectOpenHashSet<>();
+        try {
+            BlockPos start = this.starts.remove(0);
+            checkNetwork(start);
+            builtNetworks.add(this.network);
+            while (!this.starts.isEmpty()) {
+                start = this.starts.remove(0);
+                LongDistanceNetwork existing = this.worldData.getNetwork(start);
+                if (existing != null && builtNetworks.contains(existing)) {
+                    continue;
+                }
+                this.network = this.originalNetwork.getPipeType().createNetwork(this.worldData);
+                this.currentPoints.clear();
+                this.walked.clear();
+                this.pipes.clear();
+                this.endpoints.clear();
+                checkNetwork(start);
+                builtNetworks.add(this.network);
+            }
+        } finally {
+            this.worldAccess.unloadChunks(this.loadedChunks);
         }
     }
 
     private void checkNetwork(BlockPos start) {
-        // current points stores all current branches of the network
-        checkPos(this.world.getBlockState(start), start);
+        checkPos(start);
         while (!this.currentPoints.isEmpty()) {
-            // get and remove the first stored branch
             BlockPos current = this.currentPoints.remove(0);
             for (EnumFacing facing : EnumFacing.VALUES) {
                 this.pos.setPos(current).move(facing);
                 if (this.walked.contains(this.pos)) {
                     continue;
                 }
-                IBlockState blockState = getBlockState(this.pos);
-                if (blockState.getBlock().isAir(blockState, this.world, this.pos)) {
-                    continue;
-                }
-                checkPos(blockState, this.pos);
+                checkPos(this.pos);
             }
         }
-        // the whole net was checked
-        // now send the data to the given network
         this.network.setData(this.pipes, this.endpoints);
     }
 
-    /**
-     * Checks a pos for a pipe or a endpoint
-     */
-    private void checkPos(IBlockState blockState, BlockPos pos) {
-        LongDistanceNetwork network = LongDistanceNetwork.get(this.world, pos);
-        if (network != null && network != this.network) {
-            network.invalidateNetwork(true);
-        }
-        BlockPos bp = pos.toImmutable();
+    private void checkPos(BlockPos targetPos) {
+        BlockPos bp = targetPos.toImmutable();
         this.walked.add(bp);
-        ILDNetworkPart part = ILDNetworkPart.tryGet(this.world, pos, blockState);
-        if (part != null) {
-            this.pipes.add(bp);
-            if (part instanceof ILDEndpoint endpoint) this.endpoints.add(endpoint);
-            else this.currentPoints.add(bp);
+        ILDNetworkPart part = resolvePart(bp);
+        if (!this.network.getPipeType().isValidPart(part)) {
+            return;
+        }
+        LongDistanceNetwork existing = this.worldData.getNetwork(bp);
+        if (existing != null && existing != this.network) {
+            existing.invalidateNetwork(true);
+        }
+        this.pipes.add(bp);
+        if (part instanceof ILDEndpoint endpoint) {
+            this.endpoints.add(endpoint);
+        } else {
+            this.currentPoints.add(bp);
         }
     }
 
-    /**
-     * Special method which can get block state which are far away. It temporarily loads the chunk for that.
-     */
-    private IBlockState getBlockState(BlockPos pos) {
-        if (this.world.isOutsideBuildHeight(pos)) return Blocks.AIR.getDefaultState();
-        IChunkProvider chunkProvider = this.world.getChunkProvider();
-        Chunk chunk = chunkProvider.getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4);
-        // chunk is not loaded, try to load it
+    @Nullable
+    private ILDNetworkPart resolvePart(BlockPos targetPos) {
+        if (this.worldAccess.isOutsideBuildHeight(targetPos)) {
+            return null;
+        }
+        int chunkX = targetPos.getX() >> 4;
+        int chunkZ = targetPos.getZ() >> 4;
+        Object chunk = this.worldAccess.getLoadedChunk(chunkX, chunkZ);
         if (chunk == null) {
-            // don't force generate a chunk
-            if (!chunkProvider.isChunkGeneratedAt(pos.getX() >> 4, pos.getZ() >> 4)) {
-                return Blocks.AIR.getDefaultState();
+            if (!this.worldAccess.isChunkGeneratedAt(chunkX, chunkZ)) {
+                return null;
             }
-            chunk = chunkProvider.provideChunk(pos.getX() >> 4, pos.getZ() >> 4);
-            // add loaded chunk to list to unload it later
+            chunk = this.worldAccess.loadChunk(chunkX, chunkZ);
+            if (chunk == null) {
+                return null;
+            }
             this.loadedChunks.add(chunk);
         }
-        return chunk.getBlockState(pos);
+        return this.worldAccess.getNetworkPart(chunk, targetPos);
     }
 }

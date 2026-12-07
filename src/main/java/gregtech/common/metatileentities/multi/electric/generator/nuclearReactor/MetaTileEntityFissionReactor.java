@@ -138,21 +138,18 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         return true;
     }
 
-    private FissionReactor fissionReactor;
+    private final FissionLockStateController lockState = new FissionLockStateController();
     private int diameter;
     private int heightTop;
     private int heightBottom;
     private int height;
     // Used for maintenance mechanics
     private boolean isFlowingCorrectly = true;
-    private LockingState lockingState = LockingState.UNLOCKED;
 
     private double kEff;
 
     @Getter
     private double totalDepletion;
-    @Getter
-    private double controlRodInsertion;
     @Getter
     private double temperature;
     @Getter
@@ -165,8 +162,6 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     private double power;
     @Getter
     private double maxPower;
-
-    private NBTTagCompound transientData;
 
     public MetaTileEntityFissionReactor(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -225,6 +220,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
      * Public for OC integration, use it if you want ig
      */
     public void toggleControlRodRegulation(boolean enabled) {
+        FissionReactor fissionReactor = this.lockState.getFissionReactor();
         if (getWorld() == null || getWorld().isRemote || fissionReactor == null ||
                 fissionReactor.controlRodRegulationOn == enabled) {
             return;
@@ -236,46 +232,48 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     }
 
     public boolean areControlRodsRegulated() {
-        return fissionReactor != null && this.fissionReactor.controlRodRegulationOn;
+        FissionReactor fissionReactor = this.lockState.getFissionReactor();
+        return fissionReactor != null && fissionReactor.controlRodRegulationOn;
+    }
+
+    public double getControlRodInsertion() {
+        return this.lockState.getControlRodInsertion();
     }
 
     public void setControlRodInsertion(float value) {
-        this.controlRodInsertion = value;
-        if (fissionReactor != null)
-            fissionReactor.updateControlRodInsertion(controlRodInsertion);
-        if (transientData != null) {
-            transientData.setDouble("ControlRodInsertion", controlRodInsertion);
-        }
+        setControlRodInsertion((double) value);
+    }
+
+    public void setControlRodInsertion(double value) {
+        this.lockState.setControlRodInsertion(value, this::markDirty);
     }
 
     public boolean isLocked() {
-        return lockingState == LockingState.LOCKED;
+        return this.lockState.isLocked();
     }
 
     private void tryLocking(boolean lock) {
         if (getWorld() == null || getWorld().isRemote) {
             return;
         }
-
-        // V3 checks are synchronous. Recheck on an explicit start request so the UI can immediately render the
-        // current failure trace instead of silently returning with an old or empty diagnostic.
-        if (lock) {
-            checkStructurePattern();
-        }
-        if (!isStructureFormed()) {
-            if (lock) {
-                logStartupFailure("structure check");
-            }
+        if (!lock) {
+            unlockAll();
             return;
         }
 
-        if (lock) {
-            lockAndPrepareReactor();
-            if (lockingState != LockingState.LOCKED) {
-                logStartupFailure("component validation");
-            }
+        // V3 checks are synchronous. Recheck on an explicit start request so the UI can immediately render the
+        // current failure trace instead of silently returning with an old or empty diagnostic.
+        checkStructurePattern();
+        if (!isStructureFormed()) {
+            logStartupFailure("structure check");
+            return;
+        }
+
+        shouldLockLogic();
+        if (this.lockState.getLockingState() != LockingState.LOCKED) {
+            logStartupFailure("component validation");
         } else {
-            unlockAll();
+            syncReactorStats();
         }
     }
 
@@ -295,10 +293,11 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
 
     @Override
     protected void addErrorText(List<ITextComponent> list) {
-        if (lockingState != LockingState.LOCKED && lockingState != LockingState.UNLOCKED) {
+        LockingState currentLockingState = this.lockState.getLockingState();
+        if (currentLockingState != LockingState.LOCKED && currentLockingState != LockingState.UNLOCKED) {
             list.add(
                     new TextComponentTranslation(
-                            "gregtech.gui.fission.lock." + lockingState.toString().toLowerCase()));
+                            "gregtech.gui.fission.lock." + currentLockingState.toString().toLowerCase()));
         }
     }
 
@@ -312,7 +311,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         super.addDisplayText(list);
         list.add(
                 TextComponentUtil.setColor(new TextComponentTranslation(
-                                "gregtech.gui.fission.lock." + lockingState.toString().toLowerCase()),
+                                "gregtech.gui.fission.lock." +
+                                        this.lockState.getLockingState().toString().toLowerCase()),
                         getLockedTextColor()));
         list.add(new TextComponentTranslation("gregtech.gui.fission.k_eff", String.format("%.4f", this.kEff)));
     }
@@ -391,8 +391,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
                 getStructureRuntime().getLastFailure();
         GTLog.logger.warn("[Fission] Startup {} at {}: formed={}, lockingState={}, diameter={}, top={}, bottom={}, " +
                         "trace={}",
-                phase, getPos(), isStructureFormed(), lockingState, diameter, heightTop, heightBottom,
-                failure == null ? "none" : failure.describeForCommand());
+                phase, getPos(), isStructureFormed(), this.lockState.getLockingState(), diameter, heightTop,
+                heightBottom, failure == null ? "none" : failure.describeForCommand());
     }
 
     protected EnumFacing getUp() {
@@ -471,7 +471,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
                     }
 
                     String lockKey = sync.syncString("gregtech.gui.fission.lock." +
-                            lockingState.toString().toLowerCase(Locale.ROOT));
+                            this.lockState.getLockingState().toString().toLowerCase(Locale.ROOT));
                     String multiplicationFactor = sync.syncString(String.format(Locale.ROOT, "%.4f", kEff));
                     keys.add(IKey.lang(lockKey).style(getLockedTextColor()));
                     keys.add(IKey.lang("gregtech.gui.fission.k_eff", multiplicationFactor));
@@ -506,7 +506,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
             DoubleSyncValue powerValue = new DoubleSyncValue(MetaTileEntityFissionReactor.this::getPower);
             DoubleSyncValue maxPowerValue = new DoubleSyncValue(MetaTileEntityFissionReactor.this::getMaxPower);
             DoubleSyncValue controlRodValue = new DoubleSyncValue(MetaTileEntityFissionReactor.this::getControlRodInsertion,
-                    value -> setControlRodInsertion((float) value));
+                    MetaTileEntityFissionReactor.this::setControlRodInsertion);
 
             return GTGuis.createPanel(MetaTileEntityFissionReactor.this, 240, 208)
                     .child(new ParentWidget<>()
@@ -563,7 +563,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
                             .name("fission_lock")
                             .pos(215, 183)
                             .size(18)
-                            .value(new BooleanSyncValue(MetaTileEntityFissionReactor.this::isLocked,
+                            .value(new BooleanSyncValue(
+                                    MetaTileEntityFissionReactor.this.lockState::isLockedOrPendingLock,
                                     MetaTileEntityFissionReactor.this::tryLocking))
                             .overlay(GTGuiTextures.BUTTON_LOCK)
                             .addTooltip(false, IKey.lang("gregtech.gui.fission.lock.disabled"))
@@ -604,7 +605,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     }
 
     private TextFormatting getLockedTextColor() {
-        return switch (lockingState) {
+        return switch (this.lockState.getLockingState()) {
             case LOCKED -> TextFormatting.GREEN;
             case UNLOCKED -> TextFormatting.DARK_AQUA;
             case INVALID_COMPONENT -> TextFormatting.RED;
@@ -647,14 +648,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     }
 
     protected void shouldLockLogic() {
-        if (fissionReactor == null) {
-            this.fissionReactor = new FissionReactor(this.diameter - 2, this.height - 2, controlRodInsertion);
-        }
         this.lockAndPrepareReactor();
-        if (transientData != null && this.lockingState == LockingState.LOCKED) {
-            this.fissionReactor.deserializeNBT(transientData);
-            this.transientData = null;
-        }
     }
 
 
@@ -663,10 +657,14 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         // Take in coolant, take in fuel, update reactor, output steam
 
         if (!this.getWorld().isRemote && this.getOffsetTimer() % 20 == 0) {
-            if (this.lockingState == LockingState.SHOULD_LOCK) {
+            if (this.lockState.getLockingState() == LockingState.SHOULD_LOCK) {
                 shouldLockLogic();
             }
-            if (this.lockingState == LockingState.LOCKED) {
+            FissionReactor fissionReactor = this.lockState.getFissionReactor();
+            if (fissionReactor == null || this.lockState.hasPendingTransientData()) {
+                return;
+            }
+            if (this.lockState.getLockingState() == LockingState.LOCKED) {
                 // Coolant handling
                 if (this.getOffsetTimer() % 100 == 0) {
                     if (isFlowingCorrectly) {
@@ -683,7 +681,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
                 // Fuel handling
                 boolean canWork = true;
                 for (IFuelRodHandler fuelImport : this.getAbilities(SCMultiblockAbility.IMPORT_FUEL_ROD)) {
-                    if (fuelImport.isDepleted(this.fissionReactor.fuelDepletion)) {
+                    if (fuelImport.isDepleted(fissionReactor.fuelDepletion)) {
                         // There are a few things that could cause the reactor to stop working when a fuel rod becomes
                         // depleted:
                         // The output is blocked
@@ -713,16 +711,16 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
                     this.unlockAll();
                 }
             }
-            this.updateReactorState();
+            this.updateReactorState(fissionReactor);
 
             this.syncReactorStats();
 
             if (!ConfigHolder.nuclear.enableMeltdown) {
                 return;
             }
-            boolean melts = this.fissionReactor.checkForMeltdown();
-            boolean explodes = this.fissionReactor.checkForExplosion();
-            double hydrogen = this.fissionReactor.accumulatedHydrogen;
+            boolean melts = fissionReactor.checkForMeltdown();
+            boolean explodes = fissionReactor.checkForExplosion();
+            double hydrogen = fissionReactor.accumulatedHydrogen;
             if (melts) {
                 this.performMeltdownEffects();
             }
@@ -984,7 +982,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
 
     @Override
     public boolean isActive() {
-        return isStructureFormed() && lockingState == LockingState.LOCKED;
+        return isStructureFormed() && this.lockState.isLocked();
     }
 
     @Override
@@ -998,7 +996,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     @Override
     public void invalidateStructure() {
         this.unlockAll();
-        this.fissionReactor = null;
+        this.lockState.clearReactor();
         this.temperature = 273;
         this.maxTemperature = 273;
         this.power = 0;
@@ -1012,9 +1010,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     @Override
     protected void formStructure(FormedStructureView formed) {
         super.formStructure(formed);
-        if (fissionReactor == null) {
-            fissionReactor = new FissionReactor(this.diameter - 2, this.height - 2, controlRodInsertion);
-        }
+        this.lockState.onStructureFormed(this.diameter - 2, this.height - 2);
     }
 
     @Override
@@ -1022,12 +1018,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         data.setInteger("diameter", this.diameter);
         data.setInteger("heightTop", this.heightTop);
         data.setInteger("heightBottom", this.heightBottom);
-        data.setDouble("controlRodInsertion", this.controlRodInsertion);
-        data.setBoolean("locked", this.lockingState == LockingState.LOCKED || this.lockingState == LockingState.SHOULD_LOCK);
         data.setDouble("kEff", this.kEff);
-        if (fissionReactor != null) {
-            data.setTag("transientData", this.fissionReactor.serializeNBT());
-        }
+        this.lockState.writeToNBT(data);
 
         return super.writeToNBT(data);
     }
@@ -1038,15 +1030,9 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         this.diameter = normalizeDiameter(data.getInteger("diameter"));
         this.heightTop = data.getInteger("heightTop");
         this.heightBottom = data.getInteger("heightBottom");
-        this.controlRodInsertion = data.getDouble("controlRodInsertion");
         this.height = this.heightTop + this.heightBottom + 1;
         this.kEff = data.getDouble("kEff");
-        if (data.getBoolean("locked") && this.lockingState != LockingState.LOCKED) {
-            this.lockingState = LockingState.SHOULD_LOCK;
-        }
-        if (data.hasKey("transientData")) {
-            transientData = data.getCompoundTag("transientData");
-        }
+        this.lockState.readFromNBT(data);
     }
 
     @Override
@@ -1055,8 +1041,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         buf.writeInt(this.diameter);
         buf.writeInt(this.heightTop);
         buf.writeInt(this.heightBottom);
-        buf.writeDouble(this.controlRodInsertion);
-        buf.writeBoolean(this.lockingState == LockingState.LOCKED || this.lockingState == LockingState.SHOULD_LOCK);
+        buf.writeDouble(this.lockState.getControlRodInsertion());
+        buf.writeBoolean(this.lockState.isLockedOrPendingLock());
     }
 
     @Override
@@ -1065,22 +1051,26 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         this.diameter = normalizeDiameter(buf.readInt());
         this.heightTop = buf.readInt();
         this.heightBottom = buf.readInt();
-        this.controlRodInsertion = buf.readDouble();
-        if (buf.readBoolean()) {
-            this.lockingState = LockingState.LOCKED;
-        }
+        double insertion = buf.readDouble();
+        boolean locked = buf.readBoolean();
+        this.lockState.applyClientInitialSync(insertion, locked);
     }
 
     public void syncReactorStats() {
-        this.temperature = this.fissionReactor.temperature;
-        this.maxTemperature = this.fissionReactor.maxTemperature;
-        this.pressure = this.fissionReactor.pressure;
-        this.maxPressure = this.fissionReactor.maxPressure;
-        this.power = this.fissionReactor.power;
-        this.maxPower = this.fissionReactor.maxPower;
-        this.kEff = this.fissionReactor.kEff;
-        this.controlRodInsertion = this.fissionReactor.controlRodInsertion;
-        this.totalDepletion = this.fissionReactor.fuelDepletion;
+        FissionReactor fissionReactor = this.lockState.getFissionReactor();
+        if (fissionReactor == null) {
+            return;
+        }
+        this.temperature = fissionReactor.temperature;
+        this.maxTemperature = fissionReactor.maxTemperature;
+        this.pressure = fissionReactor.pressure;
+        this.maxPressure = fissionReactor.maxPressure;
+        this.power = fissionReactor.power;
+        this.maxPower = fissionReactor.maxPower;
+        this.kEff = fissionReactor.kEff;
+        this.lockState.syncControlRodInsertionFromReactor();
+        this.totalDepletion = fissionReactor.fuelDepletion;
+        double syncedInsertion = this.lockState.getControlRodInsertion();
         writeCustomData(GregtechDataCodes.SYNC_REACTOR_STATS, (packetBuffer -> {
             packetBuffer.writeDouble(this.temperature);
             packetBuffer.writeDouble(this.maxTemperature);
@@ -1089,7 +1079,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
             packetBuffer.writeDouble(this.power);
             packetBuffer.writeDouble(this.maxPower);
             packetBuffer.writeDouble(this.kEff);
-            packetBuffer.writeDouble(this.controlRodInsertion);
+            packetBuffer.writeDouble(syncedInsertion);
             packetBuffer.writeDouble(this.totalDepletion);
         }));
         this.markDirty();
@@ -1107,10 +1097,10 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
             this.power = buf.readDouble();
             this.maxPower = buf.readDouble();
             this.kEff = buf.readDouble();
-            this.controlRodInsertion = buf.readDouble();
+            this.lockState.applyClientSyncedInsertion(buf.readDouble());
             this.totalDepletion = buf.readDouble();
         } else if (dataId == GregtechDataCodes.SYNC_LOCKING_STATE) {
-            this.lockingState = buf.readEnumValue(LockingState.class);
+            this.lockState.applyClientLockingState(buf.readEnumValue(LockingState.class));
             this.scheduleRenderUpdate();
         }
     }
@@ -1125,37 +1115,39 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     }
 
     protected void unlockAll() {
-        for (ICoolantHandler handler : this.getAbilities(SCMultiblockAbility.IMPORT_COOLANT)) {
-            handler.setLock(false);
-        }
-        for (IFuelRodHandler handler : this.getAbilities(SCMultiblockAbility.IMPORT_FUEL_ROD)) {
-            if (this.fissionReactor != null) {
-                handler.resetDepletion(this.fissionReactor.fuelDepletion); // Must come first
-            }
-            handler.setLock(false);
-        }
-        if (this.fissionReactor != null) {
-            this.fissionReactor.turnOff();
-            this.fissionReactor.resetFuelDepletion();
-        }
-        if (this.lockingState == LockingState.LOCKED) { // Don't remove warnings
-            this.setLockingState(LockingState.UNLOCKED);
-        }
+        this.lockState.unlock(
+                this.getAbilities(SCMultiblockAbility.IMPORT_COOLANT),
+                this.getAbilities(SCMultiblockAbility.IMPORT_FUEL_ROD),
+                this::syncLockingStatePacket,
+                this::markDirty);
     }
 
     private void lockAndPrepareReactor() {
-        if (!verifyCorrectness()) {
-            return;
+        boolean newlyLocked = this.lockState.lockAndRestore(
+                this.diameter - 2,
+                this.height - 2,
+                this::verifyCorrectness,
+                reactor -> {
+                    this.lockAll();
+                    this.addReactorComponents(reactor);
+                },
+                this::syncLockingStatePacket,
+                this::markDirty);
+        if (newlyLocked) {
+            FissionReactor fissionReactor = this.lockState.getFissionReactor();
+            GTLog.logger.info("[Fission] Control rod setup at {}: installed={}, effective={}, moderated={}, baseK={}",
+                    getPos(), fissionReactor.getControlRodCount(), fissionReactor.getEffectiveControlRodCount(),
+                    fissionReactor.getModeratorTippedControlRodCount(),
+                    String.format(Locale.ROOT, "%.4f", fissionReactor.getBaseK()));
         }
-        this.lockAll();
-        this.addReactorComponents();
-        fissionReactor.prepareThermalProperties();
-        fissionReactor.computeGeometry();
-        GTLog.logger.info("[Fission] Control rod setup at {}: installed={}, effective={}, moderated={}, baseK={}",
-                getPos(), fissionReactor.getControlRodCount(), fissionReactor.getEffectiveControlRodCount(),
-                fissionReactor.getModeratorTippedControlRodCount(),
-                String.format(Locale.ROOT, "%.4f", fissionReactor.getBaseK()));
-        setLockingState(LockingState.LOCKED);
+    }
+
+    private void abortLockAttempt(LockingState failureState) {
+        this.lockState.abortLockAttempt(
+                failureState,
+                this.getAbilities(SCMultiblockAbility.IMPORT_COOLANT),
+                this.getAbilities(SCMultiblockAbility.IMPORT_FUEL_ROD),
+                this::syncLockingStatePacket);
     }
 
     private boolean verifyCorrectness() {
@@ -1181,8 +1173,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
                                 continue;
                             }
                         }
-                        this.unlockAll();
-                        setLockingState(LockingState.MISSING_COOLANT);
+                        abortLockAttempt(LockingState.MISSING_COOLANT);
                         return false;
                     } else if (mte instanceof IFuelRodHandler fuelIn) {
                         ItemStack lockedFuel = fuelIn.getInputStackHandler().getStackInSlot(0);
@@ -1196,22 +1187,20 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
                             foundFuel = true;
                             continue;
                         }
-                        this.unlockAll();
-                        setLockingState(LockingState.MISSING_FUEL);
+                        abortLockAttempt(LockingState.MISSING_FUEL);
                         return false;
                     }
                 }
             }
         }
         if (!foundFuel) {
-            this.unlockAll();
-            setLockingState(LockingState.NO_FUEL_CHANNELS);
+            abortLockAttempt(LockingState.NO_FUEL_CHANNELS);
             return false;
         }
         return true;
     }
 
-    private void addReactorComponents() {
+    private void addReactorComponents(FissionReactor fissionReactor) {
         int radius = this.diameter / 2;     // This is the floor of the radius, the actual radius is 0.5 blocks
         // larger
         BlockPos.MutableBlockPos reactorOrigin = new BlockPos.MutableBlockPos(this.getPos());
@@ -1263,19 +1252,20 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         }
     }
 
-    private void updateReactorState() {
-        this.fissionReactor.updatePower();
-        this.fissionReactor.updateTemperature();
-        this.fissionReactor.updatePressure();
-        this.fissionReactor.updateNeutronPoisoning();
-        this.fissionReactor.regulateControlRods();
+    private void updateReactorState(FissionReactor fissionReactor) {
+        fissionReactor.updatePower();
+        fissionReactor.updateTemperature();
+        fissionReactor.updatePressure();
+        fissionReactor.updateNeutronPoisoning();
+        fissionReactor.regulateControlRods();
+    }
+
+    private void syncLockingStatePacket(LockingState state) {
+        writeCustomData(GregtechDataCodes.SYNC_LOCKING_STATE, (buf) -> buf.writeEnumValue(state));
     }
 
     protected void setLockingState(LockingState lockingState) {
-        if (this.lockingState != lockingState) {
-            writeCustomData(GregtechDataCodes.SYNC_LOCKING_STATE, (buf) -> buf.writeEnumValue(lockingState));
-        }
-        this.lockingState = lockingState;
+        this.lockState.setLockingState(lockingState, this::syncLockingStatePacket);
     }
 
     @Override

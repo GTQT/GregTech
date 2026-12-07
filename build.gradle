@@ -29,6 +29,8 @@ import static org.gradle.internal.logging.text.StyledTextOutput.Style
 plugins {
     id 'java'
     id 'java-library'
+    id 'jacoco'
+    id 'info.solidsoft.pitest' version '1.15.0'
     id 'base'
     id 'eclipse'
     id 'maven-publish'
@@ -484,7 +486,8 @@ dependencies {
     if (enableJUnit.toBoolean()) {
         testImplementation 'org.hamcrest:hamcrest:2.2'
         testImplementation 'org.junit.jupiter:junit-jupiter:5.9.2'
-        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        testImplementation 'net.jqwik:jqwik:1.7.3'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.9.2'
     }
 
     if (enableModernJavaSyntax.toBoolean()) {
@@ -557,6 +560,7 @@ test {
     javaLauncher = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(8)
     }.get()
+    systemProperty 'jqwik.database', "${buildDir}/jqwik-database"
 
     testLogging {
         events TestLogEvent.STARTED, TestLogEvent.PASSED, TestLogEvent.FAILED
@@ -570,6 +574,60 @@ test {
     if (enableJUnit.toBoolean()) {
         useJUnitPlatform()
     }
+}
+
+tasks.named('compileTestJava', JavaCompile) {
+    options.compilerArgs.add('-parameters')
+}
+
+tasks.named('jacocoTestReport', JacocoReport) {
+    dependsOn tasks.named('test')
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+def defaultPitestTargets = [
+        'gregtech.common.metatileentities.multi.electric.PowerSubstationStats*',
+        'gregtech.common.covers.CoverDigitalInterface',
+        'gregtech.common.covers.CoverFluidRegulator',
+        'gregtech.api.pipenet.longdist.*',
+        'gregtech.common.metatileentities.multi.electric.generator.nuclearReactor.FissionLockStateController*',
+        'gregtech.api.metatileentity.multiblock.nuclear.fission.FissionReactor',
+        'gregtech.common.metatileentities.workbench.*',
+        'gregtech.common.mui.widget.workbench.*',
+        'gregtech.common.metatileentities.storage.MetaTileEntityQuantumStorage*',
+        'gregtech.common.metatileentities.multi.electric.godforge.util.*',
+        'gregtech.api.transfer.*'
+]
+def configuredPitestTargets = providers.gradleProperty('pitestTargets')
+        .map { raw -> raw.split(',').collect { it.trim() }.findAll { !it.isEmpty() } as Set<String> }
+        .orElse(defaultPitestTargets as Set<String>)
+def configuredPitestTests = providers.gradleProperty('pitestTests')
+        .map { raw -> raw.split(',').collect { it.trim() }.findAll { !it.isEmpty() } as Set<String> }
+        .orElse(['gregtech.*Test'] as Set<String>)
+
+pitest {
+    pitestVersion = '1.15.2'
+    junit5PluginVersion = '1.2.1'
+    addJUnitPlatformLauncher = false
+    jvmPath.set(javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(8)
+    }.map { it.executablePath })
+    jvmArgs = ['-Xmx2G', "-Djqwik.database=${buildDir}/jqwik-database"]
+    useClasspathFile = true
+    targetClasses.set(configuredPitestTargets)
+    targetTests.set(configuredPitestTests)
+    threads = 4
+    outputFormats = ['XML', 'HTML']
+    timestampedReports = false
+}
+
+tasks.named('pitest', JavaExec) {
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(8)
+    })
 }
 
 

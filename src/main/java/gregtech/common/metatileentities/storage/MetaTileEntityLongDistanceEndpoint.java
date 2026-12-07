@@ -5,6 +5,7 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.pipenet.longdist.ILDEndpoint;
 import gregtech.api.pipenet.longdist.LongDistanceNetwork;
 import gregtech.api.pipenet.longdist.LongDistancePipeType;
+import gregtech.api.util.GTLog;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
@@ -17,6 +18,10 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.world.World;
+import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.capabilities.ICapabilityProvider;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import org.jetbrains.annotations.NotNull;
@@ -25,6 +30,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
         implements ILDEndpoint, IDataInfoProvider {
@@ -42,26 +51,22 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     public void updateNetwork() {
         LongDistanceNetwork network = LongDistanceNetwork.get(getWorld(), getPos());
         if (network != null) {
-            // manually remove this endpoint from the network
             network.onRemoveEndpoint(this);
         }
 
-        // find networks on input and output face
         List<LongDistanceNetwork> networks = findNetworks();
         if (networks.isEmpty()) {
-            // no neighbours found, create new network
             network = this.pipeType.createNetwork(getWorld());
             network.onPlaceEndpoint(this);
             setIoType(IOType.NONE);
         } else if (networks.size() == 1) {
-            // one neighbour network found, attach self to neighbour network
             networks.get(0).onPlaceEndpoint(this);
         } else {
-            // two neighbour networks found, configuration invalid
             setIoType(IOType.NONE);
         }
     }
 
+    @Override
     public boolean onWrenchClick(EntityPlayer playerIn, EnumHand hand, EnumFacing wrenchSide,
                                  CuboidRayTraceResult hitResult) {
         return super.onWrenchClick(playerIn, hand, wrenchSide.getOpposite(), hitResult);
@@ -82,16 +87,47 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     }
 
     @Override
-    public void onRemoval() {
-        if (link != null) {
-            // invalidate linked endpoint
-            link.invalidateLink();
-            invalidateLink();
+    public void onLoad() {
+        super.onLoad();
+        this.placed = true;
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
+            LongDistanceNetwork network = LongDistanceNetwork.get(world, getPos());
+            if (network != null) {
+                network.onEndpointLoad(this);
+            }
         }
+    }
+
+    @Override
+    public void onUnload() {
+        super.onUnload();
+        clearLinkPair();
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
+            LongDistanceNetwork.WorldData data = LongDistanceNetwork.WorldData.getExisting(world);
+            if (data != null) {
+                data.onEndpointUnload(this);
+            }
+        }
+    }
+
+    @Override
+    public void onRemoval() {
+        clearLinkPair();
         setIoType(IOType.NONE);
         LongDistanceNetwork network = LongDistanceNetwork.get(getWorld(), getPos());
-        // remove endpoint from network
-        if (network != null) network.onRemoveEndpoint(this);
+        if (network != null) {
+            network.onRemoveEndpoint(this);
+        }
+    }
+
+    private void clearLinkPair() {
+        if (this.link != null) {
+            ILDEndpoint paired = this.link;
+            this.link = null;
+            paired.invalidateLink();
+        }
     }
 
     @Override
@@ -101,20 +137,14 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
         List<LongDistanceNetwork> networks = findNetworks();
         LongDistanceNetwork network = LongDistanceNetwork.get(getWorld(), getPos());
         if (network == null) {
-            // shouldn't happen
             if (networks.isEmpty()) {
-                // create new network since there are no neighbouring networks
                 network = this.pipeType.createNetwork(getWorld());
                 network.onPlaceEndpoint(this);
             } else if (networks.size() == 1) {
-                // add to neighbour network
                 networks.get(0).onPlaceEndpoint(this);
             }
-        } else {
-            if (networks.size() > 1) {
-                // suddenly there are more than one neighbouring networks, invalidate
-                onRemoval();
-            }
+        } else if (networks.size() > 1) {
+            onRemoval();
         }
         if (networks.size() != 1) {
             setIoType(IOType.NONE);
@@ -124,16 +154,13 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     private List<LongDistanceNetwork> findNetworks() {
         List<LongDistanceNetwork> networks = new ArrayList<>();
         LongDistanceNetwork network;
-        // only check input and output side
         network = LongDistanceNetwork.get(getWorld(), getPos().offset(getFrontFacing()));
         if (network != null && pipeType == network.getPipeType()) {
-            // found a network on the input face, therefore this is an output of the network
             networks.add(network);
             setIoType(IOType.OUTPUT);
         }
         network = LongDistanceNetwork.get(getWorld(), getPos().offset(getOutputFacing()));
         if (network != null && pipeType == network.getPipeType()) {
-            // found a network on the output face, therefore this is an input of the network
             networks.add(network);
             setIoType(IOType.INPUT);
         }
@@ -150,7 +177,18 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.ioType = IOType.values()[data.getByte("Type")];
+        this.ioType = decodeIoType(data.getByte("Type"), getPos());
+        this.placed = true;
+    }
+
+    @NotNull
+    public static IOType decodeIoType(byte ordinal, @Nullable BlockPos pos) {
+        IOType[] values = IOType.values();
+        if (ordinal >= 0 && ordinal < values.length) {
+            return values[ordinal];
+        }
+        GTLog.logger.error("Invalid long distance endpoint IOType ordinal {} at {}", ordinal, pos);
+        return IOType.NONE;
     }
 
     @Override
@@ -165,23 +203,70 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
 
     @Override
     public ILDEndpoint getLink() {
-        if (link == null) {
-            LongDistanceNetwork network = LongDistanceNetwork.get(getWorld(), getPos());
+        World world = getWorld();
+        if (world == null) {
+            return null;
+        }
+        if (this.link != null) {
+            if (!this.link.isValid()) {
+                clearLinkPair();
+                LongDistanceNetwork network = LongDistanceNetwork.get(world, getPos());
+                if (network != null) {
+                    network.invalidateEndpoints();
+                }
+            } else if (!isTargetBlockLoaded(this.link, this.link.pos())) {
+                clearLinkPair();
+                return null;
+            }
+        }
+        if (this.link == null) {
+            LongDistanceNetwork network = LongDistanceNetwork.get(world, getPos());
             if (network != null && network.isValid()) {
                 this.link = network.getOtherEndpoint(this);
             }
-        } else if (!this.link.isValid()) {
-            this.link.invalidateLink();
-            this.link = null;
-            LongDistanceNetwork network = LongDistanceNetwork.get(getWorld(), getPos());
-            if (network != null) {
-                network.invalidateEndpoints();
-                if (network.isValid()) {
-                    this.link = network.getOtherEndpoint(this);
-                }
-            }
         }
         return this.link;
+    }
+
+    public static boolean isTargetBlockLoaded(ILDEndpoint endpoint, @Nullable BlockPos pos) {
+        World targetWorld = endpoint.getWorld();
+        return targetWorld != null && pos != null && targetWorld.isBlockLoaded(pos, false);
+    }
+
+    @NotNull
+    public static <H, W> W resolveLinkedCapability(
+            boolean hasServerWorld,
+            @Nullable EnumFacing queriedSide,
+            @NotNull EnumFacing frontFacing,
+            boolean isInputEndpoint,
+            @NotNull Capability<H> capability,
+            @NotNull Supplier<ILDEndpoint> linkSupplier,
+            @NotNull BiPredicate<ILDEndpoint, BlockPos> isChunkLoaded,
+            @NotNull BiFunction<ILDEndpoint, EnumFacing, ICapabilityProvider> neighborLookup,
+            @NotNull Function<H, W> wrapperFactory,
+            @NotNull W fallback) {
+        if (!hasServerWorld || queriedSide != frontFacing || !isInputEndpoint) {
+            return fallback;
+        }
+        ILDEndpoint linkedEndpoint = linkSupplier.get();
+        if (linkedEndpoint == null || !linkedEndpoint.isValid()) {
+            return fallback;
+        }
+        BlockPos endpointPos = linkedEndpoint.pos();
+        if (endpointPos == null || !isChunkLoaded.test(linkedEndpoint, endpointPos)) {
+            return fallback;
+        }
+        EnumFacing outputFacing = linkedEndpoint.getOutputFacing();
+        BlockPos neighborPos = endpointPos.offset(outputFacing);
+        if (!isChunkLoaded.test(linkedEndpoint, neighborPos)) {
+            return fallback;
+        }
+        ICapabilityProvider neighbor = neighborLookup.apply(linkedEndpoint, outputFacing);
+        if (neighbor == null) {
+            return fallback;
+        }
+        H handler = neighbor.getCapability(capability, outputFacing.getOpposite());
+        return handler != null ? wrapperFactory.apply(handler) : fallback;
     }
 
     @Override
@@ -210,6 +295,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
@@ -222,6 +308,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
@@ -239,8 +326,10 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
             textComponents.add(new TextComponentString("Network:"));
             textComponents.add(new TextComponentString(" - " + network.getTotalSize() + " pipes"));
             ILDEndpoint in = network.getActiveInputIndex(), out = network.getActiveOutputIndex();
-            textComponents.add(new TextComponentString(" - input: " + (in == null ? "none" : in.pos())));
-            textComponents.add(new TextComponentString(" - output: " + (out == null ? "none" : out.pos())));
+            BlockPos inPos = in != null ? in.pos() : network.getActiveInputPos();
+            BlockPos outPos = out != null ? out.pos() : network.getActiveOutputPos();
+            textComponents.add(new TextComponentString(" - input: " + (inPos == null ? "none" : inPos)));
+            textComponents.add(new TextComponentString(" - output: " + (outPos == null ? "none" : outPos)));
         }
         if (isInput()) {
             textComponents.add(new TextComponentString("Input endpoint"));

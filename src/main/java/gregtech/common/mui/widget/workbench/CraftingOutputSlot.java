@@ -19,6 +19,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemHandlerHelper;
+import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.Interactable;
@@ -112,6 +113,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
 
     protected static class CraftingSlotSH extends SyncHandler {
 
+        private final IWorkbenchHolder workbench;
         private final CraftingRecipeLogic recipeLogic;
         private final CraftingOutputMS slot;
         private final CraftingChainSolver chainSolver = new CraftingChainSolver();
@@ -131,6 +133,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         private int lastRecipeVersion = -1;
 
         public CraftingSlotSH(IntSyncValue amountCrafted, IWorkbenchHolder workbench) {
+            this.workbench = workbench;
             this.slot = new CraftingOutputMS(amountCrafted, workbench);
             this.recipeLogic = slot.recipeLogic;
         }
@@ -150,8 +153,6 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                         }
                     });
         }
-
-        private static final int MAX_SHIFT_CRAFT = 64;
 
         @Override
         public void detectAndSendChanges(boolean init) {
@@ -237,29 +238,13 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                             }
 
                             if (data.shift) {
-                                ItemStack firstCrafted = recipeLogic.performRecipeWithResult(
-                                        res -> quickTransfer(res.copy(), true));
-                                if (!firstCrafted.isEmpty()) {
-                                    handleItemCraft(firstCrafted, player);
-                                    ItemStack finalStack = firstCrafted.copy();
-                                    int crafted = 1;
-                                    while (crafted < MAX_SHIFT_CRAFT &&
-                                            finalStack.getCount() < finalStack.getMaxStackSize()) {
-                                        var loopChainResult = solveChainResult();
-                                        if (loopChainResult == null || !loopChainResult.canExecute) break;
-                                        if (!executeChainSteps(solveChainDependencies(loopChainResult))) break;
-                                        ItemStack nextCrafted = recipeLogic.performRecipeWithResult(
-                                                res -> canAccumulateShiftOutput(finalStack, res));
-                                        if (nextCrafted.isEmpty()) break;
-                                        finalStack.grow(nextCrafted.getCount());
-                                        handleItemCraft(nextCrafted, player);
-                                        crafted++;
-                                    }
-                                    quickTransfer(finalStack, false);
-                                    if (!finalStack.isEmpty()) {
-                                        CraftingRecipeLogic.giveOrDropToPlayer(player, finalStack);
-                                    }
-                                }
+                                List<CraftingRecipeLogic.ShiftTransferSlot> shiftSlots = buildShiftTransferSlots();
+                                IItemHandler playerHandler = resolvePlayerInventoryHandler(player);
+                                recipeLogic.performShiftCraftBatch(shiftSlots, playerHandler, () -> {
+                                    var loopChainResult = solveChainResult();
+                                    return loopChainResult != null && loopChainResult.canExecute &&
+                                            executeChainSteps(solveChainDependencies(loopChainResult));
+                                }, crafted -> handleItemCraft(crafted, player));
                             } else {
                                 ItemStack craftedResult = recipeLogic.performRecipeWithResult(
                                         res -> canTakeResultOnCursor(player, res));
@@ -323,17 +308,40 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             return recipe;
         }
 
-        private boolean canAccumulateShiftOutput(@NotNull ItemStack accumulated, @NotNull ItemStack nextCrafted) {
-            if (!ItemHandlerHelper.canItemStacksStack(accumulated, nextCrafted)) {
-                return false;
+        private List<CraftingRecipeLogic.ShiftTransferSlot> buildShiftTransferSlots() {
+            List<CraftingRecipeLogic.ShiftTransferSlot> targets = new ArrayList<>(this.shiftClickSlots.size());
+            for (ModularSlot toSlot : this.shiftClickSlots) {
+                if (!toSlot.isEnabled()) {
+                    continue;
+                }
+                IItemHandler handler = toSlot.getItemHandler();
+                int slotIndex = toSlot.getSlotIndex();
+                if (handler instanceof InventoryViewHandler viewHandler) {
+                    int backingSlot = viewHandler.getBackingSlot(slotIndex);
+                    if (backingSlot < 0) {
+                        continue;
+                    }
+                    handler = this.workbench.getConnectedInventory();
+                    slotIndex = backingSlot;
+                }
+                if (handler == null || slotIndex < 0) {
+                    continue;
+                }
+                targets.add(new CraftingRecipeLogic.ShiftTransferSlot(
+                        handler, slotIndex, toSlot.getSlotStackLimit(),
+                        toSlot::isItemValid, toSlot::putStack));
             }
-            int combinedCount = accumulated.getCount() + nextCrafted.getCount();
-            if (combinedCount > accumulated.getMaxStackSize()) {
-                return false;
+            return targets;
+        }
+
+        @Nullable
+        private IItemHandler resolvePlayerInventoryHandler(@Nullable EntityPlayer player) {
+            for (ModularSlot toSlot : this.shiftClickSlots) {
+                if (ModularSlot.isPlayerSlot(toSlot)) {
+                    return toSlot.getItemHandler();
+                }
             }
-            ItemStack combined = accumulated.copy();
-            combined.setCount(combinedCount);
-            return quickTransfer(combined, true);
+            return player != null ? new PlayerMainInvWrapper(player.inventory) : null;
         }
 
         private static boolean canTakeResultOnCursor(@NotNull EntityPlayer player, @NotNull ItemStack craftedResult) {

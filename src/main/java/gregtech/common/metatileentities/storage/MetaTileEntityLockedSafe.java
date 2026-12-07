@@ -35,6 +35,8 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.storage.loot.LootContext;
 import net.minecraft.world.storage.loot.LootTable;
 import net.minecraftforge.common.util.Constants.NBT;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.oredict.OreDictionary;
 
@@ -343,9 +345,11 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
         updateDisplayUnlockComponents();
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {}
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntityFast(CCRenderState renderState, Matrix4 translation, float partialTicks) {
         ColourMultiplier colourMultiplier = new ColourMultiplier(
@@ -357,6 +361,7 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
                 resultDoorAngle);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public Pair<TextureAtlasSprite, Integer> getParticleTexture() {
         return Pair.of(Textures.SAFE.getParticleTexture(), GTValues.VC[unlockComponentTier]);

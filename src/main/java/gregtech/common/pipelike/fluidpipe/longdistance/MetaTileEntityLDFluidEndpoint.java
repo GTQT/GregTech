@@ -10,9 +10,9 @@ import gregtech.client.renderer.texture.Textures;
 import gregtech.common.metatileentities.storage.MetaTileEntityLongDistanceEndpoint;
 
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
@@ -57,28 +57,20 @@ public class MetaTileEntityLDFluidEndpoint extends MetaTileEntityLongDistanceEnd
 
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
-        if (capability == CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY) {
-            if (getWorld().isRemote || side != getFrontFacing() || !isInput()) {
-                return CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY.cast(DEFAULT_TANK);
-            }
-            ILDEndpoint endpoint = getLink();
-            if (endpoint != null) {
-                EnumFacing outputFacing = endpoint.getOutputFacing();
-                TileEntity te = endpoint.getNeighbor(outputFacing);
-                if (te != null) {
-                    T t = te.getCapability(capability, outputFacing.getOpposite());
-                    if (t != null) {
-                        return CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY
-                                .cast(new FluidHandlerWrapper((IFluidHandler) t));
-                    }
-                }
-            }
-            return CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY.cast(DEFAULT_TANK);
+        if (capability != null && capability == CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY) {
+            World world = getWorld();
+            IFluidHandler handler = resolveLinkedCapability(
+                    world != null && !world.isRemote, side, getFrontFacing(), isInput(),
+                    CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, this::getLink,
+                    MetaTileEntityLongDistanceEndpoint::isTargetBlockLoaded,
+                    ILDEndpoint::getNeighbor, FluidHandlerWrapper::new, DEFAULT_TANK);
+            return CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY.cast(handler);
         }
         return super.getCapability(capability, side);
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         IVertexOperation[] colouredPipeline = ArrayUtils.add(pipeline,
                 new ColourMultiplier(GTUtility.convertRGBtoOpaqueRGBA_CL(getPaintingColorForRendering())));
@@ -97,7 +89,7 @@ public class MetaTileEntityLDFluidEndpoint extends MetaTileEntityLongDistanceEnd
         return Pair.of(Textures.VOLTAGE_CASINGS[GTValues.LV].getParticleSprite(), 0xFFFFFF);
     }
 
-    private static class FluidHandlerWrapper extends FluidHandlerDelegate {
+    public static class FluidHandlerWrapper extends FluidHandlerDelegate {
 
         public FluidHandlerWrapper(@NotNull IFluidHandler delegate) {
             super(delegate);

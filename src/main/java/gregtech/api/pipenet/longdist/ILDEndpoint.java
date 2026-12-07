@@ -3,13 +3,15 @@ package gregtech.api.pipenet.longdist;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.interfaces.INeighborCache;
 
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 public interface ILDEndpoint extends ILDNetworkPart, INeighborCache {
 
@@ -78,8 +80,18 @@ public interface ILDEndpoint extends ILDNetworkPart, INeighborCache {
     boolean isValid();
 
     @Nullable
-    static ILDEndpoint tryGet(World world, BlockPos pos) {
-        TileEntity te = world.getTileEntity(pos);
+    static ILDEndpoint tryGet(@Nullable World world, @Nullable BlockPos pos) {
+        return world == null ? null :
+                tryGetLoaded(pos, p -> world.isBlockLoaded(p, false), world::getTileEntity);
+    }
+
+    @Nullable
+    static ILDEndpoint tryGetLoaded(@Nullable BlockPos pos, @NotNull Predicate<BlockPos> isLoaded,
+                                    @NotNull Function<BlockPos, ?> tileLookup) {
+        if (pos == null || !isLoaded.test(pos)) {
+            return null;
+        }
+        Object te = tileLookup.apply(pos);
         if (te instanceof IGregTechTileEntity gte && gte.getMetaTileEntity() instanceof ILDEndpoint endpoint) {
             return endpoint;
         }

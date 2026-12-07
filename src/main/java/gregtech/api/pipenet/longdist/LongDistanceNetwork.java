@@ -1,6 +1,7 @@
 package gregtech.api.pipenet.longdist;
 
 import gregtech.api.pipenet.WorldPipeNet;
+import gregtech.api.util.GTLog;
 
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
@@ -27,6 +28,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 public class LongDistanceNetwork {
 
@@ -34,11 +37,14 @@ public class LongDistanceNetwork {
     private final ObjectOpenHashSet<BlockPos> longDistancePipeBlocks = new ObjectOpenHashSet<>();
     private final LongDistancePipeType pipeType;
     private final WorldData world;
-    // stores all connected endpoints, but only the first two are being used
+    // stores all currently loaded connected endpoints
     private final List<ILDEndpoint> endpoints = new ArrayList<>();
-    // all endpoint positions, for nbt
+    // all persisted endpoint positions (both loaded and unloaded)
     private final List<BlockPos> endpointPoss = new ArrayList<>();
-    private int activeInputIndex = -1, activeOutputIndex = -1;
+    @Nullable
+    private BlockPos activeInputPos;
+    @Nullable
+    private BlockPos activeOutputPos;
 
     protected LongDistanceNetwork(LongDistancePipeType pipeType, WorldData world) {
         this.pipeType = pipeType;
@@ -51,13 +57,15 @@ public class LongDistanceNetwork {
     }
 
     /**
-     * Calculates one or more networks based on the given starting points.
-     * For this it will start a new thread to keep the main thread free.
+     * Calculates one or more networks synchronously on the server thread from the given starting points.
      */
     protected void recalculateNetwork(Collection<BlockPos> starts) {
+        recalculateNetwork(starts, NetworkBuilder.wrapWorld(this.world.getWorld()));
+    }
+
+    void recalculateNetwork(Collection<BlockPos> starts, @Nullable NetworkBuilder.WorldAccess worldAccess) {
         invalidateNetwork(true);
-        // start a new thread where all given starting points are being walked
-        new NetworkBuilder(world, this, starts).start();
+        new NetworkBuilder(this.world, this, starts, worldAccess).run();
     }
 
     /**
@@ -65,17 +73,16 @@ public class LongDistanceNetwork {
      */
     protected void setData(Collection<BlockPos> pipes, List<ILDEndpoint> endpoints) {
         invalidateEndpoints();
-        this.longDistancePipeBlocks.clear();
-        this.longDistancePipeBlocks.addAll(pipes);
-        this.endpoints.clear();
-        this.endpoints.addAll(endpoints);
-        this.endpointPoss.clear();
-        for (ILDEndpoint endpoint : endpoints) {
-            BlockPos pos = endpoint.pos().toImmutable();
-            if (!this.endpointPoss.contains(pos)) {
-                this.endpointPoss.add(pos);
-            }
+        for (BlockPos oldPos : this.longDistancePipeBlocks) {
+            this.world.removeNetwork(oldPos);
         }
+        this.longDistancePipeBlocks.clear();
+        for (BlockPos pos : pipes) {
+            this.longDistancePipeBlocks.add(pos.toImmutable());
+        }
+        this.endpoints.clear();
+        this.endpointPoss.clear();
+        addEndpoint(endpoints);
         if (this.longDistancePipeBlocks.isEmpty()) {
             invalidateNetwork(false);
             return;
@@ -83,66 +90,99 @@ public class LongDistanceNetwork {
         for (BlockPos pos : this.longDistancePipeBlocks) {
             this.world.putNetwork(pos, this);
         }
+        this.world.markDirty();
     }
 
     /**
      * Removes the pipe at the given position and recalculates all neighbour positions if necessary
      */
     public void onRemovePipe(BlockPos pos) {
-        // remove the network from that pos
-        this.longDistancePipeBlocks.remove(pos);
-        this.world.removeNetwork(pos);
+        BlockPos immutablePos = pos.toImmutable();
+        this.longDistancePipeBlocks.remove(immutablePos);
+        this.world.removeNetwork(immutablePos);
         if (this.longDistancePipeBlocks.isEmpty()) {
             invalidateNetwork(false);
             return;
         }
-        // find amount of neighbour networks
         List<BlockPos> neighbours = new ArrayList<>();
         BlockPos.MutableBlockPos offsetPos = new BlockPos.MutableBlockPos();
         for (EnumFacing facing : EnumFacing.VALUES) {
-            offsetPos.setPos(pos).move(facing);
-            LongDistanceNetwork network = world.getNetwork(offsetPos);
+            offsetPos.setPos(immutablePos).move(facing);
+            LongDistanceNetwork network = this.world.getNetwork(offsetPos);
             if (network == this) {
                 neighbours.add(offsetPos.toImmutable());
             }
         }
         if (neighbours.size() > 1) {
-            // the pipe had more than 1 neighbour
-            // the network might need to be recalculated for each neighbour
             recalculateNetwork(neighbours);
         }
     }
 
     protected void addEndpoint(ILDEndpoint endpoint) {
-        if (!this.endpoints.contains(endpoint)) {
-            this.endpoints.add(endpoint);
+        BlockPos pos = endpoint.pos().toImmutable();
+        replaceLoadedEndpoint(pos, endpoint);
+        if (!this.endpointPoss.contains(pos)) {
+            this.endpointPoss.add(pos);
+            this.world.markDirty();
         }
     }
 
     protected void addEndpoint(Collection<ILDEndpoint> endpoints) {
         for (ILDEndpoint endpoint : endpoints) {
-            if (!this.endpoints.contains(endpoint)) {
-                this.endpoints.add(endpoint);
+            addEndpoint(endpoint);
+        }
+    }
+
+    private void replaceLoadedEndpoint(BlockPos pos, ILDEndpoint endpoint) {
+        for (int i = this.endpoints.size() - 1; i >= 0; i--) {
+            ILDEndpoint existing = this.endpoints.get(i);
+            if (existing == endpoint) {
+                return;
             }
+            if (pos.equals(existing.pos())) {
+                existing.invalidateLink();
+                this.endpoints.remove(i);
+            }
+        }
+        this.endpoints.add(endpoint);
+    }
+
+    public void onEndpointLoad(ILDEndpoint endpoint) {
+        if (this.pipeType.isValidPart(endpoint) && endpoint.isValid()) {
+            addEndpoint(endpoint);
+        }
+    }
+
+    public void onEndpointUnload(ILDEndpoint endpoint) {
+        endpoint.invalidateLink();
+        if (this.endpoints.remove(endpoint)) {
+            clearLiveLinks();
         }
     }
 
     public void onRemoveEndpoint(ILDEndpoint endpoint) {
-        // invalidate all linked endpoints
         endpoint.invalidateLink();
-        if (this.endpoints.remove(endpoint)) {
+        BlockPos pos = endpoint.pos().toImmutable();
+        boolean removedLoaded = this.endpoints.remove(endpoint);
+        boolean removedPos = this.endpointPoss.remove(pos);
+        if (pos.equals(this.activeInputPos) || pos.equals(this.activeOutputPos)) {
             invalidateEndpoints();
+        } else if (removedLoaded) {
+            clearLiveLinks();
         }
-        this.endpointPoss.remove(endpoint.pos());
-        onRemovePipe(endpoint.pos());
+        if (removedPos) {
+            this.world.markDirty();
+        }
+        onRemovePipe(pos);
     }
 
     /**
      * Adds a new pipe to the network
      */
     public void onPlacePipe(BlockPos pos) {
-        this.longDistancePipeBlocks.add(pos);
-        this.world.putNetwork(pos, this);
+        BlockPos immutablePos = pos.toImmutable();
+        this.longDistancePipeBlocks.add(immutablePos);
+        this.world.putNetwork(immutablePos, this);
     }
 
     /**
@@ -150,42 +190,39 @@ public class LongDistanceNetwork {
      */
     public void onPlaceEndpoint(ILDEndpoint endpoint) {
         addEndpoint(endpoint);
-        BlockPos pos = endpoint.pos().toImmutable();
-        if (!this.endpointPoss.contains(pos)) {
-            this.endpointPoss.add(pos);
-        }
-        this.longDistancePipeBlocks.add(pos);
-        this.world.putNetwork(pos, this);
+        onPlacePipe(endpoint.pos());
     }
 
     /**
      * Merge a network into this network
      */
     protected void mergePipeNet(LongDistanceNetwork network) {
+        if (network == this) {
+            return;
+        }
         if (getPipeType() != network.getPipeType()) {
             throw new IllegalStateException("Can't merge unequal pipe types, " + getPipeType().getName() + " and " +
                     network.getPipeType().getName() + " !");
         }
         for (BlockPos pos : network.longDistancePipeBlocks) {
-            this.world.putNetwork(pos, this);
-            this.longDistancePipeBlocks.add(pos);
-        }
-        addEndpoint(network.endpoints);
-        for (ILDEndpoint ep : network.endpoints) {
-            BlockPos pos = ep.pos().toImmutable();
-            if (!this.endpointPoss.contains(pos)) {
-                this.endpointPoss.add(pos);
-            }
+            BlockPos immutablePos = pos.toImmutable();
+            this.world.putNetwork(immutablePos, this);
+            this.longDistancePipeBlocks.add(immutablePos);
         }
         for (BlockPos pos : network.endpointPoss) {
-            if (!this.endpointPoss.contains(pos)) {
-                this.endpointPoss.add(pos);
+            BlockPos immutablePos = pos.toImmutable();
+            if (!this.endpointPoss.contains(immutablePos)) {
+                this.endpointPoss.add(immutablePos);
             }
         }
-        for (ILDEndpoint endpoint1 : this.endpoints) {
-            endpoint1.invalidateLink();
+        addEndpoint(network.endpoints);
+        if (this.activeInputPos == null && network.activeInputPos != null) {
+            this.activeInputPos = network.activeInputPos;
+            this.activeOutputPos = network.activeOutputPos;
         }
+        clearLiveLinks();
         network.invalidateNetwork(false);
+        this.world.markDirty();
     }
 
     /**
@@ -202,13 +239,64 @@ public class LongDistanceNetwork {
         invalidateEndpoints();
         this.endpoints.clear();
         this.endpointPoss.clear();
+        this.world.markDirty();
     }
 
     public void invalidateEndpoints() {
-        this.activeInputIndex = -1;
-        this.activeOutputIndex = -1;
+        this.activeInputPos = null;
+        this.activeOutputPos = null;
+        clearLiveLinks();
+        this.world.markDirty();
+    }
+
+    private void clearLiveLinks() {
         for (ILDEndpoint endpoint : this.endpoints) {
             endpoint.invalidateLink();
+        }
+    }
+
+    void restoreActivePositions(BlockPos inPos, BlockPos outPos) {
+        if (!inPos.equals(outPos) && this.endpointPoss.contains(inPos) && this.endpointPoss.contains(outPos)) {
+            this.activeInputPos = inPos.toImmutable();
+            this.activeOutputPos = outPos.toImmutable();
+        } else {
+            this.activeInputPos = null;
+            this.activeOutputPos = null;
+        }
+    }
+
+    @Nullable
+    private ILDEndpoint findLoadedEndpointAt(BlockPos pos) {
+        for (int i = 0; i < this.endpoints.size(); i++) {
+            ILDEndpoint ep = this.endpoints.get(i);
+            if (pos.equals(ep.pos())) {
+                return ep;
+            }
+        }
+        return null;
+    }
+
+    private void pruneInvalidEndpoints() {
+        boolean unbindLive = false;
+        boolean dirty = false;
+        for (int i = this.endpoints.size() - 1; i >= 0; i--) {
+            ILDEndpoint ep = this.endpoints.get(i);
+            if (!ep.isValid()) {
+                ep.invalidateLink();
+                this.endpoints.remove(i);
+                if (this.endpointPoss.remove(ep.pos())) {
+                    dirty = true;
+                }
+                unbindLive = true;
+            }
+        }
+        if (unbindLive) {
+            clearLiveLinks();
+        }
+        if (isIOIndexInvalid()) {
+            invalidateEndpoints();
+        } else if (dirty) {
+            this.world.markDirty();
         }
     }
 
@@ -220,86 +308,89 @@ public class LongDistanceNetwork {
      */
     @Nullable
     public ILDEndpoint getOtherEndpoint(ILDEndpoint endpoint) {
-        // return null for invalid network configurations
-        if (!isValid() || (!endpoint.isInput() && !endpoint.isOutput())) return null;
-
-        // check if endpoint really exists in this network
-        int thisIndex = this.endpoints.indexOf(endpoint);
-        if (thisIndex < 0) {
-            // endpoint not found in this network, something is wrong, recalculate network
-            recalculateNetwork(Collections.singleton(endpoint.getPos()));
+        if (endpoint == null) {
+            return null;
+        }
+        pruneInvalidEndpoints();
+        if (!isValid() || (!endpoint.isInput() && !endpoint.isOutput()) || !endpoint.isValid()) {
             return null;
         }
 
-        if (isIOIndexInvalid()) {
-            // current endpoint indexes are invalid
-            invalidateEndpoints();
-        } else if (this.activeInputIndex >= 0) {
-            // there is an active input and output endpoint
-            ILDEndpoint in = this.endpoints.get(this.activeInputIndex);
-            ILDEndpoint out = this.endpoints.get(this.activeOutputIndex);
-            if (!this.pipeType.satisfiesMinLength(in, out)) {
+        BlockPos epPos = endpoint.pos();
+        if (!this.endpoints.contains(endpoint)) {
+            recalculateNetwork(Collections.singleton(epPos.toImmutable()));
+            return null;
+        }
+
+        if (this.activeInputPos != null) {
+            ILDEndpoint in = findLoadedEndpointAt(this.activeInputPos);
+            ILDEndpoint out = findLoadedEndpointAt(this.activeOutputPos);
+            if ((in != null && !in.isInput()) || (out != null && !out.isOutput()) ||
+                    (in != null && out != null && !this.pipeType.satisfiesMinLength(in, out))) {
                 invalidateEndpoints();
-                return getOtherEndpoint(endpoint);
-            }
-            if (in == endpoint) {
-                if (!endpoint.isInput()) throw new IllegalStateException("Other endpoint from input was itself");
-                // given endpoint is the current input, and therefore we return the output
+            } else if (epPos.equals(this.activeInputPos)) {
                 return out;
-            }
-            if (out == endpoint) {
-                if (!endpoint.isOutput()) throw new IllegalStateException("Other endpoint from output was itself");
-                // given endpoint is the current output, and therefore we return the input
+            } else if (epPos.equals(this.activeOutputPos)) {
                 return in;
+            } else {
+                return null;
             }
-            return null;
         }
 
-        // find a valid endpoint in this net
-        int otherIndex = find(endpoint);
-        if (otherIndex >= 0) {
-            // found other endpoint
-            ILDEndpoint other = this.endpoints.get(otherIndex);
-            // set active endpoints
-            this.activeOutputIndex = endpoint.isOutput() ? thisIndex : otherIndex;
-            this.activeInputIndex = endpoint.isInput() ? thisIndex : otherIndex;
+        ILDEndpoint other = findMatchingEndpoint(endpoint);
+        if (other != null) {
+            BlockPos firstPos = epPos.toImmutable();
+            BlockPos secondPos = other.pos().toImmutable();
+            this.activeInputPos = endpoint.isInput() ? firstPos : secondPos;
+            this.activeOutputPos = endpoint.isOutput() ? firstPos : secondPos;
+            this.world.markDirty();
             return other;
         }
         return null;
     }
 
-    private int find(ILDEndpoint endpoint) {
+    @Nullable
+    private ILDEndpoint findMatchingEndpoint(ILDEndpoint endpoint) {
+        boolean wantOutput = endpoint.isInput();
         for (int i = 0; i < this.endpoints.size(); i++) {
             ILDEndpoint other = this.endpoints.get(i);
-            if (!other.isValid()) {
-                other.invalidateLink();
-                this.endpoints.remove(i--);
-                this.endpointPoss.remove(other.pos());
-                continue;
-            }
-            if (endpoint != other &&
-                    (other.isOutput() || other.isInput()) &&
-                    other.isInput() != endpoint.isInput() &&
+            if (other != endpoint &&
+                    (wantOutput ? other.isOutput() : other.isInput()) &&
                     this.pipeType.satisfiesMinLength(endpoint, other)) {
-                // found valid endpoint with minimum distance
-                return i;
+                return other;
             }
         }
-        return -1;
+        return null;
     }
 
     public boolean isIOIndexInvalid() {
-        return (this.activeInputIndex >= 0 && this.activeInputIndex >= this.endpoints.size()) ||
-                (this.activeOutputIndex >= 0 && this.activeOutputIndex >= this.endpoints.size()) ||
-                this.activeInputIndex < 0 != this.activeOutputIndex < 0;
+        if (this.activeInputPos == null) {
+            return false;
+        }
+        return !this.endpointPoss.contains(this.activeInputPos) ||
+                !this.endpointPoss.contains(this.activeOutputPos);
     }
 
+    @Nullable
+    public BlockPos getActiveInputPos() {
+        return isIOIndexInvalid() ? null : this.activeInputPos;
+    }
+
+    @Nullable
+    public BlockPos getActiveOutputPos() {
+        return isIOIndexInvalid() ? null : this.activeOutputPos;
+    }
+
+    @Nullable
     public ILDEndpoint getActiveInputIndex() {
-        return this.activeInputIndex >= 0 ? this.endpoints.get(this.activeInputIndex) : null;
+        pruneInvalidEndpoints();
+        return this.activeInputPos != null ? findLoadedEndpointAt(this.activeInputPos) : null;
     }
 
+    @Nullable
     public ILDEndpoint getActiveOutputIndex() {
-        return this.activeOutputIndex >= 0 ? this.endpoints.get(this.activeOutputIndex) : null;
+        pruneInvalidEndpoints();
+        return this.activeOutputPos != null ? findLoadedEndpointAt(this.activeOutputPos) : null;
     }
 
     /**
@@ -313,7 +404,7 @@ public class LongDistanceNetwork {
      * @return the total amount of connected and valid endpoints
      */
     public int getEndpointAmount() {
-        return this.endpoints.size();
+        return this.endpointPoss.size();
     }
 
     /**
@@ -339,7 +430,7 @@ public class LongDistanceNetwork {
      */
     public static class WorldData extends WorldSavedData {
 
-        // A chunk pos to block pos to network map map
+        // A chunk pos to block pos to network map
         private final Long2ObjectMap<Object2ObjectMap<BlockPos, LongDistanceNetwork>> networks = new Long2ObjectOpenHashMap<>();
         // All existing networks in this world
         private final ObjectOpenHashSet<LongDistanceNetwork> networkList = new ObjectOpenHashSet<>();
@@ -350,35 +441,42 @@ public class LongDistanceNetwork {
         }
 
         public static WorldData get(World world) {
-            String DATA_ID = WorldPipeNet.getDataID("long_dist_pipe", world);
-            WorldData netWorldData = (WorldData) world.loadData(WorldData.class, DATA_ID);
+            String dataId = WorldPipeNet.getDataID("long_dist_pipe", world);
+            WorldData netWorldData = (WorldData) world.loadData(WorldData.class, dataId);
             if (netWorldData == null) {
-                netWorldData = new WorldData(DATA_ID);
-                world.setData(DATA_ID, netWorldData);
+                netWorldData = new WorldData(dataId);
+                world.setData(dataId, netWorldData);
             }
             netWorldData.setWorldAndInit(world);
             return netWorldData;
         }
 
-        public static void onWorldUnload(World world) {
+        @Nullable
+        public static WorldData getExisting(World world) {
             String dataId = WorldPipeNet.getDataID("long_dist_pipe", world);
-            WorldData netWorldData = (WorldData) world.loadData(WorldData.class, dataId);
-            if (netWorldData == null) {
-                return;
+            return (WorldData) world.loadData(WorldData.class, dataId);
+        }
+
+        public static void onWorldUnload(World world) {
+            WorldData netWorldData = getExisting(world);
+            if (netWorldData != null) {
+                netWorldData.unloadWorld();
             }
-            netWorldData.markDirty();
-            for (LongDistanceNetwork ld : netWorldData.networkList) {
-                if (!ld.endpoints.isEmpty()) {
-                    ld.endpointPoss.clear();
-                    for (ILDEndpoint endpoint : ld.endpoints) {
-                        ld.endpointPoss.add(endpoint.pos());
-                    }
-                    ld.endpoints.clear();
-                }
-                ld.activeInputIndex = -1;
-                ld.activeOutputIndex = -1;
+        }
+
+        protected void unloadWorld() {
+            for (LongDistanceNetwork ld : this.networkList) {
+                ld.clearLiveLinks();
+                ld.endpoints.clear();
             }
-            netWorldData.worldRef.clear();
+            this.worldRef.clear();
+        }
+
+        public void onEndpointUnload(ILDEndpoint endpoint) {
+            LongDistanceNetwork network = getNetwork(endpoint.pos());
+            if (network != null) {
+                network.onEndpointUnload(endpoint);
+            }
         }
 
         private static long getChunkPos(BlockPos pos) {
@@ -386,23 +484,27 @@ public class LongDistanceNetwork {
         }
 
         /**
-         * set world and load all endpoints
+         * Set world and bind only endpoints whose chunks are already loaded (never force-loading unloaded chunks).
          */
         protected void setWorldAndInit(World world) {
             if (this.worldRef.get() != world) {
-                for (LongDistanceNetwork ld : this.networkList) {
-                    if (!ld.endpointPoss.isEmpty()) {
-                        ld.endpoints.clear();
-                        for (BlockPos pos : ld.endpointPoss) {
-                            ILDEndpoint endpoint = ILDEndpoint.tryGet(world, pos);
-                            if (endpoint != null) {
-                                ld.addEndpoint(endpoint);
-                            }
+                this.worldRef = new WeakReference<>(world);
+                bindLoadedEndpoints(pos -> world.isBlockLoaded(pos, false), pos -> ILDEndpoint.tryGet(world, pos));
+            }
+        }
+
+        void bindLoadedEndpoints(Predicate<BlockPos> isBlockLoaded, Function<BlockPos, ILDEndpoint> endpointLookup) {
+            for (LongDistanceNetwork ld : this.networkList) {
+                ld.endpoints.clear();
+                for (BlockPos pos : ld.endpointPoss) {
+                    if (isBlockLoaded.test(pos)) {
+                        ILDEndpoint endpoint = endpointLookup.apply(pos);
+                        if (endpoint != null) {
+                            ld.onEndpointLoad(endpoint);
                         }
                     }
                 }
             }
-            this.worldRef = new WeakReference<>(world);
         }
 
         public LongDistanceNetwork getNetwork(BlockPos pos) {
@@ -410,14 +512,16 @@ public class LongDistanceNetwork {
         }
 
         private void putNetwork(BlockPos pos, LongDistanceNetwork network) {
-            long chunkPos = getChunkPos(pos);
+            BlockPos immutablePos = pos.toImmutable();
+            long chunkPos = getChunkPos(immutablePos);
             Object2ObjectMap<BlockPos, LongDistanceNetwork> chunkNetworks = this.networks.get(chunkPos);
             if (chunkNetworks == null) {
                 chunkNetworks = new Object2ObjectOpenHashMap<>();
                 this.networks.put(chunkPos, chunkNetworks);
             }
-            chunkNetworks.put(pos, network);
+            chunkNetworks.put(immutablePos, network);
             this.networkList.add(network);
+            markDirty();
         }
 
         private void removeNetwork(BlockPos pos) {
@@ -429,19 +533,25 @@ public class LongDistanceNetwork {
                     this.networks.remove(chunkPos);
                 }
             }
+            markDirty();
         }
 
         @Override
         public void readFromNBT(@NotNull NBTTagCompound nbtTagCompound) {
+            boolean wasDirty = isDirty();
             this.networks.clear();
             this.networkList.clear();
             NBTTagList list = nbtTagCompound.getTagList("nets", Constants.NBT.TAG_COMPOUND);
             for (NBTBase nbt : list) {
                 NBTTagCompound tag = (NBTTagCompound) nbt;
-                LongDistancePipeType pipeType = LongDistancePipeType.getPipeType(tag.getString("class"));
+                String pipeTypeName = tag.getString("class");
+                LongDistancePipeType pipeType = LongDistancePipeType.getPipeType(pipeTypeName);
+                if (pipeType == null) {
+                    GTLog.logger.error("Skipping long distance pipe network with unknown pipe type '{}'",
+                            pipeTypeName);
+                    continue;
+                }
                 LongDistanceNetwork ld = pipeType.createNetwork(this);
-                ld.activeInputIndex = tag.getInteger("in");
-                ld.activeOutputIndex = tag.getInteger("out");
                 this.networkList.add(ld);
                 NBTTagList posList = tag.getTagList("pipes", Constants.NBT.TAG_LONG);
                 for (NBTBase nbtPos : posList) {
@@ -456,7 +566,21 @@ public class LongDistanceNetwork {
                         ld.endpointPoss.add(pos);
                     }
                 }
+                if (tag.hasKey("inPos", Constants.NBT.TAG_LONG) && tag.hasKey("outPos", Constants.NBT.TAG_LONG)) {
+                    ld.restoreActivePositions(
+                            BlockPos.fromLong(tag.getLong("inPos")),
+                            BlockPos.fromLong(tag.getLong("outPos")));
+                } else if (tag.hasKey("in", Constants.NBT.TAG_ANY_NUMERIC) &&
+                        tag.hasKey("out", Constants.NBT.TAG_ANY_NUMERIC)) {
+                    int legacyIn = tag.getInteger("in");
+                    int legacyOut = tag.getInteger("out");
+                    if (legacyIn >= 0 && legacyIn < ld.endpointPoss.size() &&
+                            legacyOut >= 0 && legacyOut < ld.endpointPoss.size()) {
+                        ld.restoreActivePositions(ld.endpointPoss.get(legacyIn), ld.endpointPoss.get(legacyOut));
+                    }
+                }
             }
+            setDirty(wasDirty);
         }
 
         @NotNull
@@ -467,10 +591,11 @@ public class LongDistanceNetwork {
                 NBTTagCompound tag = new NBTTagCompound();
                 list.appendTag(tag);
 
-                String name = network.getPipeType().getName();
-                tag.setString("class", name);
-                tag.setInteger("in", network.activeInputIndex);
-                tag.setInteger("out", network.activeOutputIndex);
+                tag.setString("class", network.getPipeType().getName());
+                if (network.activeInputPos != null) {
+                    tag.setLong("inPos", network.activeInputPos.toLong());
+                    tag.setLong("outPos", network.activeOutputPos.toLong());
+                }
 
                 NBTTagList posList = new NBTTagList();
                 tag.setTag("pipes", posList);
@@ -480,14 +605,8 @@ public class LongDistanceNetwork {
 
                 NBTTagList endpoints = new NBTTagList();
                 tag.setTag("endpoints", endpoints);
-                if (!network.endpoints.isEmpty()) {
-                    for (ILDEndpoint endpoint : network.endpoints) {
-                        endpoints.appendTag(new NBTTagLong(endpoint.pos().toLong()));
-                    }
-                } else {
-                    for (BlockPos pos : network.endpointPoss) {
-                        endpoints.appendTag(new NBTTagLong(pos.toLong()));
-                    }
+                for (BlockPos pos : network.endpointPoss) {
+                    endpoints.appendTag(new NBTTagLong(pos.toLong()));
                 }
             }
             nbtTagCompound.setTag("nets", list);
