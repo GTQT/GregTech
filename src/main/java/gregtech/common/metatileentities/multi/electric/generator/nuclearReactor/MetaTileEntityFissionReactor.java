@@ -243,6 +243,9 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         this.controlRodInsertion = value;
         if (fissionReactor != null)
             fissionReactor.updateControlRodInsertion(controlRodInsertion);
+        if (transientData != null) {
+            transientData.setDouble("ControlRodInsertion", controlRodInsertion);
+        }
     }
 
     public boolean isLocked() {
@@ -426,11 +429,11 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         while (this.getWorld().getBlockState(pos) !=
                 MetaBlocks.FISSION_CASING.getState(BlockFissionCasing.FissionCasingType.REACTOR_VESSEL) && i <= 15) {
             pos.move(this.getFrontFacing().getOpposite());
+            i++;
             MetaTileEntity potentialTile = GTUtility.getMetaTileEntity(this.getWorld(), pos);
             if (potentialTile instanceof IFissionReactorHatch || potentialTile instanceof IMaintenanceHatch) {
                 break;
             }
-            i++;
         }
         return i;
     }
@@ -648,7 +651,10 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
             this.fissionReactor = new FissionReactor(this.diameter - 2, this.height - 2, controlRodInsertion);
         }
         this.lockAndPrepareReactor();
-        this.fissionReactor.deserializeNBT(transientData);
+        if (transientData != null && this.lockingState == LockingState.LOCKED) {
+            this.fissionReactor.deserializeNBT(transientData);
+            this.transientData = null;
+        }
     }
 
 
@@ -793,12 +799,16 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
 
         this.height = heightTop + heightBottom + 1;
 
-        this.diameter = this.getWorld() != null ? Math.max(Math.min(this.findDiameter(), MAX_REACTOR_DIAMETER),
-                MIN_REACTOR_DIAMETER) : MIN_REACTOR_DIAMETER;
+        this.diameter = this.getWorld() != null ? normalizeDiameter(this.findDiameter()) : MIN_REACTOR_DIAMETER;
 
         String key = "gregtech:fission_reactor." + diameter + "." + heightTop + "." + heightBottom;
         return StructureDefinition.getOrBuild(key,
                 () -> buildFissionStructureDefinition(createFissionAisles(diameter, heightTop, heightBottom)));
+    }
+
+    static int normalizeDiameter(int rawDiameter) {
+        int clamped = Math.max(MIN_REACTOR_DIAMETER, Math.min(rawDiameter, MAX_REACTOR_DIAMETER));
+        return (clamped & 1) == 0 ? clamped - 1 : clamped;
     }
 
     @NotNull
@@ -963,6 +973,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         return Textures.FISSION_REACTOR_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -1024,7 +1035,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.diameter = data.getInteger("diameter");
+        this.diameter = normalizeDiameter(data.getInteger("diameter"));
         this.heightTop = data.getInteger("heightTop");
         this.heightBottom = data.getInteger("heightBottom");
         this.controlRodInsertion = data.getDouble("controlRodInsertion");
@@ -1051,7 +1062,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     @Override
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        this.diameter = buf.readInt();
+        this.diameter = normalizeDiameter(buf.readInt());
         this.heightTop = buf.readInt();
         this.heightBottom = buf.readInt();
         this.controlRodInsertion = buf.readDouble();
@@ -1118,7 +1129,9 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
             handler.setLock(false);
         }
         for (IFuelRodHandler handler : this.getAbilities(SCMultiblockAbility.IMPORT_FUEL_ROD)) {
-            handler.resetDepletion(this.fissionReactor.fuelDepletion); // Must come first
+            if (this.fissionReactor != null) {
+                handler.resetDepletion(this.fissionReactor.fuelDepletion); // Must come first
+            }
             handler.setLock(false);
         }
         if (this.fissionReactor != null) {
@@ -1344,8 +1357,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
 
     @NotNull
     private StructureRuntime createFissionToolingRuntime(@Nullable Map<String, Integer> channelValues) {
-        int previewDiameter = resolvePreviewDimension(channelValues, GTStructureChannels.STRUCTURE_WIDTH,
-                MIN_REACTOR_DIAMETER, MIN_REACTOR_DIAMETER, MAX_REACTOR_DIAMETER);
+        int previewDiameter = normalizeDiameter(resolvePreviewDimension(channelValues, GTStructureChannels.STRUCTURE_WIDTH,
+                MIN_REACTOR_DIAMETER, MIN_REACTOR_DIAMETER, MAX_REACTOR_DIAMETER));
         int previewHeightTop = resolvePreviewDimension(channelValues, GTStructureChannels.STRUCTURE_HEIGHT,
                 MIN_REACTOR_EXTENSION, MIN_REACTOR_EXTENSION, MAX_REACTOR_EXTENSION);
         int previewHeightBottom = resolvePreviewDimension(channelValues, GTStructureChannels.STRUCTURE_LENGTH,
@@ -1392,6 +1405,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         };
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {

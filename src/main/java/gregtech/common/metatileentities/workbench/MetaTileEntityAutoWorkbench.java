@@ -365,19 +365,23 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
 
         @Override
         public int getSlots() {
-            return OUTPUT_SLOT_OFFSET;
+            return RESULT_SLOT;
         }
 
         @NotNull
         @Override
         public ItemStack getStackInSlot(int slot) {
+            if (slot < 0 || slot >= RESULT_SLOT) {
+                return ItemStack.EMPTY;
+            }
             return benchInventory.getStackInSlot(slot);
         }
 
         @NotNull
         @Override
         public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-            if (mode == 0 ? slot >= INPUT_SLOT_COUNT : slot >= OUTPUT_SLOT_OFFSET) {
+            int maxInsertSlot = mode == 0 ? INPUT_SLOT_COUNT : RESULT_SLOT;
+            if (slot < 0 || slot >= maxInsertSlot) {
                 return stack;
             }
             return benchInventory.insertItem(slot, stack, simulate);
@@ -387,7 +391,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         @Override
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
             // 模式 0 下输出区(9-17)是合成返还物, 允许自动化取出; 其余模式下缓冲区只能被机器自身消耗
-            if (mode != 0 || slot < INPUT_SLOT_COUNT) {
+            if (mode != 0 || slot < INPUT_SLOT_COUNT || slot >= RESULT_SLOT) {
                 return ItemStack.EMPTY;
             }
             return benchInventory.extractItem(slot, amount, simulate);
@@ -395,11 +399,17 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
 
         @Override
         public int getSlotLimit(int slot) {
+            if (slot < 0 || slot >= RESULT_SLOT) {
+                return 0;
+            }
             return benchInventory.getSlotLimit(slot);
         }
 
         @Override
         public void setStackInSlot(int slot, @NotNull ItemStack stack) {
+            if (slot < 0 || slot >= RESULT_SLOT) {
+                return;
+            }
             benchInventory.setStackInSlot(slot, stack);
         }
     }
@@ -443,10 +453,8 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
 
     @Override
     public void clearMachineInventory(@NotNull List<@NotNull ItemStack> itemBuffer) {
-        // super 会清空 importItems(0-17)与 exportItems(结果槽)
+        // super 会清空 importItems(0-17)与 exportItems(结果槽); 幻影模板与预览槽不产生实体掉落
         super.clearMachineInventory(itemBuffer);
-        clearInventory(itemBuffer, templateInventory);
-        clearInventory(itemBuffer, previewInventory);
     }
 
     @Override
@@ -548,7 +556,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
      * 用内部储罐给缓冲区(0-17)中的流体容器装罐, 装好的容器放入输入网格(0-8)。
      */
     private void fillFluidContainers() {
-        for (int i = 0; i < OUTPUT_SLOT_OFFSET; i++) {
+        for (int i = 0; i < RESULT_SLOT; i++) {
             if (tank.getFluid() == null) return;
             ItemStack input = getBenchStack(i);
             if (input == null) continue;
@@ -605,11 +613,14 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
                 ejectToResult(17);
             }
         } else {
+            int scanLimit = mode == 0 ? INPUT_SLOT_COUNT : RESULT_SLOT;
             if (!lastCraftSuccessful) {
-                currentSlot = (currentSlot + 1) % OUTPUT_SLOT_OFFSET;
-                for (int i = 0; i < OUTPUT_SLOT_OFFSET - 1 && getBenchStack(currentSlot) == null; i++) {
-                    currentSlot = (currentSlot + 1) % OUTPUT_SLOT_OFFSET;
+                currentSlot = (currentSlot + 1) % scanLimit;
+                for (int i = 0; i < scanLimit - 1 && getBenchStack(currentSlot) == null; i++) {
+                    currentSlot = (currentSlot + 1) % scanLimit;
                 }
+            } else if (currentSlot >= scanLimit) {
+                currentSlot = 0;
             }
             switch (mode) {
                 case 0 -> {
@@ -743,7 +754,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
                         break;
                     }
                     tempStack = singleCopy(current);
-                    for (int i = currentSlot + 1; i < OUTPUT_SLOT_OFFSET; i++) {
+                    for (int i = currentSlot + 1; i < RESULT_SLOT; i++) {
                         ItemStack other = getBenchStack(i);
                         if (other != null && other.getItem() == tempStack.getItem() &&
                                 current.getItemDamage() + other.getItemDamage() > tempStack.getMaxDamage()) {
@@ -828,15 +839,16 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
      * 按配方网格消耗缓冲区材料。容器的返还物(空桶/受损工具)放入输出区(9-17)。
      */
     private void consumeIngredients(ItemStack[] recipe) {
+        int sourceLimit = mode == 0 ? INPUT_SLOT_COUNT : RESULT_SLOT;
         for (int i = 8; i > -1; i--) {
-            for (int j = OUTPUT_SLOT_OFFSET - 1; j > -1; j--) {
+            for (int j = sourceLimit - 1; j > -1; j--) {
                 if (recipe[i] == null || getBenchStack(j) == null) continue;
                 if (!areStacksEqual(recipe[i], getBenchStack(j))) continue;
 
                 ItemStack container = getContainerItem(getBenchStack(j));
                 if (!container.isEmpty()) {
                     shrinkSlot(j, 1);
-                    if (!container.isItemStackDamageable() || container.getItemDamage() < container.getMaxDamage()) {
+                    if (!container.isItemStackDamageable() || container.getItemDamage() <= container.getMaxDamage()) {
                         for (int k = OUTPUT_SLOT_OFFSET; k < RESULT_SLOT; k++) {
                             ItemStack out = getBenchStack(k);
                             if (out == null) {
@@ -997,10 +1009,11 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         return list;
     }
 
-    /** 缓冲区(0-17)中每种物品的总数量 */
+    /** 缓冲区中每种物品的总数量(模式 0 仅扫描 0-8 输入区, 避免把 9-17 返还物吸回消耗) */
     private ArrayList<ItemStack> benchContent() {
         ArrayList<ItemStack> list = new ArrayList<>();
-        for (int i = 0; i < OUTPUT_SLOT_OFFSET; i++) {
+        int sourceLimit = mode == 0 ? INPUT_SLOT_COUNT : RESULT_SLOT;
+        for (int i = 0; i < sourceLimit; i++) {
             ItemStack stack = getBenchStack(i);
             if (stack == null) continue;
             boolean found = false;
@@ -1137,6 +1150,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         int paintingColor = getPaintingColorForRendering();
         IVertexOperation[] colouredPipeline = ArrayUtils.add(pipeline,
@@ -1171,6 +1185,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip, boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);
         tooltip.add(I18n.format("gregtech.machine.auto_workbench.tooltip"));
@@ -1182,6 +1197,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.auto_output_covers"));
         tooltip.add(I18n.format("gregtech.machine.auto_workbench.tool_action.wrench"));

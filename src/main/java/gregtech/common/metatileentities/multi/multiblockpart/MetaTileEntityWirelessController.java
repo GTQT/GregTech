@@ -122,6 +122,7 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
 
     // ==================== Wireless Network Binding ====================
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.wireless_controller.tooltip.1"));
@@ -140,6 +141,7 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
         tooltip.add(I18n.format("gregtech.machine.wireless_controller.tooltip.team"));
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);

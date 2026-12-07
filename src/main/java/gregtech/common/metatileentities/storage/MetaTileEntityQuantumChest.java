@@ -54,6 +54,7 @@ import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
+import com.google.common.primitives.Ints;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
@@ -680,12 +681,12 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 return ItemStack.EMPTY;
             }
 
-            return GTUtility.copy((int) itemsStored, itemStack);
+            return GTUtility.copy(Ints.saturatedCast(itemsStored), itemStack);
         }
 
         @Override
         public int getSlotLimit(int slot) {
-            return (int) MetaTileEntityQuantumChest.this.maxStoredItems;
+            return Ints.saturatedCast(MetaTileEntityQuantumChest.this.maxStoredItems);
         }
 
         @NotNull
@@ -772,7 +773,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         protected void updateClient() {
             if (isValid() && !getSyncManager().isClient()) {
                 syncToClient(1, buffer -> {
-                    buffer.writeInt((int) itemsStoredInside);
+                    buffer.writeLong(itemsStoredInside);
                     buffer.writeItemStack(virtualItemStack);
                 });
             }
@@ -781,7 +782,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         @Override
         public void readOnClient(int id, PacketBuffer buf) throws IOException {
             if (id == 1) {
-                itemsStoredInside = buf.readInt();
+                itemsStoredInside = buf.readLong();
                 virtualItemStack = buf.readItemStack();
             }
         }

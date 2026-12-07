@@ -366,6 +366,7 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         return Textures.POWER_SUBSTATION_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);

@@ -1,16 +1,25 @@
 package gregtech.common.metatileentities.workbench;
 
+import gregtech.api.capability.GregtechCapabilities;
+import gregtech.api.capability.IElectricItem;
 import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.ItemGTToolbelt;
+import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.mui.sync.PagedWidgetSyncHandler;
 import gregtech.api.mui.sync.RecipeSyncHandler;
+import gregtech.api.transfer.item.TransactionalItemStorage;
+import gregtech.api.transfer.transaction.Transaction;
+import gregtech.api.transfer.transaction.TransactionContext;
 import gregtech.api.util.DummyContainer;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
+import gregtech.common.ConfigHolder;
+import gregtech.common.crafting.FluidReplaceRecipe;
 import gregtech.common.crafting.ShapedOreEnergyTransferRecipe;
 import gregtech.common.mui.widget.workbench.CraftingInputSlot;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.InventoryCraftResult;
@@ -19,10 +28,15 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
 import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.item.crafting.Ingredient;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.util.NonNullList;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.crafting.IShapedRecipe;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import com.cleanroommc.modularui.network.NetworkUtils;
@@ -30,24 +44,24 @@ import it.unimi.dsi.fastutil.ints.Int2BooleanArrayMap;
 import it.unimi.dsi.fastutil.ints.Int2BooleanMap;
 import it.unimi.dsi.fastutil.ints.Int2IntArrayMap;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntArraySet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.Object2BooleanMap;
 import it.unimi.dsi.fastutil.objects.Object2BooleanOpenCustomHashMap;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 import mezz.jei.api.gui.IGuiItemStackGroup;
 import mezz.jei.api.gui.IRecipeLayout;
 import mezz.jei.api.recipe.transfer.IRecipeTransferError;
 import mezz.jei.transfer.RecipeTransferErrorInternal;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
+import java.util.function.Predicate;
 
 public class CraftingRecipeLogic extends RecipeSyncHandler {
 
@@ -65,12 +79,6 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
      * Used to lookup a list of slots for a given stack filled by {@link CraftingRecipeLogic#refreshStackMap()}
      **/
     private final Map<ItemStack, IntSet> stackLookupMap = new Object2ObjectOpenCustomHashMap<>(this.strategy);
-    /**
-     * List of items needed to complete the crafting recipe, filled by
-     * {@link CraftingRecipeLogic#detectAndSendChanges(boolean)} )}
-     **/
-    private final Object2IntMap<ItemStack> requiredItems = new Object2IntOpenCustomHashMap<>(
-            this.strategy);
     private final Int2IntMap compactedIndexes = new Int2IntArrayMap(9);
     private final Int2IntMap slotMap = new Int2IntArrayMap();
     private final Int2ObjectMap<Object2BooleanMap<ItemStack>> replaceAttemptMap = new Int2ObjectArrayMap<>();
@@ -183,11 +191,15 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     }
 
     public boolean performRecipe() {
-        if (!isRecipeValid()) return false;
+        return !performRecipeWithResult(null).isEmpty();
+    }
+
+    public @NotNull ItemStack performRecipeWithResult(@Nullable Predicate<ItemStack> resultAcceptance) {
+        if (!isRecipeValid()) return ItemStack.EMPTY;
         // Chain crafting temporarily swaps the crafting matrix, so recompute inputs right before consuming.
         snapshotDirty = true;
         updateInputSlots();
-        return attemptMatchRecipe() && consumeRecipeItems();
+        return attemptMatchRecipe() ? consumeRecipeItemsWithResult(resultAcceptance) : ItemStack.EMPTY;
     }
 
     /**
@@ -216,25 +228,19 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
 
             if (!isRecipeValid()) return false;
 
-            // 强制刷新 stackLookupMap、requiredItems、compactedIndexes
+            // 强制刷新 stackLookupMap 与槽位原料状态
             snapshotDirty = true;
             updateInputSlots();
 
-            // 先计算产物并模拟插入，确认库存有空间后再消耗材料
-            ItemStack result = step.matchedRecipe.getCraftingResult(craftingMatrix);
-            if (!result.isEmpty()) {
-                ItemStack simRemainder = GTTransferUtils.insertItem(availableHandlers, result.copy(), true);
-                if (!simRemainder.isEmpty()) return false;
-            }
+            ItemStack actualResult = consumeRecipeItemsWithResult(
+                    res -> GTTransferUtils.insertItem(availableHandlers, res.copy(), true).isEmpty());
+            if (actualResult.isEmpty()) return false;
 
-            // 尝试消耗材料
-            if (!consumeRecipeItems()) return false;
-
-            // 产物放入库存（已确认有空间）
-            if (!result.isEmpty()) {
-                ItemStack remainder = GTTransferUtils.insertItem(availableHandlers, result.copy(), false);
-                success = remainder.isEmpty();
+            ItemStack remainder = GTTransferUtils.insertItem(availableHandlers, actualResult.copy(), false);
+            if (!remainder.isEmpty()) {
+                giveOrDropToPlayer(currentCraftingPlayer(), remainder);
             }
+            success = true;
         } finally {
             // 恢复原来的合成网格
             for (int i = 0; i < 9; i++) {
@@ -260,7 +266,7 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
      */
     public boolean attemptMatchRecipe() {
         for (CraftingInputSlot slot : this.inputSlots) {
-            if (!slot.hasIngredients) {
+            if (slot != null && !slot.hasIngredients) {
                 return false;
             }
         }
@@ -268,53 +274,217 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     }
 
     protected boolean consumeRecipeItems() {
-        if (requiredItems.isEmpty()) {
-            return false;
-        }
-        Int2IntMap gatheredItems = new Int2IntOpenHashMap();
+        return !consumeRecipeItemsWithResult(null).isEmpty();
+    }
 
-        for (var entry : requiredItems.entrySet()) {
-            ItemStack stack = entry.getKey();
-            int requestedAmount = entry.getValue();
-            var slotList = stackLookupMap.get(stack);
+    protected @NotNull ItemStack consumeRecipeItemsWithResult(@Nullable Predicate<ItemStack> resultAcceptance) {
+        IRecipe recipe = getCachedRecipe();
+        if (recipe == null) return ItemStack.EMPTY;
+        refreshStackMap();
 
-            for (int slot : slotList) {
-                var extracted = availableHandlers.extractItem(slot, requestedAmount, true);
-                // 使用 merge 进行累加，避免同一 slot 被多种物品匹配时覆盖
-                gatheredItems.merge(slot, extracted.getCount(), Integer::sum);
-                requestedAmount -= extracted.getCount();
+        int[] chosenSlots = new int[9];
+        Arrays.fill(chosenSlots, -1);
+        InventoryCrafting realMatrix = new InventoryCrafting(new DummyContainer(), 3, 3);
+        EntityPlayer player = currentCraftingPlayer();
+        TransactionalItemStorage storage = TransactionalItemStorage.of(availableHandlers);
+
+        ItemStack actualResult;
+        try (Transaction tx = Transaction.openOuter()) {
+            if (!simulateRecipePlan(storage, tx, recipe, realMatrix, chosenSlots, null) ||
+                    !hasAnyChosenSlot(chosenSlots) || !recipe.matches(realMatrix, this.world)) {
+                return ItemStack.EMPTY;
             }
-            // not enough to satisfy the recipe, return false
-            if (requestedAmount > 0) return false;
+
+            actualResult = recipe.getCraftingResult(realMatrix);
+            if (actualResult.isEmpty() || (resultAcceptance != null && !resultAcceptance.test(actualResult))) {
+                return ItemStack.EMPTY;
+            }
+
+            if (!tx.tryCommit()) {
+                for (ItemStack overflow : storage.drainRollbackOverflow()) {
+                    ItemStack rem = GTTransferUtils.insertItem(availableHandlers, overflow, false);
+                    if (!rem.isEmpty()) {
+                        giveOrDropToPlayer(player, rem);
+                    }
+                }
+                snapshotDirty = true;
+                return ItemStack.EMPTY;
+            }
         }
 
-        for (var gathered : gatheredItems.entrySet()) {
-            int slot = gathered.getKey(), amount = gathered.getValue();
-            var stack = availableHandlers.getStackInSlot(slot);
-            boolean hasContainer = stack.getItem().hasContainerItem(stack);
+        NonNullList<ItemStack> remainingItems = recipe.getRemainingItems(realMatrix);
+        for (int i = 0; i < Math.min(9, remainingItems.size()); i++) {
+            ItemStack leftover = remainingItems.get(i);
+            if (leftover.isEmpty()) continue;
+            leftover = leftover.copy();
+            if (chosenSlots[i] >= 0) leftover = availableHandlers.insertItem(chosenSlots[i], leftover, false);
+            if (!leftover.isEmpty()) leftover = GTTransferUtils.insertItem(availableHandlers, leftover, false);
+            if (!leftover.isEmpty()) giveOrDropToPlayer(player, leftover);
+        }
 
-            // GT 工具耐久检查：确保工具有足够的耐久完成合成
-            if (hasContainer && stack.getItem() instanceof IGTTool) {
-                int damagePerCraft = ((IGTTool) stack.getItem()).getToolStats()
-                        .getToolDamagePerCraft(stack);
-                int remaining = stack.getMaxDamage() - stack.getItemDamage();
-                if (remaining < damagePerCraft) {
-                    return false;
+        snapshotDirty = true;
+        return actualResult;
+    }
+
+    private static boolean hasAnyChosenSlot(int[] chosenSlots) {
+        for (int slot : chosenSlots) {
+            if (slot >= 0) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 在事务性存储 {@link TransactionalItemStorage} 上逐格扣除原料，统一 GUI 预览模拟与实际合成扣料规划。
+     */
+    private boolean simulateRecipePlan(@NotNull TransactionalItemStorage storage,
+                                       @NotNull TransactionContext tx,
+                                       @NotNull IRecipe recipe,
+                                       @Nullable InventoryCrafting outRealMatrix,
+                                       @Nullable int[] outChosenSlots,
+                                       @Nullable Int2BooleanMap outSlotChanges) {
+        compactedIndexes.clear();
+        EntityPlayer player = currentCraftingPlayer();
+        int[] slotChoice = outChosenSlots != null ? outChosenSlots : new int[9];
+        int next = 0;
+        boolean allMatched = true;
+
+        for (int i = 0; i < 9; i++) {
+            CraftingInputSlot inputSlot = this.inputSlots[i];
+            ItemStack matrixStack = craftingMatrix.getStackInSlot(i);
+            if (matrixStack.isEmpty()) {
+                if (outSlotChanges != null && inputSlot != null && !inputSlot.hasIngredients) {
+                    inputSlot.hasIngredients = true;
+                    outSlotChanges.put(i, true);
+                }
+                continue;
+            }
+
+            compactedIndexes.put(i, next++);
+            ItemStack chosen = pickFromStorage(storage, tx, recipe, i, matrixStack, player, slotChoice, true);
+            if (chosen.isEmpty()) {
+                ItemStack substitute = findSubstitute(i, matrixStack, storage, tx, player);
+                if (!substitute.isEmpty()) {
+                    chosen = pickFromStorage(storage, tx, recipe, i, substitute, player, slotChoice, true);
                 }
             }
 
-            if (!hasContainer) {
-                availableHandlers.extractItem(slot, amount, false);
-            } else if (stack.getCount() > 1) {
-                ItemStack newStack = ForgeHooks.getContainerItem(stack.splitStack(1));
-                if (!newStack.isEmpty())
-                    GTTransferUtils.insertItem(this.availableHandlers, newStack, false);
-            } else {
-                availableHandlers.setStackInSlot(slot, ForgeHooks.getContainerItem(stack));
+            boolean matched = !chosen.isEmpty();
+            if (!matched) {
+                allMatched = false;
+            }
+            if (outSlotChanges != null && inputSlot != null) {
+                boolean had = inputSlot.hasIngredients;
+                inputSlot.hasIngredients = matched;
+                if (had != matched) {
+                    outSlotChanges.put(i, matched);
+                }
+            }
+            if (matched) {
+                if (outRealMatrix != null) {
+                    outRealMatrix.setInventorySlotContents(i, chosen);
+                }
+            } else if (outSlotChanges == null) {
+                return false;
             }
         }
-        // we've checked everything, return true
-        return true;
+        return allMatched;
+    }
+
+    private @NotNull ItemStack pickFromStorage(@NotNull TransactionalItemStorage storage,
+                                               @NotNull TransactionContext tx,
+                                               @NotNull IRecipe recipe,
+                                               int craftingIndex, @NotNull ItemStack target,
+                                               @Nullable EntityPlayer player, @Nullable int[] chosenSlots,
+                                               boolean deduct) {
+        IntSet candidateSlots = stackLookupMap.get(target);
+        if (candidateSlots == null || candidateSlots.isEmpty()) return ItemStack.EMPTY;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean requireExactTag = (pass == 0);
+            for (int invSlot : candidateSlots) {
+                try (Transaction probe = tx.openNested()) {
+                    ItemStack extracted = storage.extract(invSlot, 1, probe);
+                    if (extracted.isEmpty()) continue;
+                    if (requireExactTag && !ItemStack.areItemStackTagsEqual(extracted, target)) continue;
+                    boolean isToolbelt = extracted.getItem() instanceof ItemGTToolbelt;
+                    if (isToolbelt) {
+                        if (deduct && player instanceof EntityPlayerMP mp && slotMap.containsKey(invSlot)) {
+                            ItemGTToolbelt.setCraftingSlot(slotMap.get(invSlot), mp);
+                        } else {
+                            ItemGTToolbelt.setCraftingSlot(-1, null);
+                        }
+                    }
+                    boolean valid;
+                    try {
+                        valid = isCandidateValid(recipe, craftingIndex, extracted, 1);
+                    } finally {
+                        if (isToolbelt) {
+                            ItemGTToolbelt.setCraftingSlot(-1, null);
+                        }
+                    }
+                    if (!valid) continue;
+                    if (deduct) {
+                        probe.commit();
+                        if (chosenSlots != null) chosenSlots[craftingIndex] = invSlot;
+                    }
+                    return extracted;
+                }
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private boolean isCandidateValid(@NotNull IRecipe recipe, int craftingIndex, @NotNull ItemStack candidate,
+                                     int uses) {
+        if (candidate.isEmpty()) return false;
+        if (recipe instanceof IShapedRecipe && compactedIndexes.containsKey(craftingIndex)) {
+            if (!cachedRecipeData.canIngredientApply(compactedIndexes.get(craftingIndex), candidate)) return false;
+        } else if (recipe.getIngredients().stream().noneMatch(ing -> ing != Ingredient.EMPTY && ing.apply(candidate))) {
+            return false;
+        }
+        if (recipe instanceof FluidReplaceRecipe) {
+            IFluidHandlerItem cap = candidate.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+            FluidStack fluid = cap != null ? cap.drain(Integer.MAX_VALUE, false) : null;
+            if (fluid != null && fluid.amount != 1000) return false;
+        }
+        return !(candidate.getItem().hasContainerItem(candidate) && candidate.getItem() instanceof IGTTool) ||
+                hasSufficientToolDurability(candidate, uses);
+    }
+
+    static boolean hasSufficientToolDurability(@NotNull ItemStack stack, int craftUses) {
+        if (craftUses <= 0 || !(stack.getItem() instanceof IGTTool tool)) return true;
+        if (stack.getItem() instanceof ItemGTToolbelt toolbelt) {
+            ItemStack selected = toolbelt.getSelectedTool(stack);
+            return selected.isEmpty() || !(selected.getItem() instanceof IGTTool) ||
+                    hasSufficientToolDurability(selected, craftUses);
+        }
+        NBTTagCompound tag = stack.getTagCompound();
+        if (tag != null && tag.getBoolean(ToolHelper.UNBREAKABLE_KEY)) return true;
+        int damagePerCraft = tool.getToolStats().getToolDamagePerCraft(stack);
+        if (damagePerCraft <= 0) return true;
+        long totalDamageNeeded = (long) damagePerCraft * craftUses;
+        if (tool.isElectric()) {
+            IElectricItem electricItem = stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+            if (electricItem != null &&
+                    electricItem.getCharge() >= totalDamageNeeded * ConfigHolder.machines.energyUsageMultiplier) {
+                return true;
+            }
+        }
+        return (long) stack.getMaxDamage() - stack.getItemDamage() + 1L >= totalDamageNeeded;
+    }
+
+    @Nullable
+    private EntityPlayer currentCraftingPlayer() {
+        EntityPlayer hookPlayer = ForgeHooks.getCraftingPlayer();
+        if (hookPlayer != null) return hookPlayer;
+        return isValid() && getSyncManager() != null ? getSyncManager().getPlayer() : null;
+    }
+
+    public static void giveOrDropToPlayer(@Nullable EntityPlayer player, @NotNull ItemStack stack) {
+        if (player == null || stack.isEmpty()) return;
+        ItemStack toGive = stack.copy();
+        if (!player.inventory.addItemStackToInventory(toGive) && !toGive.isEmpty()) {
+            player.dropItem(toGive, false);
+        }
     }
 
     /**
@@ -327,12 +497,20 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
      * @return a valid replacement stack, or {@link ItemStack#EMPTY} if no valid replacements exist
      */
     public ItemStack findSubstitute(int craftingIndex, ItemStack stack) {
+        return findSubstitute(craftingIndex, stack, null, null, currentCraftingPlayer());
+    }
+
+    private ItemStack findSubstitute(int craftingIndex, ItemStack stack,
+                                     @Nullable TransactionalItemStorage storage,
+                                     @Nullable TransactionContext tx,
+                                     @Nullable EntityPlayer player) {
         Object2BooleanMap<ItemStack> map = replaceAttemptMap.computeIfAbsent(craftingIndex,
                 (m) -> new Object2BooleanOpenCustomHashMap<>(ItemStackHashStrategy.comparingAllButCount()));
 
         ItemStack substitute = ItemStack.EMPTY;
 
         var recipe = getCachedRecipe();
+        if (recipe == null) return ItemStack.EMPTY;
         int index = compactedIndexes.get(craftingIndex);
 
         // 遍历 stackLookupMap 的物品类型集合而非所有库存槽位，减少重复检查
@@ -340,9 +518,13 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             var itemStack = entry.getKey();
             if (itemStack.isEmpty() || this.strategy.equals(itemStack, stack)) continue;
 
+            ItemStack candidate = (storage != null && tx != null) ?
+                    pickFromStorage(storage, tx, recipe, craftingIndex, itemStack, player, null, false) : itemStack;
+            if (candidate.isEmpty()) continue;
+
             boolean matchedPreviously = false;
-            if (map.containsKey(itemStack)) {
-                if (map.getBoolean(itemStack)) {
+            if (map.containsKey(candidate)) {
+                if (map.getBoolean(candidate)) {
                     matchedPreviously = true;
                 } else {
                     // 已确认不匹配，跳过
@@ -354,64 +536,36 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                 boolean matched = false;
                 if (!(recipe instanceof IShapedRecipe)) {
                     for (Ingredient ing : recipe.getIngredients()) {
-                        if (ing.apply(itemStack)) {
+                        if (ing.apply(candidate)) {
                             matched = true;
                             break;
                         }
                     }
                 } else {
-                    matched = cachedRecipeData.canIngredientApply(index, itemStack);
+                    matched = cachedRecipeData.canIngredientApply(index, candidate);
                 }
                 if (!matched) {
-                    map.put(GTUtility.copy(1, itemStack), false);
+                    map.put(GTUtility.copy(1, candidate), false);
                     continue;
                 }
             }
 
             ItemStack previousResult = recipe.getCraftingResult(craftingMatrix);
 
-            craftingMatrix.setInventorySlotContents(craftingIndex, itemStack);
+            craftingMatrix.setInventorySlotContents(craftingIndex, candidate);
             var newResult = recipe.getCraftingResult(craftingMatrix);
             if ((cachedRecipeData.matches(craftingMatrix, world) &&
                     ItemStack.areItemStacksEqual(newResult, previousResult)) ||
                     recipe instanceof ShapedOreEnergyTransferRecipe) {
                 craftingMatrix.setInventorySlotContents(craftingIndex, stack);
-                map.put(GTUtility.copy(1, itemStack), true);
-                substitute = itemStack;
+                map.put(GTUtility.copy(1, candidate), true);
+                substitute = candidate;
                 break;
             }
-            map.put(GTUtility.copy(1, itemStack), false);
+            map.put(GTUtility.copy(1, candidate), false);
             craftingMatrix.setInventorySlotContents(craftingIndex, stack);
         }
         return substitute;
-    }
-
-    /**
-     * Attempts to extract the given stack from connected inventories
-     *
-     * @param craftingIndex current crafting index
-     * @param itemStack     stack from the crafting matrix
-     * @return true if the stack was successfully extracted or the stack is empty
-     */
-    private boolean simulateExtractItem(int craftingIndex, ItemStack itemStack, int count) {
-        if (itemStack.isEmpty()) return true;
-        if (!stackLookupMap.containsKey(itemStack)) return false;
-
-        int extracted = 0;
-
-        for (int slot : stackLookupMap.get(itemStack)) {
-            var slotStack = availableHandlers.extractItem(slot, count, true);
-            // we are certain the stack map is correct
-            if (slotStack.getItem() instanceof ItemGTToolbelt) {
-                ItemGTToolbelt.setCraftingSlot(slotMap.get(slot), (EntityPlayerMP) getSyncManager().getPlayer());
-            }
-            if (cachedRecipeData.canIngredientApply(compactedIndexes.get(craftingIndex), slotStack)) {
-                extracted += slotStack.getCount();
-                if (extracted >= count) return true;
-            }
-        }
-
-        return false;
     }
 
     public void updateCurrentRecipe() {
@@ -490,43 +644,13 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
      * @return a map of slots that has changed since last time, if any
      */
     private Int2BooleanMap updateInputSlots() {
-        compactedIndexes.clear();
-        requiredItems.clear();
         refreshStackMap();
-
         Int2BooleanMap map = new Int2BooleanArrayMap();
-        int next = 0;
-        for (CraftingInputSlot slot : this.inputSlots) {
-            boolean hadIngredients = slot.hasIngredients;
-
-            // check if existing stack works
-            var slotStack = slot.getStack();
-            if (slotStack.isEmpty()) {
-                if (!hadIngredients) {
-                    slot.hasIngredients = true;
-                    map.put(slot.getIndex(), slot.hasIngredients);
-                }
-                continue;
-            }
-
-            compactedIndexes.put(slot.getIndex(), next++);
-            int count = requiredItems.getOrDefault(slotStack, 0) + 1;
-            slot.hasIngredients = simulateExtractItem(slot.getIndex(), slotStack, count);
-
-            if (slot.hasIngredients) {
-                requiredItems.put(GTUtility.copy(1, slotStack), count);
-            } else {
-                // check if substitute exists
-                ItemStack substitute = findSubstitute(slot.getIndex(), slotStack);
-                if (!substitute.isEmpty()) {
-                    count = requiredItems.getOrDefault(substitute, 0) + 1;
-                    slot.hasIngredients = simulateExtractItem(slot.getIndex(), substitute, count);
-                    requiredItems.put(GTUtility.copy(1, substitute), count);
-                }
-            }
-
-            if (hadIngredients != slot.hasIngredients)
-                map.put(slot.getIndex(), slot.hasIngredients);
+        IRecipe recipe = getCachedRecipe();
+        if (recipe == null) return map;
+        TransactionalItemStorage storage = TransactionalItemStorage.of(availableHandlers);
+        try (Transaction tx = Transaction.openOuter()) {
+            simulateRecipePlan(storage, tx, recipe, null, null, map);
         }
         return map;
     }

@@ -13,6 +13,7 @@
     "ContainerMixin",
     "DamageSourceMixin",
     "EnchantmentCanApplyMixin",
+    "EntityPlayerMixin",
     "MinecraftMixin",
     "RecipeRepairItemMixin",
     "WorldBlockStateMixin"

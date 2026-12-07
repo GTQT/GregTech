@@ -42,4 +42,16 @@ class FissionMeltdownColumnKeyTest {
         assertEquals(42, (int) (packed >> 32));
         assertEquals(-7, (int) packed);
     }
+
+    @Test
+    void normalizeDiameter_clampsToRangeAndRoundsEvenValuesDownToOdd() {
+        int[] inputs = { -3, 0, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 99 };
+        int[] expected = { 5, 5, 5, 5, 5, 7, 7, 9, 9, 11, 13, 15, 15, 15 };
+
+        for (int i = 0; i < inputs.length; i++) {
+            int normalized = MetaTileEntityFissionReactor.normalizeDiameter(inputs[i]);
+            assertEquals(expected[i], normalized, "Unexpected diameter for input " + inputs[i]);
+            assertEquals(1, normalized & 1, "Normalized diameter must be odd");
+        }
+    }
 }

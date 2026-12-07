@@ -3,6 +3,7 @@ package gregtech.common.covers;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.mui.GTGuiTextures;
+import gregtech.api.util.FluidStackHashStrategy;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleSidedCubeRenderer;
@@ -30,13 +31,11 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.StringSyncValue;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2LongMap;
+import it.unimi.dsi.fastutil.objects.Object2LongOpenCustomHashMap;
 import org.apache.logging.log4j.message.FormattedMessage;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Arrays;
-import java.util.Map;
-import java.util.Objects;
 import java.util.function.Predicate;
 
 public class CoverFluidRegulator extends CoverPump {
@@ -83,15 +82,15 @@ public class CoverFluidRegulator extends CoverPump {
         int fluidLeftToTransfer = transferLimit;
         for (IFluidTankProperties tankProperties : sourceHandler.getTankProperties()) {
             FluidStack sourceFluid = tankProperties.getContents();
-            if (this.fluidFilterContainer.hasFilter()) {
-                supplyAmount = this.fluidFilterContainer.getFilter().getTransferLimit(sourceFluid, supplyAmount);
-            }
-            if (fluidLeftToTransfer < supplyAmount)
-                break;
             if (sourceFluid == null || sourceFluid.amount == 0 || !fluidFilter.test(sourceFluid)) continue;
-            sourceFluid.amount = supplyAmount;
-            if (GTTransferUtils.transferExactFluidStack(sourceHandler, destHandler, sourceFluid.copy())) {
-                fluidLeftToTransfer -= sourceFluid.amount;
+            int currentSupplyAmount = supplyAmount;
+            if (this.fluidFilterContainer.hasFilter()) {
+                currentSupplyAmount = this.fluidFilterContainer.getFilter().getTransferLimit(sourceFluid, supplyAmount);
+            }
+            if (currentSupplyAmount <= 0 || fluidLeftToTransfer < currentSupplyAmount) continue;
+            if (GTTransferUtils.transferExactFluidStack(sourceHandler, destHandler,
+                    copyFluidStackWithAmount(sourceFluid, currentSupplyAmount))) {
+                fluidLeftToTransfer -= currentSupplyAmount;
             }
             if (fluidLeftToTransfer == 0) break;
         }
@@ -116,9 +115,9 @@ public class CoverFluidRegulator extends CoverPump {
         if (sourceHandler == null || destHandler == null || fluidFilter == null)
             return 0;
 
-        final Map<FluidStack, Integer> sourceFluids = collectDistinctFluids(sourceHandler,
+        final Object2LongMap<FluidStack> sourceFluids = collectDistinctFluids(sourceHandler,
                 IFluidTankProperties::canDrain, fluidFilter);
-        final Map<FluidStack, Integer> destFluids = collectDistinctFluids(destHandler, IFluidTankProperties::canFill,
+        final Object2LongMap<FluidStack> destFluids = collectDistinctFluids(destHandler, IFluidTankProperties::canFill,
                 fluidFilter);
 
         int transferred = 0;
@@ -126,18 +125,18 @@ public class CoverFluidRegulator extends CoverPump {
             if (transferred >= transferLimit)
                 break;
 
+            int currentKeepAmount = keepAmount;
             if (this.fluidFilterContainer.hasFilter()) {
-                keepAmount = this.fluidFilterContainer.getFilter().getTransferLimit(fluidStack, keepAmount);
+                currentKeepAmount = this.fluidFilterContainer.getFilter().getTransferLimit(fluidStack, keepAmount);
             }
 
             // if fluid needs to be moved to meet the Keep Exact value
-            int amountInDest;
-            if (direction ? (amountInDest = destFluids.getOrDefault(fluidStack, 0)) < keepAmount :
-                    (amountInDest = sourceFluids.getOrDefault(fluidStack, 0)) > keepAmount) {
+            long currentAmount = direction ? destFluids.getLong(fluidStack) : sourceFluids.getLong(fluidStack);
+            if (direction ? currentAmount < currentKeepAmount : currentAmount > currentKeepAmount) {
 
                 // move the lesser of the remaining transfer limit and the difference in actual vs keep exact amount
-                int amountToMove = Math.min(transferLimit - transferred,
-                        direction ? (keepAmount - amountInDest) : (amountInDest - keepAmount));
+                long diff = direction ? ((long) currentKeepAmount - currentAmount) : (currentAmount - currentKeepAmount);
+                int amountToMove = (int) Math.min((long) (transferLimit - transferred), diff);
 
                 // Nothing to do here, try the next fluid.
                 if (amountToMove <= 0)
@@ -211,20 +210,23 @@ public class CoverFluidRegulator extends CoverPump {
         return fs2;
     }
 
-    private static Map<FluidStack, Integer> collectDistinctFluids(IFluidHandler handler,
-                                                                  Predicate<IFluidTankProperties> tankTypeFilter,
-                                                                  Predicate<FluidStack> fluidTypeFilter) {
-        final Map<FluidStack, Integer> summedFluids = new Object2IntOpenHashMap<>();
-        Arrays.stream(handler.getTankProperties())
-                .filter(tankTypeFilter)
-                .map(IFluidTankProperties::getContents)
-                .filter(Objects::nonNull)
-                .filter(fluidTypeFilter)
-                .forEach(fs -> {
-                    summedFluids.putIfAbsent(fs, 0);
-                    summedFluids.computeIfPresent(fs, (k, v) -> v + fs.amount);
-                });
-
+    static Object2LongMap<FluidStack> collectDistinctFluids(IFluidHandler handler,
+                                                            Predicate<IFluidTankProperties> tankTypeFilter,
+                                                            Predicate<FluidStack> fluidTypeFilter) {
+        final Object2LongMap<FluidStack> summedFluids = new Object2LongOpenCustomHashMap<>(
+                FluidStackHashStrategy.comparingAllButAmount());
+        for (IFluidTankProperties tankProperty : handler.getTankProperties()) {
+            if (!tankTypeFilter.test(tankProperty)) continue;
+            FluidStack contents = tankProperty.getContents();
+            if (contents == null || contents.amount <= 0 || !fluidTypeFilter.test(contents)) continue;
+            long current = summedFluids.getLong(contents);
+            long updated = Long.MAX_VALUE - current < contents.amount ? Long.MAX_VALUE : current + contents.amount;
+            if (summedFluids.containsKey(contents)) {
+                summedFluids.put(contents, updated);
+            } else {
+                summedFluids.put(copyFluidStackWithAmount(contents, 1), updated);
+            }
+        }
         return summedFluids;
     }
 

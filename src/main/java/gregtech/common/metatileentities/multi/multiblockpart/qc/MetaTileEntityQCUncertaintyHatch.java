@@ -18,6 +18,8 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -329,13 +331,13 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
                 .background(GTGuiTextures.DISPLAY);
 
         // 状态与模式文字（屏幕左上）
-        screen.child(IKey.dynamic(() -> statusSyncer.getIntValue() == 0
-                ? I18n.format("gregtech.machine.qc.uncertainty_hatch.status.resolved")
-                : I18n.format("gregtech.machine.qc.uncertainty_hatch.status.unresolved"))
+        screen.child(IKey.lang(() -> statusSyncer.getIntValue() == 0
+                ? "gregtech.machine.qc.uncertainty_hatch.status.resolved"
+                : "gregtech.machine.qc.uncertainty_hatch.status.unresolved")
                 .asWidget()
                 .pos(3, 2));
-        screen.child(IKey.dynamic(() -> I18n.format("gregtech.machine.qc.uncertainty_hatch.mode",
-                modeSyncer.getIntValue()))
+        screen.child(IKey.lang("gregtech.machine.qc.uncertainty_hatch.mode",
+                () -> new Object[] { modeSyncer.getIntValue() })
                 .asWidget()
                 .pos(3, 11));
 
@@ -455,6 +457,7 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
     }
 
     // endregion
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -469,6 +472,7 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {

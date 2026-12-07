@@ -54,7 +54,7 @@ final class MaterialStatCalc {
     static BowMaterialStats calcBowStats(ToolProperty toolProp) {
         float speed = toolProp.getToolSpeed();
         float attack = toolProp.getToolAttackDamage();
-        float drawspeed = Math.max(0.2f, Math.min(1.5f, 1.0f / (1.0f + speed * 0.1f)));
+        float drawspeed = Math.max(0.2f, Math.min(2.0f, 0.25f + speed * 0.08f));
         float range = Math.max(0.4f, Math.min(3.0f, 0.5f + speed * 0.15f));
         float bonusDamage = Math.max(0f, Math.min(15f, attack * 1.2f));
         return new BowMaterialStats(drawspeed, range, bonusDamage);

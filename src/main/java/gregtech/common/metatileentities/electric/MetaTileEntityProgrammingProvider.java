@@ -186,7 +186,7 @@ public class MetaTileEntityProgrammingProvider extends MetaTileEntity implements
         return GTGuis.createPanel(this, 176, 200)
                 .child(IKey.lang(getMetaFullName()).asWidget().pos(5, 5))
                 // 提示信息
-                .child(IKey.str(I18n.format("gregtech.machine.programming_provider.hint"))
+                .child(IKey.lang("gregtech.machine.programming_provider.hint")
                         .asWidget().pos(5, 16))
                 // 配置槽位（可滚动）
                 .child(new Grid()
@@ -246,6 +246,7 @@ public class MetaTileEntityProgrammingProvider extends MetaTileEntity implements
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         Textures.VOLTAGE_CASINGS[tier].render(renderState, translation, ArrayUtils.add(pipeline,
                 new ColourMultiplier(GTUtility.convertRGBtoOpaqueRGBA_CL(getPaintingColorForRendering()))));
@@ -255,6 +256,7 @@ public class MetaTileEntityProgrammingProvider extends MetaTileEntity implements
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.programming_provider.tooltip.1"));

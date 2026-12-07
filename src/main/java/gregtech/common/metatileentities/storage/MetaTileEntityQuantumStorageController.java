@@ -32,6 +32,8 @@ import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -115,8 +117,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
                 writeCustomData(GregtechDataCodes.UPDATE_ENERGY, buf -> {
                     buf.writeBoolean(this.isPowered);
-                    buf.writeBlockPos(this.bounds[0]);
-                    buf.writeBlockPos(this.bounds[1]);
+                    buf.writeBlockPos(this.bounds[0] != null ? this.bounds[0] : getPos());
+                    buf.writeBlockPos(this.bounds[1] != null ? this.bounds[1] : getPos());
                 });
                 onHandlerUpdate();
             }
@@ -139,6 +141,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         var front = isPowered() ?
@@ -159,6 +162,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public Pair<TextureAtlasSprite, Integer> getParticleTexture() {
         return Pair.of(Textures.QUANTUM_CONTROLLER_ACTIVE.getParticleSprite(), getPaintingColorForRendering());
@@ -260,8 +264,9 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
         // check the posses around the controller
         for (EnumFacing facing : EnumFacing.VALUES) {
-            if (checkStorageNeighbor(this, facing)) {
-                searchQueue.add(getPos().offset(facing));
+            BlockPos neighborPos = getPos().offset(facing);
+            if (getWorld().isBlockLoaded(neighborPos, false) && checkStorageNeighbor(this, facing)) {
+                searchQueue.add(neighborPos);
             }
         }
 
@@ -311,7 +316,10 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             // check against already check posses so we don't recheck a checked pos
             for (EnumFacing facing : EnumFacing.VALUES) {
                 BlockPos offsetPos = pos.offset(facing);
-                if (checked.contains(offsetPos) || getPos().equals(offsetPos)) continue;
+                if (checked.contains(offsetPos) || getPos().equals(offsetPos) ||
+                        !getWorld().isBlockLoaded(offsetPos, false)) {
+                    continue;
+                }
                 state = getWorld().getBlockState(offsetPos);
                 if (state.getBlock().isAir(state, getWorld(), offsetPos)) continue;
 
@@ -328,14 +336,15 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         // check old posses to disconnect the storages
         for (BlockPos pos : oldPositions) {
 
-            // if we already checked this pos before, don't check it again
-            if (checked.contains(pos)) continue;
+            // if we already checked this pos before or its chunk is unloaded, don't force-load it
+            if (checked.contains(pos) || !getWorld().isBlockLoaded(pos, false)) continue;
 
             // if the pos is air, there's nothing to check
             var state = getWorld().getBlockState(pos);
             if (state.getBlock().isAir(state, getWorld(), pos)) continue;
 
-            IQuantumStorage<?> storage = oldInstances.get(pos).get();
+            WeakReference<IQuantumStorage<?>> oldRef = oldInstances.get(pos);
+            IQuantumStorage<?> storage = oldRef != null ? oldRef.get() : null;
             if (storage == null) {
                 MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), pos);
                 if (!(mte instanceof IQuantumStorage<?> quantumStorage)) {
@@ -424,8 +433,10 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             list.appendTag(new NBTTagLong(pos.toLong()));
         }
         tagCompound.setTag("StorageInstances", list);
-        tagCompound.setLong("MinBound", bounds[0].toLong());
-        tagCompound.setLong("MaxBound", bounds[1].toLong());
+        if (bounds[0] != null && bounds[1] != null) {
+            tagCompound.setLong("MinBound", bounds[0].toLong());
+            tagCompound.setLong("MaxBound", bounds[1].toLong());
+        }
         tagCompound.setBoolean("isPowered", this.isPowered);
         return tagCompound;
     }
@@ -437,8 +448,10 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         for (int i = 0; i < list.tagCount(); i++) {
             storagePositions.add(BlockPos.fromLong(((NBTTagLong) list.get(i)).getLong()));
         }
-        this.bounds[0] = BlockPos.fromLong(data.getLong("MinBound"));
-        this.bounds[1] = BlockPos.fromLong(data.getLong("MaxBound"));
+        if (data.hasKey("MinBound", Constants.NBT.TAG_LONG) && data.hasKey("MaxBound", Constants.NBT.TAG_LONG)) {
+            this.bounds[0] = BlockPos.fromLong(data.getLong("MinBound"));
+            this.bounds[1] = BlockPos.fromLong(data.getLong("MaxBound"));
+        }
         this.isPowered = data.getBoolean("isPowered");
     }
 
@@ -456,6 +469,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         return super.getCapability(capability, side);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {

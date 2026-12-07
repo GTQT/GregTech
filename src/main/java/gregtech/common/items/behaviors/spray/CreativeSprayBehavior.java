@@ -10,9 +10,9 @@ import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.drawable.DynamicColorRectangle;
 import gregtech.api.mui.factory.MetaItemGuiFactory;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.LocalizationUtils;
 import gregtech.common.items.MetaItems;
 
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.EnumDyeColor;
@@ -243,11 +243,11 @@ public class CreativeSprayBehavior extends AbstractSprayBehavior implements Item
             colorString = String.format("0x%06X", getColorInt(sprayCan) & 0xFFFFFF);
         } else {
             EnumDyeColor color = getColor(sprayCan);
-            colorString = color == null ? I18n.format("metaitem.spray.creative.solvent") :
-                    I18n.format("metaitem.spray.creative." + color);
+            colorString = color == null ? LocalizationUtils.format("metaitem.spray.creative.solvent") :
+                    LocalizationUtils.format("metaitem.spray.creative." + color);
         }
 
-        return I18n.format(unlocalizedName, colorString);
+        return LocalizationUtils.format(unlocalizedName, colorString);
     }
 
     @Override

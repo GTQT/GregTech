@@ -18,21 +18,27 @@ import java.util.function.Consumer;
 public class ShaderTexture implements IGuiTexture {
 
     @SideOnly(Side.CLIENT)
-    private static final Map<String, ShaderTexture> PROGRAMS = new HashMap<>();
-    @SideOnly(Side.CLIENT)
     private ShaderProgram program;
     @SideOnly(Side.CLIENT)
     private ShaderObject object;
     private float resolution = (float) ConfigHolder.client.resolution;
 
     public static void clear() {
-        PROGRAMS.values().forEach(ShaderTexture::dispose);
-        PROGRAMS.clear();
+        if (FMLCommonHandler.instance().getSide().isClient()) {
+            ClientShaderCache.clear();
+        }
     }
 
     private ShaderTexture() {}
 
     public void dispose() {
+        if (FMLCommonHandler.instance().getSide().isClient()) {
+            disposeClient();
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void disposeClient() {
         if (object != null) {
             object.disposeObject();
         }
@@ -40,7 +46,7 @@ public class ShaderTexture implements IGuiTexture {
 
     @SideOnly(Side.CLIENT)
     public void updateRawShader(String rawShader) {
-        dispose();
+        disposeClient();
         object = new ShaderObject(ShaderObject.ShaderType.FRAGMENT, rawShader).compileShader();
         program = new ShaderProgram();
         program.attachShader(object);
@@ -53,32 +59,48 @@ public class ShaderTexture implements IGuiTexture {
     }
 
     public static ShaderTexture createShader(String location) {
-        if (FMLCommonHandler.instance().getSide().isClient() && Shaders.allowedShader()) {
-            if (!PROGRAMS.containsKey(location)) {
-                ShaderObject object = Shaders.loadShader(ShaderObject.ShaderType.FRAGMENT, location);
-                if (object != null) {
-                    ShaderProgram program = new ShaderProgram();
-                    program.attachShader(object);
-                    PROGRAMS.put(location, new ShaderTexture(program, object));
-                } else {
-                    return new ShaderTexture();
-                }
-            }
-            return PROGRAMS.get(location);
-        } else {
+        if (FMLCommonHandler.instance().getSide().isClient()) {
+            return createShaderClient(location);
+        }
+        return new ShaderTexture();
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static ShaderTexture createShaderClient(String location) {
+        if (!Shaders.allowedShader()) {
             return new ShaderTexture();
         }
+        ShaderTexture existing = ClientShaderCache.PROGRAMS.get(location);
+        if (existing != null) {
+            return existing;
+        }
+        ShaderObject object = Shaders.loadShader(ShaderObject.ShaderType.FRAGMENT, location);
+        if (object != null) {
+            ShaderProgram program = new ShaderProgram();
+            program.attachShader(object);
+            ShaderTexture created = new ShaderTexture(program, object);
+            ClientShaderCache.PROGRAMS.put(location, created);
+            return created;
+        }
+        return new ShaderTexture();
     }
 
     public static ShaderTexture createRawShader(String rawShader) {
-        if (FMLCommonHandler.instance().getSide().isClient() && Shaders.allowedShader()) {
-            ShaderProgram program = new ShaderProgram();
-            ShaderObject object = new ShaderObject(ShaderObject.ShaderType.FRAGMENT, rawShader).compileShader();
-            program.attachShader(object);
-            return new ShaderTexture(program, object);
-        } else {
+        if (FMLCommonHandler.instance().getSide().isClient()) {
+            return createRawShaderClient(rawShader);
+        }
+        return new ShaderTexture();
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static ShaderTexture createRawShaderClient(String rawShader) {
+        if (!Shaders.allowedShader()) {
             return new ShaderTexture();
         }
+        ShaderProgram program = new ShaderProgram();
+        ShaderObject object = new ShaderObject(ShaderObject.ShaderType.FRAGMENT, rawShader).compileShader();
+        program.attachShader(object);
+        return new ShaderTexture(program, object);
     }
 
     public ShaderTexture setResolution(float resolution) {
@@ -92,9 +114,12 @@ public class ShaderTexture implements IGuiTexture {
 
     @Override
     public void draw(double x, double y, int width, int height) {
-        this.draw(x, y, width, height, null);
+        if (FMLCommonHandler.instance().getSide().isClient()) {
+            this.draw(x, y, width, height, null);
+        }
     }
 
+    @SideOnly(Side.CLIENT)
     public void draw(double x, double y, int width, int height, Consumer<ShaderProgram.UniformCache> uniformCache) {
         if (program != null) {
             program.useShader(cache -> {
@@ -105,6 +130,17 @@ public class ShaderTexture implements IGuiTexture {
             });
             Widget.drawTextureRect(x, y, width, height);
             program.releaseShader();
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static final class ClientShaderCache {
+
+        private static final Map<String, ShaderTexture> PROGRAMS = new HashMap<>();
+
+        private static void clear() {
+            PROGRAMS.values().forEach(ShaderTexture::disposeClient);
+            PROGRAMS.clear();
         }
     }
 }

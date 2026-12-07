@@ -4,6 +4,7 @@ import gregtech.api.GTValues;
 import gregtech.api.modules.GregTechModule;
 import gregtech.api.util.Mods;
 import gregtech.common.items.MetaItems;
+import gregtech.integration.storagedrawers.StorageDrawersCompat;
 import gregtech.modules.BaseGregTechModule;
 import gregtech.modules.GregTechModules;
 
@@ -50,6 +51,9 @@ public class IntegrationModule extends BaseGregTechModule {
         if (Mods.ImmersiveEngineering.isModLoaded()) {
             BelljarHandler.registerBasicItemFertilizer(MetaItems.FERTILIZER.getStackForm(), 1.25f);
             logger.info("Registered Immersive Engineering Compat");
+        }
+        if (Mods.StorageDrawers.isModLoaded() && StorageDrawersCompat.register()) {
+            logger.info("Registered Storage Drawers Compat");
         }
     }
 

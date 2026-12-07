@@ -77,11 +77,13 @@ public final class ChestGenHooks {
         String modid = Objects.requireNonNull(stack.getItem().getRegistryName()).getNamespace();
         String entryName = createEntryName(stack, modid, weight, lootFunction);
         GTLootEntryItem itemEntry = new GTLootEntryItem(stack, weight, lootFunction, entryName);
-        if (lootEntryItems.containsKey(lootTable)) {
-            lootEntryItems.get(lootTable).add(itemEntry);
-        } else {
-            lootEntryItems.put(lootTable, Lists.newArrayList(itemEntry));
+        List<GTLootEntryItem> entries = lootEntryItems.computeIfAbsent(lootTable, k -> Lists.newArrayList());
+        for (GTLootEntryItem existing : entries) {
+            if (existing.getEntryName().equals(entryName)) {
+                return;
+            }
         }
+        entries.add(itemEntry);
     }
 
     public static void addRolls(ResourceLocation tableLocation, int minAdd, int maxAdd) {

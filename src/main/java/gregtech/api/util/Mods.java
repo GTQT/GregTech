@@ -73,6 +73,7 @@ public enum Mods {
     ProjectRedIllumination(Names.PROJECT_RED_ILLUMINATION),
     Railcraft(Names.RAILCRAFT),
     RefinedStorage(Names.REFINED_STORAGE),
+    StorageDrawers(Names.STORAGE_DRAWERS),
     TechReborn(Names.TECH_REBORN),
     TheOneProbe(Names.THE_ONE_PROBE),
     TinkersConstruct(Names.TINKERS_CONSTRUCT),
@@ -158,6 +159,7 @@ public enum Mods {
         public static final String PROJECT_RED_ILLUMINATION = "projred-illumination";
         public static final String RAILCRAFT = "railcraft";
         public static final String REFINED_STORAGE = "refinedstorage";
+        public static final String STORAGE_DRAWERS = "storagedrawers";
         public static final String TECH_REBORN = "techreborn";
         public static final String THE_ONE_PROBE = "theoneprobe";
         public static final String TINKERS_CONSTRUCT = "tconstruct";
