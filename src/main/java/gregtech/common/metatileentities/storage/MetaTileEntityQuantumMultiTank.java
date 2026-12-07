@@ -83,7 +83,6 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.util.List;
 
-import static gregtech.api.capability.GregtechDataCodes.LOCK_FILL;
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_FLUID;
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_FLUID_AMOUNT;
 import static net.minecraftforge.fluids.capability.templates.FluidHandlerItemStack.FLUID_NBT_KEY;
@@ -213,17 +212,15 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         }
         data.setTag("FluidTanks", tankList);
 
-        NBTTagList lockedList = new NBTTagList();
-        boolean anyLockedFluid = false;
-        for (FluidStack lockedFluid : lockedFluids) {
-            NBTTagCompound lockTag = new NBTTagCompound();
-            if (lockedFluid != null) {
-                lockedFluid.writeToNBT(lockTag);
-                anyLockedFluid = true;
+        if (locked) {
+            NBTTagList lockedList = new NBTTagList();
+            for (int i = 0; i < TANK_COUNT; i++) {
+                NBTTagCompound lockTag = new NBTTagCompound();
+                if (lockedFluids[i] != null) {
+                    lockedFluids[i].writeToNBT(lockTag);
+                }
+                lockedList.appendTag(lockTag);
             }
-            lockedList.appendTag(lockTag);
-        }
-        if (locked || anyLockedFluid) {
             data.setTag("LockedFluids", lockedList);
         }
         return data;
@@ -267,7 +264,9 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             }
         }
 
-        this.voiding = tag.getBoolean("IsVoiding") || tag.getBoolean("IsPartialVoiding");
+        if (tag.getBoolean("IsVoiding") || tag.getBoolean("IsPartialVoiding")) {
+            setVoiding(true);
+        }
 
         this.lockedFluids = new FluidStack[TANK_COUNT];
         for (int i = 0; i < TANK_COUNT; i++) {
@@ -276,7 +275,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 lockedFluids[i] = FluidStack.loadFluidStackFromNBT(tag.getCompoundTag(key));
             }
         }
-        this.locked = tag.getBoolean(IS_LOCKED);
+        this.locked = true;
     }
 
     @Override
@@ -297,9 +296,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             tag.setBoolean("IsVoiding", true);
         }
 
-        if (this.locked) {
-            tag.setBoolean(IS_LOCKED, true);
-        }
         for (int i = 0; i < TANK_COUNT; i++) {
             if (this.lockedFluids[i] != null) {
                 tag.setTag("LockedFluid_" + i, this.lockedFluids[i].writeToNBT(new NBTTagCompound()));
@@ -522,22 +518,6 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
 
     }
 
-    @Override
-    protected void setLocked(boolean locked) {
-        if (this.locked == locked) return;
-        this.locked = locked;
-        World world = getWorld();
-        if (world == null || !world.isRemote) {
-            for (int i = 0; i < TANK_COUNT; i++) {
-                if (!locked || lockedFluids[i] == null) {
-                    setSlotLocked(i, locked);
-                }
-            }
-            markDirty();
-            if (world != null) writeCustomData(LOCK_FILL, buf -> buf.writeBoolean(this.locked));
-        }
-    }
-
     protected void setSlotLocked(int slotIndex, boolean locked) {
         if (locked == isSlotLocked(slotIndex)) return;
         FluidTank tank = getTankAt(slotIndex);
@@ -618,6 +598,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             }
             this.lockedFluids[i] = NetworkUtils.readFluidStack(buf);
         }
+        this.locked = true;
     }
 
     @Override
@@ -760,7 +741,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             int accepted = super.fillInternal(resource, doFill);
 
             // 首次填充时自动锁定
-            if (doFill && accepted > 0 && locked && lockedFluids[slotIndex] == null) {
+            if (doFill && accepted > 0 && lockedFluids[slotIndex] == null) {
                 lockedFluids[slotIndex] = resource.copy();
                 lockedFluids[slotIndex].amount = 1;
             }

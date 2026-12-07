@@ -87,12 +87,12 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         super(metaTileEntityId);
     }
 
+    @SuppressWarnings("DataFlowIssue")
     @SideOnly(Side.CLIENT)
     protected void renderIndicatorOverlay(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         SimpleOverlayRenderer texture;
         if (isConnected()) {
-            IQuantumController c = getQuantumController();
-            texture = c != null && c.isPowered() ?
+            texture = getQuantumController().isPowered() ?
                     Textures.QUANTUM_INDICATOR_POWERED :
                     Textures.QUANTUM_INDICATOR_CONNECTED;
         } else {
@@ -124,13 +124,22 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         markDirty();
     }
 
+    // use this to make sure controller is properly initialized
     @Override
     public final IQuantumController getQuantumController() {
-        IQuantumController resolved = IQuantumStorage.resolveQuantumController(this, this.controller);
-        if (resolved != null && this.controller.get() != resolved) {
-            this.controller = new WeakReference<>(resolved);
+        if (isConnected()) {
+            if (controller.get() != null) return controller.get();
+            MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), controllerPos);
+            if (mte instanceof IQuantumController quantumController) {
+                controller = new WeakReference<>(quantumController);
+                return quantumController;
+            } else {
+                // controller is no longer there for some reason, need to disconnect
+                setDisconnected();
+                tryFindNetwork();
+            }
         }
-        return resolved;
+        return null;
     }
 
     @Override

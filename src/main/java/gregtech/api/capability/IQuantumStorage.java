@@ -3,15 +3,11 @@ package gregtech.api.capability;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
-import gregtech.api.util.GTUtility;
 
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
 
 import org.jetbrains.annotations.Nullable;
-
-import java.lang.ref.WeakReference;
 
 public interface IQuantumStorage<T> extends CoverableView {
 
@@ -34,36 +30,9 @@ public interface IQuantumStorage<T> extends CoverableView {
         return getControllerPos() != null;
     }
 
-    @Nullable
-    static IQuantumController resolveQuantumController(IQuantumStorage<?> self,
-                                                       WeakReference<IQuantumController> cachedRef) {
-        BlockPos controllerPos = self.getControllerPos();
-        if (controllerPos == null) return null;
-        World world = self.getWorld();
-        if (world == null || !world.isBlockLoaded(controllerPos, false)) {
-            cachedRef.clear();
-            return null;
-        }
-        IQuantumController cached = cachedRef.get();
-        if (cached != null && controllerPos.equals(cached.getPos()) &&
-                (!(cached instanceof MetaTileEntity mte) || mte.isValid())) {
-            return cached;
-        }
-        MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
-        if (mte instanceof IQuantumController quantumController && mte.isValid()) {
-            return quantumController;
-        }
-        cachedRef.clear();
-        self.setDisconnected();
-        self.tryFindNetwork();
-        return null;
-    }
-
     default void tryFindNetwork() {
-        if (getWorld() == null) return;
         for (EnumFacing facing : EnumFacing.VALUES) {
             var offset = getPos().offset(facing);
-            if (!getWorld().isBlockLoaded(offset, false)) continue;
             var state = getWorld().getBlockState(offset);
             if (state.getBlock().isAir(state, getWorld(), offset)) continue;
             MetaTileEntity mte;

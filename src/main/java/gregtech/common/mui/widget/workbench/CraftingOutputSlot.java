@@ -234,41 +234,30 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                             }
 
                             var chainSteps = solveChainDependencies(chainResult);
-                            if (!executeChainSteps(chainSteps, player)) {
+                            if (!executeChainSteps(chainSteps)) {
                                 return;
                             }
 
-                            if (recipeLogic.performRecipe(player)) {
+                            if (recipeLogic.performRecipe()) {
                                 handleItemCraft(outputStack, player);
 
                                 if (data.shift) {
-                                    ItemStack craftedOut = outputStack.copy();
-                                    quickTransfer(craftedOut, false);
-                                    if (!craftedOut.isEmpty()) {
-                                        ItemHandlerHelper.giveItemToPlayer(player, craftedOut);
-                                    } else {
-                                        int totalCount = outputStack.getCount();
-                                        int crafted = 1;
-                                        while (crafted < MAX_SHIFT_CRAFT &&
-                                                totalCount + outputStack.getCount() <= outputStack.getMaxStackSize() &&
-                                                quickTransfer(outputStack.copy(), true)) {
-                                            // 每次循环重新求解合成链，避免中间产品过度产出
-                                            var loopChainResult = solveChainResult();
-                                            if (loopChainResult == null || !loopChainResult.canExecute) break;
-                                            var loopChainSteps = solveChainDependencies(loopChainResult);
-                                            if (!executeChainSteps(loopChainSteps, player) ||
-                                                    !recipeLogic.performRecipe(player)) break;
-                                            totalCount += outputStack.getCount();
-                                            handleItemCraft(outputStack, player);
-                                            craftedOut = outputStack.copy();
-                                            quickTransfer(craftedOut, false);
-                                            if (!craftedOut.isEmpty()) {
-                                                ItemHandlerHelper.giveItemToPlayer(player, craftedOut);
-                                                break;
-                                            }
-                                            crafted++;
-                                        }
+                                    ItemStack finalStack = outputStack.copy();
+                                    int crafted = 1;
+                                    while (crafted < MAX_SHIFT_CRAFT &&
+                                            quickTransfer(finalStack, true) &&
+                                            canStack(finalStack, outputStack)) {
+                                        // 每次循环重新求解合成链，避免中间产品过度产出
+                                        var loopChainResult = solveChainResult();
+                                        if (loopChainResult == null || !loopChainResult.canExecute) break;
+                                        var loopChainSteps = solveChainDependencies(loopChainResult);
+                                        if (!executeChainSteps(loopChainSteps) ||
+                                                !recipeLogic.performRecipe()) break;
+                                        finalStack.setCount(finalStack.getCount() + outputStack.getCount());
+                                        handleItemCraft(outputStack, player);
+                                        crafted++;
                                     }
+                                    quickTransfer(finalStack, false);
                                 } else {
                                     syncToClient(SYNC_STACK, this::syncCursorStack);
                                 }
@@ -305,10 +294,10 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         /**
          * 执行已求解的合成链前置步骤。
          */
-        private boolean executeChainSteps(List<CraftingChainSolver.ChainStep> chainSteps, EntityPlayer player) {
+        private boolean executeChainSteps(List<CraftingChainSolver.ChainStep> chainSteps) {
             for (var step : chainSteps) {
                 for (int t = 0; t < step.count; t++) {
-                    if (!recipeLogic.executeChainStep(step, player)) {
+                    if (!recipeLogic.executeChainStep(step)) {
                         return false;
                     }
                 }
@@ -326,6 +315,11 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             var recipe = CraftingRecipeMemory.MemorizedRecipe.createVirtual(
                     recipeLogic.getCraftingMatrix(), outputStack);
             return recipe;
+        }
+
+        private static boolean canStack(ItemStack a, ItemStack b) {
+            return ItemHandlerHelper.canItemStacksStackRelaxed(a, b) &&
+                    a.getCount() + b.getCount() < b.getMaxStackSize();
         }
 
         private boolean insertStack(ItemStack fromStack, ModularSlot toSlot, boolean simulate) {
