@@ -9,6 +9,7 @@ import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.items.toolitem.IGTTool;
+import gregtech.api.items.toolitem.ItemGTToolbelt;
 import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.TieredMetaTileEntity;
@@ -590,20 +591,25 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     /**
      * 用内部储罐给缓冲区(0-17)中的流体容器装罐, 装好的容器放入输入网格(0-8)。
      */
-    private void fillFluidContainers() {
+    void fillFluidContainers() {
         for (int i = 0; i < RESULT_SLOT; i++) {
-            if (tank.getFluid() == null) return;
+            FluidStack fluid = tank.getFluid();
+            if (fluid == null || fluid.amount <= 0) return;
             ItemStack input = getBenchStack(i);
             if (input == null) continue;
+            if (mode == 0 && matchesTemplateItem(input)) continue;
 
+            if (CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY == null) return;
             ItemStack single = GTUtility.copy(1, input);
             IFluidHandlerItem handler = single.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
             if (handler == null) continue;
 
-            FluidStack fluid = tank.getFluid();
-            if (fluid == null) return;
-            int filled = handler.fill(fluid.copy(), true);
-            if (filled <= 0) continue;
+            int fillBudget = mode == 0 ? computeTemplateFillAmount(input, fluid, true) : fluid.amount;
+            if (fillBudget <= 0) continue;
+            FluidStack toFill = fluid.copy();
+            toFill.amount = fillBudget;
+            int filled = handler.fill(toFill, true);
+            if (filled <= 0 || (mode == 0 && filled != fillBudget)) continue;
 
             ItemStack filledContainer = handler.getContainer();
             if (filledContainer.isEmpty()) continue;
@@ -637,7 +643,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     /**
      * 单次合成尝试: 依据模式构造 3x3 配方网格 -> 匹配配方 -> 校验缓冲区材料 -> 消耗材料并输出成品。
      */
-    private void craftOnce(long energyCost) {
+    void craftOnce(long energyCost) {
         ItemStack[] recipe = new ItemStack[9];
         ItemStack tempStack;
         ItemStack output = null;
@@ -830,8 +836,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         }
         if (hasGridItems) {
             IRecipe matchedRecipe = mode == 5 ? null : findMatchingRecipe(recipe);
-            boolean canCraft = (mode == 6 || mode == 7 || getBenchStack(17) == null);
-            ItemStack craftedOutput = canCraft ? tryConsumeAndReturn(recipe, matchedRecipe, output) : ItemStack.EMPTY;
+            ItemStack craftedOutput = tryConsumeAndReturn(recipe, matchedRecipe, output);
             if (!craftedOutput.isEmpty()) {
                 lastCraftSuccessful = true;
                 setBenchStack(RESULT_SLOT, craftedOutput);
@@ -874,7 +879,9 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             boolean matchedSlot = false;
             for (int j = RESULT_SLOT - 1; j > -1; j--) {
                 ItemStack candidate = working[j];
-                if (candidate.isEmpty() || !areStacksEqual(recipe[i], candidate)) continue;
+                boolean matches = mode == 0 ? matchesTemplateStack(recipe[i], candidate) :
+                        areStacksEqual(recipe[i], candidate);
+                if (candidate.isEmpty() || !matches) continue;
                 actualMatrix.setInventorySlotContents(i, GTUtility.copy(1, candidate));
                 candidate.shrink(1);
                 if (candidate.isEmpty()) {
@@ -889,6 +896,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         ItemStack finalOutput;
         NonNullList<ItemStack> remainingItems;
         if (matchedRecipe != null) {
+            if (!matchedRecipe.matches(actualMatrix, getWorld())) return ItemStack.EMPTY;
             ItemStack crafted = matchedRecipe.getCraftingResult(actualMatrix);
             if (crafted.isEmpty()) return ItemStack.EMPTY;
             ItemStack unified = OreDictUnifier.getUnificated(crafted);
@@ -964,7 +972,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         for (int i = 0; i < PHANTOM_SLOT_COUNT; i++) {
             ItemStack template = getTemplateStack(i);
             if (template == null) continue;
-            if (areStacksEqual(template, stack)) return true;
+            if (matchesTemplateStack(template, stack)) return true;
             if (areStacksEqual(getContainerForFilledItem(template), stack)) return true;
         }
         return false;
@@ -978,24 +986,71 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
         if (tankFluid == null || tankFluid.amount <= 0) {
             return false;
         }
+        return computeTemplateFillAmount(stack, tankFluid, false) > 0;
+    }
+
+    private int computeTemplateFillAmount(@NotNull ItemStack stack, @NotNull FluidStack tankFluid,
+                                          boolean requireAvailableAmount) {
+        if (CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY == null) {
+            return 0;
+        }
+        IFluidHandlerItem inspect = GTUtility.copy(1, stack)
+                .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        if (inspect == null) {
+            return 0;
+        }
+        FluidStack currentFluid = inspect.drain(Integer.MAX_VALUE, false);
+        if (currentFluid != null && currentFluid.amount > 0 && !currentFluid.isFluidEqual(tankFluid)) {
+            return 0;
+        }
+        int currentAmount = currentFluid == null ? 0 : Math.max(0, currentFluid.amount);
+
+        for (int i = 0; i < PHANTOM_SLOT_COUNT; i++) {
+            ItemStack template = getTemplateStack(i);
+            if (template == null) continue;
+            FluidStack targetFluid = drainFluidContained(template);
+            int desiredFill;
+            if (targetFluid != null && targetFluid.amount > 0) {
+                if (!targetFluid.isFluidEqual(tankFluid)) continue;
+                desiredFill = targetFluid.amount - currentAmount;
+                if (desiredFill <= 0) continue;
+                if (requireAvailableAmount && tankFluid.amount < desiredFill) continue;
+            } else {
+                desiredFill = requireAvailableAmount ? tankFluid.amount : Integer.MAX_VALUE;
+                if (desiredFill <= 0) continue;
+            }
+
+            IFluidHandlerItem probeHandler = GTUtility.copy(1, stack)
+                    .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+            if (probeHandler == null) continue;
+            FluidStack probeFluid = tankFluid.copy();
+            probeFluid.amount = desiredFill;
+            int filled = probeHandler.fill(probeFluid, true);
+            if (filled <= 0) continue;
+            if (targetFluid != null && targetFluid.amount > 0 && filled != desiredFill) continue;
+            if (requireAvailableAmount && tankFluid.amount < filled) continue;
+            ItemStack filledStack = probeHandler.getContainer();
+            if (!filledStack.isEmpty() && matchesTemplateStack(template, filledStack)) {
+                return filled;
+            }
+        }
+        return 0;
+    }
+
+    @Nullable
+    private static FluidStack drainFluidContained(@NotNull ItemStack stack) {
+        if (stack.isEmpty() || CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY == null) {
+            return null;
+        }
         IFluidHandlerItem handler = GTUtility.copy(1, stack)
                 .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-        if (handler == null) {
-            return false;
-        }
-        FluidStack probe = tankFluid.copy();
-        probe.amount = Integer.MAX_VALUE;
-        if (handler.fill(probe, true) <= 0) {
-            return false;
-        }
-        ItemStack filled = handler.getContainer();
-        return !filled.isEmpty() && matchesTemplateItem(filled);
+        return handler == null ? null : handler.drain(Integer.MAX_VALUE, false);
     }
 
     private boolean matchesTemplateItem(@NotNull ItemStack stack) {
         for (int i = 0; i < PHANTOM_SLOT_COUNT; i++) {
             ItemStack template = getTemplateStack(i);
-            if (template != null && areStacksEqual(template, stack)) {
+            if (template != null && matchesTemplateStack(template, stack)) {
                 return true;
             }
         }
@@ -1094,15 +1149,6 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     private static boolean areStacksEqual(@Nullable ItemStack a, @Nullable ItemStack b) {
         if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
         if (a.getItem() != b.getItem()) return false;
-        if (a.getItem() instanceof IGTTool) {
-            int metaA = a.getMetadata();
-            int metaB = b.getMetadata();
-            if (metaA != metaB && metaA != OreDictionary.WILDCARD_VALUE &&
-                    metaB != OreDictionary.WILDCARD_VALUE) {
-                return false;
-            }
-            return areGTToolTagsEqual(a.getTagCompound(), b.getTagCompound());
-        }
         int damageA = a.getItemDamage();
         int damageB = b.getItemDamage();
         if (damageA != damageB && damageA != OreDictionary.WILDCARD_VALUE &&
@@ -1110,6 +1156,47 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             return false;
         }
         return ItemStack.areItemStackTagsEqual(a, b);
+    }
+
+    private static boolean matchesTemplateStack(@Nullable ItemStack template, @Nullable ItemStack candidate) {
+        if (template == null || candidate == null || template.isEmpty() || candidate.isEmpty()) return false;
+        if (template.getItem() != candidate.getItem()) return false;
+        if (template.getItem() instanceof IGTTool) {
+            int metaA = template.getMetadata();
+            int metaB = candidate.getMetadata();
+            if (metaA != metaB && metaA != OreDictionary.WILDCARD_VALUE &&
+                    metaB != OreDictionary.WILDCARD_VALUE) {
+                return false;
+            }
+            if (!areGTToolTagsEqual(template.getTagCompound(), candidate.getTagCompound())) {
+                return false;
+            }
+            if (template.getItem() instanceof ItemGTToolbelt belt) {
+                return areToolbeltContentsCompatible(belt, template, candidate);
+            }
+            return template.areCapsCompatible(candidate);
+        }
+        return areStacksEqual(template, candidate);
+    }
+
+    private static boolean areToolbeltContentsCompatible(@NotNull ItemGTToolbelt belt,
+                                                         @NotNull ItemStack template,
+                                                         @NotNull ItemStack candidate) {
+        int slots = belt.getSlotCount(template);
+        if (slots != belt.getSlotCount(candidate)) {
+            return false;
+        }
+        for (int i = 0; i < slots; i++) {
+            ItemStack templateTool = belt.getToolInSlot(template, i);
+            ItemStack candidateTool = belt.getToolInSlot(candidate, i);
+            if (templateTool.isEmpty() != candidateTool.isEmpty()) {
+                return false;
+            }
+            if (!templateTool.isEmpty() && !matchesTemplateStack(templateTool, candidateTool)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean areGTToolTagsEqual(@Nullable NBTTagCompound a, @Nullable NBTTagCompound b) {
@@ -1155,7 +1242,9 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
 
     /** 取得已装罐流体容器的空容器(如满桶 -> 空桶), 没有则返回空 */
     private static ItemStack getContainerForFilledItem(@Nullable ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return ItemStack.EMPTY;
+        if (stack == null || stack.isEmpty() || CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY == null) {
+            return ItemStack.EMPTY;
+        }
         IFluidHandlerItem handler = GTUtility.copy(1, stack)
                 .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         if (handler == null) return ItemStack.EMPTY;

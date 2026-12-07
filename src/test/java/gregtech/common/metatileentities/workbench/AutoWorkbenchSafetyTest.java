@@ -1,10 +1,9 @@
 package gregtech.common.metatileentities.workbench;
 
-import gregtech.api.items.toolitem.IGTToolDefinition;
-import gregtech.api.items.toolitem.ItemGTTool;
 import gregtech.api.modules.IModuleManager;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.Item;
@@ -14,10 +13,10 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
-import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.items.IItemHandler;
 
 import org.junit.jupiter.api.AfterAll;
@@ -25,14 +24,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class AutoWorkbenchSafetyTest {
@@ -82,12 +79,14 @@ class AutoWorkbenchSafetyTest {
         ItemStack[] grid = new ItemStack[9];
         grid[0] = new ItemStack(containerItem);
         grid[1] = new ItemStack(containerItem);
-        assertTrue(bench.tryConsumeAndReturn(grid, recipeStub(new ItemStack(Items.CAKE), false),
+        assertTrue(bench.tryConsumeAndReturn(grid,
+                RecipeUnitTestFixtures.craftingRecipeStub(new ItemStack(Items.CAKE), false),
                 new ItemStack(Items.CAKE)).isEmpty());
         assertEquals(1, bench.getBenchInventory().getStackInSlot(0).getCount());
         assertEquals(1, bench.getBenchInventory().getStackInSlot(1).getCount());
 
-        ItemStack crafted = bench.tryConsumeAndReturn(grid, recipeStub(new ItemStack(Items.CAKE), true),
+        ItemStack crafted = bench.tryConsumeAndReturn(grid,
+                RecipeUnitTestFixtures.craftingRecipeStub(new ItemStack(Items.CAKE), true),
                 new ItemStack(Items.CAKE));
         assertSame(Items.CAKE, crafted.getItem());
         assertTrue(bench.getBenchInventory().getStackInSlot(17).isEmpty());
@@ -101,7 +100,7 @@ class AutoWorkbenchSafetyTest {
         bench.getBenchInventory().setStackInSlot(18, new ItemStack(Items.CAKE));
         ItemStack[] grid = new ItemStack[9];
         grid[0] = new ItemStack(tool, 1, 4);
-        IRecipe toolRecipe = recipeStub(new ItemStack(Items.STICK), true);
+        IRecipe toolRecipe = RecipeUnitTestFixtures.craftingRecipeStub(new ItemStack(Items.STICK), true);
         NonNullList<ItemStack> rem = NonNullList.withSize(9, ItemStack.EMPTY);
         rem.set(0, new ItemStack(tool, 1, 5));
         when(toolRecipe.getRemainingItems(any(InventoryCrafting.class))).thenReturn(rem);
@@ -115,86 +114,51 @@ class AutoWorkbenchSafetyTest {
     }
 
     @Test
-    void gtToolConsumesFinalDurabilityUseInsteadOfStallingInBuffer() {
-        var bench = newBench("test_auto_workbench_gt_tool");
-        ItemGTTool gtTool = createTestGtTool("test_bench_gt_tool");
-        bench.getBenchInventory().setStackInSlot(9, gtToolStack(gtTool, "iron", 8));
-        ItemStack[] grid = new ItemStack[9];
-        grid[0] = gtToolStack(gtTool, "iron", 0);
-        ItemStack crafted = bench.tryConsumeAndReturn(grid, recipeStub(new ItemStack(Items.STICK), false),
-                new ItemStack(Items.STICK));
-        assertSame(Items.STICK, crafted.getItem());
-        assertTrue(bench.getBenchInventory().getStackInSlot(9).isEmpty());
+    void modeZeroCraftsEvenWhenSlotSeventeenIsOccupied() {
+        var bench = newBench("test_auto_workbench_slot17");
+        ItemStack planks = new ItemStack(Blocks.PLANKS);
+        bench.getTemplateInventory().setStackInSlot(0, planks.copy());
+        bench.getTemplateInventory().setStackInSlot(3, planks.copy());
+        bench.getBenchInventory().setStackInSlot(0, planks.copy());
+        bench.getBenchInventory().setStackInSlot(17, planks.copy());
+
+        bench.craftOnce(0L);
+        ItemStack result = bench.getBenchInventory().getStackInSlot(MetaTileEntityAutoWorkbench.RESULT_SLOT);
+        assertSame(Items.STICK, result.getItem());
+        assertEquals(4, result.getCount());
+        assertTrue(bench.getBenchInventory().getStackInSlot(17).isEmpty());
     }
 
     @Test
-    void modeZeroRetainsReusableToolsAndTankRefillableBuckets() {
-        var bench = newBench("test_auto_workbench_retain");
-        ItemGTTool gtTool = createTestGtTool("test_bench_retain_tool");
-        Item cell = RecipeUnitTestFixtures.fluidContainerItem(1000);
-        ItemStack waterCell = new ItemStack(cell);
-        waterCell.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)
+    void largeCellWaitsForExactTemplateFluidAndRetainsEmptyCell() {
+        var bench = newBench("test_auto_workbench_large_cell");
+        Item largeCell = RecipeUnitTestFixtures.fluidContainerItem(8000);
+        ItemStack cell1000 = new ItemStack(largeCell);
+        cell1000.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)
                 .fill(new FluidStack(FluidRegistry.WATER, 1000), true);
-        bench.getTemplateInventory().setStackInSlot(0, gtToolStack(gtTool, "iron", 0));
-        bench.getTemplateInventory().setStackInSlot(1, waterCell);
-        bench.getBenchInventory().setStackInSlot(9, gtToolStack(gtTool, "iron", 4));
-        bench.getBenchInventory().setStackInSlot(10, new ItemStack(cell));
+        bench.getTemplateInventory().setStackInSlot(0, cell1000);
+        bench.getBenchInventory().setStackInSlot(10, new ItemStack(largeCell));
+
         IItemHandler outCap = bench.getExternalItemHandler(bench.getOutputFacing());
         IItemHandler sideCap = bench.getExternalItemHandler(EnumFacing.UP);
-        assertTrue(outCap.extractItem(9, 1, true).isEmpty());
-        assertTrue(sideCap.extractItem(9, 1, true).isEmpty());
-        assertSame(cell, outCap.extractItem(10, 1, true).getItem());
+        assertSame(largeCell, outCap.extractItem(10, 1, true).getItem());
+
         bench.getTank().fill(new FluidStack(FluidRegistry.WATER, 500), true);
+        bench.fillFluidContainers();
+        assertEquals(500, bench.getTank().getFluidAmount());
+        assertTrue(bench.getBenchInventory().getStackInSlot(0).isEmpty());
         assertTrue(outCap.extractItem(10, 1, true).isEmpty());
         assertTrue(sideCap.extractItem(10, 1, true).isEmpty());
+
+        bench.getTank().fill(new FluidStack(FluidRegistry.WATER, 1500), true);
+        bench.fillFluidContainers();
+        assertEquals(1000, bench.getTank().getFluidAmount());
+        IFluidHandlerItem filledCap = bench.getBenchInventory().getStackInSlot(0)
+                .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        assertEquals(1000, filledCap.drain(Integer.MAX_VALUE, false).amount);
     }
 
     private static MetaTileEntityAutoWorkbench newBench(String path) {
         return new MetaTileEntityAutoWorkbench(new ResourceLocation("gregtech", path), 1);
-    }
-
-    private static ItemGTTool createTestGtTool(String name) {
-        IGTToolDefinition stats = mock(IGTToolDefinition.class);
-        when(stats.getToolDamagePerCraft(any(ItemStack.class))).thenReturn(2);
-        return new ItemGTTool("gregtech", name, -1, stats, null, false,
-                Collections.emptySet(), "testBenchTool", Collections.emptyList(), null) {
-            @Override
-            public int getMaxDamage(ItemStack stack) { return 9; }
-            @Override
-            public int getDamage(ItemStack stack) {
-                return stack.hasTagCompound() ? stack.getTagCompound().getCompoundTag("GT.Tool").getInteger("Durability") : 0;
-            }
-            @Override
-            public boolean hasContainerItem(ItemStack stack) { return true; }
-            @Override
-            public ItemStack getContainerItem(ItemStack stack) {
-                int next = getDamage(stack) + 2;
-                return next > getMaxDamage(stack) ? ItemStack.EMPTY : gtToolStack(this, "iron", next);
-            }
-        };
-    }
-
-    private static ItemStack gtToolStack(ItemGTTool tool, String material, int durability) {
-        ItemStack stack = new ItemStack(tool);
-        NBTTagCompound toolTag = new NBTTagCompound();
-        toolTag.setString("Material", material);
-        toolTag.setInteger("Durability", durability);
-        NBTTagCompound root = new NBTTagCompound();
-        root.setTag("GT.Tool", toolTag);
-        stack.setTagCompound(root);
-        return stack;
-    }
-
-    private static IRecipe recipeStub(ItemStack output, boolean consumeContainers) {
-        IRecipe recipe = mock(IRecipe.class);
-        when(recipe.matches(any(InventoryCrafting.class), any())).thenReturn(true);
-        when(recipe.getCraftingResult(any(InventoryCrafting.class))).thenAnswer(c -> output.copy());
-        when(recipe.getRecipeOutput()).thenReturn(output);
-        when(recipe.getRemainingItems(any(InventoryCrafting.class))).thenAnswer(call -> {
-            InventoryCrafting inv = call.getArgument(0);
-            if (consumeContainers) return NonNullList.withSize(inv.getSizeInventory(), ItemStack.EMPTY);
-            return ForgeHooks.defaultRecipeGetRemainingItems(inv);
-        });
-        return recipe;
     }
 }
