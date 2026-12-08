@@ -366,29 +366,16 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
 
     @Override
     public long changeEnergy(long differenceAmount) {
-        if (source || !active) {
-            return 0;
+        if (!active || differenceAmount == 0L) return 0L;
+        if (differenceAmount > 0L) {
+            if (source) return 0L;
+            energyIOPerSec += differenceAmount;
+            return differenceAmount;
         }
-        energyIOPerSec += differenceAmount;
-        return differenceAmount;
-    }
-
-    @Override
-    public long insertEnergy(long maxInsert) {
-        if (source || !active || maxInsert <= 0L) {
-            return 0L;
-        }
-        energyIOPerSec += maxInsert;
-        return maxInsert;
-    }
-
-    @Override
-    public long extractEnergy(long maxExtract) {
-        if (!source || !active || maxExtract <= 0L) {
-            return 0L;
-        }
-        energyIOPerSec += maxExtract;
-        return maxExtract;
+        if (!source) return 0L;
+        long extracted = differenceAmount == Long.MIN_VALUE ? Long.MAX_VALUE : -differenceAmount;
+        energyIOPerSec += extracted;
+        return -extracted;
     }
 
     @Override

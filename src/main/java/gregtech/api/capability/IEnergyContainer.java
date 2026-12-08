@@ -63,14 +63,11 @@ public interface IEnergyContainer {
     }
 
     default long insertEnergy(long maxInsert) {
-        return maxInsert <= 0L ? 0L : Math.max(0L, changeEnergy(maxInsert));
+        return maxInsert <= 0L ? 0L : Math.max(0L, addEnergy(maxInsert));
     }
 
     default long extractEnergy(long maxExtract) {
-        if (maxExtract <= 0L) {
-            return 0L;
-        }
-        return Math.max(0L, -changeEnergy(-maxExtract));
+        return maxExtract <= 0L ? 0L : Math.max(0L, -removeEnergy(maxExtract));
     }
 
     /**

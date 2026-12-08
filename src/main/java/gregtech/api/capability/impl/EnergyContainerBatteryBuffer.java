@@ -225,9 +225,11 @@ public class EnergyContainerBatteryBuffer extends EnergyContainerHandler {
             long moved = 0L;
             IElectricItem electricItem = getBatteryContainer(batteryStack);
             if (electricItem != null) {
-                moved = discharging
-                        ? electricItem.discharge(remaining, getTier(), true, true, false)
-                        : electricItem.charge(remaining, getTier(), true, false);
+                if (discharging && electricItem.canProvideChargeExternally()) {
+                    moved = electricItem.discharge(remaining, getTier(), true, true, false);
+                } else if (!discharging && electricItem.chargeable()) {
+                    moved = electricItem.charge(remaining, getTier(), true, false);
+                }
             } else if (ConfigHolder.compat.energy.nativeEUToFE) {
                 IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
                 if (energyStorage != null) {

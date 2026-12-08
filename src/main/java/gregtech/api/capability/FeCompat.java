@@ -42,7 +42,7 @@ public class FeCompat {
         if (eu <= 0L || ratio <= 0 || max <= 0) {
             return 0;
         }
-        if (eu >= max / ratio) {
+        if (eu > max / ratio) {
             return max;
         }
         return (int) (eu * ratio);
@@ -63,12 +63,24 @@ public class FeCompat {
      * @return amount of EU inserted
      */
     public static long insertEu(IEnergyStorage storage, long amountEU) {
-        if (amountEU <= 0L) {
+        int euToFeRatio = ratio(false);
+        if (amountEU <= 0L || euToFeRatio <= 0) {
             return 0L;
         }
-        int euToFeRatio = ratio(false);
-        int feSent = storage.receiveEnergy(toFeBounded(amountEU, euToFeRatio, Integer.MAX_VALUE), true);
-        return toEu(storage.receiveEnergy(feSent - (feSent % euToFeRatio), false), euToFeRatio);
+        int simulated = storage.receiveEnergy(toFeBounded(amountEU, euToFeRatio, Integer.MAX_VALUE), true);
+        int aligned = simulated - simulated % euToFeRatio;
+        if (aligned <= 0) {
+            return 0L;
+        }
+        if (aligned < simulated) {
+            simulated = storage.receiveEnergy(aligned, true);
+            aligned = simulated - simulated % euToFeRatio;
+            if (aligned <= 0) {
+                return 0L;
+            }
+        }
+        long inserted = storage.receiveEnergy(aligned, false);
+        return inserted <= 0 ? 0L : (inserted + euToFeRatio - 1L) / euToFeRatio;
     }
 
     /**
@@ -82,6 +94,7 @@ public class FeCompat {
         }
         int euToFeRatio = ratio(false);
         int extract = storage.extractEnergy(toFeBounded(amountEU, euToFeRatio, Integer.MAX_VALUE), true);
-        return toEu(storage.extractEnergy(extract - (extract % euToFeRatio), false), euToFeRatio);
+        int aligned = extract - extract % euToFeRatio;
+        return aligned <= 0 ? 0L : toEu(storage.extractEnergy(aligned, false), euToFeRatio);
     }
 }

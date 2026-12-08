@@ -1,17 +1,14 @@
 package gregtech.api.capability.impl;
 
 import gregtech.api.GTValues;
-import gregtech.api.GregTechAPI;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
 import gregtech.api.capability.IEnergyContainer;
-import gregtech.api.metatileentity.registry.MTEManager;
-import gregtech.api.modules.IModuleManager;
 import gregtech.common.ConfigHolder;
 import gregtech.common.metatileentities.converter.ConverterTrait;
 import gregtech.common.metatileentities.converter.MetaTileEntityConverter;
 import gregtech.common.metatileentities.electric.MetaTileEntityBatteryBuffer;
-import gregtech.testutil.RecipeUnitTestFixtures;
+import gregtech.testutil.HeadlessMteTestExtension;
 
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -24,30 +21,26 @@ import net.minecraftforge.energy.EnergyStorage;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
 class EnergyContainerTransferContractTest {
 
-    private static IModuleManager previousModuleManager;
-    private static MTEManager previousMteManager;
-    private static Item testBatteryItem;
+    @RegisterExtension
+    static final HeadlessMteTestExtension HEADLESS = new HeadlessMteTestExtension();
 
-    @BeforeAll
-    static void setUpClass() {
-        previousModuleManager = RecipeUnitTestFixtures.initHeadless();
-        previousMteManager = GregTechAPI.mteManager;
-        if (GregTechAPI.mteManager == null) {
-            GregTechAPI.mteManager = MTEManager.getInstance();
-        }
-        testBatteryItem = new Item() {
+    private static ItemStack electricStack(boolean chargeable, boolean canProvideChargeExternally) {
+        Item item = new Item() {
             @Nullable
             @Override
             public ICapabilityProvider initCapabilities(@NotNull ItemStack stack, @Nullable NBTTagCompound nbt) {
-                ElectricItem electricItem = new ElectricItem(stack, 128L, GTValues.LV, true, true);
+                ElectricItem electricItem = new ElectricItem(
+                        stack, 128L, GTValues.LV, chargeable, canProvideChargeExternally);
                 return new ICapabilityProvider() {
                     @Override
                     public boolean hasCapability(@NotNull Capability<?> capability, @Nullable EnumFacing facing) {
@@ -63,19 +56,14 @@ class EnergyContainerTransferContractTest {
                 };
             }
         };
-    }
-
-    @AfterAll
-    static void tearDownClass() {
-        GregTechAPI.mteManager = previousMteManager;
-        RecipeUnitTestFixtures.restoreModuleManager(previousModuleManager);
+        return new ItemStack(item, 1);
     }
 
     @Test
     void batteryBufferExtractAndInsertMutateBatteryChargeWithoutDuplicating() {
         MetaTileEntityBatteryBuffer buffer = new MetaTileEntityBatteryBuffer(
                 new ResourceLocation("gregtech", "test_battery_buffer"), GTValues.LV, 2);
-        ItemStack batteryStack = new ItemStack(testBatteryItem, 1);
+        ItemStack batteryStack = electricStack(true, true);
         IElectricItem battery = batteryStack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         assertEquals(128L, battery.charge(128L, GTValues.LV, true, false));
         buffer.getImportItems().setStackInSlot(0, batteryStack);
@@ -88,6 +76,45 @@ class EnergyContainerTransferContractTest {
         assertEquals(0L, battery.getCharge());
         assertEquals(80L, container.insertEnergy(80L));
         assertEquals(80L, battery.getCharge());
+    }
+
+    @Test
+    void batteryBufferCannotExtractFromToolsThatOnlyDischargeInternally() {
+        MetaTileEntityBatteryBuffer buffer = new MetaTileEntityBatteryBuffer(
+                new ResourceLocation("gregtech", "test_tool_buffer"), GTValues.LV, 1);
+        ItemStack toolStack = electricStack(true, false);
+        IElectricItem tool = toolStack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+        assertEquals(128L, tool.charge(128L, GTValues.LV, true, false));
+        buffer.getImportItems().setStackInSlot(0, toolStack);
+
+        IEnergyContainer container = new EnergyContainerBatteryBuffer(buffer, GTValues.LV, 1);
+        assertEquals(0L, container.extractEnergy(Long.MAX_VALUE));
+        assertEquals(128L, tool.getCharge());
+    }
+
+    @Test
+    void batteryBufferCannotChargeDisposableBatteries() {
+        MetaTileEntityBatteryBuffer buffer = new MetaTileEntityBatteryBuffer(
+                new ResourceLocation("gregtech", "test_disposable_buffer"), GTValues.LV, 1);
+        ItemStack batteryStack = electricStack(false, true);
+        IElectricItem battery = batteryStack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+        buffer.getImportItems().setStackInSlot(0, batteryStack);
+
+        IEnergyContainer container = new EnergyContainerBatteryBuffer(buffer, GTValues.LV, 1);
+        assertEquals(0L, container.insertEnergy(Long.MAX_VALUE));
+        assertEquals(0L, battery.getCharge());
+    }
+
+    @Test
+    void defaultTransfersRespectDirectionalOverrides() {
+        IEnergyContainer container = mock(IEnergyContainer.class, CALLS_REAL_METHODS);
+        doReturn(16L).when(container).changeEnergy(16L);
+        doReturn(-16L).when(container).changeEnergy(-16L);
+        doReturn(8L).when(container).addEnergy(16L);
+        doReturn(0L).when(container).removeEnergy(16L);
+
+        assertEquals(8L, container.insertEnergy(16L));
+        assertEquals(0L, container.extractEnergy(16L));
     }
 
     @Test
