@@ -308,7 +308,17 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
         }
 
         // 统计每秒能量传输量
-        energyIOPerSec += ampsUsed * voltage;
+        addEnergyIO(ampsUsed, voltage);
+    }
+
+    private void addEnergyIO(long amount) {
+        energyIOPerSec += Math.min(amount, Long.MAX_VALUE - energyIOPerSec);
+    }
+
+    private void addEnergyIO(long transferredAmps, long transferVoltage) {
+        if (transferredAmps <= 0 || transferVoltage <= 0) return;
+        addEnergyIO(transferredAmps > Long.MAX_VALUE / transferVoltage ?
+                Long.MAX_VALUE : transferredAmps * transferVoltage);
     }
 
     @Override
@@ -348,7 +358,7 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
         long amperesAccepted = Math.min(amperage, getInputAmperage() - ampsReceived);
         if (amperesAccepted > 0) {
             ampsReceived += amperesAccepted;
-            energyIOPerSec += amperesAccepted * voltage;
+            addEnergyIO(amperesAccepted, voltage);
             return amperesAccepted;
         }
         return 0;
@@ -369,12 +379,12 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
         if (!active || differenceAmount == 0L) return 0L;
         if (differenceAmount > 0L) {
             if (source) return 0L;
-            energyIOPerSec += differenceAmount;
+            addEnergyIO(differenceAmount);
             return differenceAmount;
         }
         if (!source) return 0L;
         long extracted = differenceAmount == Long.MIN_VALUE ? Long.MAX_VALUE : -differenceAmount;
-        energyIOPerSec += extracted;
+        addEnergyIO(extracted);
         return -extracted;
     }
 

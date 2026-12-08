@@ -1656,7 +1656,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
 
     @Override
     public boolean isValid() {
-        return getHolder() != null && getHolder().isValid();
+        IGregTechTileEntity holder = getHolder();
+        return holder != null && holder.isValid() && holder.getMetaTileEntity() == this;
     }
 
     public void clearMachineInventory(@NotNull List<@NotNull ItemStack> itemBuffer) {

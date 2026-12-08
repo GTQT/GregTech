@@ -10,6 +10,7 @@ import gregtech.common.ConfigHolder;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.world.World;
 import net.minecraftforge.energy.CapabilityEnergy;
 import net.minecraftforge.energy.IEnergyStorage;
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -148,6 +149,45 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
             }
         }
         return energyStored;
+    }
+
+    @Override
+    public long changeEnergy(long energyToAdd) {
+        if (energyToAdd <= 0L) {
+            return 0L;
+        }
+
+        IItemHandlerModifiable inventory = getInventory();
+        long remaining = energyToAdd;
+        for (int i = 0; i < inventory.getSlots() && remaining > 0L; i++) {
+            ItemStack batteryStack = inventory.getStackInSlot(i);
+            if (batteryStack.isEmpty()) {
+                continue;
+            }
+
+            IElectricItem electricItem = getBatteryContainer(batteryStack);
+            if (electricItem != null) {
+                if (electricItem.chargeable()) {
+                    remaining -= electricItem.charge(remaining, getTier(), true, false);
+                }
+            } else if (ConfigHolder.compat.energy.nativeEUToFE) {
+                IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
+                if (energyStorage != null && energyStorage.canReceive()) {
+                    remaining -= FeCompat.insertEu(energyStorage, remaining);
+                }
+            }
+        }
+
+        long totalTransferred = energyToAdd - remaining;
+        if (totalTransferred > 0L) {
+            energyInputPerSec += totalTransferred;
+            World world = metaTileEntity.getWorld();
+            if (world != null && !world.isRemote) {
+                metaTileEntity.markDirty();
+                notifyEnergyListener(false);
+            }
+        }
+        return totalTransferred;
     }
 
     @Override

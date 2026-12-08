@@ -13,6 +13,7 @@ import gregtech.testutil.HeadlessServerWorld;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -57,6 +58,34 @@ class CreativeEnergyTransferContractTest {
             assertEquals(24L, container.extractEnergy(24L));
             assertEquals(-Long.MAX_VALUE, container.changeEnergy(Long.MIN_VALUE));
         }
+    }
+
+    @Test
+    void outputStatisticsSaturateAndResetAtRefreshBoundaries() {
+        TickingCreativeEnergy source = new TickingCreativeEnergy(true);
+        assertEquals(Long.MAX_VALUE, source.extractEnergy(Long.MAX_VALUE));
+        assertEquals(32L, source.extractEnergy(32L));
+        source.tick(19);
+        assertEquals(0L, source.getOutputPerSec());
+        source.tick(1);
+        assertEquals(Long.MAX_VALUE, source.getOutputPerSec());
+        assertEquals(32L, source.extractEnergy(32L));
+        source.tick(20);
+        assertEquals(32L, source.getOutputPerSec());
+    }
+
+    @Test
+    void inputStatisticsSaturateWhenPacketEnergyExceedsLongRange() {
+        TickingCreativeEnergy sink = new TickingCreativeEnergy(false);
+        long voltage = Long.MAX_VALUE / 2 + 1;
+        assertEquals(2L, sink.acceptEnergyFromNetwork(EnumFacing.NORTH, voltage, 2L));
+        sink.tick(19);
+        assertEquals(0L, sink.getOutputPerSec());
+        sink.tick(1);
+        assertEquals(Long.MAX_VALUE, sink.getOutputPerSec());
+        assertEquals(2L, sink.acceptEnergyFromNetwork(EnumFacing.NORTH, 16L, 2L));
+        sink.tick(20);
+        assertEquals(32L, sink.getOutputPerSec());
     }
 
     @Test
@@ -128,5 +157,37 @@ class CreativeEnergyTransferContractTest {
             }
         };
         return new LaserNetHandler(network, pipe, EnumFacing.SOUTH);
+    }
+
+    private static final class TickingCreativeEnergy extends MetaTileEntityCreativeEnergy {
+
+        private final World world = new HeadlessServerWorld();
+        private long timer;
+
+        private TickingCreativeEnergy(boolean source) {
+            NBTTagCompound settings = new NBTTagCompound();
+            settings.setBoolean("Active", true);
+            settings.setBoolean("Source", source);
+            settings.setLong("Voltage", Long.MAX_VALUE);
+            settings.setInteger("Amps", Integer.MAX_VALUE);
+            readFromNBT(settings);
+        }
+
+        @Override
+        public World getWorld() {
+            return world;
+        }
+
+        @Override
+        public long getOffsetTimer() {
+            return timer;
+        }
+
+        private void tick(int ticks) {
+            for (int tick = 0; tick < ticks; tick++) {
+                timer++;
+                update();
+            }
+        }
     }
 }
