@@ -148,9 +148,12 @@ public class EUToFEProvider extends CapabilityCompatProvider {
 
         @Override
         public long changeEnergy(long delta) {
-            if (delta == 0) return 0;
-            else if (delta < 0) return FeCompat.extractEu(energyStorage, -delta);
-            else return FeCompat.insertEu(energyStorage, delta);
+            if (delta == 0L) return 0L;
+            if (delta < 0L) {
+                long toExtract = delta == Long.MIN_VALUE ? Long.MAX_VALUE : -delta;
+                return -FeCompat.extractEu(energyStorage, toExtract);
+            }
+            return FeCompat.insertEu(energyStorage, delta);
         }
 
         @Override

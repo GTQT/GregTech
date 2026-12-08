@@ -374,6 +374,24 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
     }
 
     @Override
+    public long insertEnergy(long maxInsert) {
+        if (source || !active || maxInsert <= 0L) {
+            return 0L;
+        }
+        energyIOPerSec += maxInsert;
+        return maxInsert;
+    }
+
+    @Override
+    public long extractEnergy(long maxExtract) {
+        if (!source || !active || maxExtract <= 0L) {
+            return 0L;
+        }
+        energyIOPerSec += maxExtract;
+        return maxExtract;
+    }
+
+    @Override
     public long getEnergyStored() {
         return 69;
     }

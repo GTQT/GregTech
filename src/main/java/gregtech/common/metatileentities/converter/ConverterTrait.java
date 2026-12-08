@@ -79,7 +79,12 @@ public class ConverterTrait extends MTETrait {
     private long extractInternal(long amount) {
         if (amount <= 0) return 0;
         long change = Math.min(storedEU, amount);
-        storedEU -= change;
+        if (change > 0) {
+            storedEU -= change;
+            if (metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
+                metaTileEntity.markDirty();
+            }
+        }
         return change;
     }
 
@@ -175,19 +180,19 @@ public class ConverterTrait extends MTETrait {
         @Override
         public long addEnergy(long energyToAdd) {
             if (energyToAdd <= 0) return 0;
-            long original = energyToAdd;
-
-            // add energy to internal buffer
             long change = Math.min(baseCapacity - storedEU, energyToAdd);
-            storedEU += change;
-            energyToAdd -= change;
-
-            return original - energyToAdd;
+            if (change > 0) {
+                storedEU += change;
+                if (metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
+                    metaTileEntity.markDirty();
+                }
+            }
+            return change;
         }
 
         @Override
         public long removeEnergy(long energyToRemove) {
-            return extractInternal(energyToRemove);
+            return -extractInternal(energyToRemove);
         }
 
         @Override

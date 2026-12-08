@@ -159,6 +159,16 @@ public class EnergyNetHandler implements IEnergyContainer {
     }
 
     @Override
+    public long insertEnergy(long maxInsert) {
+        return 0L;
+    }
+
+    @Override
+    public long extractEnergy(long maxExtract) {
+        return 0L;
+    }
+
+    @Override
     public boolean outputsEnergy(EnumFacing side) {
         return true;
     }

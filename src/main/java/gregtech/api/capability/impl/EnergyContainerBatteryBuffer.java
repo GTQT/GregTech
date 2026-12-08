@@ -207,9 +207,60 @@ public class EnergyContainerBatteryBuffer extends EnergyContainerHandler {
     }
 
     @Override
+    public long changeEnergy(long energyToAdd) {
+        if (energyToAdd == 0L) {
+            return 0L;
+        }
+        IItemHandlerModifiable inventory = getInventory();
+        boolean discharging = energyToAdd < 0L;
+        long remaining = discharging
+                ? (energyToAdd == Long.MIN_VALUE ? Long.MAX_VALUE : -energyToAdd)
+                : energyToAdd;
+        long totalTransferred = 0L;
+        for (int i = 0; i < inventory.getSlots() && remaining > 0L; i++) {
+            ItemStack batteryStack = inventory.getStackInSlot(i);
+            if (batteryStack.isEmpty()) {
+                continue;
+            }
+            long moved = 0L;
+            IElectricItem electricItem = getBatteryContainer(batteryStack);
+            if (electricItem != null) {
+                moved = discharging
+                        ? electricItem.discharge(remaining, getTier(), true, true, false)
+                        : electricItem.charge(remaining, getTier(), true, false);
+            } else if (ConfigHolder.compat.energy.nativeEUToFE) {
+                IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
+                if (energyStorage != null) {
+                    if (discharging && energyStorage.canExtract()) {
+                        moved = FeCompat.extractEu(energyStorage, remaining);
+                    } else if (!discharging && energyStorage.canReceive()) {
+                        moved = FeCompat.insertEu(energyStorage, remaining);
+                    }
+                }
+            }
+            if (moved > 0L) {
+                totalTransferred += moved;
+                remaining -= moved;
+            }
+        }
+        if (totalTransferred > 0L) {
+            if (discharging) {
+                energyOutputPerSec += totalTransferred;
+            } else {
+                energyInputPerSec += totalTransferred;
+            }
+            if (metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
+                metaTileEntity.markDirty();
+                notifyEnergyListener(false);
+            }
+        }
+        return discharging ? -totalTransferred : totalTransferred;
+    }
+
+    @Override
     public void setEnergyStored(long energyStored) {
         this.energyStored = energyStored;
-        if (!metaTileEntity.getWorld().isRemote) {
+        if (metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
             metaTileEntity.markDirty();
             notifyEnergyListener(false);
         }
