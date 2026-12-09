@@ -100,4 +100,54 @@ class FeCompatContractTest {
         verify(storage).extractEnergy(8, true);
         verify(storage, never()).extractEnergy(anyInt(), eq(false));
     }
+
+    @Test
+    void insertionConvergesAcrossCoprimeAsymmetricRatiosWithoutLosingFe() {
+        ConfigHolder.compat.energy.euToFeRatio = 4;
+        ConfigHolder.compat.energy.feToEuRatio = 5;
+        AtomicInteger storedFe = new AtomicInteger();
+        IEnergyStorage storage = mock(IEnergyStorage.class);
+        when(storage.receiveEnergy(anyInt(), eq(true))).thenAnswer(invocation -> {
+            int requested = invocation.getArgument(0);
+            return requested - requested % 5;
+        });
+        when(storage.receiveEnergy(anyInt(), eq(false))).thenAnswer(invocation -> {
+            int requested = invocation.getArgument(0);
+            int accepted = requested - requested % 5;
+            storedFe.addAndGet(accepted);
+            return accepted;
+        });
+
+        long spentEu = FeCompat.insertEu(storage, 64L);
+
+        assertEquals(60L, spentEu);
+        assertEquals(240, storedFe.get());
+    }
+
+    @Test
+    void insertionReturnsZeroWhenResimulationDropsToZero() {
+        IEnergyStorage storage = mock(IEnergyStorage.class);
+        when(storage.receiveEnergy(16, true)).thenReturn(15);
+        when(storage.receiveEnergy(12, true)).thenReturn(0);
+
+        assertEquals(0L, FeCompat.insertEu(storage, 4L));
+        verify(storage, never()).receiveEnergy(anyInt(), eq(false));
+    }
+
+    @Test
+    void insertionTerminatesBoundedLoopAndUsesCeilingFallbackOnNonConvergingStorage() {
+        IEnergyStorage storage = mock(IEnergyStorage.class);
+        when(storage.receiveEnergy(anyInt(), eq(true))).thenAnswer(invocation -> {
+            int requested = invocation.getArgument(0);
+            return Math.max(0, requested - 1);
+        });
+        when(storage.receiveEnergy(anyInt(), eq(false))).thenAnswer(invocation -> {
+            int requested = invocation.getArgument(0);
+            return Math.max(0, requested - 1);
+        });
+
+        long spentEu = FeCompat.insertEu(storage, 100L);
+
+        assertEquals(83L, spentEu);
+    }
 }

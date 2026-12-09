@@ -89,33 +89,30 @@ public class EUToFEProvider extends CapabilityCompatProvider {
 
                 int consumable = energyStorage.receiveEnergy(safeCastLongToInt(maximalValue + receive), true);
 
-                // Machine unable to consume any power
-                if (consumable == 0)
-                    return 0;
-
-                // Only able to consume our buffered amount
-                if (consumable == receive) {
-                    energyStorage.receiveEnergy(consumable, false);
+                if (consumable <= 0) {
+                    feBuffer = receive;
                     return 0;
                 }
 
-                // Able to consume our full packet as well as our remainder buffer
-                if (consumable == maximalValue + receive) {
-                    energyStorage.receiveEnergy(consumable, false);
-                    return amperage;
+                if (consumable <= receive) {
+                    int delivered = energyStorage.receiveEnergy(consumable, false);
+                    feBuffer = Math.max(0L, receive - delivered);
+                    return 0;
                 }
 
-                int newPower = consumable - receive;
+                int delivered = energyStorage.receiveEnergy(consumable, false);
+                if (delivered <= receive) {
+                    feBuffer = Math.max(0L, receive - delivered);
+                    return 0;
+                }
 
-                // Able to consume buffered amount plus an even amount of packets (no buffer needed)
+                long newPower = delivered - receive;
                 if (newPower % maxPacket == 0) {
-                    return energyStorage.receiveEnergy(consumable, false) / maxPacket;
+                    return newPower / maxPacket;
                 }
 
-                // Able to consume buffered amount plus some amount of power with a packet remainder
-                int ampsToConsume = safeCastLongToInt((newPower / maxPacket) + 1);
-                feBuffer = safeCastLongToInt((maxPacket * ampsToConsume) - consumable);
-                energyStorage.receiveEnergy(consumable, false);
+                long ampsToConsume = (newPower / maxPacket) + 1;
+                feBuffer = (maxPacket * ampsToConsume) - newPower;
                 return ampsToConsume;
 
                 // Else try to draw 1 full packet

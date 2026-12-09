@@ -179,6 +179,11 @@ public class ConverterTrait extends MTETrait {
         }
 
         @Override
+        public boolean outputsEnergy(EnumFacing side) {
+            return feToEu && side == metaTileEntity.getFrontFacing();
+        }
+
+        @Override
         public long changeEnergy(long amount) {
             if (amount == 0) return 0;
             return amount > 0 ? addEnergy(amount) : removeEnergy(-amount);

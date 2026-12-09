@@ -73,7 +73,8 @@ public final class CoverWirelessEnergy extends CoverBase implements ITickable {
                 getAttachedSide());
         WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
         if (container == null || service == null) return;
-        int effectiveChannel = service.getView(owner, channelId).isEmpty() ? 0 : channelId;
+        int effectiveChannel = service.getView(owner, channelId).isEmpty() ?
+                WirelessChannelUi.channelIdAt(owner, 0) : channelId;
         service.updateEndpoint(owner, effectiveChannel, "cover:" + getPos().toLong() + ':' + getAttachedSide(),
                 input ? "cover_input" : "cover_output", getWorld().provider.getDimension(), getPos().toLong(), true,
                 false, getWorld().getTotalWorldTime());
@@ -97,6 +98,7 @@ public final class CoverWirelessEnergy extends CoverBase implements ITickable {
         if (!container.outputsEnergy(side)) return;
         long transferable = Math.min(container.getEnergyStored(), maxTransfer);
         if (transferable <= 0L) return;
+        if (!service.getChannels(owner).isEmpty() && service.getView(owner, channel).isEmpty()) return;
 
         long extracted = container.extractEnergy(transferable);
         if (extracted <= 0L) return;

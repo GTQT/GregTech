@@ -72,8 +72,17 @@ public class FeCompat {
         if (aligned <= 0) {
             return 0L;
         }
-        if (aligned < simulated) {
-            simulated = storage.receiveEnergy(aligned, true);
+        int maxAttempts = Math.max(16, euToFeRatio);
+        int attempts = 0;
+        while (aligned < simulated && attempts++ < maxAttempts) {
+            int next = storage.receiveEnergy(aligned, true);
+            if (next <= 0) {
+                return 0L;
+            }
+            if (next >= aligned) {
+                break;
+            }
+            simulated = next;
             aligned = simulated - simulated % euToFeRatio;
             if (aligned <= 0) {
                 return 0L;

@@ -177,6 +177,15 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
     }
 
     @Override
+    public void validate() {
+        boolean wasInvalid = isInvalid();
+        super.validate();
+        if (wasInvalid && metaTileEntity != null) {
+            metaTileEntity.validate();
+        }
+    }
+
+    @Override
     public boolean hasCapability(@NotNull Capability<?> capability, @Nullable EnumFacing facing) {
         Object metaTileEntityValue = metaTileEntity == null ? null :
                 metaTileEntity.getCoverCapability(capability, facing);

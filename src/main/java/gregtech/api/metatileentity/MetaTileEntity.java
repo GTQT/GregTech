@@ -1708,6 +1708,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         }
     }
 
+    public void validate() {}
+
     @SideOnly(Side.CLIENT)
     public SoundEvent getSound() {
         return null;
