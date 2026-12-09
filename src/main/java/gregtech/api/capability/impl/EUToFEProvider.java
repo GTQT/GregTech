@@ -7,17 +7,23 @@ import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.util.GTUtility;
 import gregtech.common.ConfigHolder;
 
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.util.INBTSerializable;
 import net.minecraftforge.energy.CapabilityEnergy;
 import net.minecraftforge.energy.IEnergyStorage;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import static gregtech.api.util.GTUtility.safeCastLongToInt;
 
-public class EUToFEProvider extends CapabilityCompatProvider {
+public class EUToFEProvider extends CapabilityCompatProvider implements INBTSerializable<NBTTagCompound> {
+
+    @Nullable
+    private final TileEntity tileEntity;
 
     /**
      * Internally used FE Buffer so that a very large packet of EU is not partially destroyed
@@ -26,8 +32,29 @@ public class EUToFEProvider extends CapabilityCompatProvider {
      */
     private long feBuffer;
 
-    public EUToFEProvider(TileEntity tileEntity) {
+    public EUToFEProvider(@Nullable TileEntity tileEntity) {
         super(tileEntity);
+        this.tileEntity = tileEntity;
+    }
+
+    @Override
+    public NBTTagCompound serializeNBT() {
+        NBTTagCompound tag = new NBTTagCompound();
+        if (feBuffer > 0L) {
+            tag.setLong("feBuffer", feBuffer);
+        }
+        return tag;
+    }
+
+    @Override
+    public void deserializeNBT(NBTTagCompound nbt) {
+        this.feBuffer = nbt != null ? Math.max(0L, nbt.getLong("feBuffer")) : 0L;
+    }
+
+    private void markBufferDirty() {
+        if (tileEntity != null && tileEntity.hasWorld() && !tileEntity.getWorld().isRemote) {
+            tileEntity.markDirty();
+        }
     }
 
     @Override
@@ -58,89 +85,75 @@ public class EUToFEProvider extends CapabilityCompatProvider {
 
         @Override
         public long acceptEnergyFromNetwork(EnumFacing facing, long voltage, long amperage) {
+            if (voltage <= 0L || amperage <= 0L) {
+                return 0L;
+            }
+            int ratio = FeCompat.ratio(false);
+            if (ratio <= 0 || voltage > Long.MAX_VALUE / ratio) {
+                return 0L;
+            }
+
+            long previousBuffer = feBuffer;
+            long consumed = acceptEnergyFromNetworkInternal(voltage, amperage, ratio);
+            if (feBuffer != previousBuffer) {
+                markBufferDirty();
+            }
+            return consumed;
+        }
+
+        private long acceptEnergyFromNetworkInternal(long voltage, long amperage, int ratio) {
             int receive = 0;
 
-            // Try to use the internal buffer before consuming a new packet
-            if (feBuffer > 0) {
-
-                receive = energyStorage.receiveEnergy(safeCastLongToInt(feBuffer), true);
-
-                if (receive == 0)
-                    return 0;
-
-                // Internal Buffer could provide the max RF the consumer could consume
-                if (feBuffer > receive) {
-                    feBuffer -= receive;
-                    energyStorage.receiveEnergy(receive, false);
-                    return 0;
-
-                    // Buffer could not provide max value, save the remainder and continue processing
-                } else {
-                    receive = safeCastLongToInt(feBuffer);
-                    feBuffer = 0;
+            if (feBuffer > 0L) {
+                int simulated = energyStorage.receiveEnergy(safeCastLongToInt(feBuffer), true);
+                if (simulated <= 0) {
+                    return 0L;
                 }
+                if (feBuffer > simulated) {
+                    int delivered = energyStorage.receiveEnergy(simulated, false);
+                    if (delivered > 0) {
+                        feBuffer = Math.max(0L, feBuffer - delivered);
+                    }
+                    return 0L;
+                }
+                receive = (int) feBuffer;
+                feBuffer = 0L;
             }
 
-            long maxPacket = FeCompat.toFe(voltage, FeCompat.ratio(false));
-            long maximalValue = maxPacket * amperage;
+            long maxPacket = FeCompat.toFeLong(voltage, ratio);
+            long maximalValue = GTUtility.multiplySaturated(maxPacket, amperage);
 
-            // Try to consume our remainder buffer plus a fresh packet
-            if (receive != 0) {
-
-                int consumable = energyStorage.receiveEnergy(safeCastLongToInt(maximalValue + receive), true);
-
-                if (consumable <= 0) {
-                    feBuffer = receive;
-                    return 0;
-                }
-
-                if (consumable <= receive) {
-                    int delivered = energyStorage.receiveEnergy(consumable, false);
-                    feBuffer = Math.max(0L, receive - delivered);
-                    return 0;
-                }
-
-                int delivered = energyStorage.receiveEnergy(consumable, false);
-                if (delivered <= receive) {
-                    feBuffer = Math.max(0L, receive - delivered);
-                    return 0;
-                }
-
-                long newPower = delivered - receive;
-                if (newPower % maxPacket == 0) {
-                    return newPower / maxPacket;
-                }
-
-                long ampsToConsume = (newPower / maxPacket) + 1;
-                feBuffer = (maxPacket * ampsToConsume) - newPower;
-                return ampsToConsume;
-
-                // Else try to draw 1 full packet
-            } else {
-
-                int consumable = energyStorage.receiveEnergy(safeCastLongToInt(maximalValue), true);
-
-                // Machine unable to consume any power
-                if (consumable == 0)
-                    return 0;
-
-                // Able to accept the full amount of power
-                if (consumable == maximalValue) {
-                    energyStorage.receiveEnergy(consumable, false);
-                    return amperage;
-                }
-
-                // Able to consume an even amount of packets
-                if (consumable % maxPacket == 0) {
-                    return energyStorage.receiveEnergy(consumable, false) / maxPacket;
-                }
-
-                // Able to consume power with some amount of power remainder in the packet
-                int ampsToConsume = safeCastLongToInt((consumable / maxPacket) + 1);
-                feBuffer = safeCastLongToInt((maxPacket * ampsToConsume) - consumable);
-                energyStorage.receiveEnergy(consumable, false);
-                return ampsToConsume;
+            int request = maximalValue > Integer.MAX_VALUE - receive ? Integer.MAX_VALUE :
+                    (int) (maximalValue + receive);
+            int consumable = energyStorage.receiveEnergy(request, true);
+            if (consumable <= 0) {
+                feBuffer = receive;
+                return 0L;
             }
+
+            int delivered = energyStorage.receiveEnergy(consumable, false);
+            if (delivered <= 0) {
+                feBuffer = receive;
+                return 0L;
+            }
+            if (delivered <= receive) {
+                feBuffer = receive - delivered;
+                return 0L;
+            }
+
+            long newPower = (long) delivered - receive;
+            if (newPower >= maximalValue) {
+                return amperage;
+            }
+
+            long remainder = newPower % maxPacket;
+            if (remainder == 0L) {
+                return newPower / maxPacket;
+            }
+
+            long ampsToConsume = (newPower / maxPacket) + 1L;
+            feBuffer = maxPacket - remainder;
+            return Math.min(ampsToConsume, amperage);
         }
 
         @Override

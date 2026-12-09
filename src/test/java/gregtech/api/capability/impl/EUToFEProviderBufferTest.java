@@ -1,16 +1,20 @@
 package gregtech.api.capability.impl;
 
+import gregtech.api.GTValues;
 import gregtech.api.capability.IEnergyContainer;
 import gregtech.common.ConfigHolder;
 
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.energy.EnergyStorage;
+import net.minecraftforge.energy.IEnergyStorage;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class EUToFEProviderBufferTest {
 
@@ -77,5 +81,81 @@ class EUToFEProviderBufferTest {
         IEnergyContainer drainWrapper = provider.new GTEnergyWrapper(drainStorage);
         assertEquals(0L, drainWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 2L));
         assertEquals(118, drainStorage.getEnergyStored());
+    }
+
+    @Test
+    void opvPacketDoesNotCorruptStorageOrRepeatFullDrain() {
+        EnergyStorage storage = new EnergyStorage(10_000, 100, 0, 500);
+        IEnergyContainer wrapper = new EUToFEProvider(null).new GTEnergyWrapper(storage);
+
+        assertEquals(1L, wrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, GTValues.V[GTValues.OpV], 1L));
+        assertEquals(600, storage.getEnergyStored());
+        assertEquals(0L, wrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, GTValues.V[GTValues.OpV], 1L));
+        assertEquals(700, storage.getEnergyStored());
+
+        EnergyStorage fullStorage = new EnergyStorage(10_000, 100, 0, 10_000);
+        IEnergyContainer fullWrapper = new EUToFEProvider(null).new GTEnergyWrapper(fullStorage);
+        assertEquals(0L, fullWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, GTValues.V[GTValues.OpV], 1L));
+        assertEquals(10_000, fullStorage.getEnergyStored());
+    }
+
+    @Test
+    void maxTierUsesLongPacketAndPreservesLongBufferWithoutTruncation() {
+        EUToFEProvider provider = new EUToFEProvider(null);
+        EnergyStorage initial = new EnergyStorage(10_000, 100, 0);
+        assertEquals(1L, provider.new GTEnergyWrapper(initial).acceptEnergyFromNetwork(
+                EnumFacing.NORTH, GTValues.V[GTValues.MAX], 1L));
+        assertEquals(100, initial.getEnergyStored());
+        assertEquals(8_589_934_492L, provider.serializeNBT().getLong("feBuffer"));
+
+        long totalDrained = initial.getEnergyStored();
+        for (int i = 0; i < 3; i++) {
+            EnergyStorage sink = new EnergyStorage(Integer.MAX_VALUE, Integer.MAX_VALUE, 0);
+            assertEquals(0L, provider.new GTEnergyWrapper(sink).acceptEnergyFromNetwork(
+                    EnumFacing.NORTH, GTValues.V[GTValues.MAX], 1L));
+            totalDrained += sink.getEnergyStored();
+        }
+        EnergyStorage tail = new EnergyStorage(2_147_483_551, 2_147_483_551, 0);
+        assertEquals(0L, provider.new GTEnergyWrapper(tail).acceptEnergyFromNetwork(
+                EnumFacing.NORTH, GTValues.V[GTValues.MAX], 1L));
+        totalDrained += tail.getEnergyStored();
+
+        assertEquals(4L * GTValues.V[GTValues.MAX], totalDrained);
+        assertEquals(0L, provider.serializeNBT().getLong("feBuffer"));
+    }
+
+    @Test
+    void rejectsInvalidInputsAndNegativeStorageResponsesWithoutCorruptingBuffer() {
+        EUToFEProvider provider = new EUToFEProvider(null);
+        IEnergyContainer priming = provider.new GTEnergyWrapper(new EnergyStorage(10_000, 100, 0));
+        assertEquals(1L, priming.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+
+        IEnergyStorage negativeStorage = mock(IEnergyStorage.class);
+        when(negativeStorage.receiveEnergy(28, true)).thenReturn(28);
+        when(negativeStorage.receiveEnergy(156, true)).thenReturn(100);
+        when(negativeStorage.receiveEnergy(100, false)).thenReturn(-10);
+
+        IEnergyContainer negativeWrapper = provider.new GTEnergyWrapper(negativeStorage);
+        assertEquals(0L, negativeWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 0L, 1L));
+        assertEquals(0L, negativeWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 0L));
+        assertEquals(0L, negativeWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, Long.MAX_VALUE, 1L));
+        assertEquals(0L, negativeWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+
+        ConfigHolder.compat.energy.euToFeRatio = 0;
+        assertEquals(0L, negativeWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(28L, provider.serializeNBT().getLong("feBuffer"));
+    }
+
+    @Test
+    void clampsOverdeliveringStorageToOfferedAmperageWithNonNegativeBuffer() {
+        EUToFEProvider provider = new EUToFEProvider(null);
+        IEnergyStorage overdelivering = mock(IEnergyStorage.class);
+        when(overdelivering.receiveEnergy(128, true)).thenReturn(128);
+        when(overdelivering.receiveEnergy(128, false)).thenReturn(500);
+
+        long amps = provider.new GTEnergyWrapper(overdelivering).acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L);
+
+        assertEquals(1L, amps);
+        assertEquals(0L, provider.serializeNBT().getLong("feBuffer"));
     }
 }

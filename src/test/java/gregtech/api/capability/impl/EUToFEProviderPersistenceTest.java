@@ -1,0 +1,161 @@
+package gregtech.api.capability.impl;
+
+import gregtech.api.capability.GregtechCapabilities;
+import gregtech.api.capability.IEnergyContainer;
+import gregtech.common.ConfigHolder;
+import gregtech.testutil.HeadlessMteTestExtension;
+import gregtech.testutil.HeadlessServerWorld;
+
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.EnumFacing;
+import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.capabilities.CapabilityDispatcher;
+import net.minecraftforge.energy.CapabilityEnergy;
+import net.minecraftforge.energy.EnergyStorage;
+import net.minecraftforge.energy.IEnergyStorage;
+import net.minecraftforge.event.AttachCapabilitiesEvent;
+
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+
+class EUToFEProviderPersistenceTest {
+
+    @RegisterExtension
+    static final HeadlessMteTestExtension HEADLESS = new HeadlessMteTestExtension();
+
+    private boolean previousNativeEuToFe;
+    private int previousEuToFeRatio;
+    private Capability<IEnergyStorage> previousEnergyCap;
+    private Capability<IEnergyContainer> previousEuCap;
+
+    @BeforeEach
+    @SuppressWarnings("unchecked")
+    void setUpCapabilities() {
+        previousNativeEuToFe = ConfigHolder.compat.energy.nativeEUToFE;
+        previousEuToFeRatio = ConfigHolder.compat.energy.euToFeRatio;
+        previousEnergyCap = CapabilityEnergy.ENERGY;
+        previousEuCap = GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER;
+
+        ConfigHolder.compat.energy.nativeEUToFE = true;
+        ConfigHolder.compat.energy.euToFeRatio = 4;
+        CapabilityEnergy.ENERGY = mock(Capability.class, CALLS_REAL_METHODS);
+        GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER = mock(Capability.class, CALLS_REAL_METHODS);
+    }
+
+    @AfterEach
+    void restoreCapabilities() {
+        ConfigHolder.compat.energy.nativeEUToFE = previousNativeEuToFe;
+        ConfigHolder.compat.energy.euToFeRatio = previousEuToFeRatio;
+        CapabilityEnergy.ENERGY = previousEnergyCap;
+        GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER = previousEuCap;
+    }
+
+    @Test
+    void capabilityDispatcherRoundTripPreservesBufferAcrossReloadAndMarksDirty() {
+        TrackingFeTileEntity te = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), true);
+        CapabilityDispatcher dispatcher = attachDispatcher(te);
+        IEnergyContainer wrapper = dispatcher.getCapability(
+                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
+
+        assertEquals(1L, wrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(100, te.storage.getEnergyStored());
+        assertEquals(1, te.dirtyCalls);
+
+        NBTTagCompound savedCaps = dispatcher.serializeNBT();
+        assertEquals(28L, savedCaps.getCompoundTag("gregtech:fe_capability").getLong("feBuffer"));
+
+        TrackingFeTileEntity reloadedTe = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0, 100), true);
+        CapabilityDispatcher reloadedDispatcher = attachDispatcher(reloadedTe);
+        reloadedDispatcher.deserializeNBT(savedCaps);
+        assertEquals(0, reloadedTe.dirtyCalls);
+
+        IEnergyContainer reloadedWrapper = reloadedDispatcher.getCapability(
+                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
+        assertEquals(1L, reloadedWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 8L, 1L));
+        assertEquals(160, reloadedTe.storage.getEnergyStored());
+        assertEquals(1, reloadedTe.dirtyCalls);
+        assertFalse(reloadedDispatcher.serializeNBT().getCompoundTag("gregtech:fe_capability").hasKey("feBuffer"));
+    }
+
+    @Test
+    void legacySaveWithoutFeCapabilityLoadsZeroAndClampsNegativeNbt() {
+        TrackingFeTileEntity te = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), true);
+        CapabilityDispatcher dispatcher = attachDispatcher(te);
+        dispatcher.deserializeNBT(new NBTTagCompound());
+
+        IEnergyContainer wrapper = dispatcher.getCapability(
+                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
+        assertEquals(1L, wrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 8L, 1L));
+        assertEquals(32, te.storage.getEnergyStored());
+        assertEquals(0, te.dirtyCalls);
+
+        EUToFEProvider provider = new EUToFEProvider(null);
+        NBTTagCompound corrupt = new NBTTagCompound();
+        corrupt.setLong("feBuffer", -50L);
+        provider.deserializeNBT(corrupt);
+        assertFalse(provider.serializeNBT().hasKey("feBuffer"));
+        provider.deserializeNBT(null);
+        assertFalse(provider.serializeNBT().hasKey("feBuffer"));
+    }
+
+    @Test
+    void unchangedBufferOrMissingWorldDoesNotTriggerMarkDirty() {
+        TrackingFeTileEntity fullTe = new TrackingFeTileEntity(new EnergyStorage(100, 100, 0, 100), true);
+        IEnergyContainer fullWrapper = attachDispatcher(fullTe).getCapability(
+                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
+        assertEquals(0L, fullWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(0, fullTe.dirtyCalls);
+
+        TrackingFeTileEntity worldlessTe = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), false);
+        IEnergyContainer worldlessWrapper = attachDispatcher(worldlessTe).getCapability(
+                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
+        assertEquals(1L, worldlessWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(0, worldlessTe.dirtyCalls);
+    }
+
+    private static CapabilityDispatcher attachDispatcher(TileEntity te) {
+        AttachCapabilitiesEvent<TileEntity> event = new AttachCapabilitiesEvent<>(TileEntity.class, te);
+        GregtechCapabilities.attachTileCapability(event);
+        return new CapabilityDispatcher(event.getCapabilities());
+    }
+
+    private static final class TrackingFeTileEntity extends TileEntity {
+
+        private final EnergyStorage storage;
+        private int dirtyCalls;
+
+        private TrackingFeTileEntity(EnergyStorage storage, boolean attachWorld) {
+            if (attachWorld) {
+                setWorld(new HeadlessServerWorld());
+            }
+            this.storage = storage;
+        }
+
+        @Override
+        public void markDirty() {
+            dirtyCalls++;
+        }
+
+        @Override
+        public boolean hasCapability(@NotNull Capability<?> capability, @Nullable EnumFacing facing) {
+            return capability == CapabilityEnergy.ENERGY || super.hasCapability(capability, facing);
+        }
+
+        @Nullable
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> T getCapability(@NotNull Capability<T> capability, @Nullable EnumFacing facing) {
+            return capability == CapabilityEnergy.ENERGY ? (T) storage : super.getCapability(capability, facing);
+        }
+    }
+}
