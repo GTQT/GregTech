@@ -6,6 +6,7 @@ import gregtech.api.pipenet.longdist.ILDEndpoint;
 import gregtech.api.pipenet.longdist.LongDistanceNetwork;
 import gregtech.api.pipenet.longdist.LongDistancePipeType;
 import gregtech.api.util.GTLog;
+import gregtech.api.util.GTUtility;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
@@ -224,7 +225,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     @Override
     public ILDEndpoint getLink() {
         World world = getWorld();
-        if (world == null || world.isRemote || this.unloaded || !isValid() || !world.isBlockLoaded(getPos(), false)) {
+        if (world == null || world.isRemote || this.unloaded || !isValid() || !GTUtility.isChunkOnline(world, getPos())) {
             clearLinkPair();
             return null;
         }
@@ -256,7 +257,8 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
             H handler = resolveLinkedCapability(world != null && !world.isRemote, side, getFrontFacing(), isInput(),
                     capability, this::getLink, MetaTileEntityLongDistanceEndpoint::isTargetBlockLoaded,
                     (endpoint, facing) -> {
-                        TileEntity neighbor = endpoint.getWorld().getTileEntity(endpoint.pos().offset(facing));
+                        TileEntity neighbor = GTUtility.getOnlineTileEntity(endpoint.getWorld(),
+                                endpoint.pos().offset(facing));
                         return neighbor == null || neighbor.isInvalid() ? null : neighbor;
                     }, Function.identity(), fallback);
             return operation.apply(handler);
@@ -266,8 +268,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     }
 
     public static boolean isTargetBlockLoaded(ILDEndpoint endpoint, @Nullable BlockPos pos) {
-        World targetWorld = endpoint.getWorld();
-        return targetWorld != null && pos != null && targetWorld.isBlockLoaded(pos, false);
+        return pos != null && GTUtility.isChunkOnline(endpoint.getWorld(), pos);
     }
 
     @NotNull

@@ -47,6 +47,8 @@ import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -203,15 +205,55 @@ public abstract class BlockPipe<PipeType extends Enum<PipeType> & IPipeType<Node
             if (facing == null) return;
             pipeTile.onNeighborChanged(facing);
             if (!ConfigHolder.machines.gt6StylePipesCables) {
-                boolean open = pipeTile.isConnected(facing);
-                boolean canConnect = pipeTile.getCoverableImplementation().getCoverAtSide(facing) != null ||
-                        canConnect(pipeTile, facing);
-                if (!open && canConnect && state.getBlock() != blockIn)
-                    pipeTile.setConnection(facing, true, false);
-                if (open && !canConnect)
-                    pipeTile.setConnection(facing, false, false);
+                updateNeighborConnection(pipeTile, facing, state.getBlock() != blockIn);
                 updateActiveNodeStatus(worldIn, pos, pipeTile);
             }
+        }
+    }
+
+    public void onNeighborCapabilityChange(@NotNull World worldIn, @NotNull BlockPos pos, @NotNull BlockPos fromPos) {
+        if (worldIn.isRemote) return;
+        EnumFacing facing = GTUtility.getFacingToNeighbor(pos, fromPos);
+        if (facing == null) return;
+
+        TileEntity tile = GTUtility.getOnlineTileEntity(worldIn, pos);
+        if (tile == null || tile.isInvalid()) return;
+        IPipeTile<PipeType, NodeDataType> pipeTile = getPipeTileEntity(tile);
+        if (pipeTile == null) return;
+
+        pipeTile.onNeighborChanged(facing);
+        if (!ConfigHolder.machines.gt6StylePipesCables) {
+            IBlockState state = getOnlineBlockState(worldIn, pos);
+            IBlockState fromState = getOnlineBlockState(worldIn, fromPos);
+            if (state != null && fromState != null) {
+                updateNeighborConnection(pipeTile, facing, state.getBlock() != fromState.getBlock());
+                updateActiveNodeStatus(worldIn, pos, pipeTile);
+            }
+        }
+        PipeNet<NodeDataType> net = getWorldPipeNet(worldIn).getNetFromPos(pos);
+        if (net != null) {
+            net.onNeighbourUpdate(fromPos);
+        }
+    }
+
+    private static @Nullable IBlockState getOnlineBlockState(World world, BlockPos pos) {
+        if (world instanceof WorldServer server) {
+            Chunk chunk = GTUtility.getOnlineChunk(server, pos);
+            return chunk == null ? null : chunk.getBlockState(pos);
+        }
+        return GTUtility.isChunkOnline(world, pos) ? world.getBlockState(pos) : null;
+    }
+
+    private void updateNeighborConnection(IPipeTile<PipeType, NodeDataType> pipeTile, EnumFacing facing,
+                                          boolean differentBlock) {
+        boolean open = pipeTile.isConnected(facing);
+        boolean canConnect = pipeTile.getCoverableImplementation().getCoverAtSide(facing) != null ||
+                canConnect(pipeTile, facing);
+        if (!open && canConnect && differentBlock) {
+            pipeTile.setConnection(facing, true, false);
+        }
+        if (open && !canConnect) {
+            pipeTile.setConnection(facing, false, false);
         }
     }
 

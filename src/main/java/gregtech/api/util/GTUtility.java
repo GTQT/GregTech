@@ -43,10 +43,13 @@ import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
 import net.minecraft.world.biome.Biome;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.BiomeDictionary;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fluids.Fluid;
@@ -815,6 +818,28 @@ public class GTUtility {
         if (world == null || pos == null) return null;
         TileEntity te = world.getTileEntity(pos);
         return te instanceof IGregTechTileEntity gtte ? gtte.getMetaTileEntity() : null;
+    }
+
+    public static @Nullable Chunk getOnlineChunk(@NotNull WorldServer world, @NotNull BlockPos pos) {
+        Chunk chunk = world.getChunkProvider().loadedChunks.get(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
+        return chunk != null && chunk.isLoaded() && !chunk.unloadQueued ? chunk : null;
+    }
+
+    public static boolean isChunkOnline(@Nullable World world, @NotNull BlockPos pos) {
+        if (world instanceof WorldServer server) return getOnlineChunk(server, pos) != null;
+        return world != null && world.isBlockLoaded(pos, false);
+    }
+
+    public static @Nullable TileEntity getOnlineTileEntity(@Nullable World world, @NotNull BlockPos pos) {
+        if (world instanceof WorldServer server) {
+            Chunk chunk = getOnlineChunk(server, pos);
+            return chunk == null ? null : chunk.getTileEntity(pos, Chunk.EnumCreateEntityType.CHECK);
+        }
+        return world != null && world.isBlockLoaded(pos, false) ? world.getTileEntity(pos) : null;
+    }
+
+    public static @Nullable MetaTileEntity getOnlineMetaTileEntity(@Nullable World world, @NotNull BlockPos pos) {
+        return getOnlineTileEntity(world, pos) instanceof IGregTechTileEntity gtte ? gtte.getMetaTileEntity() : null;
     }
 
     public static MetaTileEntity getMetaTileEntity(ItemStack stack) {

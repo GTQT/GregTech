@@ -1,6 +1,7 @@
 package gregtech.api.pipenet.longdist;
 
 import gregtech.api.items.toolitem.ToolClasses;
+import gregtech.api.util.GTUtility;
 import gregtech.common.creativetab.GTCreativeTabs;
 
 import net.minecraft.block.Block;
@@ -67,7 +68,7 @@ public class BlockLongDistancePipe extends Block implements ILDNetworkPart {
 
             @Override
             public boolean isChunkAvailable(BlockPos neighborPos) {
-                return worldIn.isBlockLoaded(neighborPos, false) &&
+                return GTUtility.isChunkOnline(worldIn, neighborPos) &&
                         worldIn.isChunkGeneratedAt(neighborPos.getX() >> 4, neighborPos.getZ() >> 4);
             }
 
@@ -104,6 +105,11 @@ public class BlockLongDistancePipe extends Block implements ILDNetworkPart {
             for (EnumFacing facing : EnumFacing.VALUES) {
                 offsetPos.setPos(pos).move(facing);
                 if (!access.isChunkAvailable(offsetPos)) {
+                    LongDistanceNetwork saved = access.getNetwork(offsetPos);
+                    if (saved != null && saved.getPipeType() == pipeType && saved.isPipeAt(offsetPos) &&
+                            !networks.contains(saved)) {
+                        networks.add(saved);
+                    }
                     continue;
                 }
                 ILDNetworkPart networkPart = access.getNetworkPart(offsetPos);

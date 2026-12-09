@@ -5,6 +5,8 @@ import gregtech.api.metatileentity.MetaTileEntityHolder;
 import gregtech.api.util.TaskScheduler;
 import gregtech.api.util.world.DummyChunkProvider;
 import gregtech.api.util.world.DummySaveHandler;
+import gregtech.common.pipelike.laser.BlockLaserPipe;
+import gregtech.common.pipelike.laser.LaserPipeType;
 import gregtech.testutil.HeadlessMteTestExtension;
 
 import net.minecraft.block.Block;
@@ -34,9 +36,7 @@ import static gregtech.common.metatileentities.storage.QuantumStorageUnloadConse
 import static gregtech.common.metatileentities.storage.QuantumStorageUnloadConservationTest.chest;
 import static gregtech.common.metatileentities.storage.QuantumStorageUnloadConservationTest.controller;
 import static gregtech.common.metatileentities.storage.QuantumStorageUnloadConservationTest.hatch;
-import static gregtech.common.metatileentities.storage.QuantumStorageUnloadConservationTest.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,27 +44,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ExtendWith(HeadlessMteTestExtension.class)
 class QuantumStorageBoundaryAndOwnershipTest {
 
+    static <T extends MetaTileEntity> T putInChunk(World world, Chunk chunk, BlockPos pos, T machine) {
+        chunk.getTileEntityMap().put(pos, new Holder(world, pos, machine));
+        return machine;
+    }
+
     private final TestWorld world = new TestWorld();
 
     @AfterEach
     void disposeWorld() {
         world.dispose();
-    }
-
-    @Test
-    void disconnectionSkipsTheLampWhosePowerCheckWouldCrossIntoAnUnloadedChunk() {
-        BlockPos proxyPos = new BlockPos(14, 64, 16);
-        BlockPos lampPos = proxyPos.east();
-        var owner = world.place(proxyPos.north(2), controller());
-        world.place(proxyPos.north(), new MetaTileEntityQuantumExtender(id("bridge")));
-        var proxy = world.place(proxyPos, new MetaTileEntityQuantumProxy(id("proxy")));
-        world.states.put(lampPos, Blocks.REDSTONE_LAMP.getDefaultState());
-        owner.rebuildNetwork();
-        assertSame(owner, proxy.getQuantumController());
-        world.notifications.clear();
-        proxy.setDisconnected();
-        assertFalse(world.notifications.contains(lampPos));
-        assertTrue(world.notifications.contains(proxyPos.west()));
     }
 
     @Test
@@ -112,6 +101,16 @@ class QuantumStorageBoundaryAndOwnershipTest {
             loaded.add(new ChunkPos(pos));
             tiles.put(pos, new Holder(this, pos, machine));
             return machine;
+        }
+
+        void watchPipe(BlockPos pos) {
+            place(pos, chest());
+            states.put(pos, new BlockLaserPipe(LaserPipeType.NORMAL) {
+                @Override
+                public void onNeighborCapabilityChange(World world, BlockPos pipePos, BlockPos sourcePos) {
+                    notifications.add(pipePos);
+                }
+            }.getDefaultState());
         }
 
         <T extends MetaTileEntity> T reload(BlockPos pos, T machine, NBTTagCompound saved) {

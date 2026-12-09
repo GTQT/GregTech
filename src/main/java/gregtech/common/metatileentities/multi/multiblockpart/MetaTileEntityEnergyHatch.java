@@ -24,6 +24,7 @@ import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.client.utils.PipelineUtil;
 import gregtech.common.metatileentities.MetaTileEntities;
+import gregtech.common.metatileentities.storage.MetaTileEntityQuantumStorageController;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.creativetab.CreativeTabs;
@@ -487,7 +488,11 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         if (!getWorld().isRemote && isConnected()) {
             IQuantumController controller = getQuantumController();
             unloaded = true;
-            if (controller != null) controller.rebuildNetwork();
+            if (controller != null) {
+                controller.rebuildNetwork();
+            } else if (this.controller.get() instanceof MetaTileEntityQuantumStorageController owner) {
+                owner.rebuildNetwork();
+            }
         }
     }
 
@@ -497,8 +502,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         if (getWorld() == null || getWorld().isRemote || isExportHatch)
             return;
 
-        // add to the network if an adjacent block is part of a network
-        // use whatever we find first, merging networks is not supported
+        if (isConnected()) setDisconnected();
         tryFindNetwork();
     }
 
@@ -584,12 +588,21 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {
+        super.onReplaced(replacement);
+        if (controller.get() instanceof MetaTileEntityQuantumStorageController owner && !owner.isQuantumOnline()) {
+            owner.rebuildNetwork();
+        }
+        onUnload();
+    }
+
+    @Override
     public void onUnload() {
         super.onUnload();
         unloaded = true;
         World world = getWorld();
-        if (world != null && !world.isRemote && controllerPos != null && world.isBlockLoaded(controllerPos, false) &&
-                GTUtility.getMetaTileEntity(world, controllerPos) instanceof IQuantumController owner &&
+        if (world != null && !world.isRemote && controllerPos != null &&
+                GTUtility.getOnlineMetaTileEntity(world, controllerPos) instanceof IQuantumController owner &&
                 owner.isQuantumOnline()) {
             owner.onMemberUnloaded(getPos(), this);
         }
@@ -610,21 +623,21 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    public void tryFindNetwork() {
+        MetaTileEntityQuantumStorageController.tryFindNetwork(this);
+    }
+
+    @Override
     public final IQuantumController getQuantumController() {
         World world = getWorld();
-        if (!isQuantumOnline() || !isConnected() || world == null || !world.isBlockLoaded(controllerPos, false)) return null;
+        if (!isQuantumOnline() || !isConnected() || !GTUtility.isChunkOnline(world, getPos()) ||
+                !GTUtility.isChunkOnline(world, controllerPos)) return null;
 
-        IQuantumController cached = controller.get();
-        if (cached != null && cached.isQuantumOnline() && (!(cached instanceof MetaTileEntity mte) || mte.isValid()) &&
-                (world.isRemote || cached.containsStorage(getPos()))) {
-            return cached;
-        }
-        controller.clear();
-        MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
+        MetaTileEntity mte = GTUtility.getOnlineMetaTileEntity(world, controllerPos);
         if (mte instanceof IQuantumController quantumController && mte.isValid()) {
             if (!quantumController.isQuantumOnline()) return null;
             if (world.isRemote || quantumController.containsStorage(getPos())) {
-                controller = new WeakReference<>(quantumController);
+                if (controller.get() != quantumController) controller = new WeakReference<>(quantumController);
                 return quantumController;
             }
         }
@@ -633,6 +646,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
             tryFindNetwork();
             return controller.get();
         }
+        controller.clear();
         return null;
     }
 

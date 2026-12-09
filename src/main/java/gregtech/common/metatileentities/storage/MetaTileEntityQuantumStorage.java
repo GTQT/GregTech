@@ -166,6 +166,9 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     @Override
     protected void onReplaced(@Nullable MetaTileEntity replacement) {
         super.onReplaced(replacement);
+        if (controller.get() instanceof MetaTileEntityQuantumStorageController owner && !owner.isQuantumOnline()) {
+            owner.rebuildNetwork();
+        }
         onUnload();
     }
 
@@ -179,8 +182,8 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         super.onUnload();
         unloaded = true;
         World world = getWorld();
-        if (world != null && !world.isRemote && controllerPos != null && world.isBlockLoaded(controllerPos, false) &&
-                GTUtility.getMetaTileEntity(world, controllerPos) instanceof IQuantumController owner &&
+        if (world != null && !world.isRemote && controllerPos != null &&
+                GTUtility.getOnlineMetaTileEntity(world, controllerPos) instanceof IQuantumController owner &&
                 owner.isQuantumOnline()) {
             owner.onMemberUnloaded(getPos(), this);
         }
@@ -201,26 +204,21 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     }
 
     @Override
-    public void notifyBlockUpdate() {
-        MetaTileEntityQuantumStorageController.notifyLoadedNeighbors(getWorld(), getPos());
+    public void tryFindNetwork() {
+        MetaTileEntityQuantumStorageController.tryFindNetwork(this);
     }
 
     @Override
     public final IQuantumController getQuantumController() {
         World world = getWorld();
-        if (!isQuantumOnline() || !isConnected() || world == null || !world.isBlockLoaded(controllerPos, false)) return null;
+        if (!isQuantumOnline() || !isConnected() || !GTUtility.isChunkOnline(world, getPos()) ||
+                !GTUtility.isChunkOnline(world, controllerPos)) return null;
 
-        IQuantumController cached = controller.get();
-        if (cached != null && cached.isQuantumOnline() && (!(cached instanceof MetaTileEntity mte) || mte.isValid()) &&
-                (world.isRemote || cached.containsStorage(getPos()))) {
-            return cached;
-        }
-        controller.clear();
-        MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
+        MetaTileEntity mte = GTUtility.getOnlineMetaTileEntity(world, controllerPos);
         if (mte instanceof IQuantumController quantumController && mte.isValid()) {
             if (!quantumController.isQuantumOnline()) return null;
             if (world.isRemote || quantumController.containsStorage(getPos())) {
-                controller = new WeakReference<>(quantumController);
+                if (controller.get() != quantumController) controller = new WeakReference<>(quantumController);
                 return quantumController;
             }
         }
@@ -229,6 +227,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
             tryFindNetwork();
             return controller.get();
         }
+        controller.clear();
         return null;
     }
 
@@ -242,7 +241,11 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         if (!getWorld().isRemote && isConnected()) {
             IQuantumController controller = getQuantumController();
             unloaded = true;
-            if (controller != null) controller.rebuildNetwork();
+            if (controller != null) {
+                controller.rebuildNetwork();
+            } else if (this.controller.get() instanceof MetaTileEntityQuantumStorageController owner) {
+                owner.rebuildNetwork();
+            }
         }
     }
 
@@ -252,8 +255,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         if (getWorld() == null || getWorld().isRemote)
             return;
 
-        // add to the network if an adjacent block is part of a network
-        // use whatever we find first, merging networks is not supported
+        if (isConnected()) setDisconnected();
         tryFindNetwork();
     }
 
@@ -443,7 +445,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     public void setOutputFacing(EnumFacing outputFacing) {
         this.outputFacing = outputFacing;
         if (!getWorld().isRemote) {
-            notifyBlockUpdate();
+            MetaTileEntityQuantumStorageController.notifyCapabilityNeighbors(getWorld(), getPos());
             writeCustomData(UPDATE_OUTPUT_FACING, buf -> buf.writeByte(outputFacing.getIndex()));
             markDirty();
         }
