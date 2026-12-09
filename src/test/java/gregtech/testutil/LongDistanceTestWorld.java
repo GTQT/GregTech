@@ -2,9 +2,12 @@ package gregtech.testutil;
 
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntityHolder;
+import gregtech.api.pipenet.longdist.LongDistanceNetwork;
+import gregtech.api.pipenet.longdist.LongDistancePipeType;
 import gregtech.api.util.world.DummyChunkProvider;
 import gregtech.api.util.world.DummySaveHandler;
 import gregtech.common.ConfigHolder;
+import gregtech.common.metatileentities.storage.MetaTileEntityLongDistanceEndpoint;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
@@ -67,6 +70,19 @@ public final class LongDistanceTestWorld extends World {
         holder.replace(mte);
         chunkAt(pos, markLoaded).getTileEntityMap().put(pos, holder);
         return holder;
+    }
+
+    public Holder wirePair(LongDistancePipeType type, BlockPos posIn, MetaTileEntityLongDistanceEndpoint epIn,
+                           BlockPos posOut, MetaTileEntityLongDistanceEndpoint epOut) {
+        LongDistanceNetwork net = type.createNetwork(this);
+        for (int x = posIn.getX() + 1; x < posOut.getX(); x++) {
+            net.onPlacePipe(new BlockPos(x, posIn.getY(), posIn.getZ()));
+        }
+        placeMte(posIn, epIn, true);
+        epIn.setFrontFacing(EnumFacing.WEST);
+        Holder holderOut = placeMte(posOut, epOut, true);
+        epOut.setFrontFacing(EnumFacing.WEST);
+        return holderOut;
     }
 
     @Override

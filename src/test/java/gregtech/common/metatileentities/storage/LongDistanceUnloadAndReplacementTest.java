@@ -4,7 +4,6 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.pipenet.longdist.ILDEndpoint;
 import gregtech.api.pipenet.longdist.LongDistanceNetwork;
-import gregtech.api.pipenet.longdist.LongDistancePipeType;
 import gregtech.api.util.TaskScheduler;
 import gregtech.common.pipelike.fluidpipe.longdistance.LDFluidPipeType;
 import gregtech.common.pipelike.fluidpipe.longdistance.MetaTileEntityLDFluidEndpoint;
@@ -74,7 +73,7 @@ class LongDistanceUnloadAndReplacementTest {
         world.putTile(targetPos, new CapTile<>(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, chestInv), true);
         MetaTileEntityLDItemEndpoint epIn = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "u_in"));
         MetaTileEntityLDItemEndpoint epOut = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "u_out"));
-        wirePair(LDItemPipeType.INSTANCE, posIn, epIn, posOut, epOut);
+        world.wirePair(LDItemPipeType.INSTANCE, posIn, epIn, posOut, epOut);
 
         IItemHandler cached = epIn.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.WEST);
         assertSame(cached, epIn.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.WEST));
@@ -99,7 +98,7 @@ class LongDistanceUnloadAndReplacementTest {
         world.putTile(targetPos, new CapTile<>(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, tank), true);
         MetaTileEntityLDFluidEndpoint epIn = new MetaTileEntityLDFluidEndpoint(new ResourceLocation("gregtech", "f_in"));
         MetaTileEntityLDFluidEndpoint epOut = new MetaTileEntityLDFluidEndpoint(new ResourceLocation("gregtech", "f_out"));
-        wirePair(LDFluidPipeType.INSTANCE, posIn, epIn, posOut, epOut);
+        world.wirePair(LDFluidPipeType.INSTANCE, posIn, epIn, posOut, epOut);
 
         IFluidHandler cached = epIn.getCapability(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, EnumFacing.WEST);
         assertSame(cached, epIn.getCapability(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, EnumFacing.WEST));
@@ -125,7 +124,7 @@ class LongDistanceUnloadAndReplacementTest {
         world.putTile(targetPos, oldTile, true);
         MetaTileEntityLDItemEndpoint epIn = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "st_in"));
         MetaTileEntityLDItemEndpoint epOut = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "st_out"));
-        wirePair(LDItemPipeType.INSTANCE, posIn, epIn, posOut, epOut);
+        world.wirePair(LDItemPipeType.INSTANCE, posIn, epIn, posOut, epOut);
         IItemHandler cached = epIn.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.WEST);
 
         world.addTileEntity(new OneShotTickTile(world, new BlockPos(5, 64, 0), () -> {
@@ -148,7 +147,7 @@ class LongDistanceUnloadAndReplacementTest {
         world.putTile(targetPos, new CapTile<>(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, chestInv), true);
         MetaTileEntityLDItemEndpoint epIn = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "sp_in"));
         MetaTileEntityLDItemEndpoint epOut = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "sp_out"));
-        Holder holderOut = wirePair(LDItemPipeType.INSTANCE, posIn, epIn, posOut, epOut);
+        Holder holderOut = world.wirePair(LDItemPipeType.INSTANCE, posIn, epIn, posOut, epOut);
         IItemHandler cached = epIn.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.WEST);
 
         MetaTileEntityLDItemEndpoint spare = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "spare"));
@@ -168,17 +167,6 @@ class LongDistanceUnloadAndReplacementTest {
         assertNull(LongDistanceNetwork.get(world, posOut));
         assertNull(epIn.getLink());
         assertEquals(2, cached.insertItem(0, new ItemStack(Items.IRON_INGOT, 2), false).getCount());
-    }
-
-    private Holder wirePair(LongDistancePipeType type, BlockPos posIn, MetaTileEntityLongDistanceEndpoint epIn,
-                            BlockPos posOut, MetaTileEntityLongDistanceEndpoint epOut) {
-        LongDistanceNetwork net = type.createNetwork(world);
-        for (int x = posIn.getX() + 1; x < posOut.getX(); x++) net.onPlacePipe(new BlockPos(x, 64, 0));
-        world.placeMte(posIn, epIn, true);
-        epIn.setFrontFacing(EnumFacing.WEST);
-        Holder holderOut = world.placeMte(posOut, epOut, true);
-        epOut.setFrontFacing(EnumFacing.WEST);
-        return holderOut;
     }
 
     private static final class DummyMte extends MetaTileEntity {

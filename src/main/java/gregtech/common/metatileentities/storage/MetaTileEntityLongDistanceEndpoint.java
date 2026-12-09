@@ -19,6 +19,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.fml.relauncher.Side;
@@ -291,7 +293,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
             return null;
         }
         BlockPos targetPos = pos.offset(facing);
-        if (!targetWorld.isBlockLoaded(targetPos, false)) {
+        if (!isTargetBlockLoaded(endpoint, targetPos)) {
             return null;
         }
         TileEntity neighbor = targetWorld.getTileEntity(targetPos);
@@ -300,7 +302,15 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
 
     public static boolean isTargetBlockLoaded(ILDEndpoint endpoint, @Nullable BlockPos pos) {
         World targetWorld = endpoint.getWorld();
-        return targetWorld != null && pos != null && targetWorld.isBlockLoaded(pos, false);
+        if (targetWorld == null || pos == null || !targetWorld.isBlockLoaded(pos, false)) {
+            return false;
+        }
+        IChunkProvider chunkProvider = targetWorld.getChunkProvider();
+        if (chunkProvider == null) {
+            return false;
+        }
+        Chunk chunk = chunkProvider.getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        return chunk != null && chunk.isLoaded();
     }
 
     @NotNull
