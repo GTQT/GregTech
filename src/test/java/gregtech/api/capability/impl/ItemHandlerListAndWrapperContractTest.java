@@ -1,9 +1,12 @@
 package gregtech.api.capability.impl;
 
 import gregtech.api.capability.DualHandler;
+import gregtech.api.items.itemhandlers.FilteredExportItemHandler;
+import gregtech.api.util.ItemContainerSwitchShim;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.ItemFilterMode;
 import gregtech.common.covers.ManualImportExportMode;
+import gregtech.common.mui.widget.workbench.InventoryViewHandler;
 import gregtech.testutil.ItemHandlerTestSupport;
 
 import net.minecraft.init.Items;
@@ -71,23 +74,30 @@ class ItemHandlerListAndWrapperContractTest {
     }
 
     @Test
-    void isSlotModifiableRecursesThroughItemHandlerListAndDualHandlerOnly() {
-        ItemStackHandler mod = new ItemStackHandler(1);
-        ItemHandlerDelegate delegate = new ItemHandlerDelegate(new ItemStackHandler(1));
-        ItemHandlerProxy proxy = new ItemHandlerProxy(new ItemStackHandler(1), new ItemStackHandler(1));
-        ItemHandlerList inner = new ItemHandlerList(mod, delegate);
+    void isSlotModifiableDelegatesThroughISlotModifiableHandlerWrappers() {
+        ItemHandlerList inner = new ItemHandlerList(
+                new ItemStackHandler(1), new ItemHandlerDelegate(new ItemStackHandler(1)));
         DualHandler dual = new DualHandler(inner, new FluidTankList(false), false);
-        ItemHandlerList outer = new ItemHandlerList(dual, proxy);
+        FilteredExportItemHandler filtered = new FilteredExportItemHandler(inner, null);
+        ItemContainerSwitchShim shim = new ItemContainerSwitchShim(inner);
+        InventoryViewHandler view = new InventoryViewHandler(() -> inner, 2, 2);
+        ItemHandlerList outer = new ItemHandlerList(
+                dual, new ItemHandlerProxy(new ItemStackHandler(1), new ItemStackHandler(1)),
+                filtered, shim, view, ItemHandlerTestSupport.wrapGuardedModifiable(inner, false));
 
         assertTrue(ItemHandlerList.isSlotModifiable(outer, 0));
         assertFalse(ItemHandlerList.isSlotModifiable(outer, 1));
         assertFalse(ItemHandlerList.isSlotModifiable(outer, 2));
         assertFalse(ItemHandlerList.isSlotModifiable(outer, 3));
+        assertTrue(ItemHandlerList.isSlotModifiable(outer, 4));
+        assertFalse(ItemHandlerList.isSlotModifiable(outer, 5));
+        assertTrue(ItemHandlerList.isSlotModifiable(outer, 6));
+        assertFalse(ItemHandlerList.isSlotModifiable(outer, 7));
+        assertTrue(ItemHandlerList.isSlotModifiable(outer, 8));
+        assertFalse(ItemHandlerList.isSlotModifiable(outer, 9));
+        assertFalse(ItemHandlerList.isSlotModifiable(outer, 10));
         assertFalse(ItemHandlerList.isSlotModifiable(outer, -1));
-        assertFalse(ItemHandlerList.isSlotModifiable(outer, 4));
         assertFalse(ItemHandlerList.isSlotModifiable(null, 0));
-        assertTrue(outer.isSlotModifiable(0));
-        assertFalse(outer.isSlotModifiable(1));
     }
 
     @Test

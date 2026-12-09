@@ -6,6 +6,7 @@ import gregtech.api.util.GTUtility;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.ItemHandlerHelper;
 
+import com.cleanroommc.modularui.value.sync.ItemSlotSH;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.jetbrains.annotations.NotNull;
 
@@ -21,8 +22,28 @@ class InventoryViewSlot extends ModularSlot {
     @NotNull
     @Override
     public ItemStack getStack() {
-        ItemStack stack = super.getStack();
-        return stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
+        ItemStack raw = super.getStack();
+        return raw.isEmpty() ? ItemStack.EMPTY : GTUtility.copy(presentedCount(raw), raw);
+    }
+
+    @NotNull
+    @Override
+    public ItemStack decrStackSize(int amount) {
+        if (amount <= 0) {
+            return ItemStack.EMPTY;
+        }
+        int slot = getSlotIndex();
+        ItemStack raw = viewHandler.getStackInSlot(slot);
+        if (raw.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        boolean wasOversized = isOversized(raw);
+        int clamped = Math.min(amount, maxStackSize(raw));
+        ItemStack extracted = super.decrStackSize(clamped);
+        if (wasOversized && !extracted.isEmpty()) {
+            syncAfterMutation(true);
+        }
+        return extracted;
     }
 
     @Override
@@ -31,22 +52,17 @@ class InventoryViewSlot extends ModularSlot {
             return false;
         }
         int slot = getSlotIndex();
-        if (viewHandler.isSlotModifiable(slot)) {
+        ItemStack raw = viewHandler.getStackInSlot(slot);
+        if (!isOversized(raw) && viewHandler.isSlotModifiable(slot)) {
             return super.isItemValid(stack);
+        }
+        if (!raw.isEmpty() && !ItemHandlerHelper.canItemStacksStack(raw, stack)) {
+            return false;
         }
         if (!viewHandler.isItemValid(slot, stack)) {
             return false;
         }
-        ItemStack current = viewHandler.getStackInSlot(slot);
-        if (!current.isEmpty()) {
-            if (!ItemHandlerHelper.canItemStacksStack(current, stack)) {
-                return false;
-            }
-            if ((long) current.getCount() + stack.getCount() > Integer.MAX_VALUE) {
-                return false;
-            }
-        }
-        return viewHandler.insertItem(slot, stack, true).getCount() < stack.getCount();
+        return viewHandler.insertItem(slot, GTUtility.copy(1, stack), true).isEmpty();
     }
 
     @Override
@@ -55,58 +71,132 @@ class InventoryViewSlot extends ModularSlot {
             return getSlotStackLimit();
         }
         int slot = getSlotIndex();
-        if (viewHandler.isSlotModifiable(slot)) {
+        ItemStack raw = viewHandler.getStackInSlot(slot);
+        if (!isOversized(raw) && viewHandler.isSlotModifiable(slot)) {
             return super.getItemStackLimit(stack);
         }
         if (stack.isEmpty()) {
             return 0;
         }
-        ItemStack current = viewHandler.getStackInSlot(slot);
-        if (!current.isEmpty() && !ItemHandlerHelper.canItemStacksStack(current, stack)) {
+        if (!raw.isEmpty() && !ItemHandlerHelper.canItemStacksStack(raw, stack)) {
             return 0;
         }
-        int maxInput = Math.max(1, stack.getMaxStackSize());
+        int presented = presentedCount(raw);
+        int maxInput = maxStackSize(stack);
         ItemStack maxAdd = GTUtility.copy(maxInput, stack);
         ItemStack remainder = viewHandler.insertItem(slot, maxAdd, true);
         int added = Math.max(0, maxInput - remainder.getCount());
-        return (int) Math.min(Integer.MAX_VALUE, (long) current.getCount() + added);
+        return (int) Math.min(Integer.MAX_VALUE, (long) presented + added);
     }
 
     @Override
     public void putStack(@NotNull ItemStack stack) {
         int slot = getSlotIndex();
-        if (viewHandler.isSlotModifiable(slot)) {
+        ItemStack raw = viewHandler.getStackInSlot(slot);
+        boolean modifiable = viewHandler.isSlotModifiable(slot);
+        boolean wasOversized = isOversized(raw);
+        if (modifiable && !wasOversized) {
             super.putStack(stack);
             return;
         }
-        ItemStack current = viewHandler.getStackInSlot(slot);
-        if (ItemStack.areItemStacksEqual(stack, current)) {
+        int presented = presentedCount(raw);
+        ItemStack presentedStack = raw.isEmpty() ? ItemStack.EMPTY : GTUtility.copy(presented, raw);
+        if (ItemStack.areItemStacksEqual(stack, presentedStack)) {
             return;
         }
-        if (current.isEmpty()) {
-            insertExact(slot, stack);
-        } else if (stack.isEmpty()) {
-            extractExact(slot, current, current.getCount());
-        } else if (ItemHandlerHelper.canItemStacksStack(current, stack)) {
-            int delta = stack.getCount() - current.getCount();
-            if (delta > 0) {
-                insertExact(slot, GTUtility.copy(delta, stack));
-            } else if (delta < 0) {
-                extractExact(slot, current, -delta);
-            }
-        } else {
-            GTLog.logger.error(
-                    "Refused cross-item putStack on non-modifiable workbench slot {} (backingSlot={}): current={}, target={}",
-                    slot, viewHandler.getBackingSlot(slot), current, stack);
-            if (isInitialized()) {
-                getSyncHandler().checkUpdate();
-            }
+        boolean mutated = wasOversized && modifiable
+                ? applyOversizedModifiablePutStack(slot, raw, presented, stack)
+                : applyNonModifiablePutStack(slot, raw, presented, stack);
+        if (!mutated) {
+            syncAfterMutation(true);
             return;
         }
         this.onSlotChanged();
-        if (isInitialized()) {
-            getSyncHandler().checkUpdate();
+        syncAfterMutation(wasOversized || isOversized(viewHandler.getStackInSlot(slot)));
+    }
+
+    private boolean applyOversizedModifiablePutStack(int slot, @NotNull ItemStack raw, int presented,
+                                                     @NotNull ItemStack target) {
+        if (target.isEmpty()) {
+            int remaining = raw.getCount() - presented;
+            viewHandler.setStackInSlot(slot, remaining > 0 ? GTUtility.copy(remaining, raw) : ItemStack.EMPTY);
+            return true;
         }
+        if (!ItemHandlerHelper.canItemStacksStack(raw, target)) {
+            GTLog.logger.error(
+                    "Refused cross-item putStack on oversized workbench slot {} (backingSlot={}): current={}, target={}",
+                    slot, viewHandler.getBackingSlot(slot), raw, target);
+            return false;
+        }
+        int delta = target.getCount() - presented;
+        if (delta > 0) {
+            int slotLimit = viewHandler.getSlotLimit(slot);
+            long desired = (long) raw.getCount() + delta;
+            if (desired > slotLimit) {
+                GTLog.logger.error(
+                        "Oversized modifiable workbench slot {} (backingSlot={}) exceeded slotLimit {} during putStack: current={}, delta={}",
+                        slot, viewHandler.getBackingSlot(slot), slotLimit, raw, delta);
+            }
+            int clamped = (int) Math.min(desired, Math.max(raw.getCount(), slotLimit));
+            if (clamped != raw.getCount()) {
+                viewHandler.setStackInSlot(slot, GTUtility.copy(clamped, raw));
+            }
+        } else if (delta < 0) {
+            long desired = (long) raw.getCount() + delta;
+            viewHandler.setStackInSlot(slot, desired > 0 ? GTUtility.copy((int) desired, raw) : ItemStack.EMPTY);
+        }
+        return true;
+    }
+
+    private boolean applyNonModifiablePutStack(int slot, @NotNull ItemStack raw, int presented,
+                                               @NotNull ItemStack target) {
+        if (raw.isEmpty()) {
+            insertExact(slot, target);
+            return true;
+        }
+        if (target.isEmpty()) {
+            extractExact(slot, raw, presented);
+            return true;
+        }
+        if (ItemHandlerHelper.canItemStacksStack(raw, target)) {
+            int delta = target.getCount() - presented;
+            if (delta > 0) {
+                insertExact(slot, GTUtility.copy(delta, target));
+            } else if (delta < 0) {
+                extractExact(slot, raw, -delta);
+            }
+            return true;
+        }
+        GTLog.logger.error(
+                "Refused cross-item putStack on non-modifiable workbench slot {} (backingSlot={}): current={}, target={}",
+                slot, viewHandler.getBackingSlot(slot), raw, target);
+        return false;
+    }
+
+    private void syncAfterMutation(boolean forceSync) {
+        if (!isInitialized()) {
+            return;
+        }
+        ItemSlotSH syncHandler = getSyncHandler();
+        if (forceSync) {
+            if (syncHandler.isValid() && !syncHandler.getSyncManager().isClient()) {
+                syncHandler.forceSyncItem();
+            }
+            return;
+        }
+        syncHandler.checkUpdate();
+    }
+
+    private static int maxStackSize(@NotNull ItemStack stack) {
+        return Math.max(1, stack.getMaxStackSize());
+    }
+
+    private static int presentedCount(@NotNull ItemStack raw) {
+        return raw.isEmpty() ? 0 : Math.min(raw.getCount(), maxStackSize(raw));
+    }
+
+    private static boolean isOversized(@NotNull ItemStack raw) {
+        return !raw.isEmpty() && raw.getCount() > maxStackSize(raw);
     }
 
     private void insertExact(int slot, @NotNull ItemStack toInsert) {

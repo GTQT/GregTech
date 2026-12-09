@@ -115,11 +115,11 @@ class InventoryViewSlotConservationTest {
 
     @Test
     void saturatedOversizedSlotRejectsOverflowAndPreventsQuickMoveWipe() {
-        IItemHandler saturated = new IItemHandler() {
+        IItemHandler fullNonVoiding = new IItemHandler() {
             int count = Integer.MAX_VALUE;
             @Override public int getSlots() { return 1; }
             @NotNull @Override public ItemStack getStackInSlot(int s) { return new ItemStack(Items.CLAY_BALL, count); }
-            @NotNull @Override public ItemStack insertItem(int s, @NotNull ItemStack st, boolean sim) { return ItemStack.EMPTY; }
+            @NotNull @Override public ItemStack insertItem(int s, @NotNull ItemStack st, boolean sim) { return st; }
             @NotNull @Override public ItemStack extractItem(int s, int amt, boolean sim) {
                 int take = Math.min(amt, Math.min(64, count));
                 if (!sim) count -= take;
@@ -128,11 +128,12 @@ class InventoryViewSlotConservationTest {
             @Override public int getSlotLimit(int s) { return Integer.MAX_VALUE; }
         };
 
-        InventoryViewSlot slot = createViewSlot(saturated);
+        InventoryViewSlot slot = createViewSlot(fullNonVoiding);
+        assertEquals(64, slot.getStack().getCount());
         assertFalse(slot.isItemValid(new ItemStack(Items.CLAY_BALL, 1)));
-        assertEquals(Integer.MAX_VALUE, slot.getItemStackLimit(new ItemStack(Items.CLAY_BALL, 64)));
+        assertEquals(64, slot.getItemStackLimit(new ItemStack(Items.CLAY_BALL, 64)));
         assertEquals(64, runQuickMoveInto(slot, new ItemStack(Items.CLAY_BALL, 64)).getCount());
-        assertEquals(Integer.MAX_VALUE, saturated.getStackInSlot(0).getCount());
+        assertEquals(Integer.MAX_VALUE, fullNonVoiding.getStackInSlot(0).getCount());
     }
 
     private static void dragAcrossSlot(Container container, EntityPlayer player, ItemStack cursor) {

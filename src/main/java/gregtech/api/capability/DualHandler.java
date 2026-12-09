@@ -20,7 +20,7 @@ import java.util.Collection;
 import java.util.List;
 
 public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler, INotifiableHandler,
-                                    IMultipleNotifiableHandler {
+                                    IMultipleNotifiableHandler, ISlotModifiableHandler {
 
     @NotNull
     private static final ItemStackHashStrategy strategy = ItemStackHashStrategy.comparingAll();
@@ -100,6 +100,11 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
         itemDelegate.setStackInSlot(slot, stack);
         if (!strategy.equals(oldStack, stack))
             onContentsChanged();
+    }
+
+    @Override
+    public boolean isSlotModifiable(int slot) {
+        return ItemHandlerList.isSlotModifiable(itemDelegate, slot);
     }
 
     @Override

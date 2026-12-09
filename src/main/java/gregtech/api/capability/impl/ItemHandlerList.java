@@ -1,8 +1,8 @@
 package gregtech.api.capability.impl;
 
-import gregtech.api.capability.DualHandler;
 import gregtech.api.capability.IMultipleNotifiableHandler;
 import gregtech.api.capability.INotifiableHandler;
+import gregtech.api.capability.ISlotModifiableHandler;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
@@ -27,7 +27,7 @@ import java.util.Objects;
  * 使用惰性构建策略：构造时仅记录 handler 列表和偏移量，
  * handlerBySlotIndex 延迟到首次按 slot 访问时才填充。
  */
-public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifiableHandler {
+public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifiableHandler, ISlotModifiableHandler {
 
     private Int2ObjectMap<IItemHandler> handlerBySlotIndex;
     private final IItemHandler[] handlers;
@@ -104,11 +104,12 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
 
     public static boolean isSlotModifiable(@Nullable IItemHandler handler, int slot) {
         if (handler == null || slot < 0 || slot >= handler.getSlots()) return false;
-        if (handler instanceof ItemHandlerList list) return list.isSlotModifiable(slot);
-        if (handler instanceof DualHandler dual) return isSlotModifiable(dual.getItemDelegate(), slot);
-        return handler instanceof IItemHandlerModifiable;
+        if (!(handler instanceof IItemHandlerModifiable)) return false;
+        if (handler instanceof ISlotModifiableHandler modifiable) return modifiable.isSlotModifiable(slot);
+        return true;
     }
 
+    @Override
     public boolean isSlotModifiable(int slot) {
         if (invalidSlot(slot)) return false;
         ensureSlotIndexBuilt();

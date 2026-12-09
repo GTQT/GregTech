@@ -1,12 +1,15 @@
 package gregtech.api.util;
 
+import gregtech.api.capability.ISlotModifiableHandler;
+import gregtech.api.capability.impl.ItemHandlerList;
+
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import org.jetbrains.annotations.NotNull;
 
 
-public class ItemContainerSwitchShim  implements IItemHandlerModifiable {
+public class ItemContainerSwitchShim implements IItemHandlerModifiable, ISlotModifiableHandler {
 
     IItemHandlerModifiable container;
     public ItemContainerSwitchShim(IItemHandlerModifiable container) {
@@ -53,5 +56,10 @@ public class ItemContainerSwitchShim  implements IItemHandlerModifiable {
     @Override
     public void setStackInSlot(int i, @NotNull ItemStack itemStack) {
         this.container.setStackInSlot(i, itemStack);
+    }
+
+    @Override
+    public boolean isSlotModifiable(int slot) {
+        return ItemHandlerList.isSlotModifiable(this.container, slot);
     }
 }

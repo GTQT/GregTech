@@ -1,5 +1,6 @@
 package gregtech.common.mui.widget.workbench;
 
+import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 
 import net.minecraft.item.ItemStack;
@@ -21,7 +22,7 @@ import java.util.function.Supplier;
  * 滚动和搜索通过修改 slotMapping 实现，无需重建 widget。
  * 使用 {@link Supplier} 获取底层 handler，确保引用始终是最新的（应对库存结构变化）。
  */
-public class InventoryViewHandler implements IItemHandlerModifiable {
+public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifiableHandler {
 
     /** 底层真实库存的延迟引用 */
     private final Supplier<IItemHandlerModifiable> backingSupplier;
@@ -312,6 +313,7 @@ public class InventoryViewHandler implements IItemHandlerModifiable {
         return backing.isItemValid(backingSlot, stack);
     }
 
+    @Override
     public boolean isSlotModifiable(int slot) {
         int backingSlot = getBackingSlot(slot);
         IItemHandlerModifiable backing = backing();
