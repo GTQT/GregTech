@@ -156,7 +156,7 @@ public class CoverCraftingTable extends CoverBase
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        return WorkbenchUI.build(this, guiSyncManager);
+        return WorkbenchUI.build(this, guiSyncManager, settings);
     }
 
     // ==================== IWorkbenchHolder ====================
@@ -305,12 +305,22 @@ public class CoverCraftingTable extends CoverBase
         }
     }
 
-    /** 读取服务端同步过来的周围库存槽位数 */
-    private void readHandler(PacketBuffer buf) {
-        int connected = buf.readVarInt();
-        this.connectedInventory = new ItemHandlerList(Collections.singletonList(new ItemStackHandler(connected)));
+    @Override
+    public void resizeClientConnectedInventory(int slotCount) {
+        int normalized = Math.max(0, slotCount);
+        if (this.connectedInventory != null
+                && this.connectedInventory.getSlots() == normalized
+                && this.combinedInventory != null) {
+            return;
+        }
+        this.connectedInventory = new ItemHandlerList(Collections.singletonList(new ItemStackHandler(normalized)));
         rebuildInventoryList();
         recipeLogicUpdateInventory();
+    }
+
+    /** 读取服务端同步过来的周围库存槽位数 */
+    private void readHandler(PacketBuffer buf) {
+        resizeClientConnectedInventory(buf.readVarInt());
     }
 
     // ==================== sync ====================

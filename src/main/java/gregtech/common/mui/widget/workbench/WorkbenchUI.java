@@ -20,6 +20,7 @@ import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.GuiTextures;
 import com.cleanroommc.modularui.drawable.ItemDrawable;
 import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
@@ -90,6 +91,13 @@ public final class WorkbenchUI {
                         // storage page
                         .addPage(createInventoryPage(holder, syncManager)))
                 .bindPlayerInventory();
+    }
+
+    public static ModularPanel build(@NotNull IWorkbenchHolder holder,
+                                     @NotNull PanelSyncManager syncManager,
+                                     @NotNull UISettings settings) {
+        settings.customContainer(WorkbenchContainer::new);
+        return build(holder, syncManager);
     }
 
     /**
@@ -315,7 +323,8 @@ public final class WorkbenchUI {
         var viewSyncHandler = new InventoryViewSyncHandler(
                 viewHandler,
                 InventoryViewWidget.VIEWPORT_SIZE,
-                InventoryViewWidget.COLS);
+                InventoryViewWidget.COLS,
+                holder::resizeClientConnectedInventory);
         syncManager.syncValue("inventory_view", viewSyncHandler);
 
         var connected = new SlotGroup("connected_inventory", InventoryViewWidget.COLS, true)

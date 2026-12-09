@@ -240,27 +240,23 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
             // 定期重扫描，使用坐标哈希错开执行时机（参考 Tom's Simple Storage）
             long time = getWorld().getTotalWorldTime();
             if (time % SCAN_INTERVAL == IWorkbenchHolder.scanTickOffset(getPos().hashCode(), SCAN_INTERVAL)) {
-                // 记录旧的 slot 数用于比较
-                int oldSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : -1;
-                // 标记缓存脏，下次 getAvailableHandlers() 时重建
-                inventoryCacheDirty = true;
-                IItemHandlerModifiable newHandlers = getAvailableHandlers();
-                int newSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : 0;
-                getCraftingRecipeLogic().updateInventory(newHandlers);
-                // 只在 slot 数量变化时才发包给客户端，避免不必要的网络开销
-                if (newSlots != oldSlots) {
-                    writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, this::sendHandlerToClient);
-                }
+                refreshConnectedInventoryAndSync();
             }
         }
     }
 
     @Override
     public void onNeighborChanged() {
-        // 邻居变化时立即标记缓存脏
-        inventoryCacheDirty = true;
-        getCraftingRecipeLogic().updateInventory(getAvailableHandlers());
-        if (!getWorld().isRemote) {
+        refreshConnectedInventoryAndSync();
+    }
+
+    private void refreshConnectedInventoryAndSync() {
+        int oldSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : -1;
+        this.inventoryCacheDirty = true;
+        IItemHandlerModifiable newHandlers = getAvailableHandlers();
+        int newSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : 0;
+        getCraftingRecipeLogic().updateInventory(newHandlers);
+        if (!getWorld().isRemote && newSlots != oldSlots) {
             writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, this::sendHandlerToClient);
         }
     }
@@ -297,7 +293,7 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
 
     @Override
     public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager syncManager, UISettings settings) {
-        return WorkbenchUI.build(this, syncManager);
+        return WorkbenchUI.build(this, syncManager, settings);
     }
 
     @Override
@@ -319,19 +315,27 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
         buffer.writeVarInt(this.connectedInventory.getSlots());
     }
 
-    public void readHandler(PacketBuffer buf) {
-        int connected = buf.readVarInt();
-
-        // set connected inventory
-        this.connectedInventory = new ItemHandlerList(Collections.singletonList(new ItemStackHandler(connected)));
-
-        // set combined inventory
+    @Override
+    public void resizeClientConnectedInventory(int slotCount) {
+        int normalized = Math.max(0, slotCount);
+        boolean sizeMatches = this.connectedInventory != null && this.connectedInventory.getSlots() == normalized;
+        if (sizeMatches && this.combinedInventory != null) {
+            return;
+        }
+        if (!sizeMatches) {
+            this.connectedInventory = new ItemHandlerList(Collections.singletonList(new ItemStackHandler(normalized)));
+        }
         this.combinedInventory = new ItemHandlerList(Arrays.asList(
                 this.internalInventory,
                 this.toolInventory,
                 this.connectedInventory));
+        if (getWorld() != null) {
+            getCraftingRecipeLogic().updateInventory(this.combinedInventory);
+        }
+    }
 
-        getCraftingRecipeLogic().updateInventory(this.combinedInventory);
+    public void readHandler(PacketBuffer buf) {
+        resizeClientConnectedInventory(buf.readVarInt());
     }
 
     @Override

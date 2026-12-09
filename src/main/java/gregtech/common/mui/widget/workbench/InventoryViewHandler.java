@@ -75,6 +75,11 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
         return backingSupplier.get();
     }
 
+    public int getBackingSlotCount() {
+        IItemHandlerModifiable backing = backing();
+        return backing != null ? backing.getSlots() : 0;
+    }
+
     /**
      * 设置搜索关键字并重建视图。
      */

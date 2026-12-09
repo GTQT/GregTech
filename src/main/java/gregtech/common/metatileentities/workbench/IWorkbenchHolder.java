@@ -80,4 +80,6 @@ public interface IWorkbenchHolder {
      * @return the translation key used as the GUI title
      */
     String getWorkbenchTitleKey();
+
+    default void resizeClientConnectedInventory(int slotCount) {}
 }
