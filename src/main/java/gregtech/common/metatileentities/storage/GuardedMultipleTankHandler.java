@@ -27,7 +27,7 @@ final class GuardedMultipleTankHandler implements IMultipleTankHandler {
     private final BooleanSupplier active;
     private final IntSupplier generationSupplier;
     private final Supplier<IMultipleTankHandler> delegateSupplier;
-    private int cachedGeneration = Integer.MIN_VALUE;
+    private long cachedGeneration = Long.MIN_VALUE;
     private List<ITankEntry> cachedTanks = Collections.emptyList();
     private IFluidTankProperties[] cachedProperties = EMPTY_PROPERTIES;
 
@@ -39,45 +39,128 @@ final class GuardedMultipleTankHandler implements IMultipleTankHandler {
         this.delegateSupplier = delegateSupplier;
     }
 
-    private boolean isGenerationActive(int expectedGeneration) {
-        return active.getAsBoolean() && generationSupplier.getAsInt() == expectedGeneration;
+    private void clearCache() {
+        this.cachedGeneration = Long.MIN_VALUE;
+        this.cachedTanks = Collections.emptyList();
+        this.cachedProperties = EMPTY_PROPERTIES;
+    }
+
+    private boolean checkActive() {
+        if (!active.getAsBoolean()) {
+            clearCache();
+            return false;
+        }
+        if (cachedGeneration != Long.MIN_VALUE && generationSupplier.getAsInt() != cachedGeneration) {
+            clearCache();
+        }
+        return true;
+    }
+
+    private boolean isGenerationActive(long expectedGeneration) {
+        if (!active.getAsBoolean()) {
+            clearCache();
+            return false;
+        }
+        long generation = generationSupplier.getAsInt();
+        if (generation != expectedGeneration) {
+            if (cachedGeneration != Long.MIN_VALUE && cachedGeneration != generation) {
+                clearCache();
+            }
+            return false;
+        }
+        return true;
+    }
+
+    @Nullable
+    private ITankEntry resolveTank(int tankIndex, long expectedGeneration) {
+        if (tankIndex < 0 || !isGenerationActive(expectedGeneration)) {
+            return null;
+        }
+        List<ITankEntry> tanks = delegateSupplier.get().getFluidTanks();
+        return tankIndex < tanks.size() ? tanks.get(tankIndex) : null;
+    }
+
+    @Nullable
+    private IFluidTankProperties resolveProperty(int tankIndex, int propIndex, long expectedGeneration) {
+        if (propIndex < 0) {
+            return null;
+        }
+        if (tankIndex >= 0) {
+            ITankEntry entry = resolveTank(tankIndex, expectedGeneration);
+            if (entry == null) {
+                return null;
+            }
+            IFluidTankProperties[] props = entry.getTankProperties();
+            return props != null && propIndex < props.length ? props[propIndex] : null;
+        }
+        if (!isGenerationActive(expectedGeneration)) {
+            return null;
+        }
+        IFluidTankProperties[] props = delegateSupplier.get().getTankProperties();
+        return props != null && propIndex < props.length ? props[propIndex] : null;
     }
 
     private void refreshCacheIfNeeded() {
-        int generation = generationSupplier.getAsInt();
+        long generation = generationSupplier.getAsInt();
         if (generation == cachedGeneration) return;
+        clearCache();
         IMultipleTankHandler delegate = delegateSupplier.get();
         List<ITankEntry> delegateTanks = delegate.getFluidTanks();
-        List<ITankEntry> wrappedTanks = new ArrayList<>(delegateTanks.size());
-        for (ITankEntry entry : delegateTanks) {
-            wrappedTanks.add(new GuardedTankEntry(this, entry, generation));
+        List<IFluidTankProperties> flattenedProps;
+        if (delegateTanks.isEmpty()) {
+            this.cachedTanks = Collections.emptyList();
+            flattenedProps = Collections.emptyList();
+        } else {
+            List<ITankEntry> wrappedTanks = new ArrayList<>(delegateTanks.size());
+            flattenedProps = new ArrayList<>(delegateTanks.size());
+            for (int i = 0; i < delegateTanks.size(); i++) {
+                IFluidTankProperties[] rawEntryProps = delegateTanks.get(i).getTankProperties();
+                int propCount = rawEntryProps != null ? rawEntryProps.length : 0;
+                IFluidTankProperties[] wrappedEntryProps = wrapProperties(this, i, propCount, generation);
+                Collections.addAll(flattenedProps, wrappedEntryProps);
+                wrappedTanks.add(new GuardedTankEntry(this, i, generation, wrappedEntryProps));
+            }
+            this.cachedTanks = Collections.unmodifiableList(wrappedTanks);
         }
-        this.cachedTanks = Collections.unmodifiableList(wrappedTanks);
-        this.cachedProperties = wrapProperties(this, delegate.getTankProperties(), generation);
+        IFluidTankProperties[] delegateProps = delegate.getTankProperties();
+        int delegatePropCount = delegateProps != null ? delegateProps.length : 0;
+        if (flattenedProps.size() == delegatePropCount) {
+            this.cachedProperties = flattenedProps.isEmpty() ?
+                    EMPTY_PROPERTIES : flattenedProps.toArray(new IFluidTankProperties[0]);
+        } else {
+            this.cachedProperties = wrapProperties(this, -1, delegatePropCount, generation);
+        }
         this.cachedGeneration = generation;
     }
 
     private static IFluidTankProperties[] wrapProperties(GuardedMultipleTankHandler parent,
-                                                         IFluidTankProperties[] properties,
-                                                         int generation) {
-        if (properties.length == 0) return EMPTY_PROPERTIES;
-        IFluidTankProperties[] wrapped = new IFluidTankProperties[properties.length];
-        for (int i = 0; i < properties.length; i++) {
-            wrapped[i] = new GuardedTankProperty(parent, properties[i], generation);
+                                                         int tankIndex,
+                                                         int propertyCount,
+                                                         long generation) {
+        if (propertyCount <= 0) return EMPTY_PROPERTIES;
+        IFluidTankProperties[] wrapped = new IFluidTankProperties[propertyCount];
+        for (int i = 0; i < propertyCount; i++) {
+            wrapped[i] = new GuardedTankProperty(parent, tankIndex, i, generation);
         }
         return wrapped;
     }
 
     @Override
     public @NotNull List<ITankEntry> getFluidTanks() {
-        if (!active.getAsBoolean()) return Collections.emptyList();
+        if (!active.getAsBoolean()) {
+            clearCache();
+            return Collections.emptyList();
+        }
         refreshCacheIfNeeded();
         return cachedTanks;
     }
 
     @Override
     public int getTanks() {
-        if (!active.getAsBoolean()) return 0;
+        if (!active.getAsBoolean()) {
+            clearCache();
+            return 0;
+        }
         refreshCacheIfNeeded();
         return cachedTanks.size();
     }
@@ -89,85 +172,148 @@ final class GuardedMultipleTankHandler implements IMultipleTankHandler {
 
     @Override
     public boolean allowSameFluidFill() {
-        return active.getAsBoolean() && delegateSupplier.get().allowSameFluidFill();
+        return checkActive() && delegateSupplier.get().allowSameFluidFill();
     }
 
     @Override
     public IFluidTankProperties[] getTankProperties() {
-        if (!active.getAsBoolean()) return EMPTY_PROPERTIES;
+        if (!active.getAsBoolean()) {
+            clearCache();
+            return EMPTY_PROPERTIES;
+        }
         refreshCacheIfNeeded();
         return cachedProperties.length == 0 ? EMPTY_PROPERTIES : cachedProperties.clone();
     }
 
     @Override
     public int fill(FluidStack resource, boolean doFill) {
-        return active.getAsBoolean() ? delegateSupplier.get().fill(resource, doFill) : 0;
+        return checkActive() ? delegateSupplier.get().fill(resource, doFill) : 0;
     }
 
     @Override
     public @Nullable FluidStack drain(FluidStack resource, boolean doDrain) {
-        return active.getAsBoolean() ? delegateSupplier.get().drain(resource, doDrain) : null;
+        return checkActive() ? delegateSupplier.get().drain(resource, doDrain) : null;
     }
 
     @Override
     public @Nullable FluidStack drain(int maxDrain, boolean doDrain) {
-        return active.getAsBoolean() ? delegateSupplier.get().drain(maxDrain, doDrain) : null;
+        return checkActive() ? delegateSupplier.get().drain(maxDrain, doDrain) : null;
     }
 
     private static final class GuardedTankEntry implements ITankEntry {
 
         private final GuardedMultipleTankHandler parent;
-        private final ITankEntry delegate;
-        private final int expectedGeneration;
+        private final int tankIndex;
+        private final long expectedGeneration;
         private final IFluidTankProperties[] properties;
 
-        private GuardedTankEntry(GuardedMultipleTankHandler parent, ITankEntry delegate, int expectedGeneration) {
+        private GuardedTankEntry(GuardedMultipleTankHandler parent,
+                                 int tankIndex,
+                                 long expectedGeneration,
+                                 IFluidTankProperties[] properties) {
             this.parent = parent;
-            this.delegate = delegate;
+            this.tankIndex = tankIndex;
             this.expectedGeneration = expectedGeneration;
-            this.properties = wrapProperties(parent, delegate.getTankProperties(), expectedGeneration);
+            this.properties = properties;
         }
 
-        private boolean isActive() {
-            return parent.isGenerationActive(expectedGeneration);
+        @Nullable
+        private ITankEntry resolve() {
+            return parent.resolveTank(tankIndex, expectedGeneration);
         }
 
         @Override public @NotNull IMultipleTankHandler getParent() { return parent; }
         @Override public @NotNull IFluidTank getDelegate() { return this; }
-        @Override public IFilter<FluidStack> getFilter() { return isActive() ? delegate.getFilter() : null; }
-        @Override public NBTTagCompound serializeNBT() { return isActive() ? delegate.serializeNBT() : new NBTTagCompound(); }
-        @Override public void deserializeNBT(NBTTagCompound nbt) { if (isActive()) delegate.deserializeNBT(nbt); }
-        @Override public @Nullable FluidStack getFluid() { return isActive() ? delegate.getFluid() : null; }
-        @Override public int getFluidAmount() { return isActive() ? delegate.getFluidAmount() : 0; }
-        @Override public int getCapacity() { return isActive() ? delegate.getCapacity() : 0; }
-        @Override public FluidTankInfo getInfo() { return isActive() ? delegate.getInfo() : EMPTY_INFO; }
-        @Override public IFluidTankProperties[] getTankProperties() { return isActive() ? properties.clone() : EMPTY_PROPERTIES; }
-        @Override public int fill(FluidStack resource, boolean doFill) { return isActive() ? delegate.fill(resource, doFill) : 0; }
-        @Override public @Nullable FluidStack drain(FluidStack resource, boolean doDrain) { return isActive() ? delegate.drain(resource, doDrain) : null; }
-        @Override public @Nullable FluidStack drain(int maxDrain, boolean doDrain) { return isActive() ? delegate.drain(maxDrain, doDrain) : null; }
+        @Override public IFilter<FluidStack> getFilter() {
+            ITankEntry entry = resolve();
+            return entry != null ? entry.getFilter() : null;
+        }
+        @Override public NBTTagCompound serializeNBT() {
+            ITankEntry entry = resolve();
+            return entry != null ? entry.serializeNBT() : new NBTTagCompound();
+        }
+        @Override public void deserializeNBT(NBTTagCompound nbt) {
+            ITankEntry entry = resolve();
+            if (entry != null) entry.deserializeNBT(nbt);
+        }
+        @Override public @Nullable FluidStack getFluid() {
+            ITankEntry entry = resolve();
+            return entry != null ? entry.getFluid() : null;
+        }
+        @Override public int getFluidAmount() {
+            ITankEntry entry = resolve();
+            return entry != null ? entry.getFluidAmount() : 0;
+        }
+        @Override public int getCapacity() {
+            ITankEntry entry = resolve();
+            return entry != null ? entry.getCapacity() : 0;
+        }
+        @Override public FluidTankInfo getInfo() {
+            ITankEntry entry = resolve();
+            return entry != null ? entry.getInfo() : EMPTY_INFO;
+        }
+        @Override public IFluidTankProperties[] getTankProperties() {
+            return resolve() != null && properties.length > 0 ? properties.clone() : EMPTY_PROPERTIES;
+        }
+        @Override public int fill(FluidStack resource, boolean doFill) {
+            ITankEntry entry = resolve();
+            return entry != null ? entry.fill(resource, doFill) : 0;
+        }
+        @Override public @Nullable FluidStack drain(FluidStack resource, boolean doDrain) {
+            ITankEntry entry = resolve();
+            return entry != null ? entry.drain(resource, doDrain) : null;
+        }
+        @Override public @Nullable FluidStack drain(int maxDrain, boolean doDrain) {
+            ITankEntry entry = resolve();
+            return entry != null ? entry.drain(maxDrain, doDrain) : null;
+        }
     }
 
     private static final class GuardedTankProperty implements IFluidTankProperties {
 
         private final GuardedMultipleTankHandler parent;
-        private final IFluidTankProperties delegate;
-        private final int expectedGeneration;
+        private final int tankIndex;
+        private final int propIndex;
+        private final long expectedGeneration;
 
-        private GuardedTankProperty(GuardedMultipleTankHandler parent, IFluidTankProperties delegate, int expectedGeneration) {
+        private GuardedTankProperty(GuardedMultipleTankHandler parent,
+                                    int tankIndex,
+                                    int propIndex,
+                                    long expectedGeneration) {
             this.parent = parent;
-            this.delegate = delegate;
+            this.tankIndex = tankIndex;
+            this.propIndex = propIndex;
             this.expectedGeneration = expectedGeneration;
         }
 
-        private boolean isActive() {
-            return parent.isGenerationActive(expectedGeneration);
+        @Nullable
+        private IFluidTankProperties resolve() {
+            return parent.resolveProperty(tankIndex, propIndex, expectedGeneration);
         }
 
-        @Override public @Nullable FluidStack getContents() { return isActive() ? delegate.getContents() : null; }
-        @Override public int getCapacity() { return isActive() ? delegate.getCapacity() : 0; }
-        @Override public boolean canFill() { return isActive() && delegate.canFill(); }
-        @Override public boolean canDrain() { return isActive() && delegate.canDrain(); }
-        @Override public boolean canFillFluidType(FluidStack fluidStack) { return isActive() && delegate.canFillFluidType(fluidStack); }
-        @Override public boolean canDrainFluidType(FluidStack fluidStack) { return isActive() && delegate.canDrainFluidType(fluidStack); }
+        @Override public @Nullable FluidStack getContents() {
+            IFluidTankProperties prop = resolve();
+            return prop != null ? prop.getContents() : null;
+        }
+        @Override public int getCapacity() {
+            IFluidTankProperties prop = resolve();
+            return prop != null ? prop.getCapacity() : 0;
+        }
+        @Override public boolean canFill() {
+            IFluidTankProperties prop = resolve();
+            return prop != null && prop.canFill();
+        }
+        @Override public boolean canDrain() {
+            IFluidTankProperties prop = resolve();
+            return prop != null && prop.canDrain();
+        }
+        @Override public boolean canFillFluidType(FluidStack fluidStack) {
+            IFluidTankProperties prop = resolve();
+            return prop != null && prop.canFillFluidType(fluidStack);
+        }
+        @Override public boolean canDrainFluidType(FluidStack fluidStack) {
+            IFluidTankProperties prop = resolve();
+            return prop != null && prop.canDrainFluidType(fluidStack);
+        }
     }
 }

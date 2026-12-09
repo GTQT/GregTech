@@ -8,7 +8,10 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.Set;
 
 public interface IQuantumStorage<T> extends CoverableView {
 
@@ -44,9 +47,11 @@ public interface IQuantumStorage<T> extends CoverableView {
     default void tryFindNetwork() {
         World world = getWorld();
         BlockPos selfPos = getPos();
-        if (world == null || world.isRemote || selfPos == null || !isQuantumOnline() || !canConnectToQuantumNetwork()) {
+        if (world == null || world.isRemote || selfPos == null || !isQuantumOnline() ||
+                !canConnectToQuantumNetwork() || isConnected()) {
             return;
         }
+        Set<IQuantumController> triedControllers = null;
         for (EnumFacing facing : EnumFacing.VALUES) {
             var offset = selfPos.offset(facing);
             if (!world.isBlockLoaded(offset, false)) continue;
@@ -63,6 +68,9 @@ public interface IQuantumStorage<T> extends CoverableView {
             if (mte instanceof IQuantumStorage<?> storage) {
                 if (storage.isQuantumOnline() && storage.isConnected()) {
                     IQuantumController controller = storage.getQuantumController();
+                    if (isConnected() || !isQuantumOnline() || !canConnectToQuantumNetwork()) {
+                        return;
+                    }
                     if (controller != null && controller.isQuantumOnline() && controller.canConnect(this)) {
                         candidate = controller;
                     }
@@ -72,9 +80,15 @@ public interface IQuantumStorage<T> extends CoverableView {
                     candidate = quantumController;
                 }
             }
-            if (candidate != null) {
+            if (candidate != null && (triedControllers == null || !triedControllers.contains(candidate))) {
                 candidate.rebuildNetwork();
-                return;
+                if (isConnected() || !isQuantumOnline() || !canConnectToQuantumNetwork()) {
+                    return;
+                }
+                if (triedControllers == null) {
+                    triedControllers = new ReferenceOpenHashSet<>();
+                }
+                triedControllers.add(candidate);
             }
         }
     }
