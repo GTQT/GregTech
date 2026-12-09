@@ -4,8 +4,10 @@ import net.minecraft.init.Items;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.Ingredient;
 import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.World;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.ForgeModContainer;
 import net.minecraftforge.fluids.FluidRegistry;
@@ -13,6 +15,7 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
+import net.minecraftforge.fluids.capability.IFluidTankProperties;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -23,6 +26,24 @@ public class FluidReplaceRecipe extends GTShapedOreRecipe {
 
     public FluidReplaceRecipe(boolean isClearing, ResourceLocation group, @NotNull ItemStack result, Object... recipe) {
         super(isClearing, group, result, recipe);
+    }
+
+    @Override
+    public boolean matches(@NotNull InventoryCrafting inv, @NotNull World world) {
+        if (!super.matches(inv, world)) {
+            return false;
+        }
+        for (int i = 0; i < inv.getSizeInventory(); i++) {
+            ItemStack stack = inv.getStackInSlot(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            IFluidHandlerItem cap = stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+            if (cap != null && !hasSingle1000mBFluid(cap)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @NotNull
@@ -62,9 +83,9 @@ public class FluidReplaceRecipe extends GTShapedOreRecipe {
                     null);
             if (inputCap == null) continue;
 
-            // if the input has a fluid, it must only hold 1000mB
-            FluidStack inputFluid = inputCap.drain(Integer.MAX_VALUE, false);
-            if (inputFluid != null && inputFluid.amount != 1000) continue;
+            if (!hasSingle1000mBFluid(inputCap) || !matchesRequiredFluidIngredient(input)) {
+                return ItemStack.EMPTY;
+            }
 
             boolean isBucket;
             ItemStack output;
@@ -101,8 +122,41 @@ public class FluidReplaceRecipe extends GTShapedOreRecipe {
         return ItemStack.EMPTY;
     }
 
+    private boolean matchesRequiredFluidIngredient(@NotNull ItemStack stack) {
+        if (!hasFluidIngredient) {
+            return true;
+        }
+        for (Ingredient ing : this.input) {
+            if (ing instanceof GTFluidCraftingIngredient && ing.apply(stack)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasSingle1000mBFluid(@NotNull IFluidHandlerItem handler) {
+        int occupiedTanks = 0;
+        for (IFluidTankProperties prop : handler.getTankProperties()) {
+            FluidStack contents = prop.getContents();
+            if (contents != null && contents.amount > 0) {
+                occupiedTanks++;
+                if (occupiedTanks > 1) {
+                    return false;
+                }
+            }
+        }
+        if (occupiedTanks != 1) {
+            return false;
+        }
+        FluidStack drained = handler.drain(Integer.MAX_VALUE, false);
+        return drained != null && drained.amount == 1000;
+    }
+
     private static boolean isBucket(@NotNull Item item) {
-        return item == Items.WATER_BUCKET || item == Items.LAVA_BUCKET || item == Items.MILK_BUCKET ||
-                item == ForgeModContainer.getInstance().universalBucket;
+        if (item == Items.WATER_BUCKET || item == Items.LAVA_BUCKET || item == Items.MILK_BUCKET) {
+            return true;
+        }
+        ForgeModContainer forgeMod = ForgeModContainer.getInstance();
+        return forgeMod != null && item == forgeMod.universalBucket;
     }
 }

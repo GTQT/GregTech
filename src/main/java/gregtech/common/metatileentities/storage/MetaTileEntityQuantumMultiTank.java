@@ -969,9 +969,13 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             return lock == null || resource.isFluidEqual(lock);
         }
 
-        private void setFluidInSlot(int slot, @Nullable FluidStack fluid) {
+        private boolean isGloballyLocked() {
             NBTTagCompound tag = container.getTagCompound();
-            String key = FLUID_NBT_KEY + "_" + slot;
+            return tag != null && tag.getBoolean(IS_LOCKED);
+        }
+
+        private void writeFluidTag(@NotNull String key, @Nullable FluidStack fluid) {
+            NBTTagCompound tag = container.getTagCompound();
             if (fluid == null || fluid.amount <= 0) {
                 if (tag != null) {
                     tag.removeTag(key);
@@ -986,6 +990,20 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 container.setTagCompound(tag);
             }
             tag.setTag(key, fluid.writeToNBT(new NBTTagCompound()));
+        }
+
+        private void setFluidInSlot(int slot, @Nullable FluidStack fluid) {
+            writeFluidTag(FLUID_NBT_KEY + "_" + slot, fluid);
+        }
+
+        private void setLockedFluidInSlot(int slot, @Nullable FluidStack fluid) {
+            writeFluidTag(LOCKED_FLUID_PREFIX + slot, GTUtility.copy(1, fluid));
+        }
+
+        private void autoLockSlotIfNeeded(int slot, @NotNull FluidStack resource) {
+            if (isGloballyLocked() && getLockedFluidInSlot(slot) == null) {
+                setLockedFluidInSlot(slot, resource);
+            }
         }
 
         @Override
@@ -1020,6 +1038,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                             if (doFill) {
                                 existing.amount += toFill;
                                 setFluidInSlot(i, existing);
+                                autoLockSlotIfNeeded(i, resource);
                             }
                             totalFilled += toFill;
                             remaining -= toFill;
@@ -1059,6 +1078,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             int toFill = Math.min(slotCapacity, resource.amount);
             if (doFill && toFill > 0) {
                 setFluidInSlot(targetSlot, new FluidStack(resource, toFill));
+                autoLockSlotIfNeeded(targetSlot, resource);
             }
             return toFill;
         }

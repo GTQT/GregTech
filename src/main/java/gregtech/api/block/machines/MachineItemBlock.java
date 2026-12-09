@@ -5,6 +5,7 @@ import gregtech.api.metatileentity.ITieredMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.api.pipenet.tile.IPipeTile;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
 import gregtech.client.utils.TooltipHelper;
@@ -29,6 +30,7 @@ import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
+import net.minecraftforge.fluids.capability.IFluidTankProperties;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -143,6 +145,12 @@ public class MachineItemBlock extends ItemBlock {
             IFluidHandlerItem handler = singleStack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY,
                     null);
             if (handler != null) {
+                if (hasMultipleDistinctFluids(handler)) {
+                    GTLog.logger.error(
+                            "Refusing blind MachineItemBlock.getContainerItem drain on multi-fluid container {} (meta={})",
+                            singleStack.getItem().getRegistryName(), singleStack.getMetadata());
+                    return singleStack;
+                }
                 FluidStack drained = handler.drain(1000, true);
                 if (drained == null || drained.amount != 1000) {
                     return ItemStack.EMPTY;
@@ -151,6 +159,26 @@ public class MachineItemBlock extends ItemBlock {
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    private static boolean hasMultipleDistinctFluids(@NotNull IFluidHandlerItem handler) {
+        IFluidTankProperties[] props = handler.getTankProperties();
+        if (props == null) {
+            return false;
+        }
+        FluidStack firstFluid = null;
+        for (IFluidTankProperties prop : props) {
+            FluidStack contents = prop.getContents();
+            if (contents == null || contents.amount <= 0) {
+                continue;
+            }
+            if (firstFluid == null) {
+                firstFluid = contents;
+            } else if (!firstFluid.isFluidEqual(contents)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

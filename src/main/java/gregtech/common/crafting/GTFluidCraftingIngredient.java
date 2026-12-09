@@ -2,10 +2,12 @@ package gregtech.common.crafting;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.Ingredient;
+import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public class GTFluidCraftingIngredient extends Ingredient {
@@ -20,6 +22,11 @@ public class GTFluidCraftingIngredient extends Ingredient {
         } else {
             throw new IllegalArgumentException("The ItemStack " + stacks[0] + " has no FLUID_HANDLER_ITEM_CAPABILITY!");
         }
+    }
+
+    @Override
+    public boolean isSimple() {
+        return false;
     }
 
     @Override
@@ -43,6 +50,30 @@ public class GTFluidCraftingIngredient extends Ingredient {
             }
         }
         return false;
+    }
+
+    @NotNull
+    ItemStack drainMatchedContainer(@NotNull ItemStack stack) {
+        if (stack.isEmpty() || !stack.getItem().hasContainerItem(stack)) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack single = stack.copy();
+        single.setCount(1);
+        IFluidHandlerItem handler = single.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        if (handler == null || this.fluidStack == null) {
+            return ForgeHooks.getContainerItem(stack);
+        }
+        FluidStack simulated = handler.drain(this.fluidStack, false);
+        if (simulated == null || simulated.amount != this.fluidStack.amount ||
+                !simulated.isFluidEqual(this.fluidStack)) {
+            return ForgeHooks.getContainerItem(stack);
+        }
+        FluidStack drained = handler.drain(this.fluidStack, true);
+        if (drained == null || drained.amount != this.fluidStack.amount || !drained.isFluidEqual(this.fluidStack)) {
+            return ForgeHooks.getContainerItem(stack);
+        }
+        ItemStack container = handler.getContainer();
+        return container == null || container.isEmpty() ? ItemStack.EMPTY : container.copy();
     }
 
     public FluidStack getFluidStack() {
