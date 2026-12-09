@@ -16,6 +16,7 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.EntityLivingBase;
@@ -30,6 +31,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.Constants;
+import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fml.relauncher.Side;
@@ -53,6 +55,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -60,11 +63,16 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 
-import static gregtech.api.capability.IQuantumStorage.Type.*;
+import static gregtech.api.capability.IQuantumStorage.Type.ENERGY;
+import static gregtech.api.capability.IQuantumStorage.Type.PROXY;
+import static gregtech.api.capability.IQuantumStorage.Type.VALUES;
 
 public class MetaTileEntityQuantumStorageController extends MetaTileEntity implements IQuantumController {
 
     private static final int MAX_DISTANCE_RADIUS = 16;
+    private static final EnumFacing[] NEIGHBOR_UPDATE_ORDER = {
+            EnumFacing.WEST, EnumFacing.EAST, EnumFacing.DOWN, EnumFacing.UP, EnumFacing.NORTH, EnumFacing.SOUTH
+    };
     private final List<IEnergyContainer> energyContainers = new ArrayList<>();
     private final Map<IQuantumStorage.Type, Set<BlockPos>> typePosMap = new EnumMap<>(IQuantumStorage.Type.class);
     private final BlockPos[] bounds = new BlockPos[2];
@@ -187,7 +195,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     @Nullable
     @SuppressWarnings("SameParameterValue")
     private IQuantumStorage<?> getStorage(BlockPos pos, boolean rebuild) {
-        if (getWorld().isRemote) return null;
+        World world = getWorld();
+        if (world == null || world.isRemote || !world.isBlockLoaded(pos, false)) return null;
         WeakReference<IQuantumStorage<?>> reference = storageInstances.get(pos);
         if (reference != null) {
             IQuantumStorage<?> storage = getValidStorage(reference);
@@ -195,7 +204,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             storageInstances.remove(pos);
         }
         // need to make sure it still exists
-        MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), pos);
+        MetaTileEntity mte = GTUtility.getMetaTileEntity(world, pos);
         if (mte instanceof IQuantumStorage<?> storage && mte.isValid()) {
             storageInstances.put(pos, new WeakReference<>(storage));
             return storage;
@@ -216,6 +225,11 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     @Override
     public boolean canConnect(IQuantumStorage<?> storage) {
         return !isDead && isInRange(storage.getPos());
+    }
+
+    @Override
+    public boolean containsStorage(BlockPos pos) {
+        return storagePositions.contains(pos);
     }
 
     private boolean isInRange(BlockPos pos) {
@@ -261,7 +275,6 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
     @Override
     public void onLoad() {
-        calculateEnergyUsage();
         super.onLoad();
         rebuildNetwork();
     }
@@ -389,6 +402,27 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             var storage = getStorage(pos);
             if (storage == null) continue;
             storage.notifyBlockUpdate();
+        }
+    }
+
+    @Override
+    public void notifyBlockUpdate() {
+        notifyLoadedNeighbors(getWorld(), getPos());
+    }
+
+    static void notifyLoadedNeighbors(@Nullable World world, BlockPos pos) {
+        if (world == null || !world.isBlockLoaded(pos, false)) return;
+        EnumSet<EnumFacing> sides = EnumSet.noneOf(EnumFacing.class);
+        for (EnumFacing side : NEIGHBOR_UPDATE_ORDER) {
+            if (world.isBlockLoaded(pos.offset(side), false)) sides.add(side);
+        }
+        IBlockState state = world.getBlockState(pos);
+        if (ForgeEventFactory.onNeighborNotify(world, pos, state, sides, false).isCanceled()) return;
+        for (EnumFacing side : NEIGHBOR_UPDATE_ORDER) {
+            BlockPos neighbor = pos.offset(side);
+            if (sides.contains(side) && world.isBlockLoaded(neighbor, false)) {
+                world.neighborChanged(neighbor, state.getBlock(), pos);
+            }
         }
     }
 

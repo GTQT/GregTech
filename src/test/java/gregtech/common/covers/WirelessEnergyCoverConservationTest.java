@@ -4,6 +4,8 @@ import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.wireless.TransferContext;
 import gregtech.api.wireless.TransferResult;
 import gregtech.api.wireless.WirelessEnergyService;
+import gregtech.api.wireless.WirelessNetworkView;
+import gregtech.common.wireless.WirelessEnergyChannel;
 
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
@@ -12,15 +14,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.math.BigInteger;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static gregtech.common.wireless.WirelessEnergyNetwork.DEFAULT_CHANNEL_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class WirelessEnergyCoverConservationTest {
@@ -60,28 +68,48 @@ class WirelessEnergyCoverConservationTest {
         verifyNoInteractions(service);
     }
 
-    @ParameterizedTest
-    @ValueSource(longs = { 0L, 6L })
-    void inputRefundsEveryEuTheDestinationRejects(long accepted) {
-        IEnergyContainer container = mock(IEnergyContainer.class);
-        WirelessEnergyService service = mock(WirelessEnergyService.class);
-        AtomicLong networkBalance = new AtomicLong(17L);
+    @Test
+    void rejectedInputLeavesChannelCleanWithZeroThroughputAfterTwentyTicks() {
+        WirelessEnergyChannel channel = fundedChannel();
+        WirelessEnergyService service = channelService(channel);
+        IEnergyContainer container = inputContainer();
+        when(container.insertEnergy(17L)).thenReturn(0L);
+
+        for (int tick = 0; tick < 20; tick++) {
+            WirelessEnergyCover.pullEnergy(container, SIDE, LIMIT, service, OWNER, BlockPos.ORIGIN);
+            channel.tickStats();
+            assertFalse(channel.checkAndClearDirty());
+        }
+
+        assertEquals(BigInteger.valueOf(17L), channel.getStored());
+        assertEquals(BigInteger.ZERO, channel.getInputPerSecond());
+        assertEquals(BigInteger.ZERO, channel.getOutputPerSecond());
+        verify(container, times(20)).insertEnergy(17L);
+        verify(service, times(20)).getView(OWNER);
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void partiallyAcceptedInputDebitsOnlyTheSixEuDelivered() {
+        WirelessEnergyChannel channel = fundedChannel();
+        WirelessEnergyService service = channelService(channel);
+        IEnergyContainer container = inputContainer();
         AtomicLong stored = new AtomicLong();
-        when(container.inputsEnergy(SIDE)).thenReturn(true);
-        when(container.getEnergyCanBeInserted()).thenReturn(LIMIT);
-        when(container.insertEnergy(17L)).thenAnswer(call -> stored.addAndGet(accepted));
-        when(service.extractUpTo(OWNER, LIMIT, TransferContext.HATCH))
-                .thenAnswer(call -> TransferResult.partial(networkBalance.getAndSet(0L)));
-        when(service.insert(eq(OWNER), anyLong(), eq(TransferContext.HATCH))).thenAnswer(call -> {
-            long refund = call.getArgument(1);
-            networkBalance.addAndGet(refund);
-            return TransferResult.success(refund);
-        });
+        when(container.insertEnergy(17L)).thenAnswer(call -> stored.addAndGet(6L));
 
         WirelessEnergyCover.pullEnergy(container, SIDE, LIMIT, service, OWNER, BlockPos.ORIGIN);
+        for (int tick = 0; tick < 20; tick++) {
+            channel.tickStats();
+        }
 
-        assertEquals(accepted, stored.get());
-        assertEquals(17L - accepted, networkBalance.get());
+        assertEquals(6L, stored.get());
+        assertEquals(BigInteger.valueOf(11L), channel.getStored());
+        assertEquals(BigInteger.ZERO, channel.getInputPerSecond());
+        assertEquals(BigInteger.valueOf(6L), channel.getOutputPerSecond());
+        assertTrue(channel.checkAndClearDirty());
+        verify(service).getView(OWNER);
+        verify(service).extract(OWNER, 6L, TransferContext.HATCH);
+        verifyNoMoreInteractions(service);
     }
 
     @ParameterizedTest
@@ -111,5 +139,36 @@ class WirelessEnergyCoverConservationTest {
 
         assertEquals(24L - accepted, stored.get());
         assertEquals(accepted, networkBalance.get());
+    }
+
+    private static IEnergyContainer inputContainer() {
+        IEnergyContainer container = mock(IEnergyContainer.class);
+        when(container.inputsEnergy(SIDE)).thenReturn(true);
+        when(container.getEnergyCanBeInserted()).thenReturn(LIMIT);
+        return container;
+    }
+
+    private static WirelessEnergyChannel fundedChannel() {
+        WirelessEnergyChannel channel = new WirelessEnergyChannel(DEFAULT_CHANNEL_ID, "Main");
+        channel.insert(17L);
+        for (int tick = 0; tick < 20; tick++) {
+            channel.tickStats();
+        }
+        channel.checkAndClearDirty();
+        return channel;
+    }
+
+    private static WirelessEnergyService channelService(WirelessEnergyChannel channel) {
+        WirelessEnergyService service = mock(WirelessEnergyService.class);
+        when(service.getView(OWNER)).thenAnswer(call -> new WirelessNetworkView(
+                OWNER, channel.getChannelId(), channel.getName(), channel.getStored(),
+                channel.getInputPerSecond(), channel.getOutputPerSecond(), false, 0));
+        when(service.extract(eq(OWNER), anyLong(), eq(TransferContext.HATCH)))
+                .thenAnswer(call -> TransferResult.success(channel.extract(call.<Long>getArgument(1).longValue())));
+        when(service.extractUpTo(eq(OWNER), anyLong(), eq(TransferContext.HATCH)))
+                .thenAnswer(call -> TransferResult.partial(channel.extractUpTo(call.<Long>getArgument(1))));
+        when(service.insert(eq(OWNER), anyLong(), eq(TransferContext.HATCH)))
+                .thenAnswer(call -> TransferResult.success(channel.insert(call.<Long>getArgument(1))));
+        return service;
     }
 }

@@ -26,6 +26,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
@@ -51,19 +52,16 @@ import static org.mockito.Mockito.withSettings;
 
 @ExtendWith(HeadlessMteTestExtension.class)
 class MetaTileEntityReplacedLifecycleTest {
-
     private static final BlockPos ORIGIN = new BlockPos(0, 64, 0);
     private final TileWorld world = new TileWorld();
     private final MTEManager previousManager = GregTechAPI.mteManager;
     private IGregTechTileEntity holderAtUnload;
-
     @AfterEach
     void unloadWorld() {
         GregTechAPI.mteManager = previousManager;
         MultiblockWorldData.remove(world);
         TaskScheduler.onWorldUnload(new WorldEvent.Unload(world));
     }
-
     @Test
     void replacingAFormedPartInvalidatesItsControllerAndAllowsLateDetach() {
         var oldPart = new MetaTileEntityRotorHolder(new ResourceLocation("gregtech", "replacement_part"), 0) {
@@ -84,23 +82,22 @@ class MetaTileEntityReplacedLifecycleTest {
         assertSame(holder, holderAtUnload);
         oldPart.removeFromMultiBlock(controller);
     }
-
     @Test
     void quantumStorageRefreshesSamePositionReferencesAndResolvesAnInvalidCache() {
         var storage = new MetaTileEntityQuantumExtender(new ResourceLocation("gregtech", "replacement_storage"));
         var first = new MetaTileEntityQuantumStorageController(new ResourceLocation("gregtech", "replacement_controller"));
         var next = new MetaTileEntityQuantumStorageController(first.metaTileEntityId);
-        world.place(ORIGIN, first);
-        var holder = world.place(ORIGIN, next);
+        var firstHolder = world.place(ORIGIN, first);
         world.place(ORIGIN.up(), storage);
-        storage.setConnected(first);
+        first.rebuildNetwork();
         assertSame(first, storage.getQuantumController());
-        storage.setConnected(next);
+        world.place(ORIGIN, next);
+        next.rebuildNetwork();
         assertSame(next, storage.getQuantumController());
-        holder.replace(new MetaTileEntityQuantumStorageController(first.metaTileEntityId));
-        assertSame(holder.getMetaTileEntity(), storage.getQuantumController());
+        storage.setConnected(first);
+        firstHolder.invalidate();
+        assertSame(next, storage.getQuantumController());
     }
-
     @Test
     void endpointRestoresItsNetworkLinkAfterNbtReplacement() {
         var input = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "replacement_endpoint"));
@@ -113,13 +110,21 @@ class MetaTileEntityReplacedLifecycleTest {
                 super.invalidate();
             }
         };
+        input.setFrontFacing(EnumFacing.WEST);
+        output.setFrontFacing(EnumFacing.WEST);
+        int distance = Math.max(2, LDItemPipeType.INSTANCE.getMinLength());
         world.place(BlockPos.ORIGIN, input);
-        var holder = world.place(BlockPos.ORIGIN.east(Math.max(1, LDItemPipeType.INSTANCE.getMinLength())), output);
+        var holder = world.place(BlockPos.ORIGIN.east(distance), output);
         input.setIoType(IOType.INPUT);
         output.setIoType(IOType.OUTPUT);
         network.onPlaceEndpoint(input);
         network.onPlaceEndpoint(output);
+        BlockPos.getAllInBox(BlockPos.ORIGIN.east(), holder.getPos().west()).forEach(network::onPlacePipe);
         assertSame(output, input.getLink());
+        replaceFromNbt(holder, output);
+        assertSame(holder.getMetaTileEntity(), input.getLink());
+    }
+    private static void replaceFromNbt(Holder holder, MetaTileEntity output) {
         MTEManager manager = mock(MTEManager.class, withSettings().mockMaker("mock-maker-inline"));
         MTERegistry registry = new MTERegistry("gregtech", 1);
         registry.register(0, output.metaTileEntityId, output);
@@ -130,15 +135,8 @@ class MetaTileEntityReplacedLifecycleTest {
         nbt.setString("MetaId", output.metaTileEntityId.toString());
         nbt.setTag("MetaTileEntity", output.writeToNBT(new NBTTagCompound()));
         holder.readFromNBT(nbt);
-        assertSame(holder.getMetaTileEntity(), input.getLink());
     }
-
     private static final class Holder extends MetaTileEntityHolder {
-        private Holder(TileWorld world, BlockPos pos, MetaTileEntity machine) {
-            setWorld(world);
-            setPos(pos);
-            setRawMetaTileEntity(machine);
-        }
         private void replace(MetaTileEntity machine) {
             setRawMetaTileEntity(machine);
         }
@@ -161,7 +159,10 @@ class MetaTileEntityReplacedLifecycleTest {
             return true;
         }
         private Holder place(BlockPos pos, MetaTileEntity machine) {
-            Holder holder = new Holder(this, pos, machine);
+            Holder holder = new Holder();
+            holder.setWorld(this);
+            holder.setPos(pos);
+            holder.replace(machine);
             tiles.put(pos, holder);
             return holder;
         }
@@ -187,7 +188,6 @@ class MetaTileEntityReplacedLifecycleTest {
         }
         @Override
         protected void updateFormedValid() {}
-
         @Override
         protected StructureDefinition<?> createStructureDefinition() {
             return DeclarativePatternBuilder.start()

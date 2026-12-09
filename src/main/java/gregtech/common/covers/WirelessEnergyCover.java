@@ -32,6 +32,7 @@ import codechicken.lib.vec.Matrix4;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigInteger;
 import java.util.UUID;
 
 import static gregtech.api.GTValues.V;
@@ -93,18 +94,16 @@ public class WirelessEnergyCover extends CoverBase implements ITickable {
         long transferable = Math.min(container.getEnergyCanBeInserted(), maxTransfer);
         if (transferable <= 0L) return;
 
-        TransferResult extraction = service.extractUpTo(owner, transferable, TransferContext.HATCH);
-        long pulled = extraction.isSuccess() ? extraction.getAmountLong() : 0L;
-        if (pulled <= 0L) return;
+        long available = service.getView(owner).getStored().min(BigInteger.valueOf(transferable)).longValue();
+        if (available <= 0L) return;
 
-        long unaccepted = pulled - container.insertEnergy(pulled);
-        if (unaccepted > 0L) {
-            TransferResult refund = service.insert(owner, unaccepted, TransferContext.HATCH);
-            long refunded = refund.isSuccess() ? refund.getAmountLong() : 0L;
-            if (refunded < unaccepted) {
-                GTLog.logger.error("Wireless energy input cover at {} could not return {} EU to owner {} ({})",
-                        pos, unaccepted - refunded, owner, refund.getStatus());
-            }
+        long accepted = Math.min(container.insertEnergy(available), available);
+        if (accepted <= 0L) return;
+
+        TransferResult extraction = service.extract(owner, accepted, TransferContext.HATCH);
+        if (!extraction.isSuccess()) {
+            GTLog.logger.error("Wireless energy input cover at {} could not deduct {} EU from owner {} ({})",
+                    pos, accepted, owner, extraction.getStatus());
         }
     }
 

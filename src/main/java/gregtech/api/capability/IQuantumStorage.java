@@ -3,9 +3,11 @@ package gregtech.api.capability;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.util.GTUtility;
 
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -31,31 +33,30 @@ public interface IQuantumStorage<T> extends CoverableView {
     }
 
     default void tryFindNetwork() {
+        World world = getWorld();
+        if (world == null || world.isRemote) return;
         for (EnumFacing facing : EnumFacing.VALUES) {
             var offset = getPos().offset(facing);
-            var state = getWorld().getBlockState(offset);
-            if (state.getBlock().isAir(state, getWorld(), offset)) continue;
-            MetaTileEntity mte;
-            if (getNeighbor(facing) instanceof IGregTechTileEntity gtte) {
-                mte = gtte.getMetaTileEntity();
-            } else {
-                continue;
-            }
+            if (!world.isBlockLoaded(offset, false)) continue;
+            var state = world.getBlockState(offset);
+            if (state.getBlock().isAir(state, world, offset)) continue;
+            if (!(getNeighbor(facing) instanceof IGregTechTileEntity gtte)) continue;
+            MetaTileEntity mte = gtte.getMetaTileEntity();
+            if (mte == null || !mte.isValid()) continue;
 
             IQuantumController candidate = null;
-            if (mte instanceof IQuantumStorage<?>storage) {
-                if (storage.isConnected()) {
-                    IQuantumController controller = storage.getQuantumController();
-                    if (controller != null && controller.canConnect(this)) {
-                        candidate = controller;
-                    }
+            if (mte instanceof IQuantumStorage<?> storage) {
+                BlockPos controllerPos = storage.getControllerPos();
+                if (controllerPos == null || !world.isBlockLoaded(controllerPos, false)) continue;
+                MetaTileEntity controllerMte = GTUtility.getMetaTileEntity(world, controllerPos);
+                if (controllerMte instanceof IQuantumController controller && controllerMte.isValid() &&
+                        controller.containsStorage(offset)) {
+                    candidate = controller;
                 }
             } else if (mte instanceof IQuantumController quantumController) {
-                if (quantumController.canConnect(this)) {
-                    candidate = quantumController;
-                }
+                candidate = quantumController;
             }
-            if (candidate != null) {
+            if (candidate != null && candidate.canConnect(this)) {
                 candidate.rebuildNetwork();
                 return;
             }

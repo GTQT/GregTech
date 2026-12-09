@@ -59,7 +59,11 @@ import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import static gregtech.api.capability.GregtechDataCodes.*;
+import static gregtech.api.capability.GregtechDataCodes.LOCK_FILL;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_AUTO_OUTPUT_FLUIDS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_AUTO_OUTPUT_ITEMS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_IS_VOIDING;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_OUTPUT_FACING;
 
 public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity implements IQuantumStorage<T>,
                                                                                         IActiveOutputSide {
@@ -158,28 +162,41 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         markDirty();
     }
 
-    // use this to make sure controller is properly initialized
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        World world = getWorld();
+        if (world != null && !world.isRemote && isConnected()) {
+            getQuantumController();
+        }
+    }
+
+    @Override
+    public void notifyBlockUpdate() {
+        MetaTileEntityQuantumStorageController.notifyLoadedNeighbors(getWorld(), getPos());
+    }
+
     @Override
     public final IQuantumController getQuantumController() {
-        if (isConnected()) {
-            IQuantumController cached = controller.get();
-            if (cached != null && (!(cached instanceof MetaTileEntity mte) || mte.isValid())) {
-                return cached;
-            }
-            controller.clear();
-            World world = getWorld();
-            if (world == null || !world.isBlockLoaded(controllerPos, false)) {
-                return null;
-            }
-            MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
-            if (mte instanceof IQuantumController quantumController) {
-                controller = new WeakReference<>(quantumController);
-                return quantumController;
-            } else if (!world.isRemote) {
-                // controller is no longer there for some reason, need to disconnect
-                setDisconnected();
-                tryFindNetwork();
-            }
+        World world = getWorld();
+        if (!isConnected() || world == null || !world.isBlockLoaded(controllerPos, false)) return null;
+
+        IQuantumController cached = controller.get();
+        if (cached != null && (!(cached instanceof MetaTileEntity mte) || mte.isValid()) &&
+                (world.isRemote || cached.containsStorage(getPos()))) {
+            return cached;
+        }
+        controller.clear();
+        MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
+        if (mte instanceof IQuantumController quantumController && mte.isValid() &&
+                (world.isRemote || quantumController.containsStorage(getPos()))) {
+            controller = new WeakReference<>(quantumController);
+            return quantumController;
+        }
+        if (!world.isRemote) {
+            setDisconnected();
+            tryFindNetwork();
+            return controller.get();
         }
         return null;
     }

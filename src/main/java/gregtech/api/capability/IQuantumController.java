@@ -18,6 +18,10 @@ public interface IQuantumController extends ICapabilityProvider {
      */
     boolean canConnect(IQuantumStorage<?> storage);
 
+    default boolean containsStorage(BlockPos pos) {
+        return true;
+    }
+
     BlockPos getPos();
 
     DualHandler getHandler();

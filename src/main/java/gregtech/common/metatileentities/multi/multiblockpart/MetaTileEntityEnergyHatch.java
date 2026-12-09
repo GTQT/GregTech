@@ -518,9 +518,10 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         if (getWorld().isRemote) return;
         if (isExportHatch) return;
 
-        if (!controller.getPos().equals(controllerPos)) {
-            this.controller = new WeakReference<>(controller);
-            this.controllerPos = controller.getPos();
+        this.controller = new WeakReference<>(controller);
+        BlockPos pos = controller.getPos();
+        if (!pos.equals(controllerPos)) {
+            this.controllerPos = pos;
             writeCustomData(GregtechDataCodes.UPDATE_CONTROLLER_POS, buf -> buf.writeBlockPos(controllerPos));
             markDirty();
         }
@@ -575,20 +576,36 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         this.currentAmperage = buf.readInt();
     }
 
-    // use this to make sure controller is properly initialized
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        World world = getWorld();
+        if (world != null && !world.isRemote && isConnected()) {
+            getQuantumController();
+        }
+    }
+
     @Override
     public final IQuantumController getQuantumController() {
-        if (isConnected()) {
-            if (controller.get() != null) return controller.get();
-            MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), controllerPos);
-            if (mte instanceof IQuantumController quantumController) {
-                controller = new WeakReference<>(quantumController);
-                return quantumController;
-            } else {
-                // controller is no longer there for some reason, need to disconnect
-                setDisconnected();
-                tryFindNetwork();
-            }
+        World world = getWorld();
+        if (!isConnected() || world == null || !world.isBlockLoaded(controllerPos, false)) return null;
+
+        IQuantumController cached = controller.get();
+        if (cached != null && (!(cached instanceof MetaTileEntity mte) || mte.isValid()) &&
+                (world.isRemote || cached.containsStorage(getPos()))) {
+            return cached;
+        }
+        controller.clear();
+        MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
+        if (mte instanceof IQuantumController quantumController && mte.isValid() &&
+                (world.isRemote || quantumController.containsStorage(getPos()))) {
+            controller = new WeakReference<>(quantumController);
+            return quantumController;
+        }
+        if (!world.isRemote) {
+            setDisconnected();
+            tryFindNetwork();
+            return controller.get();
         }
         return null;
     }
