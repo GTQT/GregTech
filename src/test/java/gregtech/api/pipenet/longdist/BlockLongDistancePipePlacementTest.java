@@ -110,7 +110,7 @@ class BlockLongDistancePipePlacementTest {
                 data, pos -> true, new AtomicBoolean(), parts, Collections.emptyMap());
 
         BlockLongDistancePipe.placePipe(LDItemPipeType.INSTANCE, target, access);
-        assertNotNull(data.getNetwork(neighbor));
+        assertNotNull(data.getNetwork(target));
         BlockPos.PooledMutableBlockPos probeAfterReturn = BlockPos.PooledMutableBlockPos.retain();
         probeAfterReturn.release();
 

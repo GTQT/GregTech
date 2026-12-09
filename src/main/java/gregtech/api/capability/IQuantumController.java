@@ -22,6 +22,14 @@ public interface IQuantumController extends ICapabilityProvider {
         return true;
     }
 
+    default boolean isQuantumOnline() {
+        return true;
+    }
+
+    default void onMemberUnloaded(BlockPos pos, IQuantumStorage<?> member) {}
+
+    default void onMemberLoaded(BlockPos pos, IQuantumStorage<?> member) {}
+
     BlockPos getPos();
 
     DualHandler getHandler();

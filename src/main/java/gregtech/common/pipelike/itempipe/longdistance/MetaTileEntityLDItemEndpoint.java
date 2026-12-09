@@ -4,7 +4,6 @@ import gregtech.api.GTValues;
 import gregtech.api.capability.impl.ItemHandlerDelegate;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
-import gregtech.api.pipenet.longdist.ILDEndpoint;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.metatileentities.storage.MetaTileEntityLongDistanceEndpoint;
@@ -28,6 +27,8 @@ import codechicken.lib.vec.Matrix4;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.function.Function;
 
 public class MetaTileEntityLDItemEndpoint extends MetaTileEntityLongDistanceEndpoint {
 
@@ -59,11 +60,9 @@ public class MetaTileEntityLDItemEndpoint extends MetaTileEntityLongDistanceEndp
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
         if (capability != null && capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
             World world = getWorld();
-            IItemHandler handler = resolveLinkedCapability(
-                    world != null && !world.isRemote, side, getFrontFacing(), isInput(),
-                    CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, this::getLink,
-                    MetaTileEntityLongDistanceEndpoint::isTargetBlockLoaded,
-                    ILDEndpoint::getNeighbor, ItemHandlerWrapper::new, DEFAULT_INVENTORY);
+            IItemHandler handler = world != null && !world.isRemote && side == getFrontFacing() && isInput()
+                    ? new LinkedItemHandler(side)
+                    : DEFAULT_INVENTORY;
             return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(handler);
         }
         return super.getCapability(capability, side);
@@ -100,6 +99,52 @@ public class MetaTileEntityLDItemEndpoint extends MetaTileEntityLongDistanceEndp
         @Override
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
             return ItemStack.EMPTY;
+        }
+    }
+
+    private final class LinkedItemHandler extends ItemHandlerWrapper {
+
+        private final EnumFacing side;
+
+        private LinkedItemHandler(EnumFacing side) {
+            super(DEFAULT_INVENTORY);
+            this.side = side;
+        }
+
+        private <R> R access(Function<IItemHandler, R> operation) {
+            return withLinkedHandler(this.side, CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
+                    DEFAULT_INVENTORY, operation);
+        }
+
+        private boolean hasSlot(IItemHandler handler, int slot) {
+            return handler != DEFAULT_INVENTORY && slot >= 0 && slot < handler.getSlots();
+        }
+
+        @Override
+        public int getSlots() {
+            return access(handler -> handler == DEFAULT_INVENTORY ? 0 : handler.getSlots());
+        }
+
+        @NotNull
+        @Override
+        public ItemStack getStackInSlot(int slot) {
+            return access(handler -> hasSlot(handler, slot) ? handler.getStackInSlot(slot) : ItemStack.EMPTY);
+        }
+
+        @NotNull
+        @Override
+        public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+            return access(handler -> hasSlot(handler, slot) ? handler.insertItem(slot, stack, simulate) : stack);
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return access(handler -> hasSlot(handler, slot) ? handler.getSlotLimit(slot) : 0);
+        }
+
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            return access(handler -> hasSlot(handler, slot) && handler.isItemValid(slot, stack));
         }
     }
 }

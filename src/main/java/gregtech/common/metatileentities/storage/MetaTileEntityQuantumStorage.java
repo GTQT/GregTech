@@ -85,6 +85,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     private WeakReference<IQuantumController> controller = new WeakReference<>(null);
     /** synced, server and client */
     private BlockPos controllerPos;
+    private boolean unloaded;
 
     public MetaTileEntityQuantumStorage(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -163,11 +164,39 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     }
 
     @Override
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {
+        super.onReplaced(replacement);
+        onUnload();
+    }
+
+    @Override
+    public boolean isQuantumOnline() {
+        return isValid() && !unloaded;
+    }
+
+    @Override
+    public void onUnload() {
+        super.onUnload();
+        unloaded = true;
+        World world = getWorld();
+        if (world != null && !world.isRemote && controllerPos != null && world.isBlockLoaded(controllerPos, false) &&
+                GTUtility.getMetaTileEntity(world, controllerPos) instanceof IQuantumController owner &&
+                owner.isQuantumOnline()) {
+            owner.onMemberUnloaded(getPos(), this);
+        }
+        controller.clear();
+    }
+
+    @Override
     public void onLoad() {
+        unloaded = false;
         super.onLoad();
         World world = getWorld();
         if (world != null && !world.isRemote && isConnected()) {
-            getQuantumController();
+            IQuantumController owner = getQuantumController();
+            if (owner != null && owner.containsStorage(getPos())) {
+                owner.onMemberLoaded(getPos(), this);
+            }
         }
     }
 
@@ -179,19 +208,21 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     @Override
     public final IQuantumController getQuantumController() {
         World world = getWorld();
-        if (!isConnected() || world == null || !world.isBlockLoaded(controllerPos, false)) return null;
+        if (!isQuantumOnline() || !isConnected() || world == null || !world.isBlockLoaded(controllerPos, false)) return null;
 
         IQuantumController cached = controller.get();
-        if (cached != null && (!(cached instanceof MetaTileEntity mte) || mte.isValid()) &&
+        if (cached != null && cached.isQuantumOnline() && (!(cached instanceof MetaTileEntity mte) || mte.isValid()) &&
                 (world.isRemote || cached.containsStorage(getPos()))) {
             return cached;
         }
         controller.clear();
         MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
-        if (mte instanceof IQuantumController quantumController && mte.isValid() &&
-                (world.isRemote || quantumController.containsStorage(getPos()))) {
-            controller = new WeakReference<>(quantumController);
-            return quantumController;
+        if (mte instanceof IQuantumController quantumController && mte.isValid()) {
+            if (!quantumController.isQuantumOnline()) return null;
+            if (world.isRemote || quantumController.containsStorage(getPos())) {
+                controller = new WeakReference<>(quantumController);
+                return quantumController;
+            }
         }
         if (!world.isRemote) {
             setDisconnected();
@@ -210,6 +241,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     public void onRemoval() {
         if (!getWorld().isRemote && isConnected()) {
             IQuantumController controller = getQuantumController();
+            unloaded = true;
             if (controller != null) controller.rebuildNetwork();
         }
     }

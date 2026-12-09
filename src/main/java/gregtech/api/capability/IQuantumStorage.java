@@ -26,6 +26,10 @@ public interface IQuantumStorage<T> extends CoverableView {
 
     BlockPos getPos();
 
+    default boolean isQuantumOnline() {
+        return true;
+    }
+
     default boolean isConnected() {
         // use controllerPos here because it is synced
         // on both sides, where controller is not
@@ -34,7 +38,7 @@ public interface IQuantumStorage<T> extends CoverableView {
 
     default void tryFindNetwork() {
         World world = getWorld();
-        if (world == null || world.isRemote) return;
+        if (world == null || world.isRemote || !isQuantumOnline() || isConnected()) return;
         for (EnumFacing facing : EnumFacing.VALUES) {
             var offset = getPos().offset(facing);
             if (!world.isBlockLoaded(offset, false)) continue;
@@ -47,7 +51,7 @@ public interface IQuantumStorage<T> extends CoverableView {
             IQuantumController candidate = null;
             if (mte instanceof IQuantumStorage<?> storage) {
                 BlockPos controllerPos = storage.getControllerPos();
-                if (controllerPos == null || !world.isBlockLoaded(controllerPos, false)) continue;
+                if (!storage.isQuantumOnline() || controllerPos == null || !world.isBlockLoaded(controllerPos, false)) continue;
                 MetaTileEntity controllerMte = GTUtility.getMetaTileEntity(world, controllerPos);
                 if (controllerMte instanceof IQuantumController controller && controllerMte.isValid() &&
                         controller.containsStorage(offset)) {
@@ -56,7 +60,7 @@ public interface IQuantumStorage<T> extends CoverableView {
             } else if (mte instanceof IQuantumController quantumController) {
                 candidate = quantumController;
             }
-            if (candidate != null && candidate.canConnect(this)) {
+            if (candidate != null && candidate.isQuantumOnline() && candidate.canConnect(this)) {
                 candidate.rebuildNetwork();
                 return;
             }
