@@ -15,8 +15,10 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Synchronous server-thread network builder for long-distance pipe graphs.
@@ -53,6 +55,7 @@ public class NetworkBuilder implements Runnable {
     private final List<ILDEndpoint> endpoints = new ArrayList<>();
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
     private final ObjectOpenHashSet<Object> loadedChunks = new ObjectOpenHashSet<>();
+    private final Set<BlockPos> savedPipes;
 
     public NetworkBuilder(LongDistanceNetwork.WorldData worldData, LongDistanceNetwork network,
                           Collection<BlockPos> starts) {
@@ -61,6 +64,12 @@ public class NetworkBuilder implements Runnable {
 
     NetworkBuilder(LongDistanceNetwork.WorldData worldData, LongDistanceNetwork network,
                    Collection<BlockPos> starts, @Nullable WorldAccess worldAccess) {
+        this(worldData, network, starts, worldAccess, Collections.emptySet());
+    }
+
+    NetworkBuilder(LongDistanceNetwork.WorldData worldData, LongDistanceNetwork network,
+                   Collection<BlockPos> starts, @Nullable WorldAccess worldAccess, Set<BlockPos> savedPipes) {
+        this.savedPipes = savedPipes;
         this.worldData = Objects.requireNonNull(worldData);
         this.originalNetwork = Objects.requireNonNull(network);
         this.network = network;
@@ -150,7 +159,7 @@ public class NetworkBuilder implements Runnable {
     }
 
     private void checkNetwork(BlockPos start) {
-        checkPos(start);
+        checkStart(start);
         while (!this.currentPoints.isEmpty()) {
             BlockPos current = this.currentPoints.remove(0);
             for (EnumFacing facing : EnumFacing.VALUES) {
@@ -158,29 +167,97 @@ public class NetworkBuilder implements Runnable {
                 if (this.walked.contains(this.pos)) {
                     continue;
                 }
-                checkPos(this.pos);
+                checkPos(this.pos, facing);
             }
         }
         this.network.setData(this.pipes, this.endpoints);
     }
 
-    private void checkPos(BlockPos targetPos) {
-        BlockPos bp = targetPos.toImmutable();
-        this.walked.add(bp);
-        ILDNetworkPart part = resolvePart(bp);
+    private void checkStart(BlockPos start) {
+        ILDNetworkPart part = resolvePart(start);
         if (!this.network.getPipeType().isValidPart(part)) {
             return;
         }
-        LongDistanceNetwork existing = this.worldData.getNetwork(bp);
+        if (part instanceof ILDEndpoint endpoint) {
+            BlockPos front = start.offset(endpoint.getFrontFacing());
+            BlockPos back = start.offset(endpoint.getOutputFacing());
+            boolean frontPipe = hasPipe(front);
+            boolean backPipe = hasPipe(back);
+            if (frontPipe != backPipe) {
+                BlockPos startPipe = frontPipe ? front : back;
+                if (isOrdinaryPipe(resolvePart(startPipe))) {
+                    addEndpoint(start, endpoint, frontPipe ? ILDEndpoint.IOType.OUTPUT : ILDEndpoint.IOType.INPUT);
+                    addPipe(startPipe);
+                    return;
+                }
+            }
+            addEndpoint(start, endpoint, ILDEndpoint.IOType.NONE);
+        } else {
+            addPipe(start);
+        }
+    }
+
+    private void checkPos(BlockPos targetPos, EnumFacing direction) {
+        BlockPos bp = targetPos.toImmutable();
+        ILDNetworkPart part = resolvePart(bp);
+        if (!this.network.getPipeType().isValidPart(part)) {
+            this.walked.add(bp);
+            return;
+        }
+        if (part instanceof ILDEndpoint endpoint) {
+            EnumFacing front = endpoint.getFrontFacing();
+            if (front.getAxis() == direction.getAxis() && !hasPipe(bp.offset(direction))) {
+                addEndpoint(bp, endpoint, front == direction.getOpposite() ? ILDEndpoint.IOType.OUTPUT :
+                        ILDEndpoint.IOType.INPUT);
+            }
+        } else {
+            addPipe(bp);
+        }
+    }
+
+    private boolean hasPipe(BlockPos targetPos) {
+        if (this.worldAccess.isOutsideBuildHeight(targetPos)) {
+            return false;
+        }
+        Object chunk = this.worldAccess.getLoadedChunk(targetPos.getX() >> 4, targetPos.getZ() >> 4);
+        if (chunk != null) {
+            return isOrdinaryPipe(this.worldAccess.getNetworkPart(chunk, targetPos));
+        }
+        LongDistanceNetwork saved = this.worldData.getNetwork(targetPos);
+        return saved == null ? this.savedPipes.contains(targetPos) :
+                saved.getPipeType() == this.network.getPipeType() && saved.isPipeAt(targetPos);
+    }
+
+    private boolean isOrdinaryPipe(@Nullable ILDNetworkPart part) {
+        return !(part instanceof ILDEndpoint) && this.network.getPipeType().isValidPart(part);
+    }
+
+    private void addPipe(BlockPos targetPos) {
+        addPosition(targetPos);
+        this.currentPoints.add(targetPos.toImmutable());
+    }
+
+    private void addEndpoint(BlockPos targetPos, ILDEndpoint endpoint, ILDEndpoint.IOType ioType) {
+        LongDistanceNetwork existing = this.worldData.getNetwork(targetPos);
+        if (existing != null && existing != this.network) {
+            existing.detachEndpointFromSavedTopology(endpoint);
+        }
+        addPosition(targetPos);
+        this.endpoints.add(endpoint);
+        if (endpoint.getIoType() != ioType) {
+            endpoint.setIoType(ioType);
+            endpoint.markAsDirty();
+        }
+    }
+
+    private void addPosition(BlockPos targetPos) {
+        BlockPos immutablePos = targetPos.toImmutable();
+        this.walked.add(immutablePos);
+        LongDistanceNetwork existing = this.worldData.getNetwork(immutablePos);
         if (existing != null && existing != this.network) {
             existing.invalidateNetwork(true);
         }
-        this.pipes.add(bp);
-        if (part instanceof ILDEndpoint endpoint) {
-            this.endpoints.add(endpoint);
-        } else {
-            this.currentPoints.add(bp);
-        }
+        this.pipes.add(immutablePos);
     }
 
     @Nullable
