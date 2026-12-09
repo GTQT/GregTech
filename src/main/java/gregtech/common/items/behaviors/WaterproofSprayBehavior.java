@@ -54,10 +54,9 @@ public class WaterproofSprayBehavior extends AbstractUsableBehaviour implements 
     /** @return the behavior of the given stack, or {@code null} when it is not a waterproof spray can. */
     @Nullable
     public static WaterproofSprayBehavior getBehavior(@Nullable ItemStack stack) {
-        if (stack == null || stack.isEmpty() || !(stack.getItem() instanceof MetaItem)) {
+        if (stack == null || stack.isEmpty() || !(stack.getItem() instanceof MetaItem<?> metaItem)) {
             return null;
         }
-        MetaItem<?> metaItem = (MetaItem<?>) stack.getItem();
         for (IItemBehaviour behavior : metaItem.getBehaviours(stack)) {
             if (behavior instanceof WaterproofSprayBehavior) {
                 return (WaterproofSprayBehavior) behavior;
@@ -70,6 +69,40 @@ public class WaterproofSprayBehavior extends AbstractUsableBehaviour implements 
     @NotNull
     public static ItemStack emptyStack() {
         return MetaItems.SPRAY_EMPTY == null ? ItemStack.EMPTY : MetaItems.SPRAY_EMPTY.getStackForm();
+    }
+
+    /**
+     * Makes the machine at the given position waterproof.
+     *
+     * @return whether the machine was actually waterproofed, which is not the case for clients, machines which are
+     * already waterproof and blocks which are no machines at all
+     */
+    public static boolean applyWaterproofAt(@Nullable World world, @Nullable BlockPos pos) {
+        if (world == null || world.isRemote || pos == null) {
+            return false;
+        }
+        MetaTileEntity mte = getMachine(world, pos);
+        if (mte == null || mte.isWaterproof()) {
+            return false;
+        }
+        mte.setWaterproof(true);
+        return true;
+    }
+
+    /** @return the GT machine at the given position, or {@code null} when there is none. */
+    @Nullable
+    public static MetaTileEntity getMachine(@NotNull World world, @NotNull BlockPos pos) {
+        TileEntity tileEntity = world.getTileEntity(pos);
+        if (tileEntity instanceof IGregTechTileEntity) {
+            return ((IGregTechTileEntity) tileEntity).getMetaTileEntity();
+        }
+        return null;
+    }
+
+    /** Plays the spray sound for everyone nearby. */
+    public static void playSpraySound(@NotNull EntityPlayer player, @NotNull World world) {
+        world.playSound(null, player.posX, player.posY, player.posZ, GTSoundEvents.SPRAY_CAN_TOOL,
+                SoundCategory.PLAYERS, 1.0F, 1.0F);
     }
 
     /** Uses up one charge of the can. */
@@ -100,45 +133,11 @@ public class WaterproofSprayBehavior extends AbstractUsableBehaviour implements 
         return EnumActionResult.SUCCESS;
     }
 
-    /**
-     * Makes the machine at the given position waterproof.
-     *
-     * @return whether the machine was actually waterproofed, which is not the case for clients, machines which are
-     *         already waterproof and blocks which are no machines at all
-     */
-    public static boolean applyWaterproofAt(@Nullable World world, @Nullable BlockPos pos) {
-        if (world == null || world.isRemote || pos == null) {
-            return false;
-        }
-        MetaTileEntity mte = getMachine(world, pos);
-        if (mte == null || mte.isWaterproof()) {
-            return false;
-        }
-        mte.setWaterproof(true);
-        return true;
-    }
-
-    /** @return the GT machine at the given position, or {@code null} when there is none. */
-    @Nullable
-    public static MetaTileEntity getMachine(@NotNull World world, @NotNull BlockPos pos) {
-        TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return ((IGregTechTileEntity) tileEntity).getMetaTileEntity();
-        }
-        return null;
-    }
-
-    /** Plays the spray sound for everyone nearby. */
-    public static void playSpraySound(@NotNull EntityPlayer player, @NotNull World world) {
-        world.playSound(null, player.posX, player.posY, player.posZ, GTSoundEvents.SPRAY_CAN_TOOL,
-                SoundCategory.PLAYERS, 1.0F, 1.0F);
-    }
-
     @Override
     public void addInformation(@NotNull ItemStack itemStack, @NotNull List<String> lines) {
         lines.add(I18n.format("gregtech.tooltip.waterproof_spray_can.right_click"));
         lines.add(I18n.format("gregtech.tooltip.waterproof_spray_can.offhand"));
-        lines.add(I18n.format("gregtech.tooltip.waterproof_spray_can.uses", getUsesLeft(itemStack)));
+        lines.add(I18n.format("gregtech.tooltip.waterproof_spray_can.uses", getUsesLeft(itemStack), totalUses));
     }
 
     @Override

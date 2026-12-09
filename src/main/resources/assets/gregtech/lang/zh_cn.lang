@@ -1538,7 +1538,7 @@ gregtech.tooltip.battery_case.same_tier=仅可放入相同电压等级的电池
 metaitem.tool.waterproof_spray_can.name=防水喷雾罐
 gregtech.tooltip.waterproof_spray_can.right_click=右键点击已放置的机器：将其设为防水
 gregtech.tooltip.waterproof_spray_can.offhand=放置机器时手持于副手：自动施加防水
-gregtech.tooltip.waterproof_spray_can.uses=剩余使用次数：§e%,d
+gregtech.tooltip.waterproof_spray_can.uses=剩余使用次数：§e%s §7/ §e%s
 gregtech.top.waterproof=防水
 
 metaitem.tool.trolley.name=手推车
@@ -3265,6 +3265,8 @@ behavior.data_item.assemblyline.data=- §a%s
 
 metaitem.rubber_wood_boat.name=橡胶木船
 metaitem.treated_wood_boat.name=防腐木船
+metaitem.carbon_fiber_boat.name=碳纤维轻艇
+metaitem.electric_boat.name=电动艇
 metaitem.rubber_wood_door.name=橡胶木门
 metaitem.treated_wood_door.name=防腐木门
 

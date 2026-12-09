@@ -590,6 +590,8 @@ public final class MetaItems {
 
     public static MetaItem<?>.MetaValueItem RUBBER_WOOD_BOAT;
     public static MetaItem<?>.MetaValueItem TREATED_WOOD_BOAT;
+    public static MetaItem<?>.MetaValueItem CARBON_FIBER_BOAT;
+    public static MetaItem<?>.MetaValueItem ELECTRIC_BOAT;
 
     public static MetaItem<?>.MetaValueItem RUBBER_WOOD_DOOR;
     public static MetaItem<?>.MetaValueItem TREATED_WOOD_DOOR;

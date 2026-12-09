@@ -1,5 +1,7 @@
 package gregtech.common.items.behaviors;
 
+import gregtech.api.capability.GregtechCapabilities;
+import gregtech.api.capability.IElectricItem;
 import gregtech.api.items.metaitem.stats.IItemBehaviour;
 import gregtech.common.entities.GTBoatEntity;
 import gregtech.common.entities.GTBoatEntity.GTBoatType;
@@ -69,11 +71,19 @@ public class GTBoatBehavior implements IItemBehaviour {
         }
 
         Block block = world.getBlockState(ray.getBlockPos()).getBlock();
-        boolean rayHitWater = block == Blocks.WATER || block == Blocks.FLOWING_WATER;
-        GTBoatEntity boat = new GTBoatEntity(world, ray.hitVec.x, rayHitWater ? ray.hitVec.y - 0.12 : ray.hitVec.y,
+        boolean rayHitLiquid = block == Blocks.WATER || block == Blocks.FLOWING_WATER ||
+                (this.type.canSailOnLava() && (block == Blocks.LAVA || block == Blocks.FLOWING_LAVA));
+        GTBoatEntity boat = new GTBoatEntity(world, ray.hitVec.x, rayHitLiquid ? ray.hitVec.y - 0.12 : ray.hitVec.y,
                 ray.hitVec.z);
         boat.setGTBoatType(this.type);
         boat.rotationYaw = player.rotationYaw;
+
+        if (!world.isRemote && this.type == GTBoatType.ELECTRIC_BOAT) {
+            IElectricItem electricItem = stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+            if (electricItem != null) {
+                boat.setStoredEnergy(electricItem.getCharge());
+            }
+        }
 
         if (!world.getCollisionBoxes(boat, boat.getEntityBoundingBox().grow(-0.1)).isEmpty()) {
             return new ActionResult<>(EnumActionResult.FAIL, stack);

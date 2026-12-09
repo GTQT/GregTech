@@ -1543,7 +1543,7 @@ gregtech.tooltip.battery_case.same_tier=Only batteries of the same voltage tier 
 metaitem.tool.waterproof_spray_can.name=Waterproof Spray Can
 gregtech.tooltip.waterproof_spray_can.right_click=Right-click a placed machine: set it waterproof
 gregtech.tooltip.waterproof_spray_can.offhand=Hold in offhand while placing a machine: apply waterproofing automatically
-gregtech.tooltip.waterproof_spray_can.uses=Remaining uses: §e%,d
+gregtech.tooltip.waterproof_spray_can.uses=Remaining uses: §e%s §7/ §e%s
 gregtech.top.waterproof=Waterproof
 
 metaitem.tool.trolley.name=Trolley
@@ -3271,6 +3271,8 @@ behavior.data_item.assemblyline.data=- §a%s
 
 metaitem.rubber_wood_boat.name=Rubber Wood Boat
 metaitem.treated_wood_boat.name=Treated Wood Boat
+metaitem.carbon_fiber_boat.name=Carbon Fiber Boat
+metaitem.electric_boat.name=Electric Boat
 metaitem.rubber_wood_door.name=Rubber Wood Door
 metaitem.treated_wood_door.name=Treated Wood Door
 

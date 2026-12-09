@@ -14,6 +14,10 @@ public class GTBoatRenderer extends RenderBoat {
             .gregtechId("textures/entity/rubber_wood_boat.png");
     public static final ResourceLocation TREATED_WOOD_BOAT_TEXTURE = GTUtility
             .gregtechId("textures/entity/treated_wood_boat.png");
+    public static final ResourceLocation CARBON_FIBER_BOAT_TEXTURE = GTUtility
+            .gregtechId("textures/entity/carbon_fiber_boat.png");
+    public static final ResourceLocation ELECTRIC_BOAT_TEXTURE = GTUtility
+            .gregtechId("textures/entity/electric_boat.png");
 
     public GTBoatRenderer(RenderManager m) {
         super(m);
@@ -27,6 +31,10 @@ public class GTBoatRenderer extends RenderBoat {
                     return RUBBER_WOOD_BOAT_TEXTURE;
                 case TREATED_WOOD_BOAT:
                     return TREATED_WOOD_BOAT_TEXTURE;
+                case CARBON_FIBER_BOAT:
+                    return CARBON_FIBER_BOAT_TEXTURE;
+                case ELECTRIC_BOAT:
+                    return ELECTRIC_BOAT_TEXTURE;
             }
         }
         return super.getEntityTexture(entity);

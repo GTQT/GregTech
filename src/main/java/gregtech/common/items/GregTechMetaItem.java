@@ -37,6 +37,7 @@ import gregtech.common.covers.filter.SimpleFluidFilter;
 import gregtech.common.covers.filter.SimpleItemFilter;
 import gregtech.common.covers.filter.SmartItemFilter;
 import gregtech.common.creativetab.GTCreativeTabs;
+import gregtech.common.entities.GTBoatEntity;
 import gregtech.common.entities.GTBoatEntity.GTBoatType;
 import gregtech.common.items.battery.BatteryCaseBehavior;
 import gregtech.common.items.behaviors.BasicMultiblockBuilderBehavior;
@@ -57,7 +58,6 @@ import gregtech.common.items.behaviors.MultiblockBuilderBehavior;
 import gregtech.common.items.behaviors.MultiblockMoverBehavior;
 import gregtech.common.items.behaviors.MultiblockRemovalBehavior;
 import gregtech.common.items.behaviors.MultiblockToolBehavior;
-import gregtech.common.items.behaviors.multiblock.mover.MultiblockRelocator;
 import gregtech.common.items.behaviors.NanoSaberBehavior;
 import gregtech.common.items.behaviors.OffhandPlacerBehavior;
 import gregtech.common.items.behaviors.PipeNetPainterBehavior;
@@ -80,6 +80,7 @@ import gregtech.common.items.behaviors.monitorplugin.AdvancedMonitorPluginBehavi
 import gregtech.common.items.behaviors.monitorplugin.FakeGuiPluginBehavior;
 import gregtech.common.items.behaviors.monitorplugin.OnlinePicPluginBehavior;
 import gregtech.common.items.behaviors.monitorplugin.TextPluginBehavior;
+import gregtech.common.items.behaviors.multiblock.mover.MultiblockRelocator;
 import gregtech.common.items.behaviors.nuclear.ComponentHeatExchangerBehavior;
 import gregtech.common.items.behaviors.nuclear.ComponentHeatVentBehavior;
 import gregtech.common.items.behaviors.nuclear.CoolantCellBehavior;
@@ -1089,9 +1090,15 @@ public final class GregTechMetaItem extends StandardMetaItem {
                 .addComponents(new GTBoatBehavior(GTBoatType.RUBBER_WOOD_BOAT)).setMaxStackSize(1).setBurnValue(400);
         TREATED_WOOD_BOAT = addItem(474, "treated_wood_boat")
                 .addComponents(new GTBoatBehavior(GTBoatType.TREATED_WOOD_BOAT)).setMaxStackSize(1).setBurnValue(400);
-        RUBBER_WOOD_DOOR = addItem(475, "rubber_wood_door").addComponents(new DoorBehavior(MetaBlocks.RUBBER_WOOD_DOOR))
+        CARBON_FIBER_BOAT = addItem(475, "carbon_fiber_boat")
+                .addComponents(new GTBoatBehavior(GTBoatType.CARBON_FIBER_BOAT)).setMaxStackSize(1);
+        ELECTRIC_BOAT = addItem(476, "electric_boat")
+                .addComponents(ElectricStats.createElectricItem(GTBoatEntity.ELECTRIC_BOAT_CAPACITY,
+                        GTBoatEntity.ELECTRIC_BOAT_TIER), new GTBoatBehavior(GTBoatType.ELECTRIC_BOAT))
+                .setMaxStackSize(1);
+        RUBBER_WOOD_DOOR = addItem(477, "rubber_wood_door").addComponents(new DoorBehavior(MetaBlocks.RUBBER_WOOD_DOOR))
                 .setBurnValue(200).setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_DECORATIONS);
-        TREATED_WOOD_DOOR = addItem(476, "treated_wood_door")
+        TREATED_WOOD_DOOR = addItem(478, "treated_wood_door")
                 .addComponents(new DoorBehavior(MetaBlocks.TREATED_WOOD_DOOR)).setBurnValue(200)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_DECORATIONS);
 
