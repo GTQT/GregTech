@@ -26,6 +26,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ITickable;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
@@ -256,7 +257,8 @@ public class CoverCraftingTable extends CoverBase
     /** 重建库存缓存（BFS + ItemHandlerList 构造），仅在结构变化时调用。 */
     private void rebuildInventoryCache() {
         this.inventoryCacheDirty = false;
-        if (getWorld().isRemote) {
+        World world = getWorld();
+        if (world.isRemote) {
             // 客户端只使用服务端同步过来的槽位数
             rebuildInventoryList();
             return;
@@ -275,11 +277,11 @@ public class CoverCraftingTable extends CoverBase
             BlockPos current = toCheck.poll();
             for (EnumFacing facing : EnumFacing.VALUES) {
                 BlockPos neighbor = current.offset(facing);
-                if (visited.contains(neighbor)) continue;
+                if (visited.contains(neighbor) || !world.isBlockLoaded(neighbor, false)) continue;
                 if (visited.size() > MAX_SCAN_RANGE) break;
                 visited.add(neighbor);
 
-                TileEntity te = getWorld().getTileEntity(neighbor);
+                TileEntity te = world.getTileEntity(neighbor);
                 if (te == null) continue;
                 IItemHandler handler = te.getCapability(
                         CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,

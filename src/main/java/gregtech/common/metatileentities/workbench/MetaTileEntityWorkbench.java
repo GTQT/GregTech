@@ -194,6 +194,7 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
         // 用 IdentityHashSet 去重，防止同一个 IItemHandler 实例被多次添加（如大箱子的两个方块位置）
         Set<IItemHandler> seenHandlers = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
+        World world = getWorld();
         Queue<BlockPos> toCheck = new ArrayDeque<>();
         Set<BlockPos> visited = new HashSet<>();
         toCheck.add(getPos());
@@ -203,11 +204,11 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
             BlockPos current = toCheck.poll();
             for (EnumFacing facing : EnumFacing.VALUES) {
                 BlockPos neighbor = current.offset(facing);
-                if (visited.contains(neighbor)) continue;
+                if (visited.contains(neighbor) || !world.isBlockLoaded(neighbor, false)) continue;
                 if (visited.size() > MAX_SCAN_RANGE) break;
                 visited.add(neighbor);
 
-                TileEntity te = getWorld().getTileEntity(neighbor);
+                TileEntity te = world.getTileEntity(neighbor);
                 if (te == null) continue;
                 IItemHandler handler = te.getCapability(
                         CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,

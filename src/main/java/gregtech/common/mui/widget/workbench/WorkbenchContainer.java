@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 class WorkbenchContainer extends ModularContainer {
 
     private boolean dragTouchedViewSlot;
+    private boolean authoritativeSyncArmed;
 
     @Override
     protected void resetDrag() {
@@ -34,7 +35,7 @@ class WorkbenchContainer extends ModularContainer {
             } else if (dragEvent == 1 && getInventoryViewSlot(slotId) != null) {
                 this.dragTouchedViewSlot = true;
             }
-            boolean syncDrag = dragEvent == 2 && this.dragTouchedViewSlot;
+            boolean syncDrag = dragEvent == 2 && (this.dragTouchedViewSlot || this.authoritativeSyncArmed);
             ItemStack result = super.slotClick(slotId, dragType, clickTypeIn, player);
             if (syncDrag) {
                 sendFullSync(player);
@@ -77,9 +78,20 @@ class WorkbenchContainer extends ModularContainer {
         if (clickTypeIn == ClickType.PICKUP || clickTypeIn == ClickType.THROW) {
             if (viewSlot != null) {
                 sendSlotAndCursor(player, slotId, viewSlot);
+            } else if (this.authoritativeSyncArmed) {
+                Slot slot = getSlotOrNull(slotId);
+                if (slot != null) {
+                    sendSlotAndCursor(player, slotId, slot);
+                } else {
+                    sendCursor(player);
+                }
+            }
+        } else if (clickTypeIn == ClickType.CLONE) {
+            if (this.authoritativeSyncArmed) {
+                sendCursor(player);
             }
         } else if (clickTypeIn == ClickType.SWAP) {
-            if (viewSlot != null) {
+            if (viewSlot != null || this.authoritativeSyncArmed) {
                 sendFullSync(player);
             }
         } else if ((clickTypeIn == ClickType.QUICK_MOVE || clickTypeIn == ClickType.PICKUP_ALL) && slotId >= 0) {
@@ -89,12 +101,16 @@ class WorkbenchContainer extends ModularContainer {
     }
 
     @Nullable
-    private InventoryViewSlot getInventoryViewSlot(int slotId) {
+    private Slot getSlotOrNull(int slotId) {
         if (slotId < 0 || slotId >= this.inventorySlots.size()) {
             return null;
         }
-        Slot slot = this.inventorySlots.get(slotId);
-        return slot instanceof InventoryViewSlot viewSlot ? viewSlot : null;
+        return this.inventorySlots.get(slotId);
+    }
+
+    @Nullable
+    private InventoryViewSlot getInventoryViewSlot(int slotId) {
+        return getSlotOrNull(slotId) instanceof InventoryViewSlot viewSlot ? viewSlot : null;
     }
 
     @Nullable
@@ -105,12 +121,22 @@ class WorkbenchContainer extends ModularContainer {
         return null;
     }
 
-    private void sendSlotAndCursor(EntityPlayer player, int slotId, InventoryViewSlot slot) {
+    private void sendSlotAndCursor(EntityPlayer player, int slotId, Slot slot) {
         EntityPlayerMP mp = resolvePacketTarget(player);
         if (mp == null) {
             return;
         }
+        this.authoritativeSyncArmed = true;
         mp.connection.sendPacket(new SPacketSetSlot(this.windowId, slotId, slot.getStack()));
+        mp.connection.sendPacket(new SPacketSetSlot(-1, -1, mp.inventory.getItemStack()));
+    }
+
+    private void sendCursor(EntityPlayer player) {
+        EntityPlayerMP mp = resolvePacketTarget(player);
+        if (mp == null) {
+            return;
+        }
+        this.authoritativeSyncArmed = true;
         mp.connection.sendPacket(new SPacketSetSlot(-1, -1, mp.inventory.getItemStack()));
     }
 
@@ -119,6 +145,7 @@ class WorkbenchContainer extends ModularContainer {
         if (mp == null) {
             return;
         }
+        this.authoritativeSyncArmed = true;
         mp.sendAllContents(this, this.getInventory());
     }
 }
