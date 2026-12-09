@@ -13,9 +13,13 @@ import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.metatileentity.ITieredMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
+import gregtech.common.ConfigHolder;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.EntityLivingBase;
@@ -27,6 +31,7 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.Constants;
@@ -43,6 +48,8 @@ import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.ColourMultiplier;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
@@ -60,20 +67,33 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 
-import static gregtech.api.capability.IQuantumStorage.Type.*;
+import static gregtech.api.capability.IQuantumStorage.Type.ENERGY;
+import static gregtech.api.capability.IQuantumStorage.Type.PROXY;
+import static gregtech.api.capability.IQuantumStorage.Type.VALUES;
 
 public class MetaTileEntityQuantumStorageController extends MetaTileEntity implements IQuantumController {
 
     private static final int MAX_DISTANCE_RADIUS = 16;
+    private static final IItemHandlerModifiable EMPTY_ITEM = new ItemStackHandler(0);
+    private static final IMultipleTankHandler EMPTY_TANK = new FluidTankList(false);
+    private static final EnergyContainerList EMPTY_ENERGY_HANDLER = new EnergyContainerList(Collections.emptyList());
+
     private final List<IEnergyContainer> energyContainers = new ArrayList<>();
     private final Map<IQuantumStorage.Type, Set<BlockPos>> typePosMap = new EnumMap<>(IQuantumStorage.Type.class);
     private final BlockPos[] bounds = new BlockPos[2];
+    private final LongSet registeredChunks = new LongOpenHashSet();
+    private final LongSet activeMemberChunks = new LongOpenHashSet();
+    private final LongSet activeEnergyChunks = new LongOpenHashSet();
+    private IItemHandlerModifiable backingItemDelegate = EMPTY_ITEM;
+    private IMultipleTankHandler backingFluidDelegate = EMPTY_TANK;
+    private int handlerGeneration = 0;
+    private boolean handlerDirty = true;
     private final QuantumControllerHandler handler = new QuantumControllerHandler();
     private boolean needsRebuild = true;
-    private EnergyContainerList energyHandler = new EnergyContainerList(Collections.emptyList());
-    /** Somewhat lazily initialized, make sure to call {@code getStorage()} before trying to access anything in this */
+    private boolean topologySuspended = false;
+    private boolean unloaded = false;
+    private EnergyContainerList energyHandler = EMPTY_ENERGY_HANDLER;
     private Map<BlockPos, WeakReference<IQuantumStorage<?>>> storageInstances = new HashMap<>();
-    /** The "definitive" set of positions of storage instances */
     private Set<BlockPos> storagePositions = new HashSet<>();
     private long energyConsumption = 0;
     private boolean isDead = false;
@@ -86,11 +106,52 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         }
     }
 
-    private static boolean checkStorageNeighbor(MetaTileEntity mte, EnumFacing facing) {
-        if (mte.getNeighbor(facing) instanceof IGregTechTileEntity gtte) {
-            return gtte.getMetaTileEntity() instanceof IQuantumStorage<?>;
+    static void notifyCapabilityNeighbors(@Nullable World world, @Nullable BlockPos pos) {
+        if (world == null || world.isRemote || pos == null || !world.isBlockLoaded(pos, false)) {
+            return;
         }
-        return false;
+        Block selfBlock = world.getBlockState(pos).getBlock();
+        for (EnumFacing side : EnumFacing.VALUES) {
+            BlockPos neighbor = pos.offset(side);
+            if (!world.isBlockLoaded(neighbor, false)) {
+                continue;
+            }
+            IBlockState neighborState = world.getBlockState(neighbor);
+            Block neighborBlock = neighborState.getBlock();
+            neighborBlock.onNeighborChange(world, neighbor, pos);
+            if (neighborBlock instanceof BlockPipe<?, ?, ?>) {
+                neighborBlock.observedNeighborChange(neighborState, world, neighbor, selfBlock, pos);
+                if (!ConfigHolder.machines.gt6StylePipesCables) {
+                    neighborState.neighborChanged(world, neighbor, selfBlock, pos);
+                }
+            }
+        }
+    }
+
+    private static LongSet computeBaseRegisteredChunks(@NotNull BlockPos pos) {
+        int baseChunkX = pos.getX() >> 4;
+        int baseChunkZ = pos.getZ() >> 4;
+        LongSet chunks = new LongOpenHashSet(9);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                chunks.add(ChunkPos.asLong(baseChunkX + dx, baseChunkZ + dz));
+            }
+        }
+        return chunks;
+    }
+
+    private static boolean sameActiveMembers(Map<BlockPos, WeakReference<IQuantumStorage<?>>> previous,
+                                             Map<BlockPos, WeakReference<IQuantumStorage<?>>> current) {
+        if (previous.size() != current.size()) {
+            return false;
+        }
+        for (Map.Entry<BlockPos, WeakReference<IQuantumStorage<?>>> entry : current.entrySet()) {
+            WeakReference<IQuantumStorage<?>> prevRef = previous.get(entry.getKey());
+            if (prevRef == null || prevRef.get() != entry.getValue().get()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -101,32 +162,70 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     @Override
     public void update() {
         super.update();
-        if (getWorld().isRemote) return;
+        World world = getWorld();
+        if (world == null || world.isRemote || !isQuantumOnline()) return;
+
+        if (this.needsRebuild || this.topologySuspended) {
+            rebuildNetwork();
+        }
 
         if (getOffsetTimer() % 10 == 0) {
-            if (this.needsRebuild) {
-                rebuildNetwork();
-                this.needsRebuild = false;
-            }
+            boolean powered = energyHandler.getEnergyStored() > energyConsumption && energyConsumption > 0;
+            if (powered) energyHandler.removeEnergy(energyConsumption);
 
-            boolean isPowered = energyHandler.getEnergyStored() > energyConsumption && energyConsumption > 0;
-            if (isPowered) energyHandler.removeEnergy(energyConsumption);
-
-            if (isPowered != this.isPowered) {
-                this.isPowered = isPowered;
-
-                writeCustomData(GregtechDataCodes.UPDATE_ENERGY, buf -> {
-                    buf.writeBoolean(this.isPowered);
-                    buf.writeBlockPos(this.bounds[0] != null ? this.bounds[0] : getPos());
-                    buf.writeBlockPos(this.bounds[1] != null ? this.bounds[1] : getPos());
-                });
+            if (powered != this.isPowered) {
+                this.isPowered = powered;
+                this.handlerGeneration++;
+                syncPowerState();
                 onHandlerUpdate();
             }
         }
     }
 
+    private void syncPowerState() {
+        writeCustomData(GregtechDataCodes.UPDATE_ENERGY, buf -> {
+            buf.writeBoolean(this.isPowered);
+            buf.writeBlockPos(this.bounds[0] != null ? this.bounds[0] : getPos());
+            buf.writeBlockPos(this.bounds[1] != null ? this.bounds[1] : getPos());
+        });
+    }
+
+    @Override
     public boolean isPowered() {
         return isPowered;
+    }
+
+    @Override
+    public boolean isQuantumOnline() {
+        return !unloaded && !isDead && isValid();
+    }
+
+    boolean isServingCapabilities() {
+        return isQuantumOnline() && isPowered && !topologySuspended;
+    }
+
+    @Override
+    public boolean isActiveMember(@NotNull BlockPos pos) {
+        return isQuantumOnline() && !topologySuspended && storageInstances.containsKey(pos);
+    }
+
+    @Override
+    public void markTopologyDirty() {
+        if (isQuantumOnline()) {
+            this.needsRebuild = true;
+        }
+    }
+
+    IItemHandlerModifiable getBackingItemHandler() {
+        return backingItemDelegate;
+    }
+
+    IMultipleTankHandler getBackingFluidHandler() {
+        return backingFluidDelegate;
+    }
+
+    int getHandlerGeneration() {
+        return handlerGeneration;
     }
 
     @Override
@@ -179,212 +278,364 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     }
 
     @Nullable
-    @SuppressWarnings("SameParameterValue")
-    private IQuantumStorage<?> getStorage(BlockPos pos, boolean rebuild) {
-        if (getWorld().isRemote) return null;
-        if (storageInstances.containsKey(pos)) {
-            WeakReference<IQuantumStorage<?>> storageRef = storageInstances.get(pos);
+    public final IQuantumStorage<?> getStorage(BlockPos pos) {
+        World world = getWorld();
+        if (world == null || world.isRemote || pos == null || !isQuantumOnline()) return null;
+        WeakReference<IQuantumStorage<?>> storageRef = storageInstances.get(pos);
+        if (storageRef != null) {
             IQuantumStorage<?> storage = storageRef.get();
-            if (storage != null) {
+            if (storage != null && storage.isQuantumOnline()) {
                 return storage;
             }
         }
-        // need to make sure it still exists
-        MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), pos);
-        if (mte instanceof IQuantumStorage<?> storage) {
-            storageInstances.put(pos, new WeakReference<>(storage));
-            return storage;
-        } else if (rebuild) {
-            // need to remove and rebuild
-            storagePositions.remove(pos);
-            rebuildNetwork();
+        if (!world.isBlockLoaded(pos, false)) {
             return null;
+        }
+        MetaTileEntity mte = GTUtility.getMetaTileEntity(world, pos);
+        if (mte instanceof IQuantumStorage<?> storage && storage.isQuantumOnline()) {
+            return storage;
         }
         return null;
     }
 
-    @Nullable
-    public final IQuantumStorage<?> getStorage(BlockPos pos) {
-        return getStorage(pos, false);
+    @Override
+    public boolean canConnect(IQuantumStorage<?> storage) {
+        return isQuantumOnline() && storage.canConnectToQuantumNetwork() && isInRange(storage.getPos());
+    }
+
+    boolean isInRange(@Nullable BlockPos pos) {
+        BlockPos selfPos = getPos();
+        if (selfPos == null || pos == null) return false;
+        return Math.abs(selfPos.getX() - pos.getX()) <= MAX_DISTANCE_RADIUS &&
+                Math.abs(selfPos.getY() - pos.getY()) <= MAX_DISTANCE_RADIUS &&
+                Math.abs(selfPos.getZ() - pos.getZ()) <= MAX_DISTANCE_RADIUS;
+    }
+
+    void onChunkUnloading() {
+        this.unloaded = true;
+        this.topologySuspended = true;
+        this.needsRebuild = true;
+        clearRuntimeState();
+    }
+
+    private void clearRuntimeState() {
+        this.handler.invalidateCache();
+        this.storageInstances.clear();
+        this.typePosMap.values().forEach(Set::clear);
+        this.activeMemberChunks.clear();
+        this.activeEnergyChunks.clear();
+        this.energyContainers.clear();
+        this.energyHandler = EMPTY_ENERGY_HANDLER;
+        QuantumControllerRegistry.unregister(getWorld(), this, registeredChunks);
+    }
+
+    private void suspendTopology(boolean clearEnergy) {
+        this.topologySuspended = true;
+        this.needsRebuild = true;
+        this.handler.invalidateCache();
+        if (clearEnergy) {
+            this.energyContainers.clear();
+            this.energyHandler = EMPTY_ENERGY_HANDLER;
+        }
+    }
+
+    void onTrackedChunkUnloading(long chunkKey) {
+        if (!isQuantumOnline()) return;
+        boolean hadMember = activeMemberChunks.contains(chunkKey);
+        boolean hadEnergy = activeEnergyChunks.contains(chunkKey);
+        if (hadMember) {
+            suspendTopology(hadEnergy);
+        } else if (hadEnergy) {
+            this.energyContainers.clear();
+            this.energyHandler = EMPTY_ENERGY_HANDLER;
+            this.needsRebuild = true;
+        }
     }
 
     @Override
-    public boolean canConnect(IQuantumStorage<?> storage) {
-        return !isDead && isInRange(storage.getPos());
+    public void onMemberChunkUnloading(@NotNull BlockPos pos, @NotNull IQuantumStorage<?> member) {
+        if (isQuantumOnline() && storageInstances.remove(pos) != null) {
+            typePosMap.get(member.getType()).remove(pos);
+            suspendTopology(member.getType() == ENERGY);
+        }
     }
 
-    private boolean isInRange(BlockPos pos) {
-        return Math.abs(getPos().getX() - pos.getX()) <= MAX_DISTANCE_RADIUS &&     // valid X
-                Math.abs(getPos().getY() - pos.getY()) <= MAX_DISTANCE_RADIUS &&    // valid Y
-                Math.abs(getPos().getZ() - pos.getZ()) <= MAX_DISTANCE_RADIUS;      // valid Z
+    @Override
+    public void onMemberRemoved(@NotNull BlockPos pos, @NotNull IQuantumStorage<?> member) {
+        if (!isQuantumOnline()) return;
+        storagePositions.remove(pos);
+        if (storageInstances.remove(pos) != null) {
+            typePosMap.get(member.getType()).remove(pos);
+            suspendTopology(member.getType() == ENERGY);
+        }
+    }
+
+    @Override
+    public void onUnload() {
+        super.onUnload();
+        onChunkUnloading();
     }
 
     @Override
     public void onRemoval() {
-        if (getWorld().isRemote) return;
+        super.onRemoval();
+        detachAndDispose();
+    }
+
+    @Override
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {
+        super.onReplaced(replacement);
+        detachAndDispose();
+    }
+
+    @Override
+    public void invalidate() {
+        onChunkUnloading();
+        super.invalidate();
+    }
+
+    private void detachAndDispose() {
+        World world = getWorld();
+        if (world == null || world.isRemote || isDead) return;
+        BlockPos selfPos = getPos();
         isDead = true;
-        for (BlockPos pos : storagePositions) {
-            IQuantumStorage<?> storage = getStorage(pos);
-            if (storage != null) storage.setDisconnected();
-        }
-        handler.invalidate();
+        unloaded = true;
+        topologySuspended = true;
+        isPowered = false;
+
+        Set<BlockPos> proxiesToNotify = new HashSet<>(typePosMap.get(PROXY));
+        Set<BlockPos> positionsToDisconnect = new HashSet<>(storagePositions);
         storagePositions.clear();
-        storageInstances.clear();
-        typePosMap.clear();
+        clearRuntimeState();
+
+        for (BlockPos pos : positionsToDisconnect) {
+            if (!world.isBlockLoaded(pos, false)) continue;
+            MetaTileEntity mte = GTUtility.getMetaTileEntity(world, pos);
+            if (mte instanceof IQuantumStorage<?> storage && storage.isQuantumOnline() &&
+                    (selfPos == null || selfPos.equals(storage.getControllerPos()))) {
+                storage.setDisconnected();
+            }
+        }
+        for (BlockPos proxyPos : proxiesToNotify) {
+            notifyCapabilityNeighbors(world, proxyPos);
+        }
     }
 
     @Override
     public void onPlacement(@Nullable EntityLivingBase placer) {
         super.onPlacement(placer);
-        rebuildNetwork();
+        this.unloaded = false;
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (world != null && !world.isRemote && pos != null && !isDead) {
+            QuantumControllerRegistry.updateRegistration(world, this, registeredChunks, computeBaseRegisteredChunks(pos));
+            rebuildNetwork();
+        }
     }
 
     @Override
     public void onLoad() {
-        calculateEnergyUsage();
+        this.unloaded = false;
         super.onLoad();
-        rebuildNetwork();
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (world != null && !world.isRemote && pos != null && !isDead) {
+            this.needsRebuild = true;
+            QuantumControllerRegistry.updateRegistration(world, this, registeredChunks, computeBaseRegisteredChunks(pos));
+        }
     }
 
-    // Used when this controller is initially placed. Try to find all possible
-    // storage instances that are connected and within our distance radius
     @Override
     public void rebuildNetwork() {
-        if (getWorld().isRemote) return;
+        World world = getWorld();
+        BlockPos selfPos = getPos();
+        if (world == null || world.isRemote || selfPos == null || !isQuantumOnline()) return;
+
         var oldInstances = storageInstances;
         var oldPositions = storagePositions;
+        Set<BlockPos> oldActiveProxies = new HashSet<>(typePosMap.get(PROXY));
+        boolean hadItemHandlers = handler.hasItemHandlers();
+        boolean hadFluidTanks = handler.hasFluidTanks();
 
         storageInstances = new HashMap<>();
         storagePositions = new HashSet<>();
-
         typePosMap.values().forEach(Set::clear);
+        activeMemberChunks.clear();
+        activeEnergyChunks.clear();
+        LongSet nextRegisteredChunks = computeBaseRegisteredChunks(selfPos);
 
         Queue<BlockPos> searchQueue = new ArrayDeque<>();
         Set<BlockPos> checked = new HashSet<>();
 
-        // check the posses around the controller
         for (EnumFacing facing : EnumFacing.VALUES) {
-            BlockPos neighborPos = getPos().offset(facing);
-            if (getWorld().isBlockLoaded(neighborPos, false) && checkStorageNeighbor(this, facing)) {
+            BlockPos neighborPos = selfPos.offset(facing);
+            if (world.isBlockLoaded(neighborPos, false)) {
                 searchQueue.add(neighborPos);
             }
         }
 
-        int minx = getPos().getX();
-        int miny = getPos().getY();
-        int minz = getPos().getZ();
+        int minx = selfPos.getX();
+        int miny = selfPos.getY();
+        int minz = selfPos.getZ();
         int maxx = minx;
         int maxy = miny;
         int maxz = minz;
 
-        // while there are blocks to search
         while (!searchQueue.isEmpty()) {
-            BlockPos pos = searchQueue.remove();
+            BlockPos pos = searchQueue.remove().toImmutable();
+            if (!checked.add(pos)) continue;
+            if (!isInRange(pos) || !world.isBlockLoaded(pos, false)) continue;
 
-            if (!checked.add(pos))
+            IBlockState state = world.getBlockState(pos);
+            if (state.getBlock().isAir(state, world, pos)) continue;
+
+            MetaTileEntity mte = GTUtility.getMetaTileEntity(world, pos);
+            if (!(mte instanceof IQuantumStorage<?> storage) || !storage.isQuantumOnline() ||
+                    !storage.canConnectToQuantumNetwork()) {
                 continue;
+            }
 
-            if (!isInRange(pos) || !getWorld().isBlockLoaded(pos, false)) continue;
+            BlockPos existingOwner = storage.getControllerPos();
+            if (existingOwner != null && !existingOwner.equals(selfPos)) {
+                nextRegisteredChunks.add(QuantumControllerRegistry.chunkKey(existingOwner));
+                continue;
+            }
 
-            var state = getWorld().getBlockState(pos);
-            if (state.getBlock().isAir(state, getWorld(), pos)) continue;
-
-            MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), pos);
-            // the mte at this pos is always an instance of quantum storage
-            IQuantumStorage<?> storage = (IQuantumStorage<?>) mte;
-
-            // connected to some other network already, ignore
-            if (storage.isConnected() && !storage.getControllerPos().equals(getPos())) continue;
-
-            // valid chest/tank located, add it
             storageInstances.put(pos, new WeakReference<>(storage));
             storagePositions.add(pos);
             typePosMap.get(storage.getType()).add(pos);
+            long memberChunk = QuantumControllerRegistry.chunkKey(pos);
+            activeMemberChunks.add(memberChunk);
+            if (storage.getType() == ENERGY) {
+                activeEnergyChunks.add(memberChunk);
+            }
             storage.setConnected(this);
-            oldInstances.remove(pos);
             oldPositions.remove(pos);
 
-            // calculate bounds
             minx = Math.min(minx, pos.getX());
             miny = Math.min(miny, pos.getY());
             minz = Math.min(minz, pos.getZ());
-
             maxx = Math.max(maxx, pos.getX());
             maxy = Math.max(maxy, pos.getY());
             maxz = Math.max(maxz, pos.getZ());
 
-            // check against already check posses so we don't recheck a checked pos
             for (EnumFacing facing : EnumFacing.VALUES) {
                 BlockPos offsetPos = pos.offset(facing);
-                if (checked.contains(offsetPos) || getPos().equals(offsetPos) ||
-                        !getWorld().isBlockLoaded(offsetPos, false)) {
-                    continue;
-                }
-                state = getWorld().getBlockState(offsetPos);
-                if (state.getBlock().isAir(state, getWorld(), offsetPos)) continue;
-
-                // add a new pos to search
-                if (checkStorageNeighbor(mte, facing))
+                if (!checked.contains(offsetPos) && !selfPos.equals(offsetPos) && isInRange(offsetPos) &&
+                        world.isBlockLoaded(offsetPos, false)) {
                     searchQueue.add(offsetPos);
+                }
             }
         }
 
-        // update bounds
         this.bounds[0] = new BlockPos(minx, miny, minz);
         this.bounds[1] = new BlockPos(maxx, maxy, maxz);
 
-        // check old posses to disconnect the storages
+        Set<BlockPos> retainedDeferred = collectDeferredMembers(world, selfPos, oldPositions);
+        storagePositions.addAll(retainedDeferred);
+
         for (BlockPos pos : oldPositions) {
+            if (retainedDeferred.contains(pos) || !world.isBlockLoaded(pos, false)) continue;
+            MetaTileEntity mte = GTUtility.getMetaTileEntity(world, pos);
+            if (mte instanceof IQuantumStorage<?> storage && storage.isQuantumOnline() &&
+                    selfPos.equals(storage.getControllerPos())) {
+                storage.setDisconnected();
+            }
+        }
 
-            // if we already checked this pos before or its chunk is unloaded, don't force-load it
-            if (checked.contains(pos) || !getWorld().isBlockLoaded(pos, false)) continue;
+        QuantumControllerRegistry.updateRegistration(world, this, registeredChunks, nextRegisteredChunks);
 
-            // if the pos is air, there's nothing to check
-            var state = getWorld().getBlockState(pos);
-            if (state.getBlock().isAir(state, getWorld(), pos)) continue;
+        boolean sameMembers = !handlerDirty && sameActiveMembers(oldInstances, storageInstances);
+        if (!sameMembers) {
+            calculateEnergyUsage();
+            handler.rebuildCache();
+        }
+        this.topologySuspended = false;
+        this.needsRebuild = false;
 
-            WeakReference<IQuantumStorage<?>> oldRef = oldInstances.get(pos);
-            IQuantumStorage<?> storage = oldRef != null ? oldRef.get() : null;
-            if (storage == null) {
-                MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), pos);
-                if (!(mte instanceof IQuantumStorage<?> quantumStorage)) {
+        boolean powerDropped = false;
+        if (this.isPowered && (energyContainers.isEmpty() || energyConsumption <= 0)) {
+            this.isPowered = false;
+            powerDropped = true;
+            syncPowerState();
+            handler.invalidateCache();
+        }
+
+        boolean capabilityChanged = powerDropped || !sameMembers ||
+                hadItemHandlers != handler.hasItemHandlers() || hadFluidTanks != handler.hasFluidTanks();
+        if (capabilityChanged) {
+            notifyCapabilityNeighbors(world, selfPos);
+            for (BlockPos proxyPos : typePosMap.get(PROXY)) {
+                notifyCapabilityNeighbors(world, proxyPos);
+            }
+            for (BlockPos oldProxyPos : oldActiveProxies) {
+                if (!typePosMap.get(PROXY).contains(oldProxyPos)) {
+                    notifyCapabilityNeighbors(world, oldProxyPos);
+                }
+            }
+        }
+        if (!sameMembers || !oldPositions.equals(retainedDeferred)) {
+            markDirty();
+        }
+    }
+
+    private Set<BlockPos> collectDeferredMembers(World world, BlockPos selfPos, Set<BlockPos> remainingOld) {
+        if (remainingOld.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> retained = new HashSet<>();
+        for (BlockPos pos : remainingOld) {
+            if (!world.isBlockLoaded(pos, false) && retained.add(pos)) {
+                queue.add(pos);
+            }
+        }
+        while (!queue.isEmpty()) {
+            BlockPos current = queue.remove();
+            for (EnumFacing facing : EnumFacing.VALUES) {
+                BlockPos neighbor = current.offset(facing);
+                if (!remainingOld.contains(neighbor) || retained.contains(neighbor)) {
                     continue;
                 }
-                storage = quantumStorage;
+                if (!world.isBlockLoaded(neighbor, false)) {
+                    retained.add(neighbor);
+                    queue.add(neighbor);
+                    continue;
+                }
+                MetaTileEntity mte = GTUtility.getMetaTileEntity(world, neighbor);
+                if (mte instanceof IQuantumStorage<?> storage && storage.isQuantumOnline() &&
+                        selfPos.equals(storage.getControllerPos())) {
+                    retained.add(neighbor);
+                    queue.add(neighbor);
+                }
             }
-            storage.setDisconnected();
         }
-        handler.markDirty();
-        onHandlerUpdate();
-        calculateEnergyUsage();
-        markDirty();
+        return retained;
     }
 
     @Override
     public void onHandlerUpdate() {
-        if (getWorld().isRemote) return;
-        notifyBlockUpdate();
-        for (var pos : typePosMap.get(PROXY)) {
-            var storage = getStorage(pos);
-            if (storage == null) continue;
-            storage.notifyBlockUpdate();
+        World world = getWorld();
+        if (world == null || world.isRemote || !isQuantumOnline()) return;
+        notifyCapabilityNeighbors(world, getPos());
+        for (BlockPos pos : typePosMap.get(PROXY)) {
+            notifyCapabilityNeighbors(world, pos);
         }
     }
 
     private void calculateEnergyUsage() {
         energyContainers.clear();
         energyConsumption = 0;
-        for (var pos : storagePositions) {
-            var storage = getStorage(pos);
-            if (storage != null) {
-                typePosMap.get(storage.getType()).add(pos);
+        for (WeakReference<IQuantumStorage<?>> ref : storageInstances.values()) {
+            IQuantumStorage<?> storage = ref.get();
+            if (storage != null && storage.isQuantumOnline()) {
                 energyConsumption += getTypeEnergy(storage);
-                if (storage.getType() == ENERGY) {
-                    energyContainers.add((IEnergyContainer) storage.getTypeValue());
+                if (storage.getType() == ENERGY && storage.getTypeValue() instanceof IEnergyContainer container) {
+                    energyContainers.add(container);
                 }
             }
         }
-        energyHandler = new EnergyContainerList(energyContainers);
+        energyHandler = energyContainers.isEmpty() ? EMPTY_ENERGY_HANDLER : new EnergyContainerList(energyContainers);
         writeCustomData(GregtechDataCodes.UPDATE_ENERGY_PER, buf -> buf.writeLong(energyConsumption));
     }
 
@@ -458,7 +709,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     @SuppressWarnings("unchecked")
     @Override
     public <T> T getCapability(@NotNull Capability<T> capability, EnumFacing side) {
-        if (isPowered()) {
+        if (isServingCapabilities()) {
             if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY && handler.hasItemHandlers()) {
                 return (T) handler.getItemDelegate();
             } else if (capability == CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY && handler.hasFluidTanks()) {
@@ -483,49 +734,67 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
     private class QuantumControllerHandler extends DualHandler {
 
-        private static final IItemHandlerModifiable EMPTY_ITEM = new ItemStackHandler(0);
-        private static final IMultipleTankHandler EMPTY_TANK = new FluidTankList(false);
-        private boolean dirty = true;
-
         public QuantumControllerHandler() {
-            super(EMPTY_ITEM, EMPTY_TANK, true);
+            super(new GuardedItemHandler(MetaTileEntityQuantumStorageController.this::isServingCapabilities,
+                            MetaTileEntityQuantumStorageController.this::getBackingItemHandler),
+                    new GuardedMultipleTankHandler(MetaTileEntityQuantumStorageController.this::isServingCapabilities,
+                            MetaTileEntityQuantumStorageController.this::getHandlerGeneration,
+                            MetaTileEntityQuantumStorageController.this::getBackingFluidHandler),
+                    true);
         }
 
-        private void invalidate() {
-            fluidDelegate = EMPTY_TANK;
-            itemDelegate = EMPTY_ITEM;
+        private void invalidateCache() {
+            backingFluidDelegate = EMPTY_TANK;
+            backingItemDelegate = EMPTY_ITEM;
+            handlerGeneration++;
+            handlerDirty = true;
         }
 
         private void rebuildCache() {
             List<IItemHandler> itemHandlerList = new ArrayList<>();
             List<IFluidTank> fluidTankList = new ArrayList<>();
-            for (BlockPos pos : storagePositions) {
-                IQuantumStorage<?> storage = getStorage(pos);
-                if (storage == null) continue;
+            for (WeakReference<IQuantumStorage<?>> ref : storageInstances.values()) {
+                IQuantumStorage<?> storage = ref.get();
+                if (storage == null || !storage.isQuantumOnline()) continue;
                 switch (storage.getType()) {
-                    case ITEM -> itemHandlerList.add((IItemHandler) storage.getTypeValue());
-                    case FLUID -> fluidTankList.add((IFluidTank) storage.getTypeValue());
+                    case ITEM -> {
+                        if (storage.getTypeValue() instanceof IItemHandler itemHandler) {
+                            itemHandlerList.add(itemHandler);
+                        }
+                    }
+                    case FLUID -> {
+                        Object value = storage.getTypeValue();
+                        if (value instanceof IFluidTank tank) {
+                            fluidTankList.add(tank);
+                        } else if (value instanceof IMultipleTankHandler multi) {
+                            fluidTankList.addAll(multi.getFluidTanks());
+                        }
+                    }
                 }
             }
 
-            // todo allow this "allowSameFluidFill" to be configured in this controller?
-            this.fluidDelegate = new FluidTankList(false, fluidTankList);
-            this.itemDelegate = new ItemHandlerList(itemHandlerList);
-            this.dirty = false;
+            backingFluidDelegate = fluidTankList.isEmpty() ? EMPTY_TANK : new FluidTankList(false, fluidTankList);
+            backingItemDelegate = itemHandlerList.isEmpty() ? EMPTY_ITEM : new ItemHandlerList(itemHandlerList);
+            handlerGeneration++;
+            handlerDirty = false;
         }
 
-        public void markDirty() {
-            this.dirty = true;
+        @Override
+        public @NotNull List<ITankEntry> getFluidTanks() {
+            return fluidDelegate.getFluidTanks();
+        }
+
+        @Override
+        public @NotNull ITankEntry getTankAt(int index) {
+            return fluidDelegate.getTankAt(index);
         }
 
         public boolean hasItemHandlers() {
-            if (dirty) rebuildCache();
-            return getSlots() > 0;
+            return backingItemDelegate.getSlots() > 0;
         }
 
         public boolean hasFluidTanks() {
-            if (dirty) rebuildCache();
-            return getTanks() > 0;
+            return backingFluidDelegate.getTanks() > 0;
         }
     }
 }
