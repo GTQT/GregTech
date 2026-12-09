@@ -42,19 +42,18 @@ final class QuantumStorageTestHarness {
     static MetaTileEntityQuantumStorageController newController() {
         return new MetaTileEntityQuantumStorageController(new ResourceLocation("gregtech", "test_quantum_controller"));
     }
-
     static MetaTileEntityQuantumChest newChest() {
         return new MetaTileEntityQuantumChest(new ResourceLocation("gregtech", "test_quantum_chest"), 1, 100_000L);
     }
-
     static MetaTileEntityQuantumTank newTank() {
         return new MetaTileEntityQuantumTank(new ResourceLocation("gregtech", "test_quantum_tank"), 1, 100_000);
     }
-
+    static MetaTileEntityQuantumMultiTank newMultiTank() {
+        return new MetaTileEntityQuantumMultiTank(new ResourceLocation("gregtech", "test_quantum_multi_tank"), 1, 100_000);
+    }
     static MetaTileEntityQuantumProxy newProxy() {
         return new MetaTileEntityQuantumProxy(new ResourceLocation("gregtech", "test_quantum_proxy"));
     }
-
     static MetaTileEntityQuantumExtender newExtender() {
         return new MetaTileEntityQuantumExtender(new ResourceLocation("gregtech", "test_quantum_extender"));
     }
@@ -67,21 +66,10 @@ final class QuantumStorageTestHarness {
     }
 
     static final class TestHolder extends MetaTileEntityHolder {
-
         private long timer;
-
-        void setTimer(long timer) {
-            this.timer = timer;
-        }
-
-        @Override
-        public long getOffsetTimer() {
-            return timer;
-        }
-
-        void replace(MetaTileEntity next) {
-            setRawMetaTileEntity(next);
-        }
+        void setTimer(long timer) { this.timer = timer; }
+        @Override public long getOffsetTimer() { return timer; }
+        void replace(MetaTileEntity next) { setRawMetaTileEntity(next); }
     }
 
     static final class QuantumTestWorld extends World {
@@ -133,11 +121,8 @@ final class QuantumStorageTestHarness {
             return states.getOrDefault(pos, Blocks.AIR.getDefaultState());
         }
 
-        @Override
-        public void markChunkDirty(BlockPos pos, TileEntity unusedTileEntity) {}
-
-        @Override
-        public void notifyBlockUpdate(BlockPos pos, IBlockState oldState, IBlockState newState, int flags) {}
+        @Override public void markChunkDirty(BlockPos pos, TileEntity unusedTileEntity) {}
+        @Override public void notifyBlockUpdate(BlockPos pos, IBlockState oldState, IBlockState newState, int flags) {}
 
         private void checkLoaded(BlockPos pos) {
             if (failOnUnloadedAccess && !loadedChunks.contains(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4))) {
@@ -179,10 +164,18 @@ final class QuantumStorageTestHarness {
             return chunk;
         }
 
+        void removeTile(BlockPos pos) {
+            tiles.remove(pos);
+            states.remove(pos);
+        }
+        void evictChunk(int cx, int cz) {
+            setChunkLoaded(cx, cz, false);
+            tiles.keySet().removeIf(p -> (p.getX() >> 4) == cx && (p.getZ() >> 4) == cz);
+            states.keySet().removeIf(p -> (p.getX() >> 4) == cx && (p.getZ() >> 4) == cz);
+        }
         void fireChunkUnload(int cx, int cz) {
             QuantumControllerRegistry.onChunkUnload(new ChunkEvent.Unload(snapshotChunk(cx, cz)));
         }
-
         void fireChunkLoad(int cx, int cz) {
             setChunkLoaded(cx, cz, true);
             QuantumControllerRegistry.onChunkLoad(new ChunkEvent.Load(snapshotChunk(cx, cz)));

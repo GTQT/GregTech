@@ -537,6 +537,17 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         super.invalidate();
     }
 
+    @Override
+    public void validate() {
+        super.validate();
+        this.unloaded = false;
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (!isExportHatch && world != null && !world.isRemote && pos != null && world.isBlockLoaded(pos, false)) {
+            QuantumControllerRegistry.markDirtyAround(world, pos);
+        }
+    }
+
     private void handleQuantumDetached() {
         this.unloaded = true;
         IQuantumController owner = this.controller.get();

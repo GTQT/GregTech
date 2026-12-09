@@ -224,6 +224,17 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         super.invalidate();
     }
 
+    @Override
+    public void validate() {
+        super.validate();
+        this.unloaded = false;
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (world != null && !world.isRemote && pos != null && world.isBlockLoaded(pos, false)) {
+            QuantumControllerRegistry.markDirtyAround(world, pos);
+        }
+    }
+
     protected void handleMemberDetached() {
         this.unloaded = true;
         IQuantumController owner = this.controller.get();

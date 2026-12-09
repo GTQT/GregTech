@@ -195,7 +195,7 @@ public final class QuantumControllerRegistry {
         if (byChunk == null) return;
         for (Set<MetaTileEntityQuantumStorageController> controllers : byChunk.values()) {
             for (MetaTileEntityQuantumStorageController controller : controllers) {
-                if (controller != null) controller.onChunkUnloading();
+                if (controller != null) controller.onWorldUnloading();
             }
         }
     }

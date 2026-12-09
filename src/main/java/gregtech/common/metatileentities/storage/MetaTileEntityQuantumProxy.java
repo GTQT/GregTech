@@ -19,7 +19,7 @@ import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
-import net.minecraftforge.items.IItemHandlerModifiable;
+import net.minecraftforge.items.IItemHandler;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.ColourMultiplier;
@@ -168,13 +168,32 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
 
     private void ensureProxyHandlers(@NotNull IQuantumController controller) {
         if (cachedHandlerController.get() == controller && cachedItemHandler != null && cachedFluidHandler != null) return;
-        cachedHandlerController = new WeakReference<>(controller);
-        BooleanSupplier serving = () -> isProxyServing(controller);
-        IntSupplier gen = controller instanceof MetaTileEntityQuantumStorageController c ? c::getHandlerGeneration : () -> 0;
-        Supplier<IItemHandlerModifiable> items = controller instanceof MetaTileEntityQuantumStorageController c ?
-                c::getBackingItemHandler : () -> controller.getHandler().getItemDelegate();
-        Supplier<IMultipleTankHandler> fluids = controller instanceof MetaTileEntityQuantumStorageController c ?
-                c::getBackingFluidHandler : () -> controller.getHandler().getFluidDelegate();
+        WeakReference<IQuantumController> ref = new WeakReference<>(controller);
+        cachedHandlerController = ref;
+        BooleanSupplier serving = () -> {
+            IQuantumController current = ref.get();
+            return current != null && isProxyServing(current);
+        };
+        IntSupplier gen = () -> {
+            IQuantumController current = ref.get();
+            return current instanceof MetaTileEntityQuantumStorageController c ? c.getHandlerGeneration() : 0;
+        };
+        Supplier<IItemHandler> items = () -> {
+            IQuantumController current = ref.get();
+            if (current == null) {
+                return MetaTileEntityQuantumStorageController.EMPTY_ITEM;
+            }
+            return current instanceof MetaTileEntityQuantumStorageController c ?
+                    c.getBackingItemHandler() : current.getHandler().getItemDelegate();
+        };
+        Supplier<IMultipleTankHandler> fluids = () -> {
+            IQuantumController current = ref.get();
+            if (current == null) {
+                return MetaTileEntityQuantumStorageController.EMPTY_TANK;
+            }
+            return current instanceof MetaTileEntityQuantumStorageController c ?
+                    c.getBackingFluidHandler() : current.getHandler().getFluidDelegate();
+        };
         cachedItemHandler = new GuardedItemHandler(serving, items);
         cachedFluidHandler = new GuardedMultipleTankHandler(serving, gen, fluids);
     }

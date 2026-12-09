@@ -15,10 +15,12 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.TaskScheduler;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.ConfigHolder;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockRedstoneDiode;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.I18n;
@@ -66,6 +68,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import static gregtech.api.capability.IQuantumStorage.Type.ENERGY;
 import static gregtech.api.capability.IQuantumStorage.Type.PROXY;
@@ -74,8 +78,8 @@ import static gregtech.api.capability.IQuantumStorage.Type.VALUES;
 public class MetaTileEntityQuantumStorageController extends MetaTileEntity implements IQuantumController {
 
     private static final int MAX_DISTANCE_RADIUS = 16;
-    private static final IItemHandlerModifiable EMPTY_ITEM = new ItemStackHandler(0);
-    private static final IMultipleTankHandler EMPTY_TANK = new FluidTankList(false);
+    static final IItemHandlerModifiable EMPTY_ITEM = new ItemStackHandler(0);
+    static final IMultipleTankHandler EMPTY_TANK = new FluidTankList(false);
     private static final EnergyContainerList EMPTY_ENERGY_HANDLER = new EnergyContainerList(Collections.emptyList());
 
     private final List<IEnergyContainer> energyContainers = new ArrayList<>();
@@ -88,6 +92,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     private IMultipleTankHandler backingFluidDelegate = EMPTY_TANK;
     private int handlerGeneration = 0;
     private boolean handlerDirty = true;
+    private final GuardedItemHandler itemCapabilityHandler = new GuardedItemHandler(this::isServingCapabilities,
+            this::getBackingItemHandler);
     private final QuantumControllerHandler handler = new QuantumControllerHandler();
     private boolean needsRebuild = true;
     private boolean topologySuspended = false;
@@ -118,7 +124,9 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             }
             IBlockState neighborState = world.getBlockState(neighbor);
             Block neighborBlock = neighborState.getBlock();
-            neighborBlock.onNeighborChange(world, neighbor, pos);
+            if (!(neighborBlock instanceof BlockRedstoneDiode)) {
+                neighborBlock.onNeighborChange(world, neighbor, pos);
+            }
             if (neighborBlock instanceof BlockPipe<?, ?, ?>) {
                 neighborBlock.observedNeighborChange(neighborState, world, neighbor, selfBlock, pos);
                 if (!ConfigHolder.machines.gt6StylePipesCables) {
@@ -312,10 +320,46 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     }
 
     void onChunkUnloading() {
+        onUnloading(true);
+    }
+
+    void onWorldUnloading() {
+        onUnloading(false);
+    }
+
+    private void onUnloading(boolean scheduleProxyNotification) {
         this.unloaded = true;
         this.topologySuspended = true;
         this.needsRebuild = true;
+        List<BlockPos> proxiesToNotify = scheduleProxyNotification && !typePosMap.get(PROXY).isEmpty() ?
+                new ArrayList<>(typePosMap.get(PROXY)) : Collections.emptyList();
+        World world = getWorld();
         clearRuntimeState();
+        if (world != null && !world.isRemote && !proxiesToNotify.isEmpty()) {
+            TaskScheduler.scheduleTask(world, () -> {
+                for (BlockPos proxyPos : proxiesToNotify) {
+                    if (!world.isBlockLoaded(proxyPos, false)) {
+                        continue;
+                    }
+                    MetaTileEntity mte = GTUtility.getMetaTileEntity(world, proxyPos);
+                    if (mte instanceof IQuantumStorage<?> storage && storage.getType() == PROXY &&
+                            storage.isQuantumOnline() && !isProxyServed(storage)) {
+                        notifyCapabilityNeighbors(world, proxyPos);
+                    }
+                }
+                return false;
+            });
+        }
+    }
+
+    private static boolean isProxyServed(@NotNull IQuantumStorage<?> storage) {
+        if (!storage.isQuantumOnline() || !storage.isConnected()) {
+            return false;
+        }
+        IQuantumController controller = storage.getQuantumController();
+        BlockPos pos = storage.getPos();
+        return controller != null && controller.isQuantumOnline() && controller.isPowered() &&
+                pos != null && controller.isActiveMember(pos);
     }
 
     private void clearRuntimeState() {
@@ -392,6 +436,21 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     public void invalidate() {
         onChunkUnloading();
         super.invalidate();
+    }
+
+    @Override
+    public void validate() {
+        super.validate();
+        if (this.isDead) {
+            return;
+        }
+        this.unloaded = false;
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (world != null && !world.isRemote && pos != null && world.isBlockLoaded(pos, false)) {
+            this.needsRebuild = true;
+            QuantumControllerRegistry.updateRegistration(world, this, registeredChunks, computeBaseRegisteredChunks(pos));
+        }
     }
 
     private void detachAndDispose() {
@@ -497,8 +556,14 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
             BlockPos existingOwner = storage.getControllerPos();
             if (existingOwner != null && !existingOwner.equals(selfPos)) {
-                nextRegisteredChunks.add(QuantumControllerRegistry.chunkKey(existingOwner));
-                continue;
+                if (!world.isBlockLoaded(existingOwner, false)) {
+                    nextRegisteredChunks.add(QuantumControllerRegistry.chunkKey(existingOwner));
+                    continue;
+                }
+                if (GTUtility.getMetaTileEntity(world, existingOwner) instanceof IQuantumController owner &&
+                        owner.isQuantumOnline()) {
+                    continue;
+                }
             }
 
             storageInstances.put(pos, new WeakReference<>(storage));
@@ -531,7 +596,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         this.bounds[0] = new BlockPos(minx, miny, minz);
         this.bounds[1] = new BlockPos(maxx, maxy, maxz);
 
-        Set<BlockPos> retainedDeferred = collectDeferredMembers(world, selfPos, oldPositions);
+        Set<BlockPos> deferredProxies = oldPositions.isEmpty() ? Collections.emptySet() : new HashSet<>();
+        Set<BlockPos> retainedDeferred = collectDeferredMembers(world, selfPos, oldPositions, deferredProxies);
         storagePositions.addAll(retainedDeferred);
 
         for (BlockPos pos : oldPositions) {
@@ -573,13 +639,19 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
                     notifyCapabilityNeighbors(world, oldProxyPos);
                 }
             }
+            for (BlockPos deferredProxyPos : deferredProxies) {
+                if (!typePosMap.get(PROXY).contains(deferredProxyPos) && !oldActiveProxies.contains(deferredProxyPos)) {
+                    notifyCapabilityNeighbors(world, deferredProxyPos);
+                }
+            }
         }
         if (!sameMembers || !oldPositions.equals(retainedDeferred)) {
             markDirty();
         }
     }
 
-    private Set<BlockPos> collectDeferredMembers(World world, BlockPos selfPos, Set<BlockPos> remainingOld) {
+    private Set<BlockPos> collectDeferredMembers(World world, BlockPos selfPos, Set<BlockPos> remainingOld,
+                                                 Set<BlockPos> deferredProxies) {
         if (remainingOld.isEmpty()) {
             return Collections.emptySet();
         }
@@ -607,6 +679,9 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
                         selfPos.equals(storage.getControllerPos())) {
                     retained.add(neighbor);
                     queue.add(neighbor);
+                    if (storage.getType() == PROXY) {
+                        deferredProxies.add(neighbor);
+                    }
                 }
             }
         }
@@ -711,7 +786,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     public <T> T getCapability(@NotNull Capability<T> capability, EnumFacing side) {
         if (isServingCapabilities()) {
             if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY && handler.hasItemHandlers()) {
-                return (T) handler.getItemDelegate();
+                return (T) itemCapabilityHandler;
             } else if (capability == CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY && handler.hasFluidTanks()) {
                 return (T) handler.getFluidDelegate();
             }
@@ -732,10 +807,65 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         return this.handler;
     }
 
+    private static final class DualItemHandlerAdapter implements IItemHandlerModifiable {
+
+        private final GuardedItemHandler delegate;
+        private final BooleanSupplier active;
+        private final Supplier<IItemHandlerModifiable> modifiableSupplier;
+
+        private DualItemHandlerAdapter(@NotNull GuardedItemHandler delegate,
+                                       @NotNull BooleanSupplier active,
+                                       @NotNull Supplier<IItemHandlerModifiable> modifiableSupplier) {
+            this.delegate = delegate;
+            this.active = active;
+            this.modifiableSupplier = modifiableSupplier;
+        }
+
+        @Override
+        public int getSlots() {
+            return delegate.getSlots();
+        }
+
+        @Override
+        public @NotNull ItemStack getStackInSlot(int slot) {
+            return delegate.getStackInSlot(slot);
+        }
+
+        @Override
+        public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+            return delegate.insertItem(slot, stack, simulate);
+        }
+
+        @Override
+        public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+            return delegate.extractItem(slot, amount, simulate);
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return delegate.getSlotLimit(slot);
+        }
+
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            return delegate.isItemValid(slot, stack);
+        }
+
+        @Override
+        public void setStackInSlot(int slot, @NotNull ItemStack stack) {
+            if (!active.getAsBoolean()) return;
+            IItemHandlerModifiable modifiable = modifiableSupplier.get();
+            if (slot >= 0 && slot < modifiable.getSlots()) {
+                modifiable.setStackInSlot(slot, stack);
+            }
+        }
+    }
+
     private class QuantumControllerHandler extends DualHandler {
 
         public QuantumControllerHandler() {
-            super(new GuardedItemHandler(MetaTileEntityQuantumStorageController.this::isServingCapabilities,
+            super(new DualItemHandlerAdapter(itemCapabilityHandler,
+                            MetaTileEntityQuantumStorageController.this::isServingCapabilities,
                             MetaTileEntityQuantumStorageController.this::getBackingItemHandler),
                     new GuardedMultipleTankHandler(MetaTileEntityQuantumStorageController.this::isServingCapabilities,
                             MetaTileEntityQuantumStorageController.this::getHandlerGeneration,
