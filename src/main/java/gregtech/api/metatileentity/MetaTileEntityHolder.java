@@ -104,6 +104,12 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
     }
 
     protected void setRawMetaTileEntity(MetaTileEntity metaTileEntity) {
+        MetaTileEntity previous = this.metaTileEntity;
+        if (previous != null && previous != metaTileEntity) {
+            previous.onReplaced(metaTileEntity);
+            previous.invalidate();
+            previous.holder = null;
+        }
         this.metaTileEntity = metaTileEntity;
         this.metaTileEntity.holder = this;
     }
@@ -132,12 +138,16 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
             MetaTileEntity sampleMetaTileEntity = registry.getObject(metaTileEntityId);
             NBTTagCompound metaTileEntityData = compound.getCompoundTag("MetaTileEntity");
             if (sampleMetaTileEntity != null) {
+                boolean replacingLoaded = this.metaTileEntity != null && hasWorld();
                 setRawMetaTileEntity(sampleMetaTileEntity.createMetaTileEntity(this));
                 /*
                  * Note: NBTs need to be read before onAttached is run, since NBTs may contain important information
                  * about the structure definition that onAttached may generate.
                  */
                 this.metaTileEntity.readFromNBT(metaTileEntityData);
+                if (replacingLoaded) {
+                    this.metaTileEntity.onLoad();
+                }
             } else {
                 GTLog.logger.error("Failed to load MetaTileEntity with invalid ID {}", metaTileEntityIdRaw);
             }

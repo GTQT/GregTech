@@ -202,6 +202,28 @@ public class EnergyContainerList implements IEnergyContainer {
     }
 
     @Override
+    public long insertEnergy(long maxInsert) {
+        if (maxInsert <= 0L) return 0L;
+        long remaining = maxInsert;
+        for (IEnergyContainer container : energyContainerList) {
+            remaining -= container.insertEnergy(remaining);
+            if (remaining == 0L) break;
+        }
+        return maxInsert - remaining;
+    }
+
+    @Override
+    public long extractEnergy(long maxExtract) {
+        if (maxExtract <= 0L) return 0L;
+        long remaining = maxExtract;
+        for (IEnergyContainer container : energyContainerList) {
+            remaining -= container.extractEnergy(remaining);
+            if (remaining == 0L) break;
+        }
+        return maxExtract - remaining;
+    }
+
+    @Override
     public long getEnergyStored() {
         long energyStored = 0L;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {

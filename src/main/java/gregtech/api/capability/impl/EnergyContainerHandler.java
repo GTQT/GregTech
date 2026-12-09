@@ -374,6 +374,7 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
                 (oldEnergyStored + energyToAdd);
         if (newEnergyStored < 0)
             newEnergyStored = 0;
+        if (newEnergyStored == oldEnergyStored) return 0L;
         setEnergyStored(newEnergyStored);
         return newEnergyStored - oldEnergyStored;
     }
