@@ -3,6 +3,8 @@ package gregtech.api.capability;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.common.capabilities.ICapabilityProvider;
 
+import org.jetbrains.annotations.Nullable;
+
 // ICapabilityProvider is needed because getCapability is called in the quantum proxy against this interface
 public interface IQuantumController extends ICapabilityProvider {
 
@@ -20,6 +22,14 @@ public interface IQuantumController extends ICapabilityProvider {
 
     default boolean containsStorage(BlockPos pos) {
         return true;
+    }
+
+    default boolean isActiveStorage(BlockPos pos) {
+        return containsStorage(pos);
+    }
+
+    default @Nullable Object getInventoryIdentity() {
+        return null;
     }
 
     default boolean isQuantumOnline() {
@@ -43,4 +53,11 @@ public interface IQuantumController extends ICapabilityProvider {
     long getTypeEnergy(IQuantumStorage<?> storage);
 
     void onHandlerUpdate();
+
+    interface InventoryView {
+
+        @Nullable Object getInventoryIdentity();
+
+        boolean isDirectControllerView();
+    }
 }

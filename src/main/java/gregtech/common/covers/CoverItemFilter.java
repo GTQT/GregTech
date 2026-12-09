@@ -1,5 +1,6 @@
 package gregtech.common.covers;
 
+import gregtech.api.capability.IQuantumController;
 import gregtech.api.capability.impl.ItemHandlerDelegate;
 import gregtech.api.cover.CoverBase;
 import gregtech.api.cover.CoverDefinition;
@@ -234,10 +235,20 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
         return defaultValue;
     }
 
+    public static @Nullable Object getFilteredInventoryIdentity(IItemHandler handler) {
+        if (handler instanceof ItemHandlerFiltered filtered && filtered.quantumView != null) {
+            return filtered.quantumView.getInventoryIdentity();
+        }
+        return null;
+    }
+
     private class ItemHandlerFiltered extends ItemHandlerDelegate {
+
+        private final @Nullable IQuantumController.InventoryView quantumView;
 
         public ItemHandlerFiltered(IItemHandler delegate) {
             super(delegate);
+            quantumView = delegate instanceof IQuantumController.InventoryView view ? view : null;
         }
 
         @NotNull

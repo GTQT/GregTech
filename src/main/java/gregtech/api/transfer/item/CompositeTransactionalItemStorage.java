@@ -67,7 +67,7 @@ public final class CompositeTransactionalItemStorage implements TransactionalIte
         for (int i = 0; i < ordered.size(); i++) {
             IndexedHandler entry = ordered.get(i);
             TransactionalItemStorage wrapped = TransactionalItemStorageRegistry.wrap(entry.handler);
-            int childSlots = Math.max(0, wrapped.getSlots());
+            int childSlots = Math.min(handlerList.getSlotCount(entry.handler), Math.max(0, wrapped.getSlots()));
             appendFlattened(built, wrapped, entry.baseOffset, childSlots);
         }
         return new CompositeTransactionalItemStorage(built.toArray(new Segment[0]), Math.max(0, handlerList.getSlots()));
@@ -78,10 +78,11 @@ public final class CompositeTransactionalItemStorage implements TransactionalIte
         if (childSlots <= 0) {
             return;
         }
-        if (child instanceof CompositeTransactionalItemStorage) {
-            CompositeTransactionalItemStorage composite = (CompositeTransactionalItemStorage) child;
+        if (child instanceof CompositeTransactionalItemStorage composite) {
             for (Segment sub : composite.segments) {
-                out.add(new Segment(baseOffset + sub.startSlot, baseOffset + sub.endSlot, sub.storage));
+                if (sub.startSlot >= childSlots) break;
+                int endSlot = Math.min(sub.endSlot, childSlots);
+                out.add(new Segment(baseOffset + sub.startSlot, baseOffset + endSlot, sub.storage));
             }
         } else {
             out.add(new Segment(baseOffset, baseOffset + childSlots, child));

@@ -11,16 +11,19 @@ import gregtech.testutil.HeadlessMteTestExtension;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldProvider;
 import net.minecraft.world.WorldProviderSurface;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.gen.ChunkProviderServer;
+import net.minecraft.world.storage.ISaveHandler;
 import net.minecraft.world.storage.MapStorage;
 import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.common.capabilities.Capability;
@@ -35,9 +38,8 @@ import net.minecraftforge.items.ItemStackHandler;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.plugins.InstantiatorProvider2;
 
-import java.util.Collections;
+import java.lang.reflect.Constructor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -45,14 +47,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.framework;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 @ExtendWith(HeadlessMteTestExtension.class)
 public class LongDistanceUnloadQueueAndBoundaryMergeTest {
-    private static final BlockPos OUTPUT = new BlockPos(15, 64, 15);
+    public static final BlockPos OUTPUT = new BlockPos(15, 64, 15);
     private static final ResourceLocation ID = new ResourceLocation("gregtech", "ld_boundary_test");
 
     @Test
@@ -125,8 +126,8 @@ public class LongDistanceUnloadQueueAndBoundaryMergeTest {
         assertNull(input.getLink());
     }
 
-    private static LongDistanceNetwork createLine(TestWorld world, MetaTileEntityLongDistanceEndpoint input,
-                                                  MetaTileEntityLongDistanceEndpoint output) {
+    public static LongDistanceNetwork createLine(TestWorld world, MetaTileEntityLongDistanceEndpoint input,
+                                                 MetaTileEntityLongDistanceEndpoint output) {
         var network = input.getPipeType().createNetwork(world);
         int length = Math.max(32, input.getPipeType().getMinLength());
         BlockPos start = OUTPUT.north(length);
@@ -143,7 +144,7 @@ public class LongDistanceUnloadQueueAndBoundaryMergeTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static <T> Capability<T> capability() {
+    public static <T> Capability<T> capability() {
         Capability<T> capability = mock(Capability.class, withSettings().mockMaker("mock-maker-inline"));
         when(capability.cast(any())).thenAnswer(invocation -> invocation.getArgument(0));
         return capability;
@@ -153,7 +154,6 @@ public class LongDistanceUnloadQueueAndBoundaryMergeTest {
         private Holder(WorldServer world, BlockPos pos, MetaTileEntityLongDistanceEndpoint endpoint) {
             setWorld(world);
             setPos(pos);
-            endpoint.setFrontFacing(EnumFacing.NORTH);
             setRawMetaTileEntity(endpoint);
         }
     }
@@ -161,20 +161,22 @@ public class LongDistanceUnloadQueueAndBoundaryMergeTest {
     public static final class TestWorld extends WorldServer {
         private TestWorld() { super(null, null, null, 0, null); }
         public static TestWorld create() {
-            TestWorld world = framework().getPlugins().getDefaultPlugin(InstantiatorProvider2.class)
-                    .getInstantiator(null).newInstance(TestWorld.class);
             try {
-                var providerField = World.class.getField("provider");
-                providerField.setAccessible(true);
-                providerField.set(world, new WorldProviderSurface());
+                var factoryClass = Class.forName("sun.reflect.ReflectionFactory");
+                var factory = factoryClass.getMethod("getReflectionFactory").invoke(null);
+                var base = World.class.getDeclaredConstructor(ISaveHandler.class, WorldInfo.class, WorldProvider.class,
+                        Profiler.class, boolean.class);
+                var constructor = (Constructor<?>) factoryClass.getMethod("newConstructorForSerialization", Class.class,
+                        Constructor.class).invoke(factory, TestWorld.class, base);
+                var save = new DummySaveHandler();
+                var world = (TestWorld) constructor.newInstance(save, new WorldInfo(new NBTTagCompound()),
+                        new WorldProviderSurface(), new Profiler(), false);
+                world.mapStorage = new MapStorage(null);
+                world.chunkProvider = new ChunkProviderServer(world, save, null);
+                return world;
             } catch (ReflectiveOperationException e) {
-                throw new AssertionError("Cannot initialize the headless world provider", e);
+                throw new AssertionError("Cannot initialize the headless world", e);
             }
-            world.mapStorage = new MapStorage(null);
-            world.worldInfo = new WorldInfo(new NBTTagCompound());
-            world.eventListeners = Collections.emptyList();
-            world.chunkProvider = new ChunkProviderServer(world, new DummySaveHandler(), null);
-            return world;
         }
         public Chunk chunk(BlockPos pos) {
             int x = pos.getX() >> 4;
@@ -189,9 +191,8 @@ public class LongDistanceUnloadQueueAndBoundaryMergeTest {
             BlockPos pos = OUTPUT.south();
             chunk(pos).getTileEntityMap().put(pos, new TileEntity() {
                 @Override
-                @SuppressWarnings("unchecked")
                 public <T> T getCapability(Capability<T> requested, EnumFacing facing) {
-                    return requested == capability ? (T) target : null;
+                    return requested == capability ? capability.cast(target) : null;
                 }
             });
         }

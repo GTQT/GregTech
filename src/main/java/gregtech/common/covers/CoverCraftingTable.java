@@ -19,15 +19,11 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ITickable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraftforge.items.CapabilityItemHandler;
-import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
@@ -43,13 +39,8 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.google.common.base.Preconditions;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
-import java.util.Queue;
-import java.util.Set;
 
 /**
  * 工作台覆盖板：直接安装在机器 / 管道侧面，右键即可打开与工作台机器完全一致的合成站界面。
@@ -61,7 +52,6 @@ public class CoverCraftingTable extends CoverBase
                                  implements CoverWithUI, ITickable, IWorkbenchHolder {
 
     /** BFS 库存扫描的最大搜索方块数量 */
-    private static final int MAX_SCAN_RANGE = 24;
     /** BFS 库存扫描定期执行间隔（tick），用于检测远处库存变化 */
     private static final int SCAN_INTERVAL = 20;
 
@@ -262,39 +252,7 @@ public class CoverCraftingTable extends CoverBase
             return;
         }
 
-        ArrayList<IItemHandler> handlers = new ArrayList<>();
-        // 用 IdentityHashSet 去重，防止同一个 IItemHandler 实例被多次添加（如大箱子的两个方块位置）
-        Set<IItemHandler> seenHandlers = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-
-        Queue<BlockPos> toCheck = new ArrayDeque<>();
-        Set<BlockPos> visited = new HashSet<>();
-        toCheck.add(getPos());
-        visited.add(getPos());
-
-        while (!toCheck.isEmpty() && visited.size() <= MAX_SCAN_RANGE) {
-            BlockPos current = toCheck.poll();
-            for (EnumFacing facing : EnumFacing.VALUES) {
-                BlockPos neighbor = current.offset(facing);
-                if (visited.contains(neighbor)) continue;
-                if (visited.size() > MAX_SCAN_RANGE) break;
-                visited.add(neighbor);
-
-                TileEntity te = getWorld().getTileEntity(neighbor);
-                if (te == null) continue;
-                IItemHandler handler = te.getCapability(
-                        CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
-                        facing.getOpposite());
-                if (handler == null) continue;
-
-                if (seenHandlers.add(handler)) {
-                    handlers.add(handler);
-                }
-                // 通过有库存的方块继续扩展搜索
-                toCheck.add(neighbor);
-            }
-        }
-
-        this.connectedInventory = new ItemHandlerList(handlers);
+        this.connectedInventory = IWorkbenchHolder.scanConnectedInventory(getWorld(), getPos());
         rebuildInventoryList();
         this.recipeLogicUpdateInventory();
     }

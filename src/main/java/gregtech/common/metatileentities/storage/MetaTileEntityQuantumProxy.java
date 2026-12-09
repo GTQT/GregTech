@@ -159,7 +159,10 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
         if (!isQuantumOnline() || world == null || world.isRemote || !GTUtility.isChunkOnline(world, getPos()) ||
                 GTUtility.getOnlineMetaTileEntity(world, getPos()) != this) return null;
         var controller = getPoweredController();
-        if (controller instanceof MetaTileEntityQuantumStorageController owner && owner.getStorage(getPos()) != this) {
+        if (controller instanceof MetaTileEntityQuantumStorageController owner) {
+            return owner.getStorage(getPos()) == this ? owner : null;
+        }
+        if (controller != null && !controller.isActiveStorage(getPos())) {
             return null;
         }
         return controller;
@@ -214,16 +217,30 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
         }
     }
 
-    private static final class ProxyItemHandler implements IItemHandlerModifiable {
+    private static final class ProxyItemHandler implements IItemHandlerModifiable, IQuantumController.InventoryView {
 
         private final ProxyConnection connection;
         private final EnumFacing side;
         private final boolean fromCapability;
+        private final Object fallbackIdentity = new Object();
 
         private ProxyItemHandler(ProxyConnection connection, EnumFacing side, boolean fromCapability) {
             this.connection = connection;
             this.side = side;
             this.fromCapability = fromCapability;
+        }
+
+        @Override
+        public @Nullable Object getInventoryIdentity() {
+            var controller = connection.resolve();
+            if (controller == null) return null;
+            Object identity = controller.getInventoryIdentity();
+            return identity == null ? fallbackIdentity : identity;
+        }
+
+        @Override
+        public boolean isDirectControllerView() {
+            return false;
         }
 
         @Nullable

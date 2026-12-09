@@ -832,8 +832,11 @@ public class GTUtility {
 
     public static @Nullable TileEntity getOnlineTileEntity(@Nullable World world, @NotNull BlockPos pos) {
         if (world instanceof WorldServer server) {
+            if (server.isOutsideBuildHeight(pos)) return null;
             Chunk chunk = getOnlineChunk(server, pos);
-            return chunk == null ? null : chunk.getTileEntity(pos, Chunk.EnumCreateEntityType.CHECK);
+            if (chunk == null) return null;
+            TileEntity pending = server.getPendingTileEntityAt(pos);
+            return pending != null ? pending : chunk.getTileEntity(pos, Chunk.EnumCreateEntityType.CHECK);
         }
         return world != null && world.isBlockLoaded(pos, false) ? world.getTileEntity(pos) : null;
     }

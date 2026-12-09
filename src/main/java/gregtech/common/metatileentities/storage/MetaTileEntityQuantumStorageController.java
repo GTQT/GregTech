@@ -33,6 +33,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
@@ -82,10 +83,13 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     private final Map<IQuantumStorage.Type, Set<BlockPos>> typePosMap = new EnumMap<>(IQuantumStorage.Type.class);
     private final BlockPos[] bounds = new BlockPos[2];
     private final QuantumControllerHandler handler = new QuantumControllerHandler();
+    private final Object inventoryIdentity = new Object();
     private boolean needsRebuild = true;
+    private boolean rebuildingNetwork;
     private EnergyContainerList energyHandler = new EnergyContainerList(Collections.emptyList());
     /** The "definitive" set of positions of storage instances */
     private Set<BlockPos> storagePositions = new HashSet<>();
+    private Set<BlockPos> activePositions = new HashSet<>();
     private long energyConsumption = 0;
     private boolean isDead = false;
     private boolean unloaded;
@@ -202,17 +206,30 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     }
 
     @Nullable
-    private IQuantumStorage<?> findStorage(BlockPos pos) {
+    private IQuantumStorage<?> findOwnedStorage(BlockPos pos) {
         World world = getWorld();
-        return world != null && !world.isRemote &&
-                GTUtility.getOnlineMetaTileEntity(world, pos) instanceof IQuantumStorage<?> storage ?
-                        getValidStorage(pos, storage) : null;
+        if (world == null || world.isRemote) return null;
+        MetaTileEntity tile = GTUtility.getOnlineMetaTileEntity(world, pos);
+        return tile instanceof IQuantumStorage<?> storage && tile.isValid() &&
+                getPos().equals(storage.getControllerPos()) ? storage : null;
+    }
+
+    @Nullable
+    private IQuantumStorage<?> findStorage(BlockPos pos) {
+        IQuantumStorage<?> storage = findOwnedStorage(pos);
+        return storage != null && storage.isQuantumOnline() ? storage : null;
+    }
+
+    @Nullable
+    private IQuantumStorage<?> getActiveStorage(BlockPos pos) {
+        return activePositions.contains(pos) ? findStorage(pos) : null;
     }
 
     @Nullable
     public final IQuantumStorage<?> getStorage(BlockPos pos) {
-        if (!isQuantumOnline() || !containsStorage(pos)) return null;
-        return findStorage(pos);
+        if (rebuildingNetwork || !isQuantumOnline()) return null;
+        refreshUnloadedChunks();
+        return getActiveStorage(pos);
     }
 
     public static void tryFindNetwork(IQuantumStorage<?> member) {
@@ -231,7 +248,10 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
                 if (ownerPos == null || !storage.isQuantumOnline()) continue;
                 MetaTileEntity ownerTile = GTUtility.getOnlineMetaTileEntity(world, ownerPos);
                 if (!(ownerTile instanceof IQuantumController owner) || !ownerTile.isValid() ||
-                        !owner.containsStorage(neighbor)) continue;
+                        !owner.isQuantumOnline()) continue;
+                boolean active = owner.isActiveStorage(neighbor);
+                if (member.isConnected()) return;
+                if (!active) continue;
                 candidate = owner;
             } else if (tile instanceof IQuantumController owner) {
                 candidate = owner;
@@ -240,9 +260,46 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             }
             if (candidate.isQuantumOnline() && candidate.canConnect(member)) {
                 candidate.rebuildNetwork();
-                return;
+                if (member.isConnected()) return;
             }
         }
+
+        if (!(world instanceof WorldServer server)) return;
+        for (EnumFacing side : EnumFacing.VALUES) {
+            BlockPos neighbor = member.getPos().offset(side);
+            MetaTileEntity tile = getQueuedMetaTileEntity(server, neighbor);
+            if (tile instanceof MetaTileEntityQuantumStorageController owner) {
+                if (owner.canRegisterPendingMember(member)) owner.needsRebuild = true;
+                continue;
+            }
+
+            boolean neighborQueued = tile != null;
+            if (!neighborQueued) tile = GTUtility.getOnlineMetaTileEntity(world, neighbor);
+            if (!(tile instanceof IQuantumStorage<?> storage) || !tile.isValid() || !storage.isQuantumOnline()) {
+                continue;
+            }
+            BlockPos ownerPos = storage.getControllerPos();
+            if (ownerPos == null) continue;
+            MetaTileEntity ownerTile = getQueuedMetaTileEntity(server, ownerPos);
+            if (ownerTile == null && neighborQueued) ownerTile = GTUtility.getOnlineMetaTileEntity(server, ownerPos);
+            if (ownerTile instanceof MetaTileEntityQuantumStorageController owner && owner.containsStorage(neighbor) &&
+                    owner.canRegisterPendingMember(member)) {
+                owner.needsRebuild = true;
+            }
+        }
+    }
+
+    @Nullable
+    private static MetaTileEntity getQueuedMetaTileEntity(WorldServer world, BlockPos pos) {
+        if (world.isOutsideBuildHeight(pos)) return null;
+        Chunk chunk = world.getChunkProvider().loadedChunks.get(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
+        if (chunk == null || !chunk.isLoaded() || !chunk.unloadQueued) return null;
+        TileEntity tile = chunk.getTileEntity(pos, Chunk.EnumCreateEntityType.CHECK);
+        return tile instanceof IGregTechTileEntity holder ? holder.getMetaTileEntity() : null;
+    }
+
+    private boolean canRegisterPendingMember(IQuantumStorage<?> member) {
+        return isValid() && !isDead && !unloaded && isInRange(member.getPos());
     }
 
     @Override
@@ -253,6 +310,18 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     @Override
     public boolean containsStorage(BlockPos pos) {
         return storagePositions.contains(pos);
+    }
+
+    @Override
+    public boolean isActiveStorage(BlockPos pos) {
+        if (rebuildingNetwork || !isQuantumOnline()) return false;
+        refreshUnloadedChunks();
+        return getActiveStorage(pos) != null;
+    }
+
+    @Override
+    public Object getInventoryIdentity() {
+        return inventoryIdentity;
     }
 
     private boolean isInRange(BlockPos pos) {
@@ -306,7 +375,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             storagePositions.clear();
             replacedController = false;
         }
-        rebuildNetwork();
+        rebuildNetwork(true);
     }
 
     @Override
@@ -317,6 +386,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     }
 
     private void clearOnlineMembers() {
+        activePositions.clear();
         memberChunks.clear();
         handler.markDirty();
         energyContainers.clear();
@@ -330,34 +400,61 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         if (world == null || world.isRemote || !isQuantumOnline() || !containsStorage(pos)) return;
         IQuantumStorage<?> current = findStorage(pos);
         if (current != null && current != member) return;
-        refreshMembers();
+        activePositions.remove(pos);
+        needsRebuild = true;
+        handler.markDirty();
     }
 
     @Override
     public void onMemberLoaded(BlockPos pos, IQuantumStorage<?> member) {
         if (!isQuantumOnline() || !containsStorage(pos) || findStorage(pos) != member) return;
-        refreshMembers();
-    }
-
-    private void refreshMembers() {
+        needsRebuild = true;
         handler.markDirty();
-        calculateEnergyUsage();
-        onHandlerUpdate();
     }
 
     @Override
     public void rebuildNetwork() {
+        rebuildNetwork(false);
+    }
+
+    private void rebuildNetwork(boolean loading) {
         World world = getWorld();
-        if (world == null || world.isRemote) return;
+        if (rebuildingNetwork || world == null || world.isRemote) return;
         if (!isQuantumOnline()) {
             needsRebuild = true;
             return;
         }
+
+        Set<BlockPos> previousActiveProxies = new HashSet<>(typePosMap.get(PROXY));
+        Set<BlockPos> disconnect = new HashSet<>();
+        rebuildingNetwork = true;
         needsRebuild = false;
+        try {
+            rebuildTopology(world, loading, disconnect);
+            handler.markDirty();
+            calculateEnergyUsage();
+            markDirty();
+        } finally {
+            rebuildingNetwork = false;
+        }
+
+        for (BlockPos pos : disconnect) {
+            if (containsStorage(pos)) continue;
+            IQuantumStorage<?> storage = findStorage(pos);
+            if (storage != null) {
+                previousActiveProxies.remove(pos);
+                storage.setDisconnected();
+            }
+        }
+        onHandlerUpdate();
+        for (BlockPos pos : previousActiveProxies) {
+            if (!activePositions.contains(pos) && findStorage(pos) != null) notifyCapabilityNeighbors(world, pos);
+        }
+    }
+
+    private void rebuildTopology(World world, boolean loading, Set<BlockPos> disconnect) {
         Set<BlockPos> oldPositions = storagePositions;
-        handler.markDirty();
-        storagePositions = new HashSet<>();
-        typePosMap.values().forEach(Set::clear);
+        Set<BlockPos> onlinePositions = new HashSet<>();
 
         BlockPos origin = getPos();
         Queue<BlockPos> searchQueue = new ArrayDeque<>();
@@ -385,8 +482,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
             storage.setConnected(this);
             if (getValidStorage(pos, storage) == null) continue;
-            storagePositions.add(pos);
-            oldPositions.remove(pos);
+            onlinePositions.add(pos);
 
             minX = Math.min(minX, pos.getX());
             minY = Math.min(minY, pos.getY());
@@ -404,39 +500,42 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         bounds[0] = new BlockPos(minX, minY, minZ);
         bounds[1] = new BlockPos(maxX, maxY, maxZ);
 
-        Set<BlockPos> unloadedOld = new HashSet<>();
-        Queue<BlockPos> retained = new ArrayDeque<>(storagePositions);
+        Set<BlockPos> deferredOld = new HashSet<>();
+        Set<BlockPos> ownedPositions = new HashSet<>(onlinePositions);
+        Queue<BlockPos> retained = new ArrayDeque<>(onlinePositions);
         retained.add(origin);
         for (BlockPos pos : oldPositions) {
-            if (isInRange(pos) && !GTUtility.isChunkOnline(world, pos)) {
-                unloadedOld.add(pos);
-            } else {
-                IQuantumStorage<?> storage = findStorage(pos);
-                if (storage != null) storage.setDisconnected();
+            if (onlinePositions.contains(pos)) continue;
+            IQuantumStorage<?> storage = findOwnedStorage(pos);
+            boolean online = storage != null && storage.isQuantumOnline();
+            if (online) disconnect.add(pos);
+            if (isInRange(pos) && (online || !GTUtility.isChunkOnline(world, pos) || loading && storage != null)) {
+                deferredOld.add(pos);
             }
         }
         while (!retained.isEmpty()) {
             BlockPos pos = retained.remove();
             for (EnumFacing side : EnumFacing.VALUES) {
                 BlockPos adjacent = pos.offset(side);
-                if (unloadedOld.remove(adjacent)) {
-                    storagePositions.add(adjacent);
+                if (deferredOld.remove(adjacent)) {
+                    ownedPositions.add(adjacent);
+                    disconnect.remove(adjacent);
                     retained.add(adjacent);
                 }
             }
         }
 
-        refreshMembers();
-        markDirty();
+        activePositions = onlinePositions;
+        storagePositions = ownedPositions;
     }
 
     @Override
     public void onHandlerUpdate() {
         World world = getWorld();
-        if (world == null || world.isRemote || !isQuantumOnline()) return;
+        if (rebuildingNetwork || world == null || world.isRemote || !isQuantumOnline()) return;
         notifyCapabilityNeighbors(world, getPos());
         for (BlockPos pos : new ArrayList<>(typePosMap.get(PROXY))) {
-            if (getStorage(pos) != null) notifyCapabilityNeighbors(world, pos);
+            if (getActiveStorage(pos) != null) notifyCapabilityNeighbors(world, pos);
         }
     }
 
@@ -472,7 +571,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         World world = getWorld();
         for (var memberChunk : memberChunks.entrySet()) {
             if (getMemberChunk(world, memberChunk.getKey()) != memberChunk.getValue()) {
-                refreshMembers();
+                rebuildNetwork();
                 return;
             }
         }
@@ -495,7 +594,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             if (!memberChunks.containsKey(chunkOrigin)) {
                 memberChunks.put(chunkOrigin, getMemberChunk(world, chunkOrigin));
             }
-            IQuantumStorage<?> storage = getStorage(pos);
+            IQuantumStorage<?> storage = getActiveStorage(pos);
             if (storage == null) continue;
             typePosMap.get(storage.getType()).add(pos);
             energyConsumption += getTypeEnergy(storage);
@@ -628,7 +727,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         }
 
         private boolean hasOnlineDelegate() {
-            if (!isPowered()) return false;
+            if (rebuildingNetwork || !isPowered()) return false;
             refreshUnloadedChunks();
             if (!isPowered()) return false;
             if (dirty) rebuildCache();
@@ -638,8 +737,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         private void rebuildCache() {
             List<IItemHandler> items = new ArrayList<>();
             List<IFluidTank> fluids = new ArrayList<>();
-            for (BlockPos pos : storagePositions) {
-                IQuantumStorage<?> storage = getStorage(pos);
+            for (BlockPos pos : activePositions) {
+                IQuantumStorage<?> storage = getActiveStorage(pos);
                 if (storage == null) continue;
                 switch (storage.getType()) {
                     case ITEM -> items.add((IItemHandler) storage.getTypeValue());
@@ -760,7 +859,18 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             return Collections.singletonList(this);
         }
 
-        private final class LiveItemHandler implements IItemHandlerModifiable {
+        private final class LiveItemHandler implements IItemHandlerModifiable, InventoryView {
+
+            @Override
+            @Nullable
+            public Object getInventoryIdentity() {
+                return isPowered() ? inventoryIdentity : null;
+            }
+
+            @Override
+            public boolean isDirectControllerView() {
+                return true;
+            }
 
             @Override
             public int getSlots() {

@@ -312,10 +312,14 @@ public class OverlayItemHandlerStorage
 
         List<PlannedOp> extractions = null;
         List<PlannedOp> insertions = null;
+        int liveSlots = backing.getSlots();
         for (int slot : sortedSlots) {
             SlotMirror mirror = modifiedSlots.get(slot);
             boolean sameAsOrig = !mirror.origStack.isEmpty() && !mirror.currStack.isEmpty() &&
                     ItemStackHashStrategy.comparingAllButCount().equals(mirror.origStack, mirror.currStack);
+            boolean changed = sameAsOrig ? mirror.currCount != mirror.origCount :
+                    mirror.origCount > 0 || mirror.currCount > 0;
+            if (changed && slot >= liveSlots) return false;
             if (sameAsOrig) {
                 int delta = mirror.currCount - mirror.origCount;
                 if (delta < 0) {
@@ -343,7 +347,8 @@ public class OverlayItemHandlerStorage
                 PlannedOp op = extractions.get(i);
                 int remaining = op.count;
                 while (remaining > 0) {
-                    ItemStack extracted = backing.extractItem(op.slot, remaining, false);
+                    ItemStack extracted = op.slot < backing.getSlots() ? backing.extractItem(op.slot, remaining, false) :
+                            ItemStack.EMPTY;
                     if (extracted.isEmpty() || extracted.getCount() <= 0) {
                         rollbackFinalCommit();
                         return false;
@@ -374,6 +379,10 @@ public class OverlayItemHandlerStorage
         committedInsertions = new ArrayList<>(insertions.size());
         for (int i = 0; i < insertions.size(); i++) {
             PlannedOp op = insertions.get(i);
+            if (op.slot >= backing.getSlots()) {
+                rollbackFinalCommit();
+                return false;
+            }
             ItemStack preInsertRaw = backing.getStackInSlot(op.slot);
             ItemStack preInsertStack = preInsertRaw.isEmpty() ? ItemStack.EMPTY : preInsertRaw.copy();
             int remaining = op.count;
@@ -449,7 +458,7 @@ public class OverlayItemHandlerStorage
     @NotNull
     private ItemStack insertIntoSlotLoop(int slot, @NotNull ItemStack stack) {
         ItemStack rem = stack;
-        while (!rem.isEmpty()) {
+        while (!rem.isEmpty() && slot < backing.getSlots()) {
             int before = rem.getCount();
             rem = backing.insertItem(slot, rem, false);
             if (rem.getCount() >= before) {
