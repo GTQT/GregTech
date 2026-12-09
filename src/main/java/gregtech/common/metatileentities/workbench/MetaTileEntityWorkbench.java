@@ -23,7 +23,6 @@ import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemStackHandler;
 
 import codechicken.lib.render.CCRenderState;
@@ -165,17 +164,27 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
      */
     private ItemHandlerList rebuildInventoryCache() {
         inventoryCacheDirty = false;
+        int oldSlots = this.connectedInventory == null ? -1 : this.connectedInventory.getSlots();
+        boolean client = getWorld().isRemote;
         ArrayList<IItemHandler> handlers = new ArrayList<>();
         handlers.add(this.internalInventory);
         handlers.add(this.toolInventory);
-        if (getWorld().isRemote) {
+        if (client) {
             if (this.connectedInventory != null) {
                 handlers.add(this.connectedInventory);
             }
         } else {
             handlers.add(computeConnectedInventory());
         }
-        return this.combinedInventory = new ItemHandlerList(handlers);
+        this.combinedInventory = new ItemHandlerList(handlers);
+        if (this.recipeLogic != null) {
+            this.recipeLogic.updateInventory(this.combinedInventory);
+        }
+        // The initial sync already carries the slot count for a new workbench.
+        if (!client && oldSlots >= 0 && oldSlots != this.connectedInventory.getSlots()) {
+            writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, this::sendHandlerToClient);
+        }
+        return this.combinedInventory;
     }
 
     private ItemHandlerList computeConnectedInventory() {
@@ -191,53 +200,31 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
                 if (inventoryCacheDirty || this.connectedInventory == null || this.combinedInventory == null) {
                     rebuildInventoryCache();
                 }
-                initializeRecipeLogic(false);
+                getCraftingRecipeLogic();
                 uiWarmupDone = true;
             }
             // 定期重扫描，使用坐标哈希错开执行时机（参考 Tom's Simple Storage）
             long time = getWorld().getTotalWorldTime();
             if (time % SCAN_INTERVAL == IWorkbenchHolder.scanTickOffset(getPos().hashCode(), SCAN_INTERVAL)) {
-                // 记录旧的 slot 数用于比较
-                int oldSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : -1;
-                // 标记缓存脏，下次 getAvailableHandlers() 时重建
-                inventoryCacheDirty = true;
-                IItemHandlerModifiable newHandlers = getAvailableHandlers();
-                int newSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : 0;
-                getCraftingRecipeLogic().updateInventory(newHandlers);
-                // 只在 slot 数量变化时才发包给客户端，避免不必要的网络开销
-                if (newSlots != oldSlots) {
-                    writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, this::sendHandlerToClient);
-                }
+                refreshInventoryCache();
             }
         }
     }
 
     @Override
     public void onNeighborChanged() {
-        // 邻居变化时立即标记缓存脏
-        inventoryCacheDirty = true;
-        getCraftingRecipeLogic().updateInventory(getAvailableHandlers());
-        if (!getWorld().isRemote) {
-            writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, this::sendHandlerToClient);
-        }
+        refreshInventoryCache();
     }
 
     // this is called on client and server
     @Override
     public @NotNull CraftingRecipeLogic getCraftingRecipeLogic() {
-        initializeRecipeLogic(true);
-        return this.recipeLogic;
-    }
-
-    private void initializeRecipeLogic(boolean syncClientHandlerSize) {
         Preconditions.checkState(getWorld() != null, "getRecipeResolver called too early");
         if (this.recipeLogic == null) {
             this.recipeLogic = new CraftingRecipeLogic(getWorld(), getAvailableHandlers(), getCraftingGrid());
             this.recipeLogic.setRecipeMemory(this.recipeMemory);
-            if (syncClientHandlerSize && !getWorld().isRemote) {
-                writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, this::sendHandlerToClient);
-            }
         }
+        return this.recipeLogic;
     }
 
     @Override

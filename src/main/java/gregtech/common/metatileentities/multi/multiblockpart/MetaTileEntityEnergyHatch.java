@@ -502,7 +502,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         if (getWorld() == null || getWorld().isRemote || isExportHatch)
             return;
 
-        if (isConnected()) setDisconnected();
+        if (isConnected() && controller.get() == null) setDisconnected();
         tryFindNetwork();
     }
 
@@ -588,6 +588,21 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    public void invalidate() {
+        super.invalidate();
+        World world = getWorld();
+        IQuantumController owner = controller.get();
+        if (world == null || world.isRemote || owner == null) return;
+
+        // Forge can validate this same holder again without another onLoad call.
+        if (owner.isQuantumOnline()) {
+            owner.onMemberUnloaded(getPos(), this);
+        } else {
+            owner.rebuildNetwork();
+        }
+    }
+
+    @Override
     protected void onReplaced(@Nullable MetaTileEntity replacement) {
         super.onReplaced(replacement);
         if (controller.get() instanceof MetaTileEntityQuantumStorageController owner && !owner.isQuantumOnline()) {
@@ -614,11 +629,15 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         unloaded = false;
         super.onLoad();
         World world = getWorld();
-        if (world != null && !world.isRemote && isConnected()) {
+        if (world == null || world.isRemote) return;
+
+        if (isConnected()) {
             IQuantumController owner = getQuantumController();
             if (owner != null && owner.containsStorage(getPos())) {
                 owner.onMemberLoaded(getPos(), this);
             }
+        } else if (!isExportHatch) {
+            tryFindNetwork();
         }
     }
 

@@ -41,18 +41,18 @@ public class QuantumStorageProvider implements IProbeInfoProvider {
                 } else {
                     probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.energy_consumption*} " + eutText);
                 }
-            } else if (gtte.getMetaTileEntity() instanceof IQuantumStorage<?>storage &&
+            } else if (gtte.getMetaTileEntity() instanceof IQuantumStorage<?> storage &&
                     (storage.getType() == IQuantumStorage.Type.ITEM ||
                             storage.getType() == IQuantumStorage.Type.FLUID)) {
-                                probeInfo.text(getConnectionStatus(storage));
-                            }
+                probeInfo.text(getConnectionStatus(storage));
+            }
         }
     }
 
     private static @NotNull String getConnectionStatus(IQuantumStorage<?> storage) {
         var qcontroller = storage.getQuantumController();
         String status = "gregtech.top.quantum_status.disconnected";
-        if (qcontroller != null) {
+        if (qcontroller != null && qcontroller.isActiveStorage(storage.getPos())) {
             status = qcontroller.isPowered() ?
                     "gregtech.top.quantum_status.powered" :
                     "gregtech.top.quantum_status.connected";

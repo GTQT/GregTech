@@ -59,6 +59,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -89,7 +90,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     private EnergyContainerList energyHandler = new EnergyContainerList(Collections.emptyList());
     /** The "definitive" set of positions of storage instances */
     private Set<BlockPos> storagePositions = new HashSet<>();
-    private Set<BlockPos> activePositions = new HashSet<>();
+    private Map<BlockPos, WeakReference<IQuantumStorage<?>>> activeMembers = new HashMap<>();
+    private final Map<BlockPos, WeakReference<IQuantumStorage<?>>> notifiedInactiveProxies = new HashMap<>();
     private long energyConsumption = 0;
     private boolean isDead = false;
     private boolean unloaded;
@@ -222,7 +224,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
     @Nullable
     private IQuantumStorage<?> getActiveStorage(BlockPos pos) {
-        return activePositions.contains(pos) ? findStorage(pos) : null;
+        return activeMembers.containsKey(pos) ? findStorage(pos) : null;
     }
 
     @Nullable
@@ -325,9 +327,13 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     }
 
     private boolean isInRange(BlockPos pos) {
-        return Math.abs(getPos().getX() - pos.getX()) <= MAX_DISTANCE_RADIUS &&     // valid X
-                Math.abs(getPos().getY() - pos.getY()) <= MAX_DISTANCE_RADIUS &&    // valid Y
-                Math.abs(getPos().getZ() - pos.getZ()) <= MAX_DISTANCE_RADIUS;      // valid Z
+        return isInRange(getPos(), pos);
+    }
+
+    private static boolean isInRange(BlockPos origin, BlockPos pos) {
+        return Math.abs((long) origin.getX() - pos.getX()) <= MAX_DISTANCE_RADIUS &&
+                Math.abs((long) origin.getY() - pos.getY()) <= MAX_DISTANCE_RADIUS &&
+                Math.abs((long) origin.getZ() - pos.getZ()) <= MAX_DISTANCE_RADIUS;
     }
 
     @Override
@@ -386,7 +392,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     }
 
     private void clearOnlineMembers() {
-        activePositions.clear();
+        activeMembers.clear();
+        notifiedInactiveProxies.clear();
         memberChunks.clear();
         handler.markDirty();
         energyContainers.clear();
@@ -399,8 +406,12 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         World world = getWorld();
         if (world == null || world.isRemote || !isQuantumOnline() || !containsStorage(pos)) return;
         IQuantumStorage<?> current = findStorage(pos);
-        if (current != null && current != member) return;
-        activePositions.remove(pos);
+        if (current != null && current != member) {
+            // Removing a pending holder can reveal the still-valid holder in the chunk.
+            WeakReference<IQuantumStorage<?>> active = activeMembers.get(pos);
+            if (active == null || active.get() != member) return;
+        }
+        activeMembers.remove(pos);
         needsRebuild = true;
         handler.markDirty();
     }
@@ -425,14 +436,15 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             return;
         }
 
-        Set<BlockPos> previousActiveProxies = new HashSet<>(typePosMap.get(PROXY));
+        Set<BlockPos> inactiveProxies = new HashSet<>();
         Set<BlockPos> disconnect = new HashSet<>();
         rebuildingNetwork = true;
         needsRebuild = false;
         try {
             rebuildTopology(world, loading, disconnect);
             handler.markDirty();
-            calculateEnergyUsage();
+            calculateEnergyUsage(inactiveProxies);
+            notifiedInactiveProxies.keySet().retainAll(inactiveProxies);
             markDirty();
         } finally {
             rebuildingNetwork = false;
@@ -442,19 +454,25 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             if (containsStorage(pos)) continue;
             IQuantumStorage<?> storage = findStorage(pos);
             if (storage != null) {
-                previousActiveProxies.remove(pos);
                 storage.setDisconnected();
             }
         }
         onHandlerUpdate();
-        for (BlockPos pos : previousActiveProxies) {
-            if (!activePositions.contains(pos) && findStorage(pos) != null) notifyCapabilityNeighbors(world, pos);
+        for (BlockPos pos : inactiveProxies) {
+            if (!containsStorage(pos) || activeMembers.containsKey(pos)) continue;
+            IQuantumStorage<?> storage = findStorage(pos);
+            if (storage == null || storage.getType() != PROXY) continue;
+            WeakReference<IQuantumStorage<?>> notified = notifiedInactiveProxies.get(pos);
+            if (notified != null && notified.get() == storage) continue;
+            notifiedInactiveProxies.put(pos, new WeakReference<>(storage));
+            notifyCapabilityNeighbors(world, pos);
         }
     }
 
     private void rebuildTopology(World world, boolean loading, Set<BlockPos> disconnect) {
         Set<BlockPos> oldPositions = storagePositions;
-        Set<BlockPos> onlinePositions = new HashSet<>();
+        Map<BlockPos, WeakReference<IQuantumStorage<?>>> onlineMembers = new HashMap<>();
+        memberChunks.clear();
 
         BlockPos origin = getPos();
         Queue<BlockPos> searchQueue = new ArrayDeque<>();
@@ -475,14 +493,19 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             BlockPos pos = searchQueue.remove();
             if (!checked.add(pos) || !isInRange(pos)) continue;
             MetaTileEntity mte = GTUtility.getOnlineMetaTileEntity(world, pos);
+            if (mte == null && !GTUtility.isChunkOnline(world, pos)) {
+                // A chunk on the search boundary may contain new members when it returns.
+                memberChunks.put(getChunkOrigin(pos), null);
+                continue;
+            }
             if (!(mte instanceof IQuantumStorage<?> storage) || !mte.isValid() || !storage.isQuantumOnline()) {
                 continue;
             }
-            if (storage.isConnected() && !origin.equals(storage.getControllerPos())) continue;
+            if (hasOtherOwner(world, storage)) continue;
 
             storage.setConnected(this);
             if (getValidStorage(pos, storage) == null) continue;
-            onlinePositions.add(pos);
+            onlineMembers.put(pos, new WeakReference<>(storage));
 
             minX = Math.min(minX, pos.getX());
             minY = Math.min(minY, pos.getY());
@@ -501,11 +524,11 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         bounds[1] = new BlockPos(maxX, maxY, maxZ);
 
         Set<BlockPos> deferredOld = new HashSet<>();
-        Set<BlockPos> ownedPositions = new HashSet<>(onlinePositions);
-        Queue<BlockPos> retained = new ArrayDeque<>(onlinePositions);
+        Set<BlockPos> ownedPositions = new HashSet<>(onlineMembers.keySet());
+        Queue<BlockPos> retained = new ArrayDeque<>(onlineMembers.keySet());
         retained.add(origin);
         for (BlockPos pos : oldPositions) {
-            if (onlinePositions.contains(pos)) continue;
+            if (onlineMembers.containsKey(pos)) continue;
             IQuantumStorage<?> storage = findOwnedStorage(pos);
             boolean online = storage != null && storage.isQuantumOnline();
             if (online) disconnect.add(pos);
@@ -525,8 +548,22 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             }
         }
 
-        activePositions = onlinePositions;
+        activeMembers = onlineMembers;
         storagePositions = ownedPositions;
+    }
+
+    private boolean hasOtherOwner(World world, IQuantumStorage<?> storage) {
+        BlockPos ownerPos = storage.getControllerPos();
+        if (ownerPos == null || getPos().equals(ownerPos)) return false;
+        if (!GTUtility.isChunkOnline(world, ownerPos)) {
+            // Retry when a plausible former owner can be checked without loading its chunk.
+            if (!world.isOutsideBuildHeight(ownerPos) && isInRange(storage.getPos(), ownerPos)) {
+                memberChunks.put(getChunkOrigin(ownerPos), null);
+            }
+            return true;
+        }
+        MetaTileEntity tile = GTUtility.getOnlineMetaTileEntity(world, ownerPos);
+        return tile instanceof IQuantumController owner && tile.isValid() && owner.containsStorage(storage.getPos());
     }
 
     @Override
@@ -583,19 +620,26 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
                 GTUtility.isChunkOnline(world, pos) ? world : null;
     }
 
-    private void calculateEnergyUsage() {
+    private static BlockPos getChunkOrigin(BlockPos pos) {
+        return new BlockPos(pos.getX() & ~15, 0, pos.getZ() & ~15);
+    }
+
+    private void calculateEnergyUsage(Set<BlockPos> inactiveProxies) {
         World world = getWorld();
-        memberChunks.clear();
         typePosMap.values().forEach(Set::clear);
         energyContainers.clear();
         energyConsumption = 0;
         for (BlockPos pos : storagePositions) {
-            BlockPos chunkOrigin = new BlockPos(pos.getX() & ~15, 0, pos.getZ() & ~15);
+            BlockPos chunkOrigin = getChunkOrigin(pos);
             if (!memberChunks.containsKey(chunkOrigin)) {
                 memberChunks.put(chunkOrigin, getMemberChunk(world, chunkOrigin));
             }
-            IQuantumStorage<?> storage = getActiveStorage(pos);
+            IQuantumStorage<?> storage = findStorage(pos);
             if (storage == null) continue;
+            if (!activeMembers.containsKey(pos)) {
+                if (storage.getType() == PROXY) inactiveProxies.add(pos);
+                continue;
+            }
             typePosMap.get(storage.getType()).add(pos);
             energyConsumption += getTypeEnergy(storage);
             if (storage.getType() == ENERGY) {
@@ -737,7 +781,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         private void rebuildCache() {
             List<IItemHandler> items = new ArrayList<>();
             List<IFluidTank> fluids = new ArrayList<>();
-            for (BlockPos pos : activePositions) {
+            for (BlockPos pos : activeMembers.keySet()) {
                 IQuantumStorage<?> storage = getActiveStorage(pos);
                 if (storage == null) continue;
                 switch (storage.getType()) {

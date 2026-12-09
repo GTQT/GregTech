@@ -178,6 +178,21 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     }
 
     @Override
+    public void invalidate() {
+        super.invalidate();
+        World world = getWorld();
+        IQuantumController owner = controller.get();
+        if (world == null || world.isRemote || owner == null) return;
+
+        // Forge can validate this same holder again without another onLoad call.
+        if (owner.isQuantumOnline()) {
+            owner.onMemberUnloaded(getPos(), this);
+        } else {
+            owner.rebuildNetwork();
+        }
+    }
+
+    @Override
     public void onUnload() {
         super.onUnload();
         unloaded = true;
@@ -195,11 +210,15 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         unloaded = false;
         super.onLoad();
         World world = getWorld();
-        if (world != null && !world.isRemote && isConnected()) {
+        if (world == null || world.isRemote) return;
+
+        if (isConnected()) {
             IQuantumController owner = getQuantumController();
             if (owner != null && owner.containsStorage(getPos())) {
                 owner.onMemberLoaded(getPos(), this);
             }
+        } else {
+            tryFindNetwork();
         }
     }
 
@@ -255,7 +274,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         if (getWorld() == null || getWorld().isRemote)
             return;
 
-        if (isConnected()) setDisconnected();
+        if (isConnected() && controller.get() == null) setDisconnected();
         tryFindNetwork();
     }
 
