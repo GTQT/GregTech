@@ -1,5 +1,7 @@
 package gregtech.common.mui.widget.workbench;
 
+import gregtech.api.capability.impl.ItemHandlerList;
+
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
@@ -300,5 +302,20 @@ public class InventoryViewHandler implements IItemHandlerModifiable {
         IItemHandlerModifiable backing = backing();
         if (backingSlot < 0 || backingSlot >= backing.getSlots()) return 0;
         return backing.getSlotLimit(backingSlot);
+    }
+
+    @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        int backingSlot = getBackingSlot(slot);
+        IItemHandlerModifiable backing = backing();
+        if (backingSlot < 0 || backingSlot >= backing.getSlots()) return false;
+        return backing.isItemValid(backingSlot, stack);
+    }
+
+    public boolean isSlotModifiable(int slot) {
+        int backingSlot = getBackingSlot(slot);
+        IItemHandlerModifiable backing = backing();
+        if (backingSlot < 0 || backingSlot >= backing.getSlots()) return false;
+        return ItemHandlerList.isSlotModifiable(backing, backingSlot);
     }
 }

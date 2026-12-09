@@ -1,5 +1,6 @@
 package gregtech.api.capability.impl;
 
+import gregtech.api.capability.DualHandler;
 import gregtech.api.capability.IMultipleNotifiableHandler;
 import gregtech.api.capability.INotifiableHandler;
 
@@ -13,6 +14,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntArrayMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -28,7 +30,10 @@ import java.util.Objects;
 public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifiableHandler {
 
     private Int2ObjectMap<IItemHandler> handlerBySlotIndex;
-    private final Object2IntMap<IItemHandler> baseIndexOffset = new Object2IntArrayMap<>();
+    private final IItemHandler[] handlers;
+    private final int[] baseOffsets;
+    private final int[] slotCounts;
+    private final Object2IntMap<IItemHandler> baseIndexOffset;
     private final Collection<IItemHandler> backingHandlersView;
     private final List<INotifiableHandler> backingNotifiers;
     /** 缓存的总槽位数，在构造函数中计算 */
@@ -39,21 +44,31 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
     }
 
     public ItemHandlerList(@NotNull List<? extends @NotNull IItemHandler> itemHandlerList) {
+        int size = itemHandlerList.size();
+        this.handlers = new IItemHandler[size];
+        this.baseOffsets = new int[size];
+        this.slotCounts = new int[size];
+        this.baseIndexOffset = new Object2IntArrayMap<>(this.handlers, this.baseOffsets, 0);
+        this.baseIndexOffset.defaultReturnValue(-1);
+
         int currentSlotIndex = 0;
+        int index = 0;
         ImmutableList.Builder<INotifiableHandler> notifiers = ImmutableList.builder();
         for (IItemHandler itemHandler : itemHandlerList) {
             Objects.requireNonNull(itemHandler, "Handler passed to ItemHandlerList was null.");
             if (baseIndexOffset.containsKey(itemHandler)) {
                 throw new IllegalArgumentException("Attempted to add item handler " + itemHandler + " twice");
             }
+            int slots = Math.max(0, itemHandler.getSlots());
             baseIndexOffset.put(itemHandler, currentSlotIndex);
-            currentSlotIndex += itemHandler.getSlots();
+            this.slotCounts[index++] = slots;
+            currentSlotIndex += slots;
             if (itemHandler instanceof INotifiableHandler notifiableHandler) {
                 notifiers.add(notifiableHandler);
             }
         }
         this.totalSlots = currentSlotIndex;
-        this.backingHandlersView = Collections.unmodifiableCollection(baseIndexOffset.keySet());
+        this.backingHandlersView = Collections.unmodifiableList(Arrays.asList(this.handlers));
         this.backingNotifiers = notifiers.build();
     }
 
@@ -63,10 +78,10 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
     private void ensureSlotIndexBuilt() {
         if (handlerBySlotIndex != null) return;
         handlerBySlotIndex = new Int2ObjectOpenHashMap<>(totalSlots);
-        for (var entry : baseIndexOffset.entrySet()) {
-            IItemHandler handler = entry.getKey();
-            int baseIndex = entry.getValue();
-            int slotsCount = handler.getSlots();
+        for (int i = 0; i < handlers.length; i++) {
+            IItemHandler handler = handlers[i];
+            int baseIndex = baseOffsets[i];
+            int slotsCount = slotCounts[i];
             for (int slotIndex = 0; slotIndex < slotsCount; slotIndex++) {
                 handlerBySlotIndex.put(baseIndex + slotIndex, handler);
             }
@@ -74,7 +89,33 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
     }
 
     public int getIndexOffset(IItemHandler handler) {
-        return baseIndexOffset.getOrDefault(handler, -1);
+        return baseIndexOffset.getInt(handler);
+    }
+
+    public int getSlotCount(IItemHandler handler) {
+        if (handler == null) return 0;
+        for (int i = 0; i < handlers.length; i++) {
+            if (Objects.equals(handlers[i], handler)) {
+                return slotCounts[i];
+            }
+        }
+        return 0;
+    }
+
+    public static boolean isSlotModifiable(@Nullable IItemHandler handler, int slot) {
+        if (handler == null || slot < 0 || slot >= handler.getSlots()) return false;
+        if (handler instanceof ItemHandlerList list) return list.isSlotModifiable(slot);
+        if (handler instanceof DualHandler dual) return isSlotModifiable(dual.getItemDelegate(), slot);
+        return handler instanceof IItemHandlerModifiable;
+    }
+
+    public boolean isSlotModifiable(int slot) {
+        if (invalidSlot(slot)) return false;
+        ensureSlotIndexBuilt();
+        IItemHandler itemHandler = handlerBySlotIndex.get(slot);
+        if (itemHandler == null) return false;
+        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
+        return isSlotModifiable(itemHandler, actualSlot);
     }
 
     @Override
@@ -87,12 +128,15 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        int actualSlot = slot - baseIndexOffset.get(itemHandler);
+        if (itemHandler == null) return;
+        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
+        if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return;
         if (itemHandler instanceof IItemHandlerModifiable modifiable) {
             modifiable.setStackInSlot(actualSlot, stack);
         } else {
-            itemHandler.extractItem(actualSlot, Integer.MAX_VALUE, false);
-            itemHandler.insertItem(actualSlot, stack, false);
+            throw new UnsupportedOperationException(
+                    "Cannot setStackInSlot on non-modifiable backing handler " +
+                            itemHandler.getClass().getName() + " at slot " + actualSlot);
         }
     }
 
@@ -102,7 +146,10 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return ItemStack.EMPTY;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        return itemHandler.getStackInSlot(slot - baseIndexOffset.get(itemHandler));
+        if (itemHandler == null) return ItemStack.EMPTY;
+        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
+        if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return ItemStack.EMPTY;
+        return itemHandler.getStackInSlot(actualSlot);
     }
 
     @Override
@@ -110,7 +157,10 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return 0;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        return itemHandler.getSlotLimit(slot - baseIndexOffset.get(itemHandler));
+        if (itemHandler == null) return 0;
+        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
+        if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return 0;
+        return itemHandler.getSlotLimit(actualSlot);
     }
 
     @NotNull
@@ -119,7 +169,10 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return stack;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        return itemHandler.insertItem(slot - baseIndexOffset.get(itemHandler), stack, simulate);
+        if (itemHandler == null) return stack;
+        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
+        if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return stack;
+        return itemHandler.insertItem(actualSlot, stack, simulate);
     }
 
     @NotNull
@@ -128,7 +181,21 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return ItemStack.EMPTY;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        return itemHandler.extractItem(slot - baseIndexOffset.get(itemHandler), amount, simulate);
+        if (itemHandler == null) return ItemStack.EMPTY;
+        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
+        if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return ItemStack.EMPTY;
+        return itemHandler.extractItem(actualSlot, amount, simulate);
+    }
+
+    @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        if (invalidSlot(slot)) return false;
+        ensureSlotIndexBuilt();
+        IItemHandler itemHandler = handlerBySlotIndex.get(slot);
+        if (itemHandler == null) return false;
+        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
+        if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return false;
+        return itemHandler.isItemValid(actualSlot, stack);
     }
 
     @NotNull

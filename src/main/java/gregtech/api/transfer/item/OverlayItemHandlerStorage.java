@@ -1,5 +1,6 @@
 package gregtech.api.transfer.item;
 
+import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.transfer.transaction.SnapshotParticipant;
 import gregtech.api.transfer.transaction.Transaction;
 import gregtech.api.transfer.transaction.TransactionContext;
@@ -309,10 +310,14 @@ public class OverlayItemHandlerStorage
         }
         int[] sortedSlots = modifiedSlots.keySet().toIntArray();
         Arrays.sort(sortedSlots);
+        int liveSlots = backing.getSlots();
 
         List<PlannedOp> extractions = null;
         List<PlannedOp> insertions = null;
         for (int slot : sortedSlots) {
+            if (slot < 0 || slot >= liveSlots) {
+                return false;
+            }
             SlotMirror mirror = modifiedSlots.get(slot);
             boolean sameAsOrig = !mirror.origStack.isEmpty() && !mirror.currStack.isEmpty() &&
                     ItemStackHashStrategy.comparingAllButCount().equals(mirror.origStack, mirror.currStack);
@@ -343,6 +348,10 @@ public class OverlayItemHandlerStorage
                 PlannedOp op = extractions.get(i);
                 int remaining = op.count;
                 while (remaining > 0) {
+                    if (op.slot < 0 || op.slot >= backing.getSlots()) {
+                        rollbackFinalCommit();
+                        return false;
+                    }
                     ItemStack extracted = backing.extractItem(op.slot, remaining, false);
                     if (extracted.isEmpty() || extracted.getCount() <= 0) {
                         rollbackFinalCommit();
@@ -374,11 +383,23 @@ public class OverlayItemHandlerStorage
         committedInsertions = new ArrayList<>(insertions.size());
         for (int i = 0; i < insertions.size(); i++) {
             PlannedOp op = insertions.get(i);
+            if (op.slot < 0 || op.slot >= backing.getSlots()) {
+                rollbackFinalCommit();
+                return false;
+            }
             ItemStack preInsertRaw = backing.getStackInSlot(op.slot);
             ItemStack preInsertStack = preInsertRaw.isEmpty() ? ItemStack.EMPTY : preInsertRaw.copy();
             int remaining = op.count;
             int totalInserted = 0;
             while (remaining > 0) {
+                if (op.slot >= backing.getSlots()) {
+                    if (totalInserted > 0) {
+                        committedInsertions.add(
+                                new InsertedRecord(op.slot, op.template, totalInserted, preInsertStack));
+                    }
+                    rollbackFinalCommit();
+                    return false;
+                }
                 ItemStack rem = backing.insertItem(op.slot, GTUtility.copy(remaining, op.template), false);
                 int inserted = remaining - rem.getCount();
                 if (inserted <= 0) {
@@ -405,7 +426,7 @@ public class OverlayItemHandlerStorage
             for (int i = committedInsertions.size() - 1; i >= 0; i--) {
                 InsertedRecord rec = committedInsertions.get(i);
                 int remaining = rec.count;
-                while (remaining > 0) {
+                while (remaining > 0 && rec.slot >= 0 && rec.slot < backing.getSlots()) {
                     ItemStack pulled = backing.extractItem(rec.slot, remaining, false);
                     if (pulled.isEmpty() || pulled.getCount() <= 0) {
                         break;
@@ -413,11 +434,11 @@ public class OverlayItemHandlerStorage
                     remaining -= pulled.getCount();
                 }
                 if (remaining > 0) {
-                    if (backing instanceof IItemHandlerModifiable) {
+                    if (ItemHandlerList.isSlotModifiable(backing, rec.slot)) {
                         ((IItemHandlerModifiable) backing).setStackInSlot(rec.slot, rec.preInsertStack.copy());
                     } else {
                         GTLog.logger.error(
-                                "Failed to roll back {}x {} inserted into non-modifiable IItemHandler {} at slot {}",
+                                "Failed to roll back {}x {} inserted into non-modifiable or out-of-bounds IItemHandler {} at slot {}",
                                 remaining, rec.template, backing.getClass().getName(), rec.slot);
                     }
                 }
@@ -426,10 +447,10 @@ public class OverlayItemHandlerStorage
         }
 
         if (committedExtractions != null) {
-            int totalSlots = backing.getSlots();
             for (int i = committedExtractions.size() - 1; i >= 0; i--) {
                 ExtractedRecord rec = committedExtractions.get(i);
                 ItemStack rem = insertIntoSlotLoop(rec.slot, rec.stack.copy());
+                int totalSlots = backing.getSlots();
                 for (int other = 0; other < totalSlots && !rem.isEmpty(); other++) {
                     if (other != rec.slot) {
                         rem = insertIntoSlotLoop(other, rem);
@@ -449,7 +470,7 @@ public class OverlayItemHandlerStorage
     @NotNull
     private ItemStack insertIntoSlotLoop(int slot, @NotNull ItemStack stack) {
         ItemStack rem = stack;
-        while (!rem.isEmpty()) {
+        while (!rem.isEmpty() && slot >= 0 && slot < backing.getSlots()) {
             int before = rem.getCount();
             rem = backing.insertItem(slot, rem, false);
             if (rem.getCount() >= before) {
