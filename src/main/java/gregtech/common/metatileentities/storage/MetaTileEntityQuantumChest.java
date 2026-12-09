@@ -732,7 +732,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 return ItemStack.EMPTY;
             }
             int extractedAmount = (int) Math.min(amount, itemsStoredInside);
-            if (virtualItemStack.isEmpty() || extractedAmount == 0) {
+            if (virtualItemStack.isEmpty() || extractedAmount <= 0) {
                 return ItemStack.EMPTY;
             }
 
@@ -745,6 +745,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                     MetaTileEntityQuantumChest.this.virtualItemStack = ItemStack.EMPTY;
                 }
                 updateClient();
+                if (getWorld() != null && !getWorld().isRemote) {
+                    markDirty();
+                }
             }
             return extractedStack;
         }
@@ -802,6 +805,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                         MetaTileEntityQuantumChest.this.itemsStoredInside += actualVirtualizedAmount;
                     }
                     updateClient();
+                    if (getWorld() != null && !getWorld().isRemote) {
+                        markDirty();
+                    }
                 }
             }
 

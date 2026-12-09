@@ -81,6 +81,7 @@ final class QuantumStorageTestHarness {
         private final Capability<IFluidHandler> prevFluidCap;
         int getTileEntityCalls;
         boolean failOnUnloadedAccess;
+        private final Map<BlockPos, Integer> dirtyCounts = new HashMap<>();
 
         @SuppressWarnings("unchecked")
         QuantumTestWorld() {
@@ -121,7 +122,10 @@ final class QuantumStorageTestHarness {
             return states.getOrDefault(pos, Blocks.AIR.getDefaultState());
         }
 
-        @Override public void markChunkDirty(BlockPos pos, TileEntity unusedTileEntity) {}
+        @Override
+        public void markChunkDirty(BlockPos pos, TileEntity unusedTileEntity) {
+            if (pos != null) dirtyCounts.merge(pos.toImmutable(), 1, Integer::sum);
+        }
         @Override public void notifyBlockUpdate(BlockPos pos, IBlockState oldState, IBlockState newState, int flags) {}
 
         private void checkLoaded(BlockPos pos) {
@@ -129,6 +133,9 @@ final class QuantumStorageTestHarness {
                 throw new AssertionError("Accessed unloaded chunk at " + pos);
             }
         }
+
+        int dirtyCount(BlockPos pos) { return dirtyCounts.getOrDefault(pos.toImmutable(), 0); }
+        void resetDirtyCounts() { dirtyCounts.clear(); }
 
         void setChunkLoaded(int cx, int cz, boolean loaded) {
             long key = ChunkPos.asLong(cx, cz);

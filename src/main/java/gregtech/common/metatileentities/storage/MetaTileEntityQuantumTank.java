@@ -330,8 +330,14 @@ public class MetaTileEntityQuantumTank extends MetaTileEntityQuantumStorage<IFlu
                         .syncHandler(fluidSyncHandler
                                 .accessibility(true, false)
                                 .handleLocking(() -> lockedFluid, fluidStack -> {
+                                    boolean wasLocked = isLocked();
+                                    boolean changed = !GTUtility.areFluidStacksEqual(lockedFluid, fluidStack);
                                     setLocked(fluidStack != null);
                                     lockedFluid = fluidStack;
+                                    if (wasLocked && fluidStack != null && changed &&
+                                            getWorld() != null && !getWorld().isRemote) {
+                                        markDirty();
+                                    }
                                 }, this::setLocked, this::isLocked)
                                 .showAmount(false, false))
                         .pos(148, 41));
@@ -583,9 +589,14 @@ public class MetaTileEntityQuantumTank extends MetaTileEntityQuantumStorage<IFlu
                 return 0;
             }
 
+            boolean dirty = doFill && accepted > 0;
             if (doFill && locked && lockedFluid == null) {
                 lockedFluid = resource.copy();
                 lockedFluid.amount = 1;
+                dirty = true;
+            }
+            if (dirty && getWorld() != null && !getWorld().isRemote) {
+                markDirty();
             }
             return voiding ? resource.amount : accepted;
         }
@@ -605,7 +616,11 @@ public class MetaTileEntityQuantumTank extends MetaTileEntityQuantumStorage<IFlu
             if (!isQuantumOnline()) {
                 return null;
             }
-            return super.drainInternal(maxDrain, doDrain);
+            FluidStack drained = super.drainInternal(maxDrain, doDrain);
+            if (doDrain && drained != null && drained.amount > 0 && getWorld() != null && !getWorld().isRemote) {
+                markDirty();
+            }
+            return drained;
         }
 
         @Override

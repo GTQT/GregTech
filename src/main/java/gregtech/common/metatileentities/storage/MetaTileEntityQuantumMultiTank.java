@@ -785,11 +785,17 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             }
 
             int accepted = super.fillInternal(resource, doFill);
+            boolean dirty = doFill && accepted > 0;
 
             // 首次填充时自动锁定
             if (doFill && accepted > 0 && lockedFluids[slotIndex] == null) {
                 lockedFluids[slotIndex] = resource.copy();
                 lockedFluids[slotIndex].amount = 1;
+                dirty = true;
+            }
+
+            if (dirty && getWorld() != null && !getWorld().isRemote) {
+                markDirty();
             }
 
             return voiding ? resource.amount : accepted;
@@ -810,7 +816,11 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             if (!isQuantumOnline()) {
                 return null;
             }
-            return super.drainInternal(maxDrain, doDrain);
+            FluidStack drained = super.drainInternal(maxDrain, doDrain);
+            if (doDrain && drained != null && drained.amount > 0 && getWorld() != null && !getWorld().isRemote) {
+                markDirty();
+            }
+            return drained;
         }
 
         @Override
