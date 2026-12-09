@@ -1,6 +1,7 @@
 package gregtech.api.mui.sync;
 
 import gregtech.api.util.FluidTooltipUtil;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.KeyUtil;
 import gregtech.common.covers.filter.readers.SimpleFluidFilterReader;
@@ -8,6 +9,7 @@ import gregtech.common.covers.filter.readers.SimpleFluidFilterReader;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvent;
@@ -27,6 +29,7 @@ import com.cleanroommc.modularui.value.sync.SyncHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -47,6 +50,7 @@ public class GTFluidSyncHandler extends SyncHandler {
     private Supplier<FluidStack> lockedFluid;
     private FluidStack lastFluid;
     private FluidStack phantomFluid;
+    private boolean lastLocked;
     private boolean canDrainSlot = true;
     private boolean canFillSlot = true;
     private boolean phantom;
@@ -65,24 +69,33 @@ public class GTFluidSyncHandler extends SyncHandler {
         FluidStack current = getFluid();
         if (init || !GTUtility.areFluidStacksEqual(current, lastFluid)) {
             lastFluid = current == null ? null : current.copy();
-            syncToClient(UPDATE_TANK, buffer -> NetworkUtils.writeFluidStack(buffer, current));
-        } else if (lastFluid != null && current.amount != lastFluid.amount) {
+            syncToClient(UPDATE_TANK, buffer -> writeFluidStack(buffer, current));
+        } else if (current != null && lastFluid != null && current.amount != lastFluid.amount) {
             lastFluid.amount = current.amount;
             syncToClient(UPDATE_AMOUNT, buffer -> buffer.writeInt(current.amount));
-        } else if (!isPhantom() && canLockFluid() &&
-                !GTUtility.areFluidStacksEqual(this.phantomFluid, this.lockedFluid.get())) {
-            this.phantomFluid = this.lockedFluid.get();
-            sync(LOCK_FLUID, buffer -> {
-                buffer.writeBoolean(this.isLocked.getAsBoolean());
-                NetworkUtils.writeFluidStack(buffer, this.phantomFluid);
-            });
+        }
+        if (!isPhantom() && canLockFluid()) {
+            FluidStack currentLocked = getLockedFluid();
+            boolean currentIsLocked = this.isLocked.getAsBoolean();
+            if (init || currentIsLocked != this.lastLocked ||
+                    !GTUtility.areFluidStacksEqual(this.phantomFluid, currentLocked)) {
+                syncLockStateToClient();
+            }
         }
     }
 
     public void lockFluid(FluidStack stack) {
-        if (canLockFluid() && GTUtility.isEmpty(getLockedFluid())) {
-            this.jeiHandler.accept(stack);
+        if (!canLockFluid()) return;
+        if (GTUtility.isEmpty(stack)) {
+            if (!GTUtility.isEmpty(getLockedFluid())) {
+                this.jeiHandler.accept(null);
+            }
+            return;
         }
+        if (!GTUtility.isEmpty(getLockedFluid())) return;
+        FluidStack tankFluid = getFluid();
+        if (!GTUtility.isEmpty(tankFluid) && !tankFluid.isFluidEqual(stack)) return;
+        this.jeiHandler.accept(GTUtility.copy(1, stack));
     }
 
     public void lockFluid(boolean locked) {
@@ -279,7 +292,7 @@ public class GTFluidSyncHandler extends SyncHandler {
         switch (id) {
             case TRY_CLICK_CONTAINER -> replaceCursorItemStack(NetworkUtils.readItemStack(buf));
             case UPDATE_TANK -> {
-                FluidStack stack = NetworkUtils.readFluidStack(buf);
+                FluidStack stack = readFluidStack(buf);
                 setFluid(stack);
                 onChange(stack);
             }
@@ -288,8 +301,23 @@ public class GTFluidSyncHandler extends SyncHandler {
                 onChange(getFluid());
             }
             case LOCK_FLUID -> {
-                lockHandler.accept(buf.readBoolean());
-                lockFluid(NetworkUtils.readFluidStack(buf));
+                boolean locked = buf.readBoolean();
+                FluidStack fluid = GTUtility.copy(1, readFluidStack(buf));
+                if (!canLockFluid()) return;
+                this.lockHandler.accept(locked);
+                if (!locked) {
+                    if (!GTUtility.isEmpty(getLockedFluid())) {
+                        this.jeiHandler.accept(null);
+                    }
+                } else if (!GTUtility.isEmpty(fluid)) {
+                    FluidStack currentLocked = getLockedFluid();
+                    if (currentLocked == null || !currentLocked.isFluidStackIdentical(fluid)) {
+                        this.jeiHandler.accept(fluid);
+                    }
+                } else if (!GTUtility.isEmpty(getLockedFluid())) {
+                    this.jeiHandler.accept(null);
+                    this.lockHandler.accept(true);
+                }
                 FluidStack stack = getFluid();
                 onChange(stack == null ? getLockedFluid() : stack);
             }
@@ -318,10 +346,17 @@ public class GTFluidSyncHandler extends SyncHandler {
                     syncToClient(TRY_CLICK_CONTAINER, buffer -> NetworkUtils.writeItemStack(buffer, stack));
             }
         } else if (id == UPDATE_TANK) {
-            var fluid = NetworkUtils.readFluidStack(buf);
+            var fluid = readFluidStack(buf);
             setFluid(fluid);
         } else if (id == PHANTOM_SCROLL) {
             tryScrollPhantom(MouseData.readPacket(buf));
+        } else if (id == LOCK_FLUID) {
+            FluidStack fluid = GTUtility.copy(1, readFluidStack(buf));
+            if (isPhantom() || !canLockFluid()) {
+                return;
+            }
+            lockFluid(fluid);
+            syncLockStateToClient();
         }
     }
 
@@ -459,7 +494,7 @@ public class GTFluidSyncHandler extends SyncHandler {
             returnable = fillTankFromStack(fluidHandlerItem, heldFluid, tryFillAll);
         }
 
-        syncToClient(UPDATE_TANK, buffer -> NetworkUtils.writeFluidStack(buffer, tank.getFluid()));
+        syncToClient(UPDATE_TANK, buffer -> writeFluidStack(buffer, tank.getFluid()));
 
         return returnable;
     }
@@ -596,20 +631,58 @@ public class GTFluidSyncHandler extends SyncHandler {
     }
 
     public void toggleLockFluid() {
+        if (!canLockFluid()) return;
+        FluidStack currentLocked = getLockedFluid();
         ItemStack cursorItem = getSyncManager().getCursorItem();
-        FluidStack fluidStack = FluidUtil.getFluidContained(cursorItem);
-        FluidStack stack;
-        if (GTUtility.isEmpty(getLockedFluid()) && !GTUtility.isEmpty(fluidStack)) {
-            stack = fluidStack.copy();
-        } else if (!GTUtility.isEmpty(getLockedFluid()) && !Objects.equals(getLockedFluid(), fluidStack)) {
-            return;
+        FluidStack heldFluid = GTUtility.copy(1, FluidUtil.getFluidContained(cursorItem));
+        if (GTUtility.isEmpty(currentLocked)) {
+            if (GTUtility.isEmpty(heldFluid)) {
+                return;
+            }
+            FluidStack tankFluid = getFluid();
+            if (!GTUtility.isEmpty(tankFluid) && !tankFluid.isFluidEqual(heldFluid)) {
+                return;
+            }
+            lockFluid(heldFluid);
         } else {
-            stack = null;
+            if (!cursorItem.isEmpty() && !currentLocked.isFluidEqual(heldFluid)) {
+                return;
+            }
+            lockFluid(null);
         }
-        lockFluid(stack);
-        sync(LOCK_FLUID, buffer -> {
-            buffer.writeBoolean(this.isLocked.getAsBoolean());
-            NetworkUtils.writeFluidStack(buffer, stack);
+        syncLockStateToClient();
+    }
+
+    protected void syncLockStateToClient() {
+        boolean locked = this.isLocked.getAsBoolean();
+        FluidStack currentLocked = GTUtility.copy(getLockedFluid());
+        this.phantomFluid = currentLocked;
+        this.lastLocked = locked;
+        syncToClient(LOCK_FLUID, buffer -> {
+            buffer.writeBoolean(locked);
+            writeFluidStack(buffer, currentLocked);
         });
+    }
+
+    // Matches ModularUI NetworkUtils fluid wire format without triggering its FML side static probe in unit tests.
+    public static void writeFluidStack(@NotNull PacketBuffer buffer, @Nullable FluidStack stack) {
+        if (stack == null) {
+            buffer.writeBoolean(true);
+            return;
+        }
+        buffer.writeBoolean(false);
+        buffer.writeCompoundTag(stack.writeToNBT(new NBTTagCompound()));
+    }
+
+    public static @Nullable FluidStack readFluidStack(@NotNull PacketBuffer buffer) {
+        if (buffer.readBoolean()) {
+            return null;
+        }
+        try {
+            return FluidStack.loadFluidStackFromNBT(buffer.readCompoundTag());
+        } catch (IOException e) {
+            GTLog.logger.error("Failed to read FluidStack from packet buffer", e);
+            return null;
+        }
     }
 }
