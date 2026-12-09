@@ -9,6 +9,7 @@ import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
+import gregtech.api.metatileentity.multiblock.MultiblockWorldData;
 import gregtech.api.mui.factory.MetaTileEntityGuiFactory;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.util.GTUtility;
@@ -28,6 +29,7 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -158,9 +160,23 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
                 }));
     }
 
+    @Override
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
+            MultiblockControllerBase controller = getController();
+            if (controller != null) {
+                controller.invalidateStructure();
+            }
+            onUnload();
+            MultiblockWorldData.get(world).onBlockChanged(getPos(), world.getTotalWorldTime());
+        }
+    }
+
     private void setController(MultiblockControllerBase controller1) {
         this.controllerTile = controller1;
-        if (!getWorld().isRemote) {
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
             writeCustomData(SYNC_CONTROLLER, writer -> {
                 writer.writeBoolean(controllerTile != null);
                 if (controllerTile != null) {

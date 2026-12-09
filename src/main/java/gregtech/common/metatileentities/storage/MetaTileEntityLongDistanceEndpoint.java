@@ -113,6 +113,18 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     }
 
     @Override
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {
+        if (replacement instanceof ILDEndpoint next && next.getPipeType() == pipeType) {
+            onUnload();
+        } else {
+            World world = getWorld();
+            if (world != null && !world.isRemote) {
+                onRemoval();
+            }
+        }
+    }
+
+    @Override
     public void onRemoval() {
         clearLinkPair();
         setIoType(IOType.NONE);

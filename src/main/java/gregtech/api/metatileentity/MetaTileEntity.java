@@ -1700,6 +1700,8 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
      */
     public void onRemoval() {}
 
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {}
+
     public void invalidate() {
         if (getWorld() != null && getWorld().isRemote) {
             GregTechAPI.soundManager.stopTileSound(getPos());

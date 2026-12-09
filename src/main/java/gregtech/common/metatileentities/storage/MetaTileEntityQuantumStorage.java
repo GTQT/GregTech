@@ -139,9 +139,10 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     public void setConnected(IQuantumController controller) {
         if (getWorld().isRemote) return;
 
-        if (!controller.getPos().equals(controllerPos)) {
-            this.controller = new WeakReference<>(controller);
-            this.controllerPos = controller.getPos();
+        this.controller = new WeakReference<>(controller);
+        BlockPos pos = controller.getPos();
+        if (!pos.equals(controllerPos)) {
+            this.controllerPos = pos;
             writeCustomData(GregtechDataCodes.UPDATE_CONTROLLER_POS, buf -> buf.writeBlockPos(controllerPos));
             markDirty();
         }
@@ -161,7 +162,11 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     @Override
     public final IQuantumController getQuantumController() {
         if (isConnected()) {
-            if (controller.get() != null) return controller.get();
+            IQuantumController cached = controller.get();
+            if (cached != null && (!(cached instanceof MetaTileEntity mte) || mte.isValid())) {
+                return cached;
+            }
+            controller.clear();
             World world = getWorld();
             if (world == null || !world.isBlockLoaded(controllerPos, false)) {
                 return null;

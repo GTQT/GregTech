@@ -121,11 +121,12 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
             ItemStack batteryStack = inventory.getStackInSlot(i);
             IElectricItem electricItem = getBatteryContainer(batteryStack);
             if (electricItem != null) {
-                energyCapacity += electricItem.getMaxCharge();
+                energyCapacity = saturatingAdd(energyCapacity, electricItem.getMaxCharge());
             } else if (ConfigHolder.compat.energy.nativeEUToFE) {
                 IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
                 if (energyStorage != null) {
-                    energyCapacity += FeCompat.toEu(energyStorage.getMaxEnergyStored(), FeCompat.ratio(false));
+                    energyCapacity = saturatingAdd(energyCapacity,
+                            FeCompat.toEu(energyStorage.getMaxEnergyStored(), FeCompat.ratio(false)));
                 }
             }
         }
@@ -140,15 +141,43 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
             ItemStack batteryStack = inventory.getStackInSlot(i);
             IElectricItem electricItem = getBatteryContainer(batteryStack);
             if (electricItem != null) {
-                energyStored += electricItem.getCharge();
+                energyStored = saturatingAdd(energyStored, electricItem.getCharge());
             } else if (ConfigHolder.compat.energy.nativeEUToFE) {
                 IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
                 if (energyStorage != null) {
-                    energyStored += FeCompat.toEu(energyStorage.getEnergyStored(), FeCompat.ratio(false));
+                    energyStored = saturatingAdd(energyStored,
+                            FeCompat.toEu(energyStorage.getEnergyStored(), FeCompat.ratio(false)));
                 }
             }
         }
         return energyStored;
+    }
+
+    private static long saturatingAdd(long a, long b) {
+        return b > 0L && a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
+    }
+
+    @Override
+    public long getEnergyCanBeInserted() {
+        long insertable = 0L;
+        IItemHandlerModifiable inventory = getInventory();
+        for (int i = 0; i < inventory.getSlots(); i++) {
+            ItemStack batteryStack = inventory.getStackInSlot(i);
+            IElectricItem electricItem = getBatteryContainer(batteryStack);
+            if (electricItem != null) {
+                if (electricItem.chargeable()) {
+                    long space = Math.max(0L, electricItem.getMaxCharge() - electricItem.getCharge());
+                    insertable = saturatingAdd(insertable, space);
+                }
+            } else if (ConfigHolder.compat.energy.nativeEUToFE) {
+                IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
+                if (energyStorage != null && energyStorage.canReceive()) {
+                    long spaceFe = (long) energyStorage.getMaxEnergyStored() - energyStorage.getEnergyStored();
+                    insertable = saturatingAdd(insertable, FeCompat.toEu(Math.max(0L, spaceFe), FeCompat.ratio(false)));
+                }
+            }
+        }
+        return insertable;
     }
 
     @Override

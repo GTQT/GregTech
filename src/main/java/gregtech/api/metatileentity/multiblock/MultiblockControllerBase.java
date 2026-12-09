@@ -941,11 +941,20 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     @Override
     public void onRemoval() {
         super.onRemoval();
-        if (!getWorld().isRemote) {
-            if (structureFormed) {
+        releaseStructure();
+    }
+
+    @Override
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {
+        releaseStructure();
+    }
+
+    private void releaseStructure() {
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
+            if (isStructureFormed()) {
                 invalidateStructure();
             }
-            // Unregister from async checker (P2)
             AsyncStructureChecker.getInstance().unregister(this);
         }
     }

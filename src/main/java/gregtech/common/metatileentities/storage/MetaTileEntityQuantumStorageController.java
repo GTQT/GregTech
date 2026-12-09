@@ -179,19 +179,24 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     }
 
     @Nullable
+    private static IQuantumStorage<?> getValidStorage(@Nullable WeakReference<IQuantumStorage<?>> reference) {
+        IQuantumStorage<?> storage = reference == null ? null : reference.get();
+        return storage instanceof MetaTileEntity mte && !mte.isValid() ? null : storage;
+    }
+
+    @Nullable
     @SuppressWarnings("SameParameterValue")
     private IQuantumStorage<?> getStorage(BlockPos pos, boolean rebuild) {
         if (getWorld().isRemote) return null;
-        if (storageInstances.containsKey(pos)) {
-            WeakReference<IQuantumStorage<?>> storageRef = storageInstances.get(pos);
-            IQuantumStorage<?> storage = storageRef.get();
-            if (storage != null) {
-                return storage;
-            }
+        WeakReference<IQuantumStorage<?>> reference = storageInstances.get(pos);
+        if (reference != null) {
+            IQuantumStorage<?> storage = getValidStorage(reference);
+            if (storage != null) return storage;
+            storageInstances.remove(pos);
         }
         // need to make sure it still exists
         MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), pos);
-        if (mte instanceof IQuantumStorage<?> storage) {
+        if (mte instanceof IQuantumStorage<?> storage && mte.isValid()) {
             storageInstances.put(pos, new WeakReference<>(storage));
             return storage;
         } else if (rebuild) {
@@ -221,11 +226,26 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
     @Override
     public void onRemoval() {
-        if (getWorld().isRemote) return;
+        disconnectStorages();
+    }
+
+    @Override
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {
+        disconnectStorages();
+    }
+
+    private void disconnectStorages() {
+        World world = getWorld();
+        if (world == null || world.isRemote) return;
+
         isDead = true;
+        BlockPos controllerPos = getPos();
         for (BlockPos pos : storagePositions) {
+            if (!world.isBlockLoaded(pos, false)) continue;
             IQuantumStorage<?> storage = getStorage(pos);
-            if (storage != null) storage.setDisconnected();
+            if (storage != null && controllerPos.equals(storage.getControllerPos())) {
+                storage.setDisconnected();
+            }
         }
         handler.invalidate();
         storagePositions.clear();
@@ -343,16 +363,17 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             var state = getWorld().getBlockState(pos);
             if (state.getBlock().isAir(state, getWorld(), pos)) continue;
 
-            WeakReference<IQuantumStorage<?>> oldRef = oldInstances.get(pos);
-            IQuantumStorage<?> storage = oldRef != null ? oldRef.get() : null;
+            IQuantumStorage<?> storage = getValidStorage(oldInstances.get(pos));
             if (storage == null) {
                 MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), pos);
-                if (!(mte instanceof IQuantumStorage<?> quantumStorage)) {
+                if (!(mte instanceof IQuantumStorage<?> quantumStorage) || !mte.isValid()) {
                     continue;
                 }
                 storage = quantumStorage;
             }
-            storage.setDisconnected();
+            if (getPos().equals(storage.getControllerPos())) {
+                storage.setDisconnected();
+            }
         }
         handler.markDirty();
         onHandlerUpdate();
