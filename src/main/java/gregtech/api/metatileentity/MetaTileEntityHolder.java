@@ -80,6 +80,7 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
                                             @Nullable NBTTagCompound tagCompound,
                                             @Nullable NBTTagCompound itemStackData) {
         Preconditions.checkNotNull(sampleMetaTileEntity, "metaTileEntity");
+        boolean replacingLoaded = this.metaTileEntity != null && hasWorld();
         setRawMetaTileEntity(sampleMetaTileEntity.createMetaTileEntity(this));
         if (tagCompound != null && !tagCompound.isEmpty())
             getMetaTileEntity().readFromNBT(tagCompound);
@@ -95,6 +96,9 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
                         sampleMetaTileEntity.getRegistry().getIdByObjectName(getMetaTileEntity().metaTileEntityId));
                 getMetaTileEntity().writeInitialSyncData(buffer);
             });
+            if (replacingLoaded) {
+                getMetaTileEntity().onLoad();
+            }
             // just to update neighbours so cables and other things will work properly
             this.needToUpdateLightning = true;
             world.neighborChanged(getPos(), getBlockType(), getPos());
