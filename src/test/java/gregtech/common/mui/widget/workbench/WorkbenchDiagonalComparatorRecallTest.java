@@ -98,6 +98,19 @@ class WorkbenchDiagonalComparatorRecallTest {
         assertEquals(0, sideBorder.unloadedDiagonalGets + sideBorder.otherUnloadedGets);
     }
 
+    @Test
+    void floatingComparatorWithoutSupportIsSkippedWithoutUnloadedChunkLoads() {
+        DiagonalRig rig = new DiagonalRig(new BlockPos(13, 64, 8), new BlockPos(14, 64, 8), true);
+        BlockPos compPos = new BlockPos(14, 64, 7);
+        rig.placeRealComparator(compPos, EnumFacing.SOUTH);
+        rig.states.put(compPos.down(), Blocks.AIR.getDefaultState());
+
+        assertEquals(0, rig.insertFullStackIntoWest(new BlockPos(12, 64, 8)));
+        assertEquals(0, rig.comparatorTicks.getOrDefault(compPos, 0));
+        assertEquals(Blocks.UNPOWERED_COMPARATOR, rig.world.getBlockState(compPos).getBlock());
+        assertEquals(0, rig.unloadedDiagonalGets + rig.otherUnloadedGets);
+    }
+
     private static final class DiagonalRig {
         final Map<BlockPos, IBlockState> states = new HashMap<>();
         final Map<BlockPos, TileEntity> tiles = new HashMap<>();
@@ -124,7 +137,9 @@ class WorkbenchDiagonalComparatorRecallTest {
                 @Override public @NotNull IBlockState getBlockState(@NotNull BlockPos pos) {
                     int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
                     if (!isChunkLoaded(cx, cz, false)) { getChunk(cx, cz); return Blocks.AIR.getDefaultState(); }
-                    return pos.getY() < 64 ? Blocks.STONE.getDefaultState() : states.getOrDefault(pos, Blocks.AIR.getDefaultState());
+                    IBlockState state = states.get(pos);
+                    if (state != null) return state;
+                    return pos.getY() < 64 ? Blocks.STONE.getDefaultState() : Blocks.AIR.getDefaultState();
                 }
                 @Override public TileEntity getTileEntity(@NotNull BlockPos pos) {
                     if (!isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4, false)) throw new AssertionError("Unloaded: " + pos);

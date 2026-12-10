@@ -333,4 +333,12 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
         if (backingSlot < 0 || backingSlot >= backing.getSlots()) return false;
         return ItemHandlerList.hasReadOnlyItemValidity(backing, backingSlot);
     }
+
+    @Override
+    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+        int backingSlot = getBackingSlot(slot);
+        IItemHandlerModifiable backing = backing();
+        if (backingSlot < 0 || backingSlot >= backing.getSlots()) return 0;
+        return ItemHandlerList.checkEmptiedSlotValidity(backing, backingSlot, stack);
+    }
 }

@@ -118,6 +118,11 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
     }
 
     @Override
+    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+        return ItemHandlerList.checkEmptiedSlotValidity(itemDelegate, slot, stack);
+    }
+
+    @Override
     public IFluidTankProperties[] getTankProperties() {
         return this.fluidDelegate.getTankProperties();
     }

@@ -3,11 +3,13 @@ package gregtech.api.capability.impl;
 import gregtech.api.capability.IMultipleNotifiableHandler;
 import gregtech.api.capability.INotifiableHandler;
 import gregtech.api.capability.ISlotModifiableHandler;
+import gregtech.api.items.itemhandlers.GTItemStackHandler;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemStackHandler;
+import net.minecraftforge.items.wrapper.InvWrapper;
 
 import com.google.common.collect.ImmutableList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -113,27 +115,61 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
     public static boolean hasReadOnlyItemValidity(@Nullable IItemHandler handler, int slot) {
         if (!isSlotModifiable(handler, slot)) return false;
         if (handler instanceof ISlotModifiableHandler modifiable) return modifiable.hasReadOnlyItemValidity(slot);
-        return handler.getClass() == ItemStackHandler.class;
+        Class<?> clazz = handler.getClass();
+        if (clazz == ItemStackHandler.class || clazz == InvWrapper.class) return true;
+        if (clazz == GTItemStackHandler.class || clazz == NotifiableItemStackHandler.class) {
+            return ((GTItemStackHandler) handler).getAllowSameItemInsert();
+        }
+        return false;
+    }
+
+    public static int checkEmptiedSlotValidity(@Nullable IItemHandler handler, int slot, @NotNull ItemStack stack) {
+        if (!isSlotModifiable(handler, slot)) return 0;
+        if (handler instanceof ISlotModifiableHandler modifiable) {
+            return modifiable.checkEmptiedSlotValidity(slot, stack);
+        }
+        Class<?> clazz = handler.getClass();
+        if (clazz == ItemStackHandler.class || clazz == InvWrapper.class) return 1;
+        if (clazz == GTItemStackHandler.class || clazz == NotifiableItemStackHandler.class) {
+            GTItemStackHandler gt = (GTItemStackHandler) handler;
+            if (!gt.getAllowSameItemInsert() && !stack.isEmpty()) {
+                for (int i = 0; i < gt.getSlots(); i++) {
+                    if (i != slot && stack.isItemEqual(gt.getStackInSlot(i))) {
+                        return 0;
+                    }
+                }
+            }
+            return 1;
+        }
+        return -1;
+    }
+
+    @Nullable
+    private IItemHandler resolveChildHandler(int slot) {
+        if (invalidSlot(slot)) return null;
+        ensureSlotIndexBuilt();
+        return handlerBySlotIndex.get(slot);
     }
 
     @Override
     public boolean isSlotModifiable(int slot) {
-        if (invalidSlot(slot)) return false;
-        ensureSlotIndexBuilt();
-        IItemHandler itemHandler = handlerBySlotIndex.get(slot);
+        IItemHandler itemHandler = resolveChildHandler(slot);
         if (itemHandler == null) return false;
-        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
-        return isSlotModifiable(itemHandler, actualSlot);
+        return isSlotModifiable(itemHandler, slot - baseIndexOffset.getInt(itemHandler));
     }
 
     @Override
     public boolean hasReadOnlyItemValidity(int slot) {
-        if (invalidSlot(slot)) return false;
-        ensureSlotIndexBuilt();
-        IItemHandler itemHandler = handlerBySlotIndex.get(slot);
+        IItemHandler itemHandler = resolveChildHandler(slot);
         if (itemHandler == null) return false;
-        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
-        return hasReadOnlyItemValidity(itemHandler, actualSlot);
+        return hasReadOnlyItemValidity(itemHandler, slot - baseIndexOffset.getInt(itemHandler));
+    }
+
+    @Override
+    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+        IItemHandler itemHandler = resolveChildHandler(slot);
+        if (itemHandler == null) return 0;
+        return checkEmptiedSlotValidity(itemHandler, slot - baseIndexOffset.getInt(itemHandler), stack);
     }
 
     @Override

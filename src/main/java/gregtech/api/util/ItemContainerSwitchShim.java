@@ -67,4 +67,9 @@ public class ItemContainerSwitchShim implements IItemHandlerModifiable, ISlotMod
     public boolean hasReadOnlyItemValidity(int slot) {
         return ItemHandlerList.hasReadOnlyItemValidity(this.container, slot);
     }
+
+    @Override
+    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+        return ItemHandlerList.checkEmptiedSlotValidity(this.container, slot, stack);
+    }
 }

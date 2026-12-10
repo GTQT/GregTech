@@ -152,8 +152,11 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
         if (!areHorizontalLoaded(world, pos)) {
             return false;
         }
-        if (state.getBlock() instanceof BlockRedstoneDiode
+        if (state.getBlock() instanceof BlockRedstoneDiode diode
                 && state.getPropertyKeys().contains(BlockHorizontal.FACING)) {
+            if (!diode.canBlockStay(world, pos)) {
+                return false;
+            }
             EnumFacing inputFacing = state.getValue(BlockHorizontal.FACING);
             BlockPos inputPos = pos.offset(inputFacing);
             if (!areHorizontalLoaded(world, inputPos)) {

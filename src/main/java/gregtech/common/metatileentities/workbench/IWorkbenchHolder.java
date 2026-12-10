@@ -4,6 +4,7 @@ import gregtech.api.capability.impl.ItemHandlerList;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
+import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityChest;
@@ -14,6 +15,7 @@ import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.VanillaDoubleChestItemHandler;
+import net.minecraftforge.items.wrapper.SidedInvWrapper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -126,19 +128,41 @@ public interface IWorkbenchHolder {
                     toCheck.add(neighbor);
                     continue;
                 }
+                EnumFacing accessSide = facing.getOpposite();
                 IItemHandler handler = te.getCapability(
                         CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
-                        facing.getOpposite());
+                        accessSide);
                 if (handler == null) continue;
 
                 if (seenHandlers.add(handler)) {
-                    handlers.add(handler);
+                    handlers.add(wrapIfValidatedSided(te, handler, accessSide));
                 }
                 toCheck.add(neighbor);
             }
         }
 
         return new ItemHandlerList(handlers);
+    }
+
+    @NotNull
+    static IItemHandler wrapIfValidatedSided(@NotNull TileEntity te,
+                                             @NotNull IItemHandler handler,
+                                             @NotNull EnumFacing accessSide) {
+        if (handler.getClass() != SidedInvWrapper.class || !(te instanceof ISidedInventory sided)) {
+            return handler;
+        }
+        if (handler.equals(new SidedInvWrapper(sided, accessSide))) {
+            return new ReadOnlyValidatedSidedInvHandler(sided, (SidedInvWrapper) handler, accessSide);
+        }
+        for (EnumFacing candidate : EnumFacing.VALUES) {
+            if (candidate != accessSide && handler.equals(new SidedInvWrapper(sided, candidate))) {
+                return new ReadOnlyValidatedSidedInvHandler(sided, (SidedInvWrapper) handler, candidate);
+            }
+        }
+        if (handler.equals(new SidedInvWrapper(sided, null))) {
+            return new ReadOnlyValidatedSidedInvHandler(sided, (SidedInvWrapper) handler, null);
+        }
+        return handler;
     }
 
     @Nullable

@@ -59,23 +59,27 @@ class WorkbenchHeterogeneousSlotMatrixTest {
         MatrixRig rig = new MatrixRig();
         TrackingShulkerBox shulker = rig.placeShulker(new BlockPos(1, 64, 0));
         shulker.setInventorySlotContents(0, new ItemStack(Items.PAPER, 5));
+        shulker.dirtyCount = 0;
         WorkbenchContainer c = rig.openContainer(new BlockPos(0, 64, 0), 2);
         rig.player.inventory.setItemStack(new ItemStack(Blocks.PURPLE_SHULKER_BOX, 1));
         c.slotClick(0, 0, ClickType.PICKUP, rig.player);
         assertEquals(Blocks.PURPLE_SHULKER_BOX, Block.getBlockFromItem(rig.player.inventory.getItemStack().getItem()));
         assertEquals(Items.PAPER, shulker.getStackInSlot(0).getItem());
         assertEquals(5, shulker.getStackInSlot(0).getCount());
+        assertEquals(0, shulker.dirtyCount);
         rig.player.inventory.setItemStack(ItemStack.EMPTY);
         rig.player.inventory.setInventorySlotContents(0, new ItemStack(Blocks.PURPLE_SHULKER_BOX, 1));
         c.slotClick(0, 0, ClickType.SWAP, rig.player);
         assertEquals(Blocks.PURPLE_SHULKER_BOX, Block.getBlockFromItem(rig.player.inventory.getStackInSlot(0).getItem()));
         assertEquals(Items.PAPER, shulker.getStackInSlot(0).getItem());
+        assertEquals(0, shulker.dirtyCount);
     }
 
     @Test void shulkerBoxAllowsValidSwapAndPureEmptyDragHover() {
         MatrixRig rig = new MatrixRig();
         TrackingShulkerBox shulker = rig.placeShulker(new BlockPos(1, 64, 0));
         shulker.setInventorySlotContents(0, new ItemStack(Items.PAPER, 5));
+        shulker.dirtyCount = 0;
         WorkbenchContainer c = rig.openContainer(new BlockPos(0, 64, 0), 2);
         rig.player.inventory.setItemStack(new ItemStack(Blocks.COBBLESTONE, 4));
         c.slotClick(0, 0, ClickType.PICKUP, rig.player);
@@ -145,7 +149,8 @@ class WorkbenchHeterogeneousSlotMatrixTest {
         TileEntityShulkerBox shulker = rig.placeTile(new BlockPos(1, 64, 0), Blocks.PURPLE_SHULKER_BOX, new TrackingShulkerBox());
         rig.placeTile(new BlockPos(2, 64, 0), Blocks.CHEST, new TileEntityChest());
         ItemHandlerList scanned = IWorkbenchHolder.scanConnectedInventories(rig.world, new BlockPos(0, 64, 0), 8);
-        assertFalse(scanned.hasReadOnlyItemValidity(0));
+        assertTrue(scanned.hasReadOnlyItemValidity(0));
+        assertFalse(scanned.isItemValid(0, new ItemStack(Blocks.PURPLE_SHULKER_BOX)));
         assertTrue(scanned.hasReadOnlyItemValidity(27));
         assertFalse(ItemHandlerList.hasReadOnlyItemValidity(
                 shulker.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null), 0));
@@ -157,10 +162,7 @@ class WorkbenchHeterogeneousSlotMatrixTest {
         assertFalse(new FilteredExportItemHandler(plain, null).hasReadOnlyItemValidity(0));
     }
 
-    private static final class TrackingShulkerBox extends TileEntityShulkerBox {
-        int dirtyCount;
-        @Override public void markDirty() { dirtyCount++; super.markDirty(); }
-    }
+    private static final class TrackingShulkerBox extends TileEntityShulkerBox { int dirtyCount; @Override public void markDirty() { dirtyCount++; super.markDirty(); } }
 
     private static final class MatrixRig {
         final Map<BlockPos, IBlockState> blocks = new HashMap<>();
@@ -178,12 +180,9 @@ class WorkbenchHeterogeneousSlotMatrixTest {
                 @Override public void markChunkDirty(@NotNull BlockPos p, @NotNull TileEntity te) {}
             };
         }
-
         <T extends TileEntity> T placeTile(BlockPos p, Block block, T te) {
-            te.setWorld(world); te.setPos(p); blocks.put(p, block.getDefaultState()); tiles.put(p, te);
-            return te;
+            te.setWorld(world); te.setPos(p); blocks.put(p, block.getDefaultState()); tiles.put(p, te); return te;
         }
-
         TrackingShulkerBox placeShulker(BlockPos p) { return placeTile(p, Blocks.PURPLE_SHULKER_BOX, new TrackingShulkerBox()); }
         TileEntityFurnace placeFurnace(BlockPos p) { return placeTile(p, Blocks.FURNACE, new TileEntityFurnace()); }
         WorkbenchContainer openContainer(BlockPos origin, int slotCount) {

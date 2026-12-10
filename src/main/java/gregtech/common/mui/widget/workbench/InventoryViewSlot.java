@@ -71,7 +71,11 @@ class InventoryViewSlot extends ModularSlot {
                 && raw.getCount() < Math.min(slotLimit, maxStackSize(stack))) {
             return viewHandler.insertItem(slot, GTUtility.copy(1, stack), true).isEmpty();
         }
-        return viewHandler.hasReadOnlyItemValidity(slot) || super.isItemValid(stack);
+        int validity = viewHandler.checkEmptiedSlotValidity(slot, stack);
+        if (validity >= 0) {
+            return validity == 1;
+        }
+        return super.isItemValid(stack);
     }
 
     @Override
@@ -88,7 +92,11 @@ class InventoryViewSlot extends ModularSlot {
             if (isOversized(raw) || !viewHandler.isSlotModifiable(slot) || !viewHandler.isItemValid(slot, stack)) {
                 return 0;
             }
-            if (viewHandler.hasReadOnlyItemValidity(slot)) {
+            int validity = viewHandler.checkEmptiedSlotValidity(slot, stack);
+            if (validity == 0) {
+                return 0;
+            }
+            if (validity == 1) {
                 return Math.min(Math.max(0, viewHandler.getSlotLimit(slot)), maxStackSize(stack));
             }
             return super.getItemStackLimit(stack);

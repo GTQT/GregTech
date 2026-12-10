@@ -13,10 +13,13 @@ import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 
 import com.cleanroommc.modularui.screen.ModularContainer;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
+import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.Objects;
 
 class WorkbenchContainer extends ModularContainer {
 
@@ -124,6 +127,83 @@ class WorkbenchContainer extends ModularContainer {
             sendFullSync(player);
         }
         return result;
+    }
+
+    @NotNull
+    @Override
+    protected ItemStack transferItem(@NotNull ModularSlot fromSlot, @NotNull ItemStack stack) {
+        SlotGroup fromSlotGroup = fromSlot.getSlotGroup();
+        if (!fromSlot.isPhantom()) {
+            for (ModularSlot toSlot : getShiftClickSlots()) {
+                SlotGroup slotGroup = Objects.requireNonNull(toSlot.getSlotGroup());
+                if (slotGroup == fromSlotGroup || !toSlot.isEnabled() || toSlot.isPhantom()) {
+                    continue;
+                }
+                ItemStack stackInSlot = toSlot.getStack();
+                if (stackInSlot.isEmpty() || !ItemHandlerHelper.canItemStacksStack(stack, stackInSlot)) {
+                    continue;
+                }
+                int maxCount = toSlot.getItemStackLimit(stack);
+                if (stackInSlot.getCount() >= maxCount || !toSlot.isItemValid(stack)) {
+                    continue;
+                }
+                int sum = stackInSlot.getCount() + stack.getCount();
+                ItemStack updated = stackInSlot.copy();
+                if (sum <= maxCount) {
+                    stack.setCount(0);
+                    updated.setCount(sum);
+                    toSlot.putStack(updated);
+                } else {
+                    stack.shrink(maxCount - stackInSlot.getCount());
+                    updated.setCount(maxCount);
+                    toSlot.putStack(updated);
+                }
+                if (stack.isEmpty()) {
+                    return stack;
+                }
+            }
+        }
+        boolean foundPhantom = false;
+        for (ModularSlot toSlot : getShiftClickSlots()) {
+            SlotGroup slotGroup = Objects.requireNonNull(toSlot.getSlotGroup());
+            if (slotGroup == fromSlotGroup || !toSlot.isEnabled()) {
+                continue;
+            }
+            ItemStack stackInSlot = toSlot.getStack();
+            if (toSlot.isPhantom()) {
+                if (!stackInSlot.isEmpty()) {
+                    foundPhantom = true;
+                    continue;
+                }
+                if (toSlot.isItemValid(stack)) {
+                    toSlot.putStack(stack.copy());
+                    return stack;
+                }
+                continue;
+            }
+            if (!stackInSlot.isEmpty() || !toSlot.isItemValid(stack)) {
+                continue;
+            }
+            int maxCount = Math.max(0, toSlot.getItemStackLimit(stack));
+            if (maxCount <= 0) {
+                continue;
+            }
+            toSlot.putStack(stack.splitStack(Math.min(stack.getCount(), maxCount)));
+            if (stack.getCount() < 1) {
+                break;
+            }
+        }
+        if (foundPhantom) {
+            for (ModularSlot toSlot : getShiftClickSlots()) {
+                SlotGroup slotGroup = Objects.requireNonNull(toSlot.getSlotGroup());
+                if (slotGroup != fromSlotGroup && toSlot.isPhantom() && toSlot.isEnabled()
+                        && toSlot.isItemValid(stack)) {
+                    toSlot.putStack(stack.copy());
+                    return stack;
+                }
+            }
+        }
+        return stack;
     }
 
     @Nullable

@@ -612,7 +612,7 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     }
 
     private static int capShiftTransferMove(@NotNull ShiftTransferSlot toSlot, @NotNull ItemStack fromStack, int move) {
-        if (move <= 0 || ItemHandlerList.isSlotModifiable(toSlot.handler, toSlot.slotIndex)) {
+        if (move <= 0 || ItemHandlerList.hasReadOnlyItemValidity(toSlot.handler, toSlot.slotIndex)) {
             return move;
         }
         ItemStack remainder = toSlot.handler.insertItem(toSlot.slotIndex, GTUtility.copy(move, fromStack), true);
