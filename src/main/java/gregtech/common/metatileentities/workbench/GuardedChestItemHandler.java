@@ -14,6 +14,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
+import net.minecraftforge.items.wrapper.InvWrapper;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -109,8 +110,7 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
             return;
         }
         world.markChunkDirty(partnerPos, partner);
-        if (!world.isAreaLoaded(partnerPos, 1, false)
-                || world.getBlockState(partnerPos).getBlock() == Blocks.AIR) {
+        if (world.getBlockState(partnerPos).getBlock() == Blocks.AIR) {
             return;
         }
         for (EnumFacing facing : EnumFacing.VALUES) {
@@ -135,21 +135,42 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
         }
     }
 
+    private static boolean areHorizontalLoaded(@NotNull World world, @NotNull BlockPos pos) {
+        if (!world.isBlockLoaded(pos, false)) {
+            return false;
+        }
+        for (EnumFacing side : EnumFacing.HORIZONTALS) {
+            if (!world.isBlockLoaded(pos.offset(side), false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean isSafeNeighborTarget(@NotNull World world, @NotNull BlockPos pos,
                                                 @NotNull IBlockState state) {
-        if (!world.isAreaLoaded(pos, 1, false)) {
+        if (!areHorizontalLoaded(world, pos)) {
             return false;
         }
         if (state.getBlock() instanceof BlockRedstoneDiode
                 && state.getPropertyKeys().contains(BlockHorizontal.FACING)) {
             EnumFacing inputFacing = state.getValue(BlockHorizontal.FACING);
             BlockPos inputPos = pos.offset(inputFacing);
-            if (!world.isAreaLoaded(inputPos, 1, false)) {
+            if (!areHorizontalLoaded(world, inputPos)) {
                 return false;
             }
             IBlockState inputState = world.getBlockState(inputPos);
+            if (inputState.getBlock().shouldCheckWeakPower(inputState, world, inputPos, inputFacing)) {
+                for (EnumFacing side : EnumFacing.HORIZONTALS) {
+                    BlockPos powerSource = inputPos.offset(side);
+                    if (world.getBlockState(powerSource).getBlock() == Blocks.REDSTONE_WIRE
+                            && !areHorizontalLoaded(world, powerSource)) {
+                        return false;
+                    }
+                }
+            }
             if (inputState.getBlock().isNormalCube(inputState, world, inputPos)
-                    && !world.isAreaLoaded(inputPos.offset(inputFacing), 1, false)) {
+                    && !areHorizontalLoaded(world, inputPos.offset(inputFacing))) {
                 return false;
             }
         }
@@ -167,6 +188,16 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
         int localSlot = toLocalSlot(slot, accessingUpper);
         IItemHandler handler = getLiveSlotHandler(slot, accessingUpper, localSlot);
         return ItemHandlerList.isSlotModifiable(handler, localSlot);
+    }
+
+    @Override
+    public boolean hasReadOnlyItemValidity(int slot) {
+        boolean accessingUpper = isUpperSlot(slot);
+        int localSlot = toLocalSlot(slot, accessingUpper);
+        IItemHandler handler = getLiveSlotHandler(slot, accessingUpper, localSlot);
+        return handler != null
+                && (handler.getClass() == InvWrapper.class
+                        || ItemHandlerList.hasReadOnlyItemValidity(handler, localSlot));
     }
 
     @NotNull

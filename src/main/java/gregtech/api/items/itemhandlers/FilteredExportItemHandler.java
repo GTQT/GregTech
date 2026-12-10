@@ -72,6 +72,11 @@ public class FilteredExportItemHandler implements IItemHandlerModifiable,
     }
 
     @Override
+    public boolean hasReadOnlyItemValidity(int slot) {
+        return filter != null && ItemHandlerList.hasReadOnlyItemValidity(delegate, slot);
+    }
+
+    @Override
     public @NotNull Collection<INotifiableHandler> getBackingNotifiers() {
         if (delegate instanceof IMultipleNotifiableHandler multi) {
             return multi.getBackingNotifiers();

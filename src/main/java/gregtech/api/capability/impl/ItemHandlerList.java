@@ -7,6 +7,7 @@ import gregtech.api.capability.ISlotModifiableHandler;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
+import net.minecraftforge.items.ItemStackHandler;
 
 import com.google.common.collect.ImmutableList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -109,6 +110,12 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         return true;
     }
 
+    public static boolean hasReadOnlyItemValidity(@Nullable IItemHandler handler, int slot) {
+        if (!isSlotModifiable(handler, slot)) return false;
+        if (handler instanceof ISlotModifiableHandler modifiable) return modifiable.hasReadOnlyItemValidity(slot);
+        return handler.getClass() == ItemStackHandler.class;
+    }
+
     @Override
     public boolean isSlotModifiable(int slot) {
         if (invalidSlot(slot)) return false;
@@ -117,6 +124,16 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (itemHandler == null) return false;
         int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
         return isSlotModifiable(itemHandler, actualSlot);
+    }
+
+    @Override
+    public boolean hasReadOnlyItemValidity(int slot) {
+        if (invalidSlot(slot)) return false;
+        ensureSlotIndexBuilt();
+        IItemHandler itemHandler = handlerBySlotIndex.get(slot);
+        if (itemHandler == null) return false;
+        int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
+        return hasReadOnlyItemValidity(itemHandler, actualSlot);
     }
 
     @Override

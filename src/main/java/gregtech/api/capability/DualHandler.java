@@ -113,6 +113,11 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
     }
 
     @Override
+    public boolean hasReadOnlyItemValidity(int slot) {
+        return ItemHandlerList.hasReadOnlyItemValidity(itemDelegate, slot);
+    }
+
+    @Override
     public IFluidTankProperties[] getTankProperties() {
         return this.fluidDelegate.getTankProperties();
     }
