@@ -26,11 +26,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.applyPackets;
+import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.assertTargetedSetSlots;
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.clientMirror;
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.createContainer;
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.createServerPlayer;
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.viewSlot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorkbenchContainerSyncTest {
@@ -109,7 +111,7 @@ class WorkbenchContainerSyncTest {
     }
 
     @Test
-    void swapOnViewSlotEmitsFullSyncAndReconcilesHotbarAndOverflow() {
+    void swapOnViewSlotEmitsTargetedSetSlotsAndReconcilesHotbarAndOverflow() {
         List<Packet<?>> packets = new ArrayList<>();
         EntityPlayerMP player = createServerPlayer(packets, false);
         OversizedChestStub chest = new OversizedChestStub(Items.DIAMOND, 1000);
@@ -117,8 +119,11 @@ class WorkbenchContainerSyncTest {
         player.inventory.setInventorySlotContents(0, new ItemStack(Items.EMERALD, 10));
         server.slotClick(0, 0, ClickType.SWAP, player);
         assertEquals(1000, chest.count);
-        assertTrue(packets.stream().anyMatch(SPacketWindowItems.class::isInstance));
-        assertTrue(packets.stream().anyMatch(p -> p instanceof SPacketSetSlot s && s.getWindowId() == -1));
+        assertFalse(packets.stream().anyMatch(SPacketWindowItems.class::isInstance));
+        assertEquals(3, packets.size());
+        assertEquals(64, ((SPacketSetSlot) packets.get(0)).getStack().getCount());
+        assertEquals(10, ((SPacketSetSlot) packets.get(1)).getStack().getCount());
+        assertEquals(-1, ((SPacketSetSlot) packets.get(2)).getWindowId());
 
         packets.clear();
         SingleItemStackHandler single = new SingleItemStackHandler(1);
@@ -126,11 +131,10 @@ class WorkbenchContainerSyncTest {
         WorkbenchContainer singleServer = createContainer(player, viewSlot(single));
         player.inventory.setInventorySlotContents(1, new ItemStack(Items.IRON_INGOT, 10));
         singleServer.slotClick(0, 1, ClickType.SWAP, player);
-        SPacketWindowItems window = packets.stream().filter(SPacketWindowItems.class::isInstance)
-                .map(SPacketWindowItems.class::cast).findFirst().orElseThrow(AssertionError::new);
-        assertEquals(1, window.getItemStacks().get(0).getCount());
-        assertEquals(9, window.getItemStacks().get(2).getCount());
-        assertEquals(Items.GOLD_INGOT, window.getItemStacks().get(3).getItem());
+        assertTargetedSetSlots(packets, 0, 2, 3, -1);
+        assertEquals(1, ((SPacketSetSlot) packets.get(0)).getStack().getCount());
+        assertEquals(9, ((SPacketSetSlot) packets.get(1)).getStack().getCount());
+        assertEquals(Items.GOLD_INGOT, ((SPacketSetSlot) packets.get(2)).getStack().getItem());
     }
 
     @Test

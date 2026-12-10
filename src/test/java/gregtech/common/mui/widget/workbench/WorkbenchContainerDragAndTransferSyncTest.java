@@ -52,7 +52,7 @@ class WorkbenchContainerDragAndTransferSyncTest {
     }
 
     @Test
-    void quickCraftEmitsFullSyncOnlyWhenDragTouchesViewSlot() {
+    void quickCraftEmitsTargetedSetSlotOnlyWhenDragTouchesViewSlot() {
         List<Packet<?>> packets = new ArrayList<>();
         EntityPlayerMP player = createServerPlayer(packets, false);
         ItemStackHandler chest = new ItemStackHandler(1);
@@ -61,21 +61,24 @@ class WorkbenchContainerDragAndTransferSyncTest {
 
         player.inventory.setItemStack(new ItemStack(Items.DIAMOND, 16));
         dragSlots(server, player, 1);
-        assertFalse(packets.stream().anyMatch(SPacketWindowItems.class::isInstance));
+        assertTrue(packets.isEmpty());
 
         server.slotClick(-999, 0, ClickType.QUICK_CRAFT, player);
         server.slotClick(0, 1, ClickType.QUICK_CRAFT, player);
         server.slotClick(1, 0, ClickType.PICKUP, player);
         packets.clear();
         dragSlots(server, player, 1);
-        assertFalse(packets.stream().anyMatch(SPacketWindowItems.class::isInstance));
+        assertTrue(packets.isEmpty());
 
         packets.clear();
         player.inventory.setItemStack(new ItemStack(Items.DIAMOND, 16));
         dragSlots(server, player, 0);
         assertTrue(chest.getStackInSlot(0).isEmpty());
         assertEquals(16, player.inventory.getItemStack().getCount());
-        assertTrue(packets.stream().anyMatch(SPacketWindowItems.class::isInstance));
+        assertFalse(packets.stream().anyMatch(SPacketWindowItems.class::isInstance));
+        assertEquals(2, packets.size());
+        assertEquals(0, ((SPacketSetSlot) packets.get(0)).getSlot());
+        assertEquals(-1, ((SPacketSetSlot) packets.get(1)).getWindowId());
     }
 
     @Test

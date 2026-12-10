@@ -3,7 +3,25 @@ package gregtech.common.metatileentities.workbench;
 import gregtech.api.capability.impl.ItemHandlerList;
 
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityChest;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+import net.minecraftforge.items.CapabilityItemHandler;
+import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
+import net.minecraftforge.items.VanillaDoubleChestItemHandler;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Queue;
+import java.util.Set;
 
 /**
  * Contract shared by everything that hosts the crafting station (workbench) GUI.
@@ -74,6 +92,84 @@ public interface IWorkbenchHolder {
      */
     static int scanTickOffset(int posHash, int interval) {
         return Math.floorMod(posHash, interval);
+    }
+
+    static ItemHandlerList scanConnectedInventories(@NotNull World world, @NotNull BlockPos origin, int maxScanRange) {
+        ArrayList<IItemHandler> handlers = new ArrayList<>();
+        Set<IItemHandler> seenHandlers = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<TileEntityChest> seenChests = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        Queue<BlockPos> toCheck = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
+        toCheck.add(origin);
+        visited.add(origin);
+
+        while (!toCheck.isEmpty() && visited.size() <= maxScanRange) {
+            BlockPos current = toCheck.poll();
+            for (EnumFacing facing : EnumFacing.VALUES) {
+                BlockPos neighbor = current.offset(facing);
+                if (visited.contains(neighbor) || !world.isBlockLoaded(neighbor, false)) continue;
+                if (visited.size() > maxScanRange) break;
+                visited.add(neighbor);
+
+                TileEntity te = world.getTileEntity(neighbor);
+                if (te == null) continue;
+                if (te instanceof TileEntityChest chest) {
+                    if (!seenChests.contains(chest)) {
+                        IItemHandler handler = resolveChestHandler(world, neighbor, chest, facing.getOpposite(),
+                                seenChests);
+                        if (handler == null) continue;
+                        seenChests.add(chest);
+                        if (seenHandlers.add(handler)) {
+                            handlers.add(handler);
+                        }
+                    }
+                    toCheck.add(neighbor);
+                    continue;
+                }
+                IItemHandler handler = te.getCapability(
+                        CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
+                        facing.getOpposite());
+                if (handler == null) continue;
+
+                if (seenHandlers.add(handler)) {
+                    handlers.add(handler);
+                }
+                toCheck.add(neighbor);
+            }
+        }
+
+        return new ItemHandlerList(handlers);
+    }
+
+    @Nullable
+    static IItemHandler resolveChestHandler(@NotNull World world, @NotNull BlockPos pos,
+                                            @NotNull TileEntityChest chest, @NotNull EnumFacing accessSide,
+                                            @NotNull Set<TileEntityChest> seenChests) {
+        if (!areHorizontalNeighborsLoaded(world, pos)) {
+            return chest.getSingleChestHandler();
+        }
+        IItemHandler handler = chest.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, accessSide);
+        if (handler instanceof VanillaDoubleChestItemHandler doubleChest) {
+            TileEntityChest upper = doubleChest.getChest(true);
+            TileEntityChest lower = doubleChest.getChest(false);
+            if ((upper != null && upper != chest && seenChests.contains(upper))
+                    || (lower != null && lower != chest && seenChests.contains(lower))) {
+                return chest.getSingleChestHandler();
+            }
+            if (upper != null) seenChests.add(upper);
+            if (lower != null) seenChests.add(lower);
+        }
+        return handler;
+    }
+
+    static boolean areHorizontalNeighborsLoaded(@NotNull World world, @NotNull BlockPos pos) {
+        for (EnumFacing side : EnumFacing.HORIZONTALS) {
+            if (!world.isBlockLoaded(pos.offset(side), false)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

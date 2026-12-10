@@ -35,6 +35,7 @@ import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 final class WorkbenchTestHarness {
@@ -91,6 +92,20 @@ final class WorkbenchTestHarness {
             } else if (pkt instanceof SPacketWindowItems w) {
                 client.setAll(w.getItemStacks());
             }
+        }
+    }
+
+    static void assertTargetedSetSlots(List<Packet<?>> packets, Integer... expectedSlots) {
+        List<Integer> actual = new ArrayList<>(packets.size());
+        for (Packet<?> pkt : packets) {
+            if (pkt instanceof SPacketWindowItems) {
+                throw new AssertionError("Unexpected SPacketWindowItems in " + packets);
+            }
+            actual.add(((SPacketSetSlot) pkt).getSlot());
+        }
+        List<Integer> expected = Arrays.asList(expectedSlots);
+        if (!actual.equals(expected)) {
+            throw new AssertionError("Expected SPacketSetSlot slots " + expected + " but got " + actual);
         }
     }
 

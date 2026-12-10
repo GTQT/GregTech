@@ -18,7 +18,6 @@ import net.minecraft.inventory.ClickType;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.Packet;
 import net.minecraft.network.play.server.SPacketSetSlot;
-import net.minecraft.network.play.server.SPacketWindowItems;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
@@ -41,6 +40,7 @@ import org.mockito.Mockito;
 import java.util.ArrayList;
 import java.util.List;
 
+import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.assertTargetedSetSlots;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -116,8 +116,7 @@ class WorkbenchPipelinedSyncAndChunkBorderTest {
         assertTrue(((SPacketSetSlot) s.packets.get(0)).getStack().isEmpty());
         s.packets.clear();
         s.server.slotClick(1, 1, ClickType.SWAP, s.player);
-        assertTrue(s.packets.stream().anyMatch(SPacketWindowItems.class::isInstance));
-        assertTrue(s.packets.stream().anyMatch(p -> p instanceof SPacketSetSlot x && x.getWindowId() == -1));
+        assertTargetedSetSlots(s.packets, 1, 2, -1);
         assertEquals(Items.GOLD_INGOT, s.player.inventory.getStackInSlot(0).getItem());
     }
 
@@ -129,8 +128,7 @@ class WorkbenchPipelinedSyncAndChunkBorderTest {
         s.server.slotClick(1, 1, ClickType.QUICK_CRAFT, s.player);
         s.server.slotClick(2, 1, ClickType.QUICK_CRAFT, s.player);
         s.server.slotClick(-999, 2, ClickType.QUICK_CRAFT, s.player);
-        assertTrue(s.packets.stream().anyMatch(SPacketWindowItems.class::isInstance));
-        assertTrue(s.packets.stream().anyMatch(p -> p instanceof SPacketSetSlot x && x.getWindowId() == -1));
+        assertTargetedSetSlots(s.packets, 1, 2, -1);
         s.packets.clear();
         s.player.capabilities.isCreativeMode = true;
         s.player.inventory.setItemStack(ItemStack.EMPTY);
