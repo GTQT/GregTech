@@ -2,6 +2,8 @@ package gregtech.api.items.itemhandlers;
 
 import gregtech.api.capability.IMultipleNotifiableHandler;
 import gregtech.api.capability.INotifiableHandler;
+import gregtech.api.capability.ISlotModifiableHandler;
+import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.common.covers.filter.ItemFilterContainer;
 
@@ -18,7 +20,7 @@ import java.util.Collections;
  * extractItem / getStackInSlot 不受过滤影响，玩家可正常取出所有已放入的物品。
  */
 public class FilteredExportItemHandler implements IItemHandlerModifiable,
-                                          IMultipleNotifiableHandler, INotifiableHandler {
+                                          IMultipleNotifiableHandler, INotifiableHandler, ISlotModifiableHandler {
 
     private final IItemHandlerModifiable delegate;
     private final ItemFilterContainer filter;
@@ -55,8 +57,29 @@ public class FilteredExportItemHandler implements IItemHandlerModifiable,
     }
 
     @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        return (filter == null || filter.test(stack)) && delegate.isItemValid(slot, stack);
+    }
+
+    @Override
     public void setStackInSlot(int slot, @NotNull ItemStack stack) {
         delegate.setStackInSlot(slot, stack);
+    }
+
+    @Override
+    public boolean isSlotModifiable(int slot) {
+        return ItemHandlerList.isSlotModifiable(delegate, slot);
+    }
+
+    @Override
+    public boolean hasReadOnlyItemValidity(int slot) {
+        return filter != null && ItemHandlerList.hasReadOnlyItemValidity(delegate, slot);
+    }
+
+    @Override
+    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+        if (filter == null) return -1;
+        return filter.test(stack) ? ItemHandlerList.checkEmptiedSlotValidity(delegate, slot, stack) : 0;
     }
 
     @Override

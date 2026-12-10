@@ -15,6 +15,10 @@ public class ItemHandlerProxy implements IItemHandler {
         this.extractHandler = extractHandler;
     }
 
+    public IItemHandler getInsertHandler() {
+        return insertHandler;
+    }
+
     @Override
     public int getSlots() {
         return insertHandler.getSlots() + extractHandler.getSlots();
@@ -44,5 +48,10 @@ public class ItemHandlerProxy implements IItemHandler {
     public int getSlotLimit(int slot) {
         return slot < insertHandler.getSlots() ? insertHandler.getSlotLimit(slot) :
                 extractHandler.getSlotLimit(slot - insertHandler.getSlots());
+    }
+
+    @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        return slot >= 0 && slot < insertHandler.getSlots() && insertHandler.isItemValid(slot, stack);
     }
 }

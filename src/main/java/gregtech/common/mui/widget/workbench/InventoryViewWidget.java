@@ -12,7 +12,6 @@ import com.cleanroommc.modularui.value.sync.StringSyncValue;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
-import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 
 import org.jetbrains.annotations.NotNull;
@@ -88,7 +87,7 @@ public class InventoryViewWidget extends ParentWidget<InventoryViewWidget> imple
             int row = i / COLS;
             ItemSlot slot = new ItemSlot()
                     .setEnabledIf(s -> viewHandler.getBackingSlot(slotIndex) >= 0)
-                    .slot(new ModularSlot(viewHandler, slotIndex)
+                    .slot(new InventoryViewSlot(viewHandler, slotIndex)
                             .slotGroup(slotGroup))
                     .background(GTGuiTextures.SLOT);
             slot.pos(col * 18, SEARCH_HEIGHT + 2 + row * 18);
