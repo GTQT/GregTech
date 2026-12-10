@@ -43,12 +43,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ExtendWith(HeadlessMteTestExtension.class)
 class QuantumMultiTankFluidReplaceLogicTest {
 
-    private static final String NS = "qmt_replace_logic_test";
+    static final String NS = "qmt_replace_logic_test";
     private static Capability<IFluidHandlerItem> previousItemFluidCap;
-    private static Item machineItemBlock;
-    private static Fluid water;
-    private static Fluid lava;
-    private static Fluid concrete;
+    static Item machineItemBlock;
+    static Fluid water;
+    static Fluid lava;
+    static Fluid concrete;
 
     @SuppressWarnings("unchecked")
     @BeforeAll
@@ -69,9 +69,11 @@ class QuantumMultiTankFluidReplaceLogicTest {
             reg.setBlock(block);
             reg.register(0, new ResourceLocation(NS, "lv"), QuantumStorageTestHarness.newMultiTank());
         }
-        MachineItemBlock item = new MachineItemBlock(reg.getBlock());
-        item.setRegistryName(NS, "machine");
-        machineItemBlock = item;
+        if (machineItemBlock == null) {
+            MachineItemBlock item = new MachineItemBlock(reg.getBlock());
+            item.setRegistryName(NS, "machine");
+            machineItemBlock = item;
+        }
     }
 
     @AfterAll
@@ -79,13 +81,13 @@ class QuantumMultiTankFluidReplaceLogicTest {
         CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY = previousItemFluidCap;
     }
 
-    private static IFluidHandlerItem capOf(ItemStack stack) {
+    static IFluidHandlerItem capOf(ItemStack stack) {
         IFluidHandlerItem handler = stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         assertNotNull(handler);
         return handler;
     }
 
-    private static ItemStack multiTankWith(@Nullable Fluid slot0, int amt0, @Nullable Fluid slot1, int amt1) {
+    static ItemStack multiTankWith(@Nullable Fluid slot0, int amt0, @Nullable Fluid slot1, int amt1) {
         ItemStack stack = new ItemStack(machineItemBlock, 1, 0);
         IFluidHandlerItem cap = capOf(stack);
         if (slot0 != null && amt0 > 0) cap.fill(new FluidStack(slot0, amt0), true);
@@ -93,7 +95,7 @@ class QuantumMultiTankFluidReplaceLogicTest {
         return stack;
     }
 
-    private static ItemStack multiTankSlot1Only(Fluid fluid, int amount) {
+    static ItemStack multiTankSlot1Only(Fluid fluid, int amount) {
         ItemStack stack = new ItemStack(machineItemBlock, 1, 0);
         NBTTagCompound tag = new NBTTagCompound();
         tag.setTag("Fluid_1", new FluidStack(fluid, amount).writeToNBT(new NBTTagCompound()));
@@ -110,7 +112,7 @@ class QuantumMultiTankFluidReplaceLogicTest {
         return stack;
     }
 
-    private static void assertSlotFluid(ItemStack stack, int slot, @Nullable Fluid fluid, int amount) {
+    static void assertSlotFluid(ItemStack stack, int slot, @Nullable Fluid fluid, int amount) {
         FluidStack contents = capOf(stack).getTankProperties()[slot].getContents();
         if (fluid == null) {
             assertNull(contents);
@@ -121,7 +123,7 @@ class QuantumMultiTankFluidReplaceLogicTest {
         assertEquals(amount, contents.amount);
     }
 
-    private static ChainStep concreteStep(IRecipe recipe) {
+    static ChainStep concreteStep(IRecipe recipe) {
         IItemHandlerModifiable stepGrid = new ItemStackHandler(9);
         stepGrid.setStackInSlot(0, multiTankWith(water, 1_000, null, 0));
         stepGrid.setStackInSlot(1, new ItemStack(Items.CLAY_BALL));
@@ -130,7 +132,7 @@ class QuantumMultiTankFluidReplaceLogicTest {
         return new ChainStep(mem, recipe, 1);
     }
 
-    private IRecipe createConcreteReplaceRecipe() {
+    static FluidReplaceRecipe createConcreteReplaceRecipe() {
         return new FluidReplaceRecipe(false, new ResourceLocation(NS, "concrete_replace"),
                 multiTankWith(concrete, 1_000, null, 0), "FC",
                 'F', multiTankWith(water, 1_000, null, 0),

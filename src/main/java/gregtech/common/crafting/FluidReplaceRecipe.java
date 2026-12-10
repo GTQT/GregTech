@@ -1,5 +1,7 @@
 package gregtech.common.crafting;
 
+import gregtech.api.util.GTUtility;
+
 import net.minecraft.init.Items;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.Item;
@@ -10,6 +12,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.ForgeModContainer;
+import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidUtil;
@@ -39,7 +42,7 @@ public class FluidReplaceRecipe extends GTShapedOreRecipe {
                 continue;
             }
             IFluidHandlerItem cap = stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-            if (cap != null && !hasSingle1000mBFluid(cap)) {
+            if (cap != null && !canReplaceContainer(stack)) {
                 return false;
             }
         }
@@ -68,6 +71,71 @@ public class FluidReplaceRecipe extends GTShapedOreRecipe {
     @NotNull
     @Override
     public ItemStack getCraftingResult(@NotNull InventoryCrafting inv) {
+        FluidStack outputFluid = getRequiredOutputFluid();
+
+        for (int i = 0; i < inv.getSizeInventory(); i++) {
+            ItemStack input = inv.getStackInSlot(i);
+            if (input.isEmpty()) continue;
+            ItemStack singleInput = GTUtility.copy(1, input);
+            IFluidHandlerItem inputCap = singleInput.getCapability(
+                    CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+            if (inputCap == null) continue;
+
+            if (!hasSingle1000mBFluid(inputCap) || !matchesRequiredFluidIngredient(singleInput)) {
+                return ItemStack.EMPTY;
+            }
+            if (isBucket(singleInput.getItem())) {
+                return tryFillBucketOutput(outputFluid);
+            }
+            return tryReplaceNonBucketContainer(inputCap, outputFluid);
+        }
+
+        return ItemStack.EMPTY;
+    }
+
+    public boolean canReplaceContainer(@NotNull ItemStack candidate) {
+        if (candidate.isEmpty()) {
+            return false;
+        }
+        ItemStack copy = GTUtility.copy(1, candidate);
+        IFluidHandlerItem cap = copy.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        if (cap == null || !hasSingle1000mBFluid(cap)) {
+            return false;
+        }
+        FluidStack outputFluid = getRequiredOutputFluid();
+        if (isBucket(copy.getItem())) {
+            return !tryFillBucketOutput(outputFluid).isEmpty();
+        }
+        return !tryReplaceNonBucketContainer(cap, outputFluid).isEmpty();
+    }
+
+    @NotNull
+    private static ItemStack tryFillBucketOutput(@NotNull FluidStack outputFluid) {
+        Fluid fluid = outputFluid.getFluid();
+        if (fluid == null) {
+            return ItemStack.EMPTY;
+        }
+        if (outputFluid.tag == null || outputFluid.tag.isEmpty()) {
+            if (fluid == FluidRegistry.WATER) {
+                return new ItemStack(Items.WATER_BUCKET);
+            }
+            if (fluid == FluidRegistry.LAVA) {
+                return new ItemStack(Items.LAVA_BUCKET);
+            }
+            if ("milk".equals(fluid.getName())) {
+                return new ItemStack(Items.MILK_BUCKET);
+            }
+        }
+        ForgeModContainer forgeMod = ForgeModContainer.getInstance();
+        if (FluidRegistry.isUniversalBucketEnabled() && FluidRegistry.hasBucket(fluid) &&
+                forgeMod != null && forgeMod.universalBucket != null) {
+            return FluidUtil.getFilledBucket(outputFluid.copy());
+        }
+        return ItemStack.EMPTY;
+    }
+
+    @NotNull
+    private FluidStack getRequiredOutputFluid() {
         IFluidHandlerItem recipeCap = output.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         if (recipeCap == null)
             throw new IllegalStateException("FluidReplaceRecipe output did not have an IFluidHandlerItem capability");
@@ -76,49 +144,16 @@ public class FluidReplaceRecipe extends GTShapedOreRecipe {
         if (outputFluid == null) throw new IllegalStateException("FluidReplaceRecipe output did not have a fluid");
         if (outputFluid.amount != 1000)
             throw new IllegalStateException("FluidReplaceRecipe output must have exactly 1000mB of fluid");
+        return outputFluid;
+    }
 
-        for (int i = 0; i < inv.getSizeInventory(); i++) {
-            ItemStack input = inv.getStackInSlot(i);
-            IFluidHandlerItem inputCap = input.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY,
-                    null);
-            if (inputCap == null) continue;
-
-            if (!hasSingle1000mBFluid(inputCap) || !matchesRequiredFluidIngredient(input)) {
-                return ItemStack.EMPTY;
-            }
-
-            boolean isBucket;
-            ItemStack output;
-            if (isBucket(input.getItem())) {
-                output = new ItemStack(ForgeModContainer.getInstance().universalBucket);
-                isBucket = true;
-            } else {
-                output = input.copy(); // copy the input to preserve its NBT
-                isBucket = false;
-            }
-
-            IFluidHandlerItem outputCap = output.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY,
-                    null);
-            if (outputCap == null) return ItemStack.EMPTY;
-            outputCap.drain(Integer.MAX_VALUE, true); // ensure the output is empty
-
-            FluidStack drained = inputCap.drain(1000, false);
-            if (drained != null && drained.amount == 1000) {
-                if (isBucket) {
-                    // if there is a bucket for the fluid, use the bucket
-                    if (FluidRegistry.hasBucket(outputFluid.getFluid())) {
-                        return FluidUtil.getFilledBucket(outputFluid.copy());
-                    }
-
-                    // otherwise return nothing, as the input container is invalid
-                    return ItemStack.EMPTY;
-                } else if (outputCap.fill(outputFluid.copy(), true) == 1000) {
-                    return output;
-                }
-            }
-            return ItemStack.EMPTY;
+    @NotNull
+    private static ItemStack tryReplaceNonBucketContainer(@NotNull IFluidHandlerItem cap,
+                                                          @NotNull FluidStack outputFluid) {
+        FluidStack drained = cap.drain(Integer.MAX_VALUE, true);
+        if (drained != null && drained.amount == 1000 && cap.fill(outputFluid.copy(), true) == 1000) {
+            return cap.getContainer();
         }
-
         return ItemStack.EMPTY;
     }
 

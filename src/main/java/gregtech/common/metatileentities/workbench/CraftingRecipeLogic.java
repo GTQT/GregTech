@@ -795,9 +795,9 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         } else if (recipe.getIngredients().stream().noneMatch(ing -> ing != Ingredient.EMPTY && ing.apply(candidate))) {
             return false;
         }
-        if (recipe instanceof FluidReplaceRecipe) {
+        if (recipe instanceof FluidReplaceRecipe fluidReplace) {
             IFluidHandlerItem cap = candidate.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-            if (cap != null && !FluidReplaceRecipe.hasSingle1000mBFluid(cap)) return false;
+            if (cap != null && !fluidReplace.canReplaceContainer(candidate)) return false;
         }
         return !(candidate.getItem().hasContainerItem(candidate) && candidate.getItem() instanceof IGTTool) ||
                 hasSufficientToolDurability(candidate, uses);

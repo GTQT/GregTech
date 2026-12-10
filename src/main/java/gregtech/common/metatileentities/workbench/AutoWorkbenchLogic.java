@@ -4,6 +4,7 @@ import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.util.DummyContainer;
 import gregtech.api.util.GTUtility;
+import gregtech.common.crafting.FluidReplaceRecipe;
 import gregtech.common.crafting.GTFluidCraftingIngredient;
 
 import net.minecraft.inventory.InventoryCrafting;
@@ -480,7 +481,7 @@ final class AutoWorkbenchLogic {
                     continue;
                 }
                 ItemStack single = GTUtility.copy(1, benchInventory.getStackInSlot(j));
-                if (matchesSlotIngredient(mode, req, ing, single)) {
+                if (matchesSlotIngredient(mode, req, ing, single, matchedRecipe)) {
                     remainingCounts[j]--;
                     chosenSlots[i] = j;
                     realMatrix.setInventorySlotContents(i, single);
@@ -551,10 +552,16 @@ final class AutoWorkbenchLogic {
     private static boolean matchesSlotIngredient(int mode,
                                                  @Nullable ItemStack required,
                                                  @Nullable Ingredient ingredient,
-                                                 @NotNull ItemStack singleCandidate) {
+                                                 @NotNull ItemStack singleCandidate,
+                                                 @Nullable IRecipe matchedRecipe) {
         if (mode != 8 && singleCandidate.getItem().hasContainerItem(singleCandidate) &&
                 singleCandidate.getItem() instanceof IGTTool &&
                 !CraftingRecipeLogic.hasSufficientToolDurability(singleCandidate, 1)) {
+            return false;
+        }
+        if (matchedRecipe instanceof FluidReplaceRecipe fr &&
+                singleCandidate.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null) &&
+                !fr.canReplaceContainer(singleCandidate)) {
             return false;
         }
         if (mode == 8 && Objects.requireNonNull(required).getItemDamage() != singleCandidate.getItemDamage()) {
