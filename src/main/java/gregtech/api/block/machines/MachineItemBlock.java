@@ -29,6 +29,7 @@ import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
+import net.minecraftforge.fluids.capability.IFluidTankProperties;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -127,7 +128,8 @@ public class MachineItemBlock extends ItemBlock {
 
     @Override
     public boolean hasContainerItem(ItemStack stack) {
-        return stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null) != null;
+        IFluidHandlerItem handler = stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        return handler != null && !hasMultipleDistinctFluids(handler);
     }
 
     //from:https://github.com/MCTian-mi/SussyPatches/commit/0b0c6e2fa12b9f235bdd6520c7db07e2b5ec7279
@@ -151,6 +153,26 @@ public class MachineItemBlock extends ItemBlock {
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    private static boolean hasMultipleDistinctFluids(@NotNull IFluidHandlerItem handler) {
+        IFluidTankProperties[] props = handler.getTankProperties();
+        if (props == null) {
+            return false;
+        }
+        FluidStack firstFluid = null;
+        for (IFluidTankProperties prop : props) {
+            FluidStack contents = prop.getContents();
+            if (contents == null || contents.amount <= 0) {
+                continue;
+            }
+            if (firstFluid == null) {
+                firstFluid = contents;
+            } else if (!firstFluid.isFluidEqual(contents)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

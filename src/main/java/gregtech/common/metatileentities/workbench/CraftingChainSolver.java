@@ -2,6 +2,7 @@ package gregtech.common.metatileentities.workbench;
 
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
+import gregtech.common.crafting.GTFluidCraftingIngredient;
 import gregtech.common.metatileentities.workbench.CraftingRecipeMemory.MemorizedRecipe;
 
 import net.minecraft.inventory.InventoryCrafting;
@@ -14,6 +15,7 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,6 +36,14 @@ public class CraftingChainSolver {
             .compareItem(true)
             .compareMetadata(true)
             .build();
+
+    static boolean isReusableIngredient(@NotNull IRecipe matchedRecipe, @NotNull ItemStack ingredient) {
+        if (ingredient.isEmpty() || GTFluidCraftingIngredient.isConsumedByRecipe(matchedRecipe, ingredient)) {
+            return false;
+        }
+        return ingredient.getItem().hasContainerItem(ingredient) ||
+                GTFluidCraftingIngredient.isReusableInRecipe(matchedRecipe, ingredient);
+    }
 
     public static Object2IntLinkedOpenCustomHashMap<ItemStack> createMissingItemsMap() {
         return new Object2IntLinkedOpenCustomHashMap<>(ITEM_STRATEGY);
@@ -179,7 +189,7 @@ public class CraftingChainSolver {
             if (ingredient.isEmpty()) continue;
 
             // 工具类物品（有 containerItem）合成后不会被消耗，只需要1个即可复用
-            boolean isTool = ingredient.getItem().hasContainerItem(ingredient);
+            boolean isTool = isReusableIngredient(matchedRecipe, ingredient);
 
             int totalNeeded = isTool ? 1 : ingredient.getCount() * timesToCraft;
 

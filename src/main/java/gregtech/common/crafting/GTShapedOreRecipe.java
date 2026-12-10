@@ -10,6 +10,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.Ingredient;
 import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.crafting.CraftingHelper;
 import net.minecraftforge.common.crafting.IngredientNBT;
 import net.minecraftforge.fluids.FluidStack;
@@ -34,12 +35,23 @@ import java.util.Set;
 public class GTShapedOreRecipe extends ShapedOreRecipe {
 
     boolean isClearing;
+    final boolean hasFluidIngredient;
     public static Constructor<IngredientNBT> ingredientNBT = ReflectionHelper.findConstructor(IngredientNBT.class,
             ItemStack.class);
 
     public GTShapedOreRecipe(boolean isClearing, ResourceLocation group, @NotNull ItemStack result, Object... recipe) {
         super(group, result, parseShaped(isClearing, recipe));
         this.isClearing = isClearing;
+        this.hasFluidIngredient = hasFluidIngredient(this.input);
+    }
+
+    static boolean hasFluidIngredient(@NotNull NonNullList<Ingredient> ingredients) {
+        for (Ingredient ing : ingredients) {
+            if (ing instanceof GTFluidCraftingIngredient) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // a copy of the CraftingHelper.ShapedPrimer.parseShaped method.
@@ -165,8 +177,47 @@ public class GTShapedOreRecipe extends ShapedOreRecipe {
     public @NotNull NonNullList<ItemStack> getRemainingItems(@NotNull InventoryCrafting inv) {
         if (isClearing) {
             return NonNullList.withSize(inv.getSizeInventory(), ItemStack.EMPTY);
-        } else {
+        }
+        if (!hasFluidIngredient) {
             return super.getRemainingItems(inv);
         }
+        int invWidth = inv.getWidth();
+        int invHeight = inv.getHeight();
+        for (int x = 0; x <= invWidth - width; x++) {
+            for (int y = 0; y <= invHeight - height; y++) {
+                if (checkMatch(inv, x, y, false)) {
+                    return collectRemainingItems(inv, x, y, false);
+                }
+                if (mirrored && checkMatch(inv, x, y, true)) {
+                    return collectRemainingItems(inv, x, y, true);
+                }
+            }
+        }
+        return super.getRemainingItems(inv);
+    }
+
+    private @NotNull NonNullList<ItemStack> collectRemainingItems(@NotNull InventoryCrafting inv,
+                                                                   int startX, int startY, boolean mirror) {
+        int invWidth = inv.getWidth();
+        NonNullList<ItemStack> ret = NonNullList.withSize(inv.getSizeInventory(), ItemStack.EMPTY);
+        for (int i = 0; i < ret.size(); i++) {
+            ItemStack stack = inv.getStackInSlot(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            int subX = (i % invWidth) - startX;
+            int subY = (i / invWidth) - startY;
+            Ingredient target = Ingredient.EMPTY;
+            if (subX >= 0 && subY >= 0 && subX < width && subY < height) {
+                int ingIndex = mirror ? (width - subX - 1 + subY * width) : (subX + subY * width);
+                target = input.get(ingIndex);
+            }
+            if (target instanceof GTFluidCraftingIngredient fluidIng) {
+                ret.set(i, fluidIng.drainMatchedContainer(stack));
+            } else {
+                ret.set(i, ForgeHooks.getContainerItem(stack));
+            }
+        }
+        return ret;
     }
 }

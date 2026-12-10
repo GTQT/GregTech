@@ -36,7 +36,6 @@ import net.minecraft.util.NonNullList;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.crafting.IShapedRecipe;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.items.IItemHandler;
@@ -843,10 +842,9 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         } else if (recipe.getIngredients().stream().noneMatch(ing -> ing != Ingredient.EMPTY && ing.apply(candidate))) {
             return false;
         }
-        if (recipe instanceof FluidReplaceRecipe) {
+        if (recipe instanceof FluidReplaceRecipe fluidReplace) {
             IFluidHandlerItem cap = candidate.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-            FluidStack fluid = cap != null ? cap.drain(Integer.MAX_VALUE, false) : null;
-            if (fluid != null && fluid.amount != 1000) return false;
+            if (cap != null && !fluidReplace.canReplaceContainer(candidate)) return false;
         }
         return !(candidate.getItem().hasContainerItem(candidate) && candidate.getItem() instanceof IGTTool) ||
                 hasSufficientToolDurability(candidate, uses);
