@@ -279,6 +279,49 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         public long getOutputAmperage() {
             return hatch.isExportHatch ? hatch.currentAmperage : 0L;
         }
+
+        @Override
+        public boolean inputsEnergy(EnumFacing side) {
+            return hatch.isQuantumOnline() && super.inputsEnergy(side);
+        }
+
+        @Override
+        public boolean outputsEnergy(EnumFacing side) {
+            return hatch.isQuantumOnline() && super.outputsEnergy(side);
+        }
+
+        @Override
+        public long acceptEnergyFromNetwork(EnumFacing side, long voltage, long amperage) {
+            return hatch.isQuantumOnline() ? super.acceptEnergyFromNetwork(side, voltage, amperage) : 0L;
+        }
+
+        @Override
+        public long changeEnergy(long energyToAdd) {
+            return hatch.isQuantumOnline() ? super.changeEnergy(energyToAdd) : 0L;
+        }
+
+        @Override
+        public long getEnergyStored() {
+            return hatch.isQuantumOnline() ? super.getEnergyStored() : 0L;
+        }
+
+        @Override
+        public long getEnergyCapacity() {
+            return hatch.isQuantumOnline() ? super.getEnergyCapacity() : 0L;
+        }
+
+        @Override
+        public long getEnergyCanBeInserted() {
+            return hatch.isQuantumOnline() ? super.getEnergyCanBeInserted() : 0L;
+        }
+
+        @Override
+        public <T> T getCapability(Capability<T> capability) {
+            if (capability == GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER && !hatch.isQuantumOnline()) {
+                return null;
+            }
+            return super.getCapability(capability);
+        }
     }
 
     @Override
@@ -662,6 +705,9 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     @Override
     public <T> T getCapability(@NotNull Capability<T> capability, EnumFacing side) {
         if (capability == GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER) {
+            if (!isQuantumOnline()) {
+                return null;
+            }
             getEnergyContainer();
         }
         return super.getCapability(capability, side);

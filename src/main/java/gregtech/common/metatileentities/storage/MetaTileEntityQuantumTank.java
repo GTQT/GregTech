@@ -585,7 +585,7 @@ public class MetaTileEntityQuantumTank extends MetaTileEntityQuantumStorage<IFlu
             }
             int accepted = super.fillInternal(resource, doFill);
 
-            if (accepted == 0 && !resource.isFluidEqual(getFluid())) {
+            if (accepted == 0 && (!voiding || !resource.isFluidEqual(getFluid()))) {
                 return 0;
             }
 

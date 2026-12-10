@@ -1,5 +1,7 @@
 package gregtech.common.metatileentities.storage;
 
+import gregtech.api.capability.GregtechCapabilities;
+import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntityHolder;
 import gregtech.api.util.TaskScheduler;
@@ -72,13 +74,15 @@ final class QuantumStorageTestHarness {
         void replace(MetaTileEntity next) { setRawMetaTileEntity(next); }
     }
 
-    static final class QuantumTestWorld extends World {
+    static final class QuantumTestWorld extends World implements AutoCloseable {
 
         private final Map<BlockPos, TileEntity> tiles = new HashMap<>();
         private final Map<BlockPos, IBlockState> states = new HashMap<>();
         private final Set<Long> loadedChunks = new HashSet<>();
         private final Capability<IItemHandler> prevItemCap;
         private final Capability<IFluidHandler> prevFluidCap;
+        private final Capability<IEnergyContainer> prevEnergyCap;
+        private boolean capsInstalled;
         int getTileEntityCalls;
         boolean failOnUnloadedAccess;
         private final Map<BlockPos, Integer> dirtyCounts = new HashMap<>();
@@ -91,23 +95,18 @@ final class QuantumStorageTestHarness {
             this.chunkProvider = createChunkProvider();
             this.prevItemCap = CapabilityItemHandler.ITEM_HANDLER_CAPABILITY;
             this.prevFluidCap = CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY;
-            if (CapabilityItemHandler.ITEM_HANDLER_CAPABILITY == null) {
+            this.prevEnergyCap = GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER;
+            if (CapabilityItemHandler.ITEM_HANDLER_CAPABILITY == null)
                 CapabilityItemHandler.ITEM_HANDLER_CAPABILITY = Mockito.mock(Capability.class, Mockito.CALLS_REAL_METHODS);
-            }
-            if (CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY == null) {
+            if (CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY == null)
                 CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY = Mockito.mock(Capability.class, Mockito.CALLS_REAL_METHODS);
-            }
+            if (GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER == null)
+                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER = Mockito.mock(Capability.class, Mockito.CALLS_REAL_METHODS);
+            this.capsInstalled = true;
         }
 
-        @Override
-        protected DummyChunkProvider createChunkProvider() {
-            return new DummyChunkProvider(this);
-        }
-
-        @Override
-        protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) {
-            return loadedChunks.contains(ChunkPos.asLong(x, z));
-        }
+        @Override protected DummyChunkProvider createChunkProvider() { return new DummyChunkProvider(this); }
+        @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return loadedChunks.contains(ChunkPos.asLong(x, z)); }
 
         @Override
         public TileEntity getTileEntity(BlockPos pos) {
@@ -139,8 +138,7 @@ final class QuantumStorageTestHarness {
 
         void setChunkLoaded(int cx, int cz, boolean loaded) {
             long key = ChunkPos.asLong(cx, cz);
-            if (loaded) loadedChunks.add(key);
-            else loadedChunks.remove(key);
+            if (loaded) loadedChunks.add(key); else loadedChunks.remove(key);
         }
 
         void setState(BlockPos pos, IBlockState state) {
@@ -164,25 +162,18 @@ final class QuantumStorageTestHarness {
             Chunk chunk = new Chunk(this, cx, cz);
             for (Map.Entry<BlockPos, TileEntity> entry : tiles.entrySet()) {
                 BlockPos p = entry.getKey();
-                if ((p.getX() >> 4) == cx && (p.getZ() >> 4) == cz) {
-                    chunk.getTileEntityMap().put(p, entry.getValue());
-                }
+                if ((p.getX() >> 4) == cx && (p.getZ() >> 4) == cz) chunk.getTileEntityMap().put(p, entry.getValue());
             }
             return chunk;
         }
 
-        void removeTile(BlockPos pos) {
-            tiles.remove(pos);
-            states.remove(pos);
-        }
+        void removeTile(BlockPos pos) { tiles.remove(pos); states.remove(pos); }
         void evictChunk(int cx, int cz) {
             setChunkLoaded(cx, cz, false);
             tiles.keySet().removeIf(p -> (p.getX() >> 4) == cx && (p.getZ() >> 4) == cz);
             states.keySet().removeIf(p -> (p.getX() >> 4) == cx && (p.getZ() >> 4) == cz);
         }
-        void fireChunkUnload(int cx, int cz) {
-            QuantumControllerRegistry.onChunkUnload(new ChunkEvent.Unload(snapshotChunk(cx, cz)));
-        }
+        void fireChunkUnload(int cx, int cz) { QuantumControllerRegistry.onChunkUnload(new ChunkEvent.Unload(snapshotChunk(cx, cz))); }
         void fireChunkLoad(int cx, int cz) {
             setChunkLoaded(cx, cz, true);
             QuantumControllerRegistry.onChunkLoad(new ChunkEvent.Load(snapshotChunk(cx, cz)));
@@ -191,8 +182,14 @@ final class QuantumStorageTestHarness {
         void cleanup() {
             QuantumControllerRegistry.onWorldUnload(new WorldEvent.Unload(this));
             TaskScheduler.onWorldUnload(new WorldEvent.Unload(this));
-            CapabilityItemHandler.ITEM_HANDLER_CAPABILITY = prevItemCap;
-            CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY = prevFluidCap;
+            if (capsInstalled) {
+                capsInstalled = false;
+                CapabilityItemHandler.ITEM_HANDLER_CAPABILITY = prevItemCap;
+                CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY = prevFluidCap;
+                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER = prevEnergyCap;
+            }
         }
+
+        @Override public void close() { cleanup(); }
     }
 }

@@ -29,7 +29,7 @@ public interface IQuantumStorage<T> extends CoverableView {
     BlockPos getPos();
 
     default boolean isQuantumOnline() {
-        return true;
+        return isValid();
     }
 
     default boolean canConnectToQuantumNetwork() {
