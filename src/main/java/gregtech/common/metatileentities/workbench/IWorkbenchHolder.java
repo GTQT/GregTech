@@ -10,8 +10,10 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.VanillaDoubleChestItemHandler;
+import net.minecraftforge.items.wrapper.CombinedInvWrapper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -115,14 +117,11 @@ public interface IWorkbenchHolder {
                 TileEntity te = world.getTileEntity(neighbor);
                 if (te == null) continue;
                 if (te instanceof TileEntityChest chest) {
-                    if (!seenChests.contains(chest)) {
-                        IItemHandler handler = resolveChestHandler(world, neighbor, chest, facing.getOpposite(),
-                                seenChests);
-                        if (handler == null) continue;
-                        seenChests.add(chest);
-                        if (seenHandlers.add(handler)) {
-                            handlers.add(handler);
-                        }
+                    if (chest.isInvalid()) continue;
+                    IItemHandler handler = resolveChestHandler(world, neighbor, chest, facing.getOpposite(),
+                            seenChests);
+                    if (handler != null && seenHandlers.add(handler)) {
+                        handlers.add(handler);
                     }
                     toCheck.add(neighbor);
                     continue;
@@ -146,21 +145,67 @@ public interface IWorkbenchHolder {
     static IItemHandler resolveChestHandler(@NotNull World world, @NotNull BlockPos pos,
                                             @NotNull TileEntityChest chest, @NotNull EnumFacing accessSide,
                                             @NotNull Set<TileEntityChest> seenChests) {
+        if (chest.isInvalid() || !seenChests.add(chest)) {
+            return null;
+        }
         if (!areHorizontalNeighborsLoaded(world, pos)) {
-            return chest.getSingleChestHandler();
+            return resolveBorderChestHandler(world, pos, chest, seenChests);
         }
         IItemHandler handler = chest.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, accessSide);
         if (handler instanceof VanillaDoubleChestItemHandler doubleChest) {
             TileEntityChest upper = doubleChest.getChest(true);
             TileEntityChest lower = doubleChest.getChest(false);
-            if ((upper != null && upper != chest && seenChests.contains(upper))
-                    || (lower != null && lower != chest && seenChests.contains(lower))) {
-                return chest.getSingleChestHandler();
+            TileEntityChest partner = upper == chest ? lower : (lower == chest ? upper : null);
+            if (partner != null && !seenChests.add(partner)) {
+                return null;
             }
             if (upper != null) seenChests.add(upper);
             if (lower != null) seenChests.add(lower);
         }
         return handler;
+    }
+
+    @Nullable
+    static IItemHandler resolveBorderChestHandler(@NotNull World world, @NotNull BlockPos pos,
+                                                  @NotNull TileEntityChest chest,
+                                                  @NotNull Set<TileEntityChest> seenChests) {
+        EnumFacing[] horizontals = EnumFacing.HORIZONTALS;
+        for (int i = horizontals.length - 1; i >= 0; i--) {
+            EnumFacing side = horizontals[i];
+            BlockPos neighborPos = pos.offset(side);
+            if (!world.isBlockLoaded(neighborPos, false)) {
+                continue;
+            }
+            TileEntity te = world.getTileEntity(neighborPos);
+            if (te instanceof TileEntityChest other && !other.isInvalid()
+                    && other.getChestType() == chest.getChestType()) {
+                if (!seenChests.add(other)) {
+                    return null;
+                }
+                boolean chestIsUpper = side != EnumFacing.WEST && side != EnumFacing.NORTH;
+                TileEntityChest upper = chestIsUpper ? chest : other;
+                TileEntityChest lower = chestIsUpper ? other : chest;
+                return combineChestHandlers(upper, lower);
+            }
+        }
+        return chest.getSingleChestHandler();
+    }
+
+    @Nullable
+    static IItemHandler combineChestHandlers(@NotNull TileEntityChest upper, @NotNull TileEntityChest lower) {
+        IItemHandler upperHandler = upper.getSingleChestHandler();
+        IItemHandler lowerHandler = lower.getSingleChestHandler();
+        if (upperHandler == null) {
+            return lowerHandler;
+        }
+        if (lowerHandler == null) {
+            return upperHandler;
+        }
+        if (upperHandler instanceof IItemHandlerModifiable upperMod
+                && lowerHandler instanceof IItemHandlerModifiable lowerMod) {
+            return new CombinedInvWrapper(upperMod, lowerMod);
+        }
+        return new ItemHandlerList(upperHandler, lowerHandler);
     }
 
     static boolean areHorizontalNeighborsLoaded(@NotNull World world, @NotNull BlockPos pos) {

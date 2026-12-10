@@ -20,6 +20,7 @@ import org.jetbrains.annotations.Nullable;
 
 class WorkbenchContainer extends ModularContainer {
 
+    private static final int OFFHAND_INVENTORY_INDEX = 40;
     private final IntList dragSlotIds = new IntArrayList();
     private boolean dragTouchedViewSlot;
     private boolean authoritativeSyncArmed;
@@ -88,9 +89,14 @@ class WorkbenchContainer extends ModularContainer {
             }
         }
 
-        boolean syncSwap = clickTypeIn == ClickType.SWAP && (viewSlot != null || this.authoritativeSyncArmed);
-        ItemStack[] beforePlayerStacks = syncSwap && resolvePacketTarget(player) != null
+        boolean isSwap = clickTypeIn == ClickType.SWAP;
+        EntityPlayerMP swapTarget = isSwap ? resolvePacketTarget(player) : null;
+        boolean syncSwap = isSwap && (viewSlot != null || this.authoritativeSyncArmed);
+        ItemStack[] beforePlayerStacks = syncSwap && swapTarget != null
                 ? snapshotPlayerStacks(player)
+                : null;
+        ItemStack beforeOffhand = swapTarget != null
+                ? player.inventory.offHandInventory.get(0).copy()
                 : null;
         ItemStack result = super.slotClick(slotId, dragType, clickTypeIn, player);
         if (clickTypeIn == ClickType.PICKUP || clickTypeIn == ClickType.THROW) {
@@ -108,9 +114,11 @@ class WorkbenchContainer extends ModularContainer {
             if (this.authoritativeSyncArmed) {
                 sendCursor(player);
             }
-        } else if (clickTypeIn == ClickType.SWAP) {
+        } else if (isSwap) {
             if (beforePlayerStacks != null) {
-                sendSwapSync(player, slotId, dragType, beforePlayerStacks);
+                sendSwapSync(player, slotId, dragType, beforePlayerStacks, beforeOffhand);
+            } else if (swapTarget != null && beforeOffhand != null) {
+                sendOffhandIfChanged(swapTarget, beforeOffhand);
             }
         } else if ((clickTypeIn == ClickType.QUICK_MOVE || clickTypeIn == ClickType.PICKUP_ALL) && slotId >= 0) {
             sendFullSync(player);
@@ -186,7 +194,8 @@ class WorkbenchContainer extends ModularContainer {
         mp.connection.sendPacket(new SPacketSetSlot(-1, -1, mp.inventory.getItemStack()));
     }
 
-    private void sendSwapSync(EntityPlayer player, int slotId, int dragType, ItemStack[] beforePlayerStacks) {
+    private void sendSwapSync(EntityPlayer player, int slotId, int dragType, ItemStack[] beforePlayerStacks,
+                              @Nullable ItemStack beforeOffhand) {
         EntityPlayerMP mp = resolvePacketTarget(player);
         if (mp == null) {
             return;
@@ -203,7 +212,17 @@ class WorkbenchContainer extends ModularContainer {
                 mp.connection.sendPacket(new SPacketSetSlot(this.windowId, i, slot.getStack()));
             }
         }
+        if (beforeOffhand != null) {
+            sendOffhandIfChanged(mp, beforeOffhand);
+        }
         mp.connection.sendPacket(new SPacketSetSlot(-1, -1, mp.inventory.getItemStack()));
+    }
+
+    private static void sendOffhandIfChanged(@NotNull EntityPlayerMP mp, @NotNull ItemStack beforeOffhand) {
+        ItemStack afterOffhand = mp.inventory.offHandInventory.get(0);
+        if (!ItemStack.areItemStacksEqual(beforeOffhand, afterOffhand)) {
+            mp.connection.sendPacket(new SPacketSetSlot(-2, OFFHAND_INVENTORY_INDEX, afterOffhand));
+        }
     }
 
     private void sendSlotAndCursor(EntityPlayer player, int slotId, Slot slot) {

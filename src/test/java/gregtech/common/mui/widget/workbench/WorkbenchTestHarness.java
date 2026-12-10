@@ -74,8 +74,9 @@ final class WorkbenchTestHarness {
         return new InventoryViewSlot(new InventoryViewHandler(() -> new ItemHandlerList(handler), 1, 1), 0);
     }
 
-    static WorkbenchContainer createContainer(EntityPlayer player, InventoryViewSlot viewSlot) {
-        return new TestWorkbenchContainer(player, viewSlot);
+    static WorkbenchContainer createContainer(EntityPlayer player, InventoryViewSlot viewSlot,
+                                            ModularSlot... extraSlots) {
+        return new TestWorkbenchContainer(player, viewSlot, extraSlots);
     }
 
     static ModularContainer clientMirror(EntityPlayer player, int diamondCount) {
@@ -88,6 +89,7 @@ final class WorkbenchTestHarness {
         for (Packet<?> pkt : packets) {
             if (pkt instanceof SPacketSetSlot s) {
                 if (s.getWindowId() == -1) inv.setItemStack(s.getStack().copy());
+                else if (s.getWindowId() == -2) inv.setInventorySlotContents(s.getSlot(), s.getStack().copy());
                 else client.putStackInSlot(s.getSlot(), s.getStack().copy());
             } else if (pkt instanceof SPacketWindowItems w) {
                 client.setAll(w.getItemStacks());
@@ -149,10 +151,11 @@ final class WorkbenchTestHarness {
         private final List<ModularSlot> shiftSlots = new ArrayList<>();
         private int dragEvent;
 
-        TestWorkbenchContainer(EntityPlayer player, InventoryViewSlot viewSlot) {
+        TestWorkbenchContainer(EntityPlayer player, InventoryViewSlot viewSlot, ModularSlot... extraSlots) {
             SlotGroup viewGroup = new SlotGroup("connected_inventory", 1, 100, true);
             SlotGroup playerGroup = new SlotGroup("player_inventory", 9, 0, true);
             addSlotAndTrack(viewSlot.slotGroup(viewGroup));
+            for (ModularSlot extra : extraSlots) addSlotAndTrack(extra.slotGroup(viewGroup));
             PlayerMainInvWrapper inv = new PlayerMainInvWrapper(player.inventory);
             for (int i = 0; i < 36; i++) addSlotAndTrack(new ModularSlot(inv, i).slotGroup(playerGroup));
         }
