@@ -40,12 +40,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ExtendWith(HeadlessMteTestExtension.class)
 class AutoWorkbenchFluidReplaceTest {
 
-    private static final String NS = "awb_qmt_replace_test";
+    static final String NS = "awb_qmt_replace_test";
     private static Capability<IFluidHandlerItem> previousItemFluidCap;
-    private static Item machineItemBlock;
-    private static Fluid water;
-    private static Fluid lava;
-    private static Fluid concrete;
+    static Item machineItemBlock;
+    static Fluid water;
+    static Fluid lava;
+    static Fluid concrete;
 
     @SuppressWarnings("unchecked")
     @BeforeAll
@@ -79,7 +79,7 @@ class AutoWorkbenchFluidReplaceTest {
         CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY = previousItemFluidCap;
     }
 
-    private static ItemStack multiTankWith(@Nullable Fluid slot0, int amt0, @Nullable Fluid slot1, int amt1) {
+    static ItemStack multiTankWith(@Nullable Fluid slot0, int amt0, @Nullable Fluid slot1, int amt1) {
         ItemStack stack = new ItemStack(machineItemBlock, 1, 0);
         IFluidHandlerItem cap = stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         assertNotNull(cap);
@@ -99,7 +99,7 @@ class AutoWorkbenchFluidReplaceTest {
         return stack;
     }
 
-    private static void assertSlotFluid(ItemStack stack, int slot, @Nullable Fluid fluid, int amount) {
+    static void assertSlotFluid(ItemStack stack, int slot, @Nullable Fluid fluid, int amount) {
         IFluidHandlerItem cap = stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         assertNotNull(cap);
         FluidStack contents = cap.getTankProperties()[slot].getContents();
@@ -112,7 +112,7 @@ class AutoWorkbenchFluidReplaceTest {
         assertEquals(amount, contents.amount);
     }
 
-    private static FluidReplaceRecipe createConcreteRecipe() {
+    static FluidReplaceRecipe createConcreteRecipe() {
         return new FluidReplaceRecipe(false, new ResourceLocation(NS, "concrete"),
                 multiTankWith(concrete, 1_000, null, 0), "FC",
                 'F', multiTankWith(water, 1_000, null, 0),

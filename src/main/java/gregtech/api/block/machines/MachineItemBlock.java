@@ -5,7 +5,6 @@ import gregtech.api.metatileentity.ITieredMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.api.pipenet.tile.IPipeTile;
-import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
 import gregtech.client.utils.TooltipHelper;
@@ -129,7 +128,8 @@ public class MachineItemBlock extends ItemBlock {
 
     @Override
     public boolean hasContainerItem(ItemStack stack) {
-        return stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null) != null;
+        IFluidHandlerItem handler = stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        return handler != null && !hasMultipleDistinctFluids(handler);
     }
 
     //from:https://github.com/MCTian-mi/SussyPatches/commit/0b0c6e2fa12b9f235bdd6520c7db07e2b5ec7279
@@ -145,12 +145,6 @@ public class MachineItemBlock extends ItemBlock {
             IFluidHandlerItem handler = singleStack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY,
                     null);
             if (handler != null) {
-                if (hasMultipleDistinctFluids(handler)) {
-                    GTLog.logger.error(
-                            "Refusing blind MachineItemBlock.getContainerItem drain on multi-fluid container {} (meta={})",
-                            singleStack.getItem().getRegistryName(), singleStack.getMetadata());
-                    return singleStack;
-                }
                 FluidStack drained = handler.drain(1000, true);
                 if (drained == null || drained.amount != 1000) {
                     return ItemStack.EMPTY;

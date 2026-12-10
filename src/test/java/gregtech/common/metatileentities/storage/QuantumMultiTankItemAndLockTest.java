@@ -1,5 +1,6 @@
 package gregtech.common.metatileentities.storage;
 
+import gregtech.common.metatileentities.storage.QuantumStorageTestHarness.QuantumTestWorld;
 import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
@@ -7,6 +8,7 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
@@ -124,5 +126,36 @@ class QuantumMultiTankItemAndLockTest {
         assertEquals(500, voidingTank.getTypeValue().getTankAt(0).fill(new FluidStack(water, 500), true));
         assertEquals(0, voidingTank.getTypeValue().getTankAt(0).fill(new FluidStack(lava, 500), true));
         assertEquals(100_000, voidingTank.getTypeValue().getTankAt(0).getFluidAmount());
+    }
+
+    @Test
+    void fullLockedTankWithoutSlotLockSkipsSideEffectsUnlessVoiding() {
+        QuantumTestWorld world = new QuantumTestWorld();
+        try {
+            BlockPos pos = new BlockPos(2, 64, 2);
+            var tank = QuantumStorageTestHarness.newMultiTank();
+            world.place(pos, tank);
+            var slot0 = tank.getTypeValue().getTankAt(0);
+            assertEquals(100_000, slot0.fill(new FluidStack(water, 100_000), true));
+            tank.setLocked(true);
+            tank.setSlotLocked(0, false);
+            world.resetDirtyCounts();
+            assertEquals(0, slot0.fill(new FluidStack(water, 1_000), true));
+            assertFalse(tank.isSlotLocked(0));
+            assertEquals(0, world.dirtyCount(pos));
+
+            tank.setVoiding(true);
+            world.resetDirtyCounts();
+            assertEquals(0, slot0.fill(new FluidStack(lava, 1_000), true));
+            assertEquals(1_000, slot0.fill(new FluidStack(water, 1_000), false));
+            assertFalse(tank.isSlotLocked(0));
+            assertEquals(0, world.dirtyCount(pos));
+            assertEquals(1_000, slot0.fill(new FluidStack(water, 1_000), true));
+            assertTrue(tank.isSlotLocked(0));
+            assertEquals(1, world.dirtyCount(pos));
+            assertEquals(100_000, slot0.getFluidAmount());
+        } finally {
+            world.cleanup();
+        }
     }
 }

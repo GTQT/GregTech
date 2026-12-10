@@ -289,7 +289,8 @@ final class AutoWorkbenchLogic {
             }
             IFluidHandlerItem handler = GTUtility.copy(1, tmpl)
                     .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-            FluidStack drained = handler != null ? handler.drain(Integer.MAX_VALUE, false) : null;
+            FluidStack drained = handler != null ?
+                    handler.drain(new FluidStack(tankFluid, Integer.MAX_VALUE), false) : null;
             if (drained != null && drained.isFluidEqual(tankFluid)) {
                 required = Math.max(required, drained.amount);
             }
@@ -342,10 +343,7 @@ final class AutoWorkbenchLogic {
         if (requiredAmount <= 0) {
             return handler.fill(tankFluid.copy(), true);
         }
-        FluidStack existing = handler.drain(Integer.MAX_VALUE, false);
-        if (existing != null && !existing.isFluidEqual(tankFluid)) {
-            return 0;
-        }
+        FluidStack existing = handler.drain(new FluidStack(tankFluid, Integer.MAX_VALUE), false);
         int existingAmount = existing == null ? 0 : existing.amount;
         if (existingAmount >= requiredAmount) {
             return 0;
@@ -437,7 +435,7 @@ final class AutoWorkbenchLogic {
     }
 
     private static boolean canContainerAcceptFluid(@NotNull ItemStack single, @Nullable FluidStack requiredFluid) {
-        if (requiredFluid == null || !single.getItem().hasContainerItem(single)) {
+        if (requiredFluid == null || !GTFluidCraftingIngredient.hasSupportedContainer(single)) {
             return false;
         }
         IFluidHandlerItem handler = GTUtility.copy(1, single)

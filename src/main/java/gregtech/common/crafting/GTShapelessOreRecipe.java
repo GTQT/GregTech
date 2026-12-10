@@ -17,7 +17,7 @@ import java.util.List;
 public class GTShapelessOreRecipe extends ShapelessOreRecipe {
 
     boolean isClearing;
-    private final boolean hasFluidIngredient;
+    final boolean hasFluidIngredient;
 
     public GTShapelessOreRecipe(boolean isClearing, ResourceLocation group, @NotNull ItemStack result,
                                 Object... recipe) {

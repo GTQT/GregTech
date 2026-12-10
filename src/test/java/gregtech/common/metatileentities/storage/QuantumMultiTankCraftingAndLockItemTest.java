@@ -4,6 +4,7 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.block.machines.BlockMachine;
 import gregtech.api.block.machines.MachineItemBlock;
 import gregtech.api.metatileentity.registry.MTERegistry;
+import gregtech.api.util.DummyContainer;
 import gregtech.common.crafting.FluidReplaceRecipe;
 import gregtech.common.crafting.GTFluidCraftingIngredient;
 import gregtech.common.crafting.GTShapedOreRecipe;
@@ -11,22 +12,20 @@ import gregtech.common.crafting.GTShapelessOreRecipe;
 import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
-import net.minecraft.inventory.Container;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -44,9 +43,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class QuantumMultiTankCraftingAndLockItemTest {
 
     private static final String NS = "qmt_craft_test";
-    private static final Container DUMMY_CONTAINER = new Container() {
-        @Override public boolean canInteractWith(@NotNull EntityPlayer player) { return false; }
-    };
     private static Capability<IFluidHandlerItem> previousItemFluidCap;
     private static Item machineItemBlock;
     private static Fluid water, creosote, lava, concrete;
@@ -93,7 +89,7 @@ class QuantumMultiTankCraftingAndLockItemTest {
     }
 
     private static InventoryCrafting grid(int s0, ItemStack a, int s1, ItemStack b) {
-        InventoryCrafting inv = new InventoryCrafting(DUMMY_CONTAINER, 3, 3);
+        InventoryCrafting inv = new InventoryCrafting(new DummyContainer(), 3, 3);
         inv.setInventorySlotContents(s0, a);
         inv.setInventorySlotContents(s1, b);
         return inv;
@@ -166,11 +162,15 @@ class QuantumMultiTankCraftingAndLockItemTest {
         ItemStack empty = new ItemStack(machineItemBlock, 1, 0);
         assertTrue(machineItemBlock.hasContainerItem(empty));
         assertTrue(machineItemBlock.getContainerItem(empty).isEmpty());
-        ItemStack mixedRemaining = machineItemBlock.getContainerItem(multiTankWith(water, 500, creosote, 1_000));
-        assertFalse(mixedRemaining.isEmpty());
-        assertSlotFluid(mixedRemaining, 0, water, 500);
-        assertSlotFluid(mixedRemaining, 1, creosote, 1_000);
-        ItemStack singleRemaining = machineItemBlock.getContainerItem(multiTankWith(lava, 1_500, null, 0));
+        ItemStack mixed = multiTankWith(water, 500, creosote, 1_000);
+        assertFalse(machineItemBlock.hasContainerItem(mixed));
+        assertTrue(machineItemBlock.getContainerItem(mixed).isEmpty());
+        assertTrue(ForgeHooks.getContainerItem(mixed).isEmpty());
+        assertSlotFluid(mixed, 0, water, 500);
+        assertSlotFluid(mixed, 1, creosote, 1_000);
+        ItemStack single = multiTankWith(lava, 1_500, null, 0);
+        assertTrue(machineItemBlock.hasContainerItem(single));
+        ItemStack singleRemaining = ForgeHooks.getContainerItem(single);
         assertSlotFluid(singleRemaining, 0, lava, 500);
         assertTrue(machineItemBlock.getContainerItem(singleRemaining).isEmpty());
     }
