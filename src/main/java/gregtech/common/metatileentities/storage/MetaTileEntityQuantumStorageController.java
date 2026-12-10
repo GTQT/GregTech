@@ -7,6 +7,7 @@ import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.IQuantumController;
 import gregtech.api.capability.IQuantumStorage;
+import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.capability.impl.EnergyContainerList;
 import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.capability.impl.ItemHandlerList;
@@ -807,7 +808,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         return this.handler;
     }
 
-    private static final class DualItemHandlerAdapter implements IItemHandlerModifiable {
+    private static final class DualItemHandlerAdapter implements IItemHandlerModifiable, ISlotModifiableHandler {
 
         private final GuardedItemHandler delegate;
         private final BooleanSupplier active;
@@ -858,6 +859,34 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             if (slot >= 0 && slot < modifiable.getSlots()) {
                 modifiable.setStackInSlot(slot, stack);
             }
+        }
+
+        @Override
+        public boolean isSlotModifiable(int slot) {
+            if (!active.getAsBoolean()) return false;
+            IItemHandlerModifiable backing = modifiableSupplier.get();
+            return backing != null && ItemHandlerList.isSlotModifiable(backing, slot);
+        }
+
+        @Override
+        public boolean isSlotInsertReversible(int slot) {
+            if (!active.getAsBoolean()) return false;
+            IItemHandlerModifiable backing = modifiableSupplier.get();
+            return backing != null && ItemHandlerList.isSlotInsertReversible(backing, slot);
+        }
+
+        @Override
+        public boolean hasReadOnlyItemValidity(int slot) {
+            if (!active.getAsBoolean()) return false;
+            IItemHandlerModifiable backing = modifiableSupplier.get();
+            return backing != null && ItemHandlerList.hasReadOnlyItemValidity(backing, slot);
+        }
+
+        @Override
+        public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+            if (!active.getAsBoolean()) return 0;
+            IItemHandlerModifiable backing = modifiableSupplier.get();
+            return backing != null ? ItemHandlerList.checkEmptiedSlotValidity(backing, slot, stack) : 0;
         }
     }
 

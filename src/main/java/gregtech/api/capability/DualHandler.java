@@ -113,6 +113,11 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
     }
 
     @Override
+    public boolean isSlotInsertReversible(int slot) {
+        return ItemHandlerList.isSlotInsertReversible(itemDelegate, slot);
+    }
+
+    @Override
     public boolean hasReadOnlyItemValidity(int slot) {
         return ItemHandlerList.hasReadOnlyItemValidity(itemDelegate, slot);
     }

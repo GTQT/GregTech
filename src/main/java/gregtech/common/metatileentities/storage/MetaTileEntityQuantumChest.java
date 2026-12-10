@@ -323,7 +323,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         return new GuardedChestStackHandler();
     }
 
-    private class GuardedChestStackHandler extends GTItemStackHandler {
+    private class GuardedChestStackHandler extends GTItemStackHandler implements ISlotModifiableHandler {
 
         GuardedChestStackHandler() {
             super(MetaTileEntityQuantumChest.this, 1);
@@ -342,6 +342,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         @Override public void setStackInSlot(int slot, @NotNull ItemStack stack) { if (isQuantumOnline()) super.setStackInSlot(slot, stack); }
         @Override public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) { return isQuantumOnline() ? super.insertItem(slot, stack, simulate) : stack; }
         @Override public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) { return isQuantumOnline() ? super.extractItem(slot, amount, simulate) : ItemStack.EMPTY; }
+        @Override public boolean isSlotModifiable(int slot) { return slot == 0 && isQuantumOnline(); }
     }
 
     @Override
@@ -707,7 +708,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
         @Override
         public boolean isSlotInsertReversible(int slot) {
-            return slot == 0 && !MetaTileEntityQuantumChest.this.isVoiding();
+            return slot == 0 && isQuantumOnline() && !MetaTileEntityQuantumChest.this.isVoiding();
         }
 
         @Override

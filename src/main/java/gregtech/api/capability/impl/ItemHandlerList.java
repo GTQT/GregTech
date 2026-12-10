@@ -113,6 +113,12 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         return true;
     }
 
+    public static boolean isSlotInsertReversible(@Nullable IItemHandler handler, int slot) {
+        if (handler == null || slot < 0 || slot >= handler.getSlots()) return false;
+        if (handler instanceof ISlotModifiableHandler modifiable) return modifiable.isSlotInsertReversible(slot);
+        return handler instanceof IItemHandlerModifiable;
+    }
+
     private enum HandlerValidityKind {
         UNKNOWN,
         STANDARD,
@@ -201,6 +207,13 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         IItemHandler itemHandler = resolveChildHandler(slot);
         if (itemHandler == null) return false;
         return isSlotModifiable(itemHandler, slot - baseIndexOffset.getInt(itemHandler));
+    }
+
+    @Override
+    public boolean isSlotInsertReversible(int slot) {
+        IItemHandler itemHandler = resolveChildHandler(slot);
+        if (itemHandler == null) return false;
+        return isSlotInsertReversible(itemHandler, slot - baseIndexOffset.getInt(itemHandler));
     }
 
     @Override
