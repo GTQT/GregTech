@@ -38,6 +38,9 @@ public class CraftingChainSolver {
             .build();
 
     static boolean isReusableIngredient(@NotNull IRecipe matchedRecipe, @NotNull ItemStack ingredient) {
+        if (ingredient.isEmpty() || GTFluidCraftingIngredient.isConsumedByRecipe(matchedRecipe, ingredient)) {
+            return false;
+        }
         return ingredient.getItem().hasContainerItem(ingredient) ||
                 GTFluidCraftingIngredient.isReusableInRecipe(matchedRecipe, ingredient);
     }

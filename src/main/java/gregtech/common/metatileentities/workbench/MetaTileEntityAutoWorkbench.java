@@ -486,7 +486,7 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
             }
             switch (mode) {
                 case 0 -> {
-                    if (isStrayBeingEjectedInModeZero(modeZeroIngredients)) {
+                    if (isStrayBeingEjectedInModeZero(modeZeroRecipe, modeZeroIngredients)) {
                         ejectToResult(currentSlot);
                         lastCraftSuccessful = false;
                         return;
@@ -712,13 +712,14 @@ public class MetaTileEntityAutoWorkbench extends TieredMetaTileEntity implements
     }
 
     /** 模式 0 中, 输入网格里出现的非模板且不满足配方 Ingredient 的物品会被当作杂物输出 */
-    private boolean isStrayBeingEjectedInModeZero(@Nullable Ingredient[] modeZeroIngredients) {
+    private boolean isStrayBeingEjectedInModeZero(@Nullable IRecipe modeZeroRecipe,
+                                                   @Nullable Ingredient[] modeZeroIngredients) {
         ItemStack stack = getBenchStack(currentSlot);
         if (stack == null || getBenchStack(RESULT_SLOT) != null || !isItemOutputEnabled() || currentSlot >= 8) {
             return false;
         }
         Ingredient[] ingredients = modeZeroIngredients != null ? modeZeroIngredients : new Ingredient[9];
-        return !AutoWorkbenchLogic.isValidForModeZeroGrid(stack, templateInventory, ingredients);
+        return !AutoWorkbenchLogic.isValidForModeZeroGrid(stack, templateInventory, ingredients, modeZeroRecipe);
     }
 
     private boolean isItemTypeOrItsEmptyLiquidContainerInCraftingGrid(@Nullable ItemStack stack) {

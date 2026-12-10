@@ -333,6 +333,10 @@ final class AutoWorkbenchLogic {
             if (filledContainer.isEmpty()) {
                 continue;
             }
+            if (mode == 0 && modeZeroRecipe instanceof FluidReplaceRecipe fr &&
+                    !fr.canReplaceContainer(filledContainer)) {
+                continue;
+            }
             placeFilledContainer(benchInventory, tank, i, input, filled, filledContainer);
         }
     }
@@ -414,33 +418,58 @@ final class AutoWorkbenchLogic {
     static boolean isValidForModeZeroGrid(@Nullable ItemStack stack,
                                           @NotNull IItemHandler templateInventory,
                                           @NotNull Ingredient[] slotIngredients) {
+        return isValidForModeZeroGrid(stack, templateInventory, slotIngredients, null);
+    }
+
+    static boolean isValidForModeZeroGrid(@Nullable ItemStack stack,
+                                          @NotNull IItemHandler templateInventory,
+                                          @NotNull Ingredient[] slotIngredients,
+                                          @Nullable IRecipe modeZeroRecipe) {
         if (matchesPhantomTemplateOrEmptyContainer(stack, templateInventory)) {
             return true;
         }
         ItemStack single = GTUtility.copy(1, stack);
+        FluidReplaceRecipe fluidReplace = modeZeroRecipe instanceof FluidReplaceRecipe fr ? fr : null;
         for (int i = 0; i < PHANTOM_SLOT_COUNT; i++) {
             Ingredient ing = slotIngredients[i];
             if (ing == null) {
                 continue;
             }
-            if (ing.apply(single)) {
+            if (ing.apply(single) && (fluidReplace == null ||
+                    !single.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null) ||
+                    fluidReplace.canReplaceContainer(single))) {
                 return true;
             }
             if (ing instanceof GTFluidCraftingIngredient fluidIng &&
-                    canContainerAcceptFluid(single, fluidIng.getFluidStack())) {
+                    canContainerAcceptFluid(single, fluidIng.getFluidStack(), fluidReplace)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean canContainerAcceptFluid(@NotNull ItemStack single, @Nullable FluidStack requiredFluid) {
+    private static boolean canContainerAcceptFluid(@NotNull ItemStack single,
+                                                   @Nullable FluidStack requiredFluid,
+                                                   @Nullable FluidReplaceRecipe fluidReplace) {
         if (requiredFluid == null || !GTFluidCraftingIngredient.hasSupportedContainer(single)) {
             return false;
         }
         IFluidHandlerItem handler = GTUtility.copy(1, single)
                 .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-        return handler != null && handler.fill(requiredFluid.copy(), false) > 0;
+        if (handler == null) {
+            return false;
+        }
+        if (fluidReplace != null) {
+            FluidStack existing = handler.drain(new FluidStack(requiredFluid, Integer.MAX_VALUE), false);
+            int existingAmount = existing == null ? 0 : existing.amount;
+            if (existingAmount >= requiredFluid.amount) {
+                return false;
+            }
+            int needed = requiredFluid.amount - existingAmount;
+            return handler.fill(new FluidStack(requiredFluid, needed), true) > 0 &&
+                    fluidReplace.canReplaceContainer(handler.getContainer());
+        }
+        return handler.fill(requiredFluid.copy(), false) > 0;
     }
 
     @NotNull

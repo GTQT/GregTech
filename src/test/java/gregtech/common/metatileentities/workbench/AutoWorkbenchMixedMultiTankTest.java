@@ -7,6 +7,7 @@ import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
 import net.minecraft.init.Items;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.item.crafting.Ingredient;
@@ -31,6 +32,7 @@ import static gregtech.common.metatileentities.workbench.AutoWorkbenchFluidRepla
 import static gregtech.common.metatileentities.workbench.AutoWorkbenchFluidReplaceTest.concrete;
 import static gregtech.common.metatileentities.workbench.AutoWorkbenchFluidReplaceTest.createConcreteRecipe;
 import static gregtech.common.metatileentities.workbench.AutoWorkbenchFluidReplaceTest.lava;
+import static gregtech.common.metatileentities.workbench.AutoWorkbenchFluidReplaceTest.lockedWaterTank;
 import static gregtech.common.metatileentities.workbench.AutoWorkbenchFluidReplaceTest.machineItemBlock;
 import static gregtech.common.metatileentities.workbench.AutoWorkbenchFluidReplaceTest.multiTankWith;
 import static gregtech.common.metatileentities.workbench.AutoWorkbenchFluidReplaceTest.water;
@@ -124,5 +126,70 @@ class AutoWorkbenchMixedMultiTankTest {
         assertFalse(CraftingChainSolver.isReusableIngredient(replaceRecipe, mixedConcrete));
         assertFalse(CraftingChainSolver.isReusableIngredient(nonGtShaped, mixedConcrete));
         assertTrue(CraftingChainSolver.isReusableIngredient(nonGtShaped, singleWater));
+    }
+
+    @Test
+    void modeZeroFluidReplaceRejectsLavaMultiTankAndFillsEmptyMultiTank() {
+        FluidReplaceRecipe recipe = createConcreteRecipe();
+        ItemStackHandler template = new ItemStackHandler(9);
+        template.setStackInSlot(0, multiTankWith(water, 1_000, null, 0));
+        template.setStackInSlot(1, new ItemStack(Items.CLAY_BALL));
+        Ingredient[] slotIngs = AutoWorkbenchLogic.mapModeZeroIngredients(recipe, template);
+        ItemStackHandler emptyTemplate = new ItemStackHandler(9);
+        ItemStack lavaTank = multiTankWith(lava, 1_000, null, 0);
+        ItemStack emptyTank = multiTankWith(null, 0, null, 0);
+
+        assertFalse(AutoWorkbenchLogic.isValidForModeZeroGrid(lavaTank, template, slotIngs, recipe));
+        assertFalse(AutoWorkbenchLogic.isValidForModeZeroGrid(multiTankWith(water, 1_000, lava, 1_000), template, slotIngs, recipe));
+        assertFalse(AutoWorkbenchLogic.isValidForModeZeroGrid(lockedWaterTank(), template, slotIngs, recipe));
+        assertTrue(AutoWorkbenchLogic.isValidForModeZeroGrid(emptyTank, emptyTemplate, slotIngs, recipe));
+        assertTrue(AutoWorkbenchLogic.isValidForModeZeroGrid(multiTankWith(water, 500, null, 0), emptyTemplate, slotIngs, recipe));
+        assertTrue(AutoWorkbenchLogic.isValidForModeZeroGrid(new ItemStack(Items.CLAY_BALL), emptyTemplate, slotIngs, recipe));
+
+        ItemStackHandler bench = new ItemStackHandler(AutoWorkbenchLogic.BENCH_SLOT_COUNT);
+        bench.setStackInSlot(0, lavaTank);
+        FluidTank tank = new FluidTank(4_000);
+        tank.fill(new FluidStack(water, 4_000), true);
+        AutoWorkbenchLogic.fillFluidContainers(bench, tank, 0, recipe, template);
+        assertEquals(4_000, tank.getFluidAmount());
+        bench.setStackInSlot(1, emptyTank);
+        AutoWorkbenchLogic.fillFluidContainers(bench, tank, 0, recipe, template);
+        assertEquals(3_000, tank.getFluidAmount());
+        assertSlotFluid(bench.getStackInSlot(0), 0, lava, 1_000);
+        assertSlotFluid(bench.getStackInSlot(0), 1, null, 0);
+        assertSlotFluid(bench.getStackInSlot(1), 0, water, 1_000);
+    }
+
+    @Test
+    void craftingChainSolverConsumesContainersInClearingAndFluidReplaceRecipes() {
+        ItemStack waterSample = multiTankWith(water, 1_000, null, 0);
+        ItemStack waterBucket = new ItemStack(Items.WATER_BUCKET);
+        Item toolItem = new Item();
+        toolItem.setContainerItem(toolItem);
+        ItemStack tool = new ItemStack(toolItem);
+        FluidReplaceRecipe replace = createConcreteRecipe();
+        FluidReplaceRecipe clearingReplace = new FluidReplaceRecipe(true, new ResourceLocation(NS, "clear_replace"),
+                multiTankWith(concrete, 1_000, null, 0), "FC", 'F', waterSample, 'C', new ItemStack(Items.CLAY_BALL));
+        IRecipe clearingShaped = new GTShapedOreRecipe(true, new ResourceLocation(NS, "clear_shaped"),
+                new ItemStack(Items.STICK, 4), "FC", 'F', waterSample, 'C', new ItemStack(Items.CLAY_BALL));
+        IRecipe clearingShapeless = new GTShapelessOreRecipe(true, new ResourceLocation(NS, "clear_shapeless"),
+                new ItemStack(Items.STICK, 4), waterSample, new ItemStack(Items.CLAY_BALL));
+        IRecipe normalShaped = new GTShapedOreRecipe(false, new ResourceLocation(NS, "norm_shaped"),
+                new ItemStack(Items.STICK, 4), "FC", 'F', waterSample, 'C', new ItemStack(Items.CLAY_BALL));
+        IRecipe normalShapeless = new GTShapelessOreRecipe(false, new ResourceLocation(NS, "norm_shapeless"),
+                new ItemStack(Items.STICK, 4), waterSample, new ItemStack(Items.CLAY_BALL));
+
+        assertFalse(CraftingChainSolver.isReusableIngredient(replace, waterBucket));
+        assertFalse(CraftingChainSolver.isReusableIngredient(replace, waterSample));
+        assertFalse(CraftingChainSolver.isReusableIngredient(clearingReplace, tool));
+        assertFalse(CraftingChainSolver.isReusableIngredient(clearingShaped, waterBucket));
+        assertFalse(CraftingChainSolver.isReusableIngredient(clearingShaped, waterSample));
+        assertFalse(CraftingChainSolver.isReusableIngredient(clearingShaped, tool));
+        assertFalse(CraftingChainSolver.isReusableIngredient(clearingShapeless, waterBucket));
+        assertFalse(CraftingChainSolver.isReusableIngredient(clearingShapeless, waterSample));
+        assertFalse(CraftingChainSolver.isReusableIngredient(clearingShapeless, tool));
+        assertTrue(CraftingChainSolver.isReusableIngredient(normalShaped, waterBucket));
+        assertTrue(CraftingChainSolver.isReusableIngredient(normalShapeless, waterSample));
+        assertTrue(CraftingChainSolver.isReusableIngredient(replace, tool));
     }
 }

@@ -88,7 +88,7 @@ class AutoWorkbenchFluidReplaceTest {
         return stack;
     }
 
-    private static ItemStack lockedWaterTank() {
+    static ItemStack lockedWaterTank() {
         ItemStack stack = multiTankWith(water, 1_000, null, 0);
         NBTTagCompound tag = stack.getTagCompound();
         assertNotNull(tag);

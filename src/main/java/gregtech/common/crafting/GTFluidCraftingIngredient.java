@@ -38,6 +38,18 @@ public class GTFluidCraftingIngredient extends Ingredient {
                         stack.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)));
     }
 
+    public static boolean isConsumedByRecipe(@Nullable IRecipe recipe, @NotNull ItemStack stack) {
+        if (recipe == null || stack.isEmpty()) {
+            return false;
+        }
+        if ((recipe instanceof GTShapedOreRecipe shaped && shaped.isClearing) ||
+                (recipe instanceof GTShapelessOreRecipe shapeless && shapeless.isClearing)) {
+            return true;
+        }
+        return recipe instanceof FluidReplaceRecipe &&
+                stack.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+    }
+
     public static boolean isReusableInRecipe(@NotNull IRecipe recipe, @NotNull ItemStack stack) {
         if (!hasSupportedContainer(stack) || recipe instanceof FluidReplaceRecipe) {
             return false;
