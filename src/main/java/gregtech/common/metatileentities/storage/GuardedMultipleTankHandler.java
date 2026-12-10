@@ -206,6 +206,7 @@ final class GuardedMultipleTankHandler implements IMultipleTankHandler {
         private final int tankIndex;
         private final long expectedGeneration;
         private final IFluidTankProperties[] properties;
+        private final GuardedTankFilter guardedFilter;
 
         private GuardedTankEntry(GuardedMultipleTankHandler parent,
                                  int tankIndex,
@@ -215,6 +216,7 @@ final class GuardedMultipleTankHandler implements IMultipleTankHandler {
             this.tankIndex = tankIndex;
             this.expectedGeneration = expectedGeneration;
             this.properties = properties;
+            this.guardedFilter = new GuardedTankFilter(parent, tankIndex, expectedGeneration);
         }
 
         @Nullable
@@ -224,9 +226,9 @@ final class GuardedMultipleTankHandler implements IMultipleTankHandler {
 
         @Override public @NotNull IMultipleTankHandler getParent() { return parent; }
         @Override public @NotNull IFluidTank getDelegate() { return this; }
-        @Override public IFilter<FluidStack> getFilter() {
+        @Override public @Nullable IFilter<FluidStack> getFilter() {
             ITankEntry entry = resolve();
-            return entry != null ? entry.getFilter() : null;
+            return entry != null && entry.getFilter() != null ? guardedFilter : null;
         }
         @Override public NBTTagCompound serializeNBT() {
             ITankEntry entry = resolve();
@@ -314,6 +316,38 @@ final class GuardedMultipleTankHandler implements IMultipleTankHandler {
         @Override public boolean canDrainFluidType(FluidStack fluidStack) {
             IFluidTankProperties prop = resolve();
             return prop != null && prop.canDrainFluidType(fluidStack);
+        }
+    }
+
+    private static final class GuardedTankFilter implements IFilter<FluidStack> {
+
+        private final GuardedMultipleTankHandler parent;
+        private final int tankIndex;
+        private final long expectedGeneration;
+
+        private GuardedTankFilter(GuardedMultipleTankHandler parent,
+                                  int tankIndex,
+                                  long expectedGeneration) {
+            this.parent = parent;
+            this.tankIndex = tankIndex;
+            this.expectedGeneration = expectedGeneration;
+        }
+
+        @Override
+        public boolean test(@NotNull FluidStack fluid) {
+            ITankEntry entry = parent.resolveTank(tankIndex, expectedGeneration);
+            if (entry == null) {
+                return false;
+            }
+            IFilter<FluidStack> filter = entry.getFilter();
+            return filter == null || filter.test(fluid);
+        }
+
+        @Override
+        public int getPriority() {
+            ITankEntry entry = parent.resolveTank(tankIndex, expectedGeneration);
+            IFilter<FluidStack> filter = entry != null ? entry.getFilter() : null;
+            return filter != null ? filter.getPriority() : IFilter.noPriority();
         }
     }
 }
