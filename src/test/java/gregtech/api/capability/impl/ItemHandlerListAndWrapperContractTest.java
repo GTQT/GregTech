@@ -48,17 +48,11 @@ class ItemHandlerListAndWrapperContractTest {
         backing.setStackInSlot(0, new ItemStack(Items.DIAMOND, 10));
         AtomicInteger mutations = new AtomicInteger();
         ItemHandlerDelegate nonModifiable = new ItemHandlerDelegate(backing) {
-
-            @NotNull
-            @Override
-            public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+            @NotNull @Override public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
                 if (!simulate) mutations.incrementAndGet();
                 return super.insertItem(slot, stack, simulate);
             }
-
-            @NotNull
-            @Override
-            public ItemStack extractItem(int slot, int amount, boolean simulate) {
+            @NotNull @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
                 if (!simulate) mutations.incrementAndGet();
                 return super.extractItem(slot, amount, simulate);
             }

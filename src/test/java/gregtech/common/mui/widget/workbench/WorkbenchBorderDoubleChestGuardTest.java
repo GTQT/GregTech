@@ -85,8 +85,8 @@ class WorkbenchBorderDoubleChestGuardTest {
         assertTrue(ItemHandlerList.isSlotModifiable(connected, 20));
         assertEquals(3, connected.getStackInSlot(20).getCount());
 
-        rig.west.invalidate();
         TrackingChest replacement = rig.placeChest(rig.westPos);
+        assertFalse(rig.west.isInvalid());
         ItemStack rem = assertBrokenSlot(connected, 20, replacement);
         assertEquals(3, rig.west.getStackInSlot(0).getCount());
         assertEquals(before, count(rig.west, rig.east, replacement) + rem.getCount());

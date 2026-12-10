@@ -2,6 +2,8 @@ package gregtech.common.metatileentities.workbench;
 
 import gregtech.api.capability.impl.ItemHandlerList;
 
+import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityChest;
@@ -167,24 +169,28 @@ public interface IWorkbenchHolder {
     static IItemHandler resolveBorderChestHandler(@NotNull World world, @NotNull BlockPos pos,
                                                   @NotNull TileEntityChest chest,
                                                   @NotNull Set<TileEntityChest> seenChests) {
-        EnumFacing[] horizontals = EnumFacing.HORIZONTALS;
-        for (int i = horizontals.length - 1; i >= 0; i--) {
-            EnumFacing side = horizontals[i];
-            BlockPos neighborPos = pos.offset(side);
-            if (!world.isBlockLoaded(neighborPos, false)) {
-                continue;
-            }
-            TileEntity te = world.getTileEntity(neighborPos);
-            if (te instanceof TileEntityChest other && !other.isInvalid()
-                    && other.getChestType() == chest.getChestType()) {
-                if (!seenChests.add(other)) {
-                    return null;
+        Block blockType = world.getBlockState(pos).getBlock();
+        if (blockType != Blocks.AIR) {
+            EnumFacing[] horizontals = EnumFacing.HORIZONTALS;
+            for (int i = horizontals.length - 1; i >= 0; i--) {
+                EnumFacing side = horizontals[i];
+                BlockPos neighborPos = pos.offset(side);
+                if (!world.isBlockLoaded(neighborPos, false)
+                        || world.getBlockState(neighborPos).getBlock() != blockType) {
+                    continue;
                 }
-                boolean chestIsUpper = side != EnumFacing.WEST && side != EnumFacing.NORTH;
-                TileEntityChest upper = chestIsUpper ? chest : other;
-                TileEntityChest lower = chestIsUpper ? other : chest;
-                return combineChestHandlers(world, chestIsUpper ? pos : neighborPos, upper,
-                        chestIsUpper ? neighborPos : pos, lower);
+                TileEntity te = world.getTileEntity(neighborPos);
+                if (te instanceof TileEntityChest other && !other.isInvalid()
+                        && other.getChestType() == chest.getChestType()) {
+                    if (!seenChests.add(other)) {
+                        return null;
+                    }
+                    boolean chestIsUpper = side != EnumFacing.WEST && side != EnumFacing.NORTH;
+                    TileEntityChest upper = chestIsUpper ? chest : other;
+                    TileEntityChest lower = chestIsUpper ? other : chest;
+                    return combineChestHandlers(world, chestIsUpper ? pos : neighborPos, upper,
+                            chestIsUpper ? neighborPos : pos, lower);
+                }
             }
         }
         return chest.getSingleChestHandler();

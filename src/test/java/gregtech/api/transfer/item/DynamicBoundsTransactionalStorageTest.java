@@ -51,7 +51,7 @@ class DynamicBoundsTransactionalStorageTest {
     }
 
     @Test
-    void overlayCommitAbortsWhenBackingShrinksBeforeOrDuringCommit() {
+    void overlayCommitAbortsWhenBackingShrinksBeforeCommit() {
         DynamicHandler backing = new DynamicHandler(2);
         backing.setStackInSlot(0, new ItemStack(Items.IRON_INGOT, 4));
         backing.setStackInSlot(1, new ItemStack(Items.DIAMOND, 2));
@@ -63,7 +63,10 @@ class DynamicBoundsTransactionalStorageTest {
             assertFalse(tx.tryCommit());
         }
         assertEquals(4, backing.getStackInSlot(0).getCount());
+    }
 
+    @Test
+    void overlayCommitAbortsAndDrainsOverflowWhenBackingShrinksMidCommit() {
         DynamicHandler midShrink = new DynamicHandler(2) {
             @NotNull
             @Override
