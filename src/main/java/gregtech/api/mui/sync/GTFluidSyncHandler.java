@@ -516,8 +516,8 @@ public class GTFluidSyncHandler extends SyncHandler {
         } else if (canDrainSlot && heldFluid == null) {
             returnable = drainTankIntoStack(fluidHandlerItem, tankFluid, tryFillAll);
 
-            // neither is empty but tank is not full, try to fill tank
-        } else if (canFillSlot && tank.getFluidAmount() < tank.getCapacity() && heldFluid != null) {
+            // neither is empty, try to fill tank
+        } else if (canFillSlot && heldFluid != null) {
             returnable = fillTankFromStack(fluidHandlerItem, heldFluid, tryFillAll);
         }
 
@@ -535,10 +535,11 @@ public class GTFluidSyncHandler extends SyncHandler {
         // Fluid type does not match
         if (currentFluid != null && !currentFluid.isFluidEqual(heldFluid)) return ItemStack.EMPTY;
 
-        int freeSpace = tank.getCapacity() - tank.getFluidAmount();
-        if (freeSpace <= 0) return ItemStack.EMPTY;
+        int freeSpace = Math.max(0, tank.getCapacity() - tank.getFluidAmount());
+        int probeAmount = Math.max(freeSpace, heldFluid.amount);
+        if (probeAmount <= 0) return ItemStack.EMPTY;
 
-        int acceptable = tank.fill(GTUtility.copy(freeSpace, heldFluid), false);
+        int acceptable = tank.fill(GTUtility.copy(probeAmount, heldFluid), false);
         if (acceptable <= 0) return ItemStack.EMPTY;
 
         FluidStack simDrained = fluidHandler.drain(acceptable, false);
@@ -557,7 +558,9 @@ public class GTFluidSyncHandler extends SyncHandler {
         }
 
         FluidStack drained = fluidHandler.drain(simDrained.amount, true);
-        if (drained == null || drained.amount != simDrained.amount) return ItemStack.EMPTY;
+        if (drained == null || drained.amount != simDrained.amount || !drained.isFluidEqual(simDrained)) {
+            return ItemStack.EMPTY;
+        }
 
         FluidStack copiedFluidStack = drained.copy();
         copiedFluidStack.amount = drained.amount * additional;
@@ -577,7 +580,11 @@ public class GTFluidSyncHandler extends SyncHandler {
             if (simRem != null && simRem.amount == remainder && simRem.isFluidEqual(drained)) {
                 FluidStack actualRem = partialHandler.drain(remainder, true);
                 if (actualRem != null && actualRem.amount == remainder && actualRem.isFluidEqual(drained)) {
-                    partialResult = partialHandler.getContainer();
+                    ItemStack candidate = partialHandler.getContainer();
+                    if (!candidate.isEmpty()) {
+                        partialResult = candidate.copy();
+                        partialResult.setCount(1);
+                    }
                     partialConsumed = true;
                     remainder = 0;
                 }
@@ -588,24 +595,18 @@ public class GTFluidSyncHandler extends SyncHandler {
         }
         if (consumed <= 0 && !partialConsumed) return ItemStack.EMPTY;
 
-        ItemStack itemStackEmptied = fluidHandler.getContainer();
+        ItemStack wholeResult = ItemStack.EMPTY;
         if (consumed > 0) {
-            if (itemStackEmptied.isEmpty()) {
-                shrinkCursorItem(consumed);
-            } else {
-                itemStackEmptied.setCount(consumed);
-                replaceCursorItemStack(itemStackEmptied);
+            ItemStack emptied = fluidHandler.getContainer();
+            if (!emptied.isEmpty()) {
+                wholeResult = emptied.copy();
+                wholeResult.setCount(consumed);
             }
         }
-        if (partialConsumed) {
-            if (partialResult.isEmpty()) {
-                shrinkCursorItem(1);
-            } else {
-                replaceCursorItemStack(partialResult);
-            }
-        }
+        int totalUsed = consumed + (partialConsumed ? 1 : 0);
+        ItemStack returnable = settleCursorItems(heldItem, totalUsed, wholeResult, partialResult);
         playSound(heldFluid, true);
-        return consumed > 0 && !itemStackEmptied.isEmpty() ? itemStackEmptied : partialResult;
+        return returnable;
     }
 
     private ItemStack drainTankIntoStack(IFluidHandlerItem fluidHandler, FluidStack tankFluid, boolean tryFillAll) {
@@ -642,8 +643,8 @@ public class GTFluidSyncHandler extends SyncHandler {
             int actualFilled = fluidHandler.fill(GTUtility.copy(fillable, drained), true);
             ItemStack candidate = fluidHandler.getContainer();
             if (actualFilled == fillable && !candidate.isEmpty()) {
-                candidate.setCount(fullCount);
-                fullContainer = candidate;
+                fullContainer = candidate.copy();
+                fullContainer.setCount(fullCount);
             } else {
                 rollbackTankDrain(drained, drained.amount);
                 return ItemStack.EMPTY;
@@ -660,8 +661,8 @@ public class GTFluidSyncHandler extends SyncHandler {
                 int actualPartial = partialHandler.fill(GTUtility.copy(remainder, drained), true);
                 ItemStack partialCandidate = partialHandler.getContainer();
                 if (actualPartial == remainder && !partialCandidate.isEmpty()) {
-                    partialCandidate.setCount(1);
-                    partialContainer = partialCandidate;
+                    partialContainer = partialCandidate.copy();
+                    partialContainer.setCount(1);
                     remainder = 0;
                 }
             }
@@ -672,28 +673,22 @@ public class GTFluidSyncHandler extends SyncHandler {
         }
         if (fullContainer.isEmpty() && partialContainer.isEmpty()) return ItemStack.EMPTY;
 
-        if (!fullContainer.isEmpty()) {
-            replaceCursorItemStack(fullContainer);
-        }
-        if (!partialContainer.isEmpty()) {
-            replaceCursorItemStack(partialContainer);
-        }
+        int totalUsed = fullCount + (!partialContainer.isEmpty() ? 1 : 0);
+        ItemStack returnable = settleCursorItems(heldItem, totalUsed, fullContainer, partialContainer);
         playSound(tankFluid, false);
-        return !fullContainer.isEmpty() ? fullContainer : partialContainer;
-    }
-
-    private void shrinkCursorItem(int count) {
-        ItemStack remaining = getSyncManager().getCursorItem().copy();
-        remaining.shrink(count);
-        getSyncManager().setCursorItem(remaining.isEmpty() ? ItemStack.EMPTY : remaining);
-        armCursorTracking();
+        return returnable;
     }
 
     private void rollbackTankFill(int amount) {
         FluidStack rolledBack = tank.drain(amount, true);
         int remaining = amount - (rolledBack == null ? 0 : rolledBack.amount);
-        if (remaining > 0 && tank instanceof FluidTank fluidTank && !fluidTank.canDrain()) {
-            fluidTank.drainInternal(remaining, true);
+        if (remaining > 0 && tank instanceof FluidTank fluidTank) {
+            FluidStack internal = fluidTank.drainInternal(remaining, true);
+            remaining -= internal == null ? 0 : internal.amount;
+        }
+        if (remaining > 0) {
+            GTLog.logger.error("Failed to roll back {} mB filled into tank {} ({} mB unsettled)",
+                    amount, tank, remaining);
         }
     }
 
@@ -702,34 +697,50 @@ public class GTFluidSyncHandler extends SyncHandler {
         if (restore == null) return;
         int restored = tank.fill(restore, true);
         int remaining = amount - restored;
-        if (remaining > 0 && tank instanceof FluidTank fluidTank && !fluidTank.canFill()) {
-            fluidTank.fillInternal(GTUtility.copy(remaining, fluid), true);
+        if (remaining > 0 && tank instanceof FluidTank fluidTank) {
+            remaining -= fluidTank.fillInternal(GTUtility.copy(remaining, fluid), true);
+        }
+        if (remaining > 0) {
+            GTLog.logger.error("Failed to roll back {} mB of {} drained from tank {} ({} mB unsettled)",
+                    amount, fluid.getFluid().getName(), tank, remaining);
         }
     }
 
-    /**
-     * Replace the ItemStack on the player's cursor with the passed stack. Use to replace empty cells with filled, or
-     * filled cells with empty. If it is not fully emptied/filled, it will place the new items into the player inventory
-     * instead, and shrink the held stack by the appropriate amount.
-     */
-    private void replaceCursorItemStack(ItemStack resultStack) {
-        int resultStackSize = resultStack.getMaxStackSize();
-        ItemStack playerStack = getSyncManager().getCursorItem();
+    private ItemStack settleCursorItems(ItemStack heldItem, int totalUsed,
+                                        ItemStack wholeStack, ItemStack partialStack) {
+        ItemStack returnStack = !wholeStack.isEmpty() ? wholeStack.copy() :
+                (!partialStack.isEmpty() ? partialStack.copy() : ItemStack.EMPTY);
 
-        while (resultStack.getCount() > resultStackSize) {
-            playerStack.shrink(resultStackSize);
-            addItemToPlayerInventory(resultStack.splitStack(resultStackSize));
-        }
-        if (playerStack.getCount() == resultStack.getCount()) {
-            // every item on the cursor is mutated, so leave it there
-            getSyncManager().setCursorItem(resultStack);
+        int untouched = heldItem.getCount() - totalUsed;
+        if (untouched > 0) {
+            ItemStack cursorStack = heldItem.copy();
+            cursorStack.setCount(untouched);
+            stowItemStack(wholeStack);
+            stowItemStack(partialStack);
+            getSyncManager().setCursorItem(cursorStack);
+        } else if (!partialStack.isEmpty()) {
+            stowItemStack(wholeStack);
+            getSyncManager().setCursorItem(partialStack);
+        } else if (!wholeStack.isEmpty()) {
+            int maxStack = Math.max(1, wholeStack.getMaxStackSize());
+            while (wholeStack.getCount() > maxStack) {
+                addItemToPlayerInventory(wholeStack.splitStack(maxStack));
+            }
+            getSyncManager().setCursorItem(wholeStack);
         } else {
-            // some items not mutated. Mutated items go into the inventory/world.
-            playerStack.shrink(resultStack.getCount());
-            getSyncManager().setCursorItem(playerStack);
-            addItemToPlayerInventory(resultStack);
+            getSyncManager().setCursorItem(ItemStack.EMPTY);
         }
         armCursorTracking();
+        return returnStack;
+    }
+
+    private void stowItemStack(ItemStack stack) {
+        if (stack.isEmpty()) return;
+        int maxStack = Math.max(1, stack.getMaxStackSize());
+        while (stack.getCount() > maxStack) {
+            addItemToPlayerInventory(stack.splitStack(maxStack));
+        }
+        addItemToPlayerInventory(stack);
     }
 
     private void armCursorTracking() {

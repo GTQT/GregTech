@@ -81,6 +81,7 @@ class GTFluidSyncHandlerConservationTest {
         assertNull(FluidUtil.getFluidContained(rig.player.inventory.mainInventory.get(0)));
         assertEquals(1, rig.player.inventory.mainInventory.get(0).getCount());
         assertEquals(500, fluidAmount(rig.player.inventory.mainInventory.get(1), FluidRegistry.WATER));
+        assertEquals(1, rig.setCursorCalls);
         assertEquals(before, totalFluid(tank, rig.player, FluidRegistry.WATER));
     }
 
@@ -95,6 +96,7 @@ class GTFluidSyncHandlerConservationTest {
         assertEquals(500, fluidAmount(rig.player.inventory.getItemStack(), FluidRegistry.WATER));
         assertEquals(1, rig.player.inventory.mainInventory.get(0).getCount());
         assertNull(FluidUtil.getFluidContained(rig.player.inventory.mainInventory.get(0)));
+        assertEquals(1, rig.setCursorCalls);
         assertEquals(before, totalFluid(tank, rig.player, FluidRegistry.WATER));
     }
 
@@ -109,6 +111,7 @@ class GTFluidSyncHandlerConservationTest {
         assertNull(FluidUtil.getFluidContained(rig.player.inventory.getItemStack()));
         assertEquals(1000, fluidAmount(rig.player.inventory.mainInventory.get(0), FluidRegistry.WATER));
         assertEquals(500, fluidAmount(rig.player.inventory.mainInventory.get(1), FluidRegistry.WATER));
+        assertEquals(1, rig.setCursorCalls);
         assertEquals(before, totalFluid(tank, rig.player, FluidRegistry.WATER));
     }
 
@@ -123,6 +126,7 @@ class GTFluidSyncHandlerConservationTest {
         assertEquals(2000, fluidAmount(rig.player.inventory.getItemStack(), FluidRegistry.WATER));
         assertEquals(1, rig.player.inventory.mainInventory.get(0).getCount());
         assertNull(FluidUtil.getFluidContained(rig.player.inventory.mainInventory.get(0)));
+        assertEquals(1, rig.setCursorCalls);
         assertEquals(before, totalFluid(tank, rig.player, FluidRegistry.WATER));
     }
 
@@ -150,6 +154,7 @@ class GTFluidSyncHandlerConservationTest {
         assertEquals(1000, fluidAmount(rig.player.inventory.getItemStack(), FluidRegistry.WATER));
         assertEquals(1, rig.player.capturedDrops.size());
         assertEquals(500, fluidAmount(rig.player.capturedDrops.get(0).getItem(), FluidRegistry.WATER));
+        assertEquals(1, rig.setCursorCalls);
         assertEquals(before, totalFluid(tank, rig.player, FluidRegistry.WATER));
     }
 
