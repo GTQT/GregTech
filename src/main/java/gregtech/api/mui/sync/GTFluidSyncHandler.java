@@ -19,9 +19,9 @@ import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 
+import com.cleanroommc.modularui.api.IPacketWriter;
 import com.cleanroommc.modularui.api.MCHelper;
 import com.cleanroommc.modularui.api.drawable.IKey;
-import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.screen.RichTooltip;
 import com.cleanroommc.modularui.utils.BooleanConsumer;
 import com.cleanroommc.modularui.utils.MouseData;
@@ -68,10 +68,10 @@ public class GTFluidSyncHandler extends SyncHandler {
         FluidStack current = getFluid();
         if (init || !GTUtility.areFluidStacksEqual(current, lastFluid)) {
             lastFluid = current == null ? null : current.copy();
-            syncToClient(UPDATE_TANK, buffer -> writeFluidStack(buffer, current));
+            sendClientPacket(UPDATE_TANK, buffer -> writeFluidStack(buffer, current));
         } else if (current != null && lastFluid != null && current.amount != lastFluid.amount) {
             lastFluid.amount = current.amount;
-            syncToClient(UPDATE_AMOUNT, buffer -> buffer.writeInt(current.amount));
+            sendClientPacket(UPDATE_AMOUNT, buffer -> buffer.writeInt(current.amount));
         }
         if (!isPhantom() && canLockFluid()) {
             FluidStack currentLocked = getLockedFluid();
@@ -289,7 +289,6 @@ public class GTFluidSyncHandler extends SyncHandler {
     @Override
     public void readOnClient(int id, PacketBuffer buf) {
         switch (id) {
-            case TRY_CLICK_CONTAINER -> replaceCursorItemStack(NetworkUtils.readItemStack(buf));
             case UPDATE_TANK -> {
                 FluidStack stack = readFluidStack(buf);
                 setFluid(stack);
@@ -340,9 +339,7 @@ public class GTFluidSyncHandler extends SyncHandler {
             if (isPhantom()) {
                 tryClickPhantom(data);
             } else {
-                var stack = tryClickContainer(data.mouseButton == 0);
-                if (!stack.isEmpty())
-                    syncToClient(TRY_CLICK_CONTAINER, buffer -> buffer.writeItemStack(stack));
+                tryClickContainer(data.mouseButton == 0);
             }
         } else if (id == UPDATE_TANK) {
             var fluid = readFluidStack(buf);
@@ -493,7 +490,7 @@ public class GTFluidSyncHandler extends SyncHandler {
             returnable = fillTankFromStack(fluidHandlerItem, heldFluid, tryFillAll);
         }
 
-        syncToClient(UPDATE_TANK, buffer -> writeFluidStack(buffer, tank.getFluid()));
+        sendClientPacket(UPDATE_TANK, buffer -> writeFluidStack(buffer, tank.getFluid()));
 
         return returnable;
     }
@@ -570,9 +567,6 @@ public class GTFluidSyncHandler extends SyncHandler {
     private void replaceCursorItemStack(ItemStack resultStack) {
         int resultStackSize = resultStack.getMaxStackSize();
         ItemStack playerStack = getSyncManager().getCursorItem();
-
-        if (!getSyncManager().isClient())
-            syncToClient(TRY_CLICK_CONTAINER, buffer -> buffer.writeItemStack(resultStack));
 
         while (resultStack.getCount() > resultStackSize) {
             playerStack.shrink(resultStackSize);
@@ -657,10 +651,14 @@ public class GTFluidSyncHandler extends SyncHandler {
         FluidStack currentLocked = GTUtility.copy(getLockedFluid());
         this.phantomFluid = currentLocked;
         this.lastLocked = locked;
-        syncToClient(LOCK_FLUID, buffer -> {
+        sendClientPacket(LOCK_FLUID, buffer -> {
             buffer.writeBoolean(locked);
             writeFluidStack(buffer, currentLocked);
         });
+    }
+
+    protected void sendClientPacket(int id, @NotNull IPacketWriter writer) {
+        syncToClient(id, writer);
     }
 
     // Matches ModularUI NetworkUtils fluid wire format without triggering its FML side static probe in unit tests.
