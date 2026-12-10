@@ -3,6 +3,7 @@ package gregtech.api.pipenet.longdist;
 import gregtech.common.pipelike.fluidpipe.longdistance.LDFluidPipeType;
 import gregtech.common.pipelike.itempipe.longdistance.LDItemPipeType;
 
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 
 import org.jetbrains.annotations.Nullable;
@@ -146,6 +147,8 @@ class NetworkBuilderTraversalTest {
     private static ILDEndpoint stubEndpoint(BlockPos pos) {
         ILDEndpoint ep = Mockito.mock(ILDEndpoint.class);
         Mockito.when(ep.pos()).thenReturn(pos);
+        Mockito.when(ep.getFrontFacing()).thenReturn(EnumFacing.WEST);
+        Mockito.when(ep.getOutputFacing()).thenReturn(EnumFacing.EAST);
         Mockito.when(ep.getPipeType()).thenReturn(LDItemPipeType.INSTANCE);
         return ep;
     }

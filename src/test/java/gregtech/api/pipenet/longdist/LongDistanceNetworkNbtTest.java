@@ -77,7 +77,7 @@ class LongDistanceNetworkNbtTest {
     }
 
     @Test
-    void coordinateBasedActivePairRoundTripsWithoutIndexShiftWhenLeadingEndpointUnloaded() {
+    void unloadedThirdEndpointStillPreventsPairingAfterRoundTrip() {
         BlockPos posLeading = new BlockPos(0, 64, 0);
         BlockPos posPipe = new BlockPos(1, 64, 0);
         BlockPos posIn = new BlockPos(10, 64, 0);
@@ -88,7 +88,7 @@ class LongDistanceNetworkNbtTest {
         ILDEndpoint epIn = endpoint(posIn, ILDEndpoint.IOType.INPUT);
         ILDEndpoint epOut = endpoint(posOut, ILDEndpoint.IOType.OUTPUT);
         net.setData(Arrays.asList(posLeading, posPipe, posIn, posOut), Arrays.asList(epLeading, epIn, epOut));
-        assertSame(epOut, net.getOtherEndpoint(epIn));
+        assertNull(net.getOtherEndpoint(epIn));
         net.onEndpointUnload(epLeading);
         net.onEndpointUnload(epOut);
 
@@ -101,9 +101,9 @@ class LongDistanceNetworkNbtTest {
 
         LongDistanceNetwork loaded = reader.getNetwork(posPipe);
         assertEquals(3, loaded.getEndpointAmount());
-        assertEquals(posIn, loaded.getActiveInputPos());
-        assertEquals(posOut, loaded.getActiveOutputPos());
-        assertSame(epOut, loaded.getOtherEndpoint(epIn));
+        assertNull(loaded.getActiveInputPos());
+        assertNull(loaded.getActiveOutputPos());
+        assertNull(loaded.getOtherEndpoint(epIn));
     }
 
     @Test
@@ -126,8 +126,9 @@ class LongDistanceNetworkNbtTest {
         root.setTag("nets", nets);
         LongDistanceNetwork.WorldData data = new LongDistanceNetwork.WorldData("legacy_test");
         data.readFromNBT(root);
-        assertEquals(p0, data.getNetwork(p0).getActiveInputPos());
-        assertEquals(p2, data.getNetwork(p0).getActiveOutputPos());
+        assertEquals(3, data.getNetwork(p0).getEndpointAmount());
+        assertNull(data.getNetwork(p0).getActiveInputPos());
+        assertNull(data.getNetwork(p0).getActiveOutputPos());
         assertEquals(q1, data.getNetwork(q0).getActiveInputPos());
         assertEquals(q0, data.getNetwork(q0).getActiveOutputPos());
         for (int x : new int[] { 400, 500, 600, 700, 800, 900, 1000, 1100 }) {
