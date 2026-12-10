@@ -561,24 +561,51 @@ public class GTFluidSyncHandler extends SyncHandler {
 
         FluidStack copiedFluidStack = drained.copy();
         copiedFluidStack.amount = drained.amount * additional;
-        int filled = tank.fill(copiedFluidStack, true);
-        if (filled < drained.amount) return ItemStack.EMPTY;
+        int rawFilled = tank.fill(copiedFluidStack, true);
+        if (rawFilled <= 0) return ItemStack.EMPTY;
 
+        int filled = Math.min(rawFilled, copiedFluidStack.amount);
         int consumed = Math.min(additional, filled / drained.amount);
-        ItemStack itemStackEmptied = fluidHandler.getContainer();
-        if (itemStackEmptied.isEmpty()) {
-            ItemStack remaining = heldItem.copy();
-            remaining.shrink(consumed);
-            getSyncManager().setCursorItem(remaining.isEmpty() ? ItemStack.EMPTY : remaining);
-            armCursorTracking();
-            playSound(heldFluid, true);
-            return ItemStack.EMPTY;
-        }
+        int remainder = filled - consumed * drained.amount;
 
-        itemStackEmptied.setCount(consumed);
-        replaceCursorItemStack(itemStackEmptied);
+        boolean partialConsumed = false;
+        ItemStack partialResult = ItemStack.EMPTY;
+        if (remainder > 0 && heldItem.getCount() > consumed) {
+            ItemStack partialCopy = GTUtility.copy(1, heldItem);
+            IFluidHandlerItem partialHandler = FluidUtil.getFluidHandler(partialCopy);
+            FluidStack simRem = partialHandler != null ? partialHandler.drain(remainder, false) : null;
+            if (simRem != null && simRem.amount == remainder && simRem.isFluidEqual(drained)) {
+                FluidStack actualRem = partialHandler.drain(remainder, true);
+                if (actualRem != null && actualRem.amount == remainder && actualRem.isFluidEqual(drained)) {
+                    partialResult = partialHandler.getContainer();
+                    partialConsumed = true;
+                    remainder = 0;
+                }
+            }
+        }
+        if (remainder > 0) {
+            rollbackTankFill(remainder);
+        }
+        if (consumed <= 0 && !partialConsumed) return ItemStack.EMPTY;
+
+        ItemStack itemStackEmptied = fluidHandler.getContainer();
+        if (consumed > 0) {
+            if (itemStackEmptied.isEmpty()) {
+                shrinkCursorItem(consumed);
+            } else {
+                itemStackEmptied.setCount(consumed);
+                replaceCursorItemStack(itemStackEmptied);
+            }
+        }
+        if (partialConsumed) {
+            if (partialResult.isEmpty()) {
+                shrinkCursorItem(1);
+            } else {
+                replaceCursorItemStack(partialResult);
+            }
+        }
         playSound(heldFluid, true);
-        return itemStackEmptied;
+        return consumed > 0 && !itemStackEmptied.isEmpty() ? itemStackEmptied : partialResult;
     }
 
     private ItemStack drainTankIntoStack(IFluidHandlerItem fluidHandler, FluidStack tankFluid, boolean tryFillAll) {
@@ -602,19 +629,82 @@ public class GTFluidSyncHandler extends SyncHandler {
             additional = Math.min(additional, simTotalDrained.amount / fillable);
         }
 
-        int actualFilled = fluidHandler.fill(GTUtility.copy(fillable, simDrained), true);
-        if (actualFilled < fillable) return ItemStack.EMPTY;
+        FluidStack drained = tank.drain(fillable * additional, true);
+        if (drained == null || drained.amount <= 0) return ItemStack.EMPTY;
 
-        ItemStack fluidContainer = fluidHandler.getContainer();
-        if (fluidContainer.isEmpty()) return ItemStack.EMPTY;
+        int totalDrained = Math.min(drained.amount, fillable * additional);
+        int overDrained = drained.amount - totalDrained;
+        int fullCount = Math.min(additional, totalDrained / fillable);
+        int remainder = totalDrained - fullCount * fillable;
 
-        FluidStack drained = tank.drain(actualFilled * additional, true);
-        if (drained == null || drained.amount < actualFilled) return ItemStack.EMPTY;
+        ItemStack fullContainer = ItemStack.EMPTY;
+        if (fullCount > 0) {
+            int actualFilled = fluidHandler.fill(GTUtility.copy(fillable, drained), true);
+            ItemStack candidate = fluidHandler.getContainer();
+            if (actualFilled == fillable && !candidate.isEmpty()) {
+                candidate.setCount(fullCount);
+                fullContainer = candidate;
+            } else {
+                rollbackTankDrain(drained, drained.amount);
+                return ItemStack.EMPTY;
+            }
+        }
 
-        fluidContainer.setCount(Math.min(additional, drained.amount / actualFilled));
-        replaceCursorItemStack(fluidContainer);
+        ItemStack partialContainer = ItemStack.EMPTY;
+        if (remainder > 0 && heldItem.getCount() > fullCount) {
+            ItemStack partialCopy = GTUtility.copy(1, heldItem);
+            IFluidHandlerItem partialHandler = FluidUtil.getFluidHandler(partialCopy);
+            int simPartial = partialHandler != null ?
+                    partialHandler.fill(GTUtility.copy(remainder, drained), false) : 0;
+            if (simPartial == remainder) {
+                int actualPartial = partialHandler.fill(GTUtility.copy(remainder, drained), true);
+                ItemStack partialCandidate = partialHandler.getContainer();
+                if (actualPartial == remainder && !partialCandidate.isEmpty()) {
+                    partialCandidate.setCount(1);
+                    partialContainer = partialCandidate;
+                    remainder = 0;
+                }
+            }
+        }
+        int rollbackAmount = remainder + overDrained;
+        if (rollbackAmount > 0) {
+            rollbackTankDrain(drained, rollbackAmount);
+        }
+        if (fullContainer.isEmpty() && partialContainer.isEmpty()) return ItemStack.EMPTY;
+
+        if (!fullContainer.isEmpty()) {
+            replaceCursorItemStack(fullContainer);
+        }
+        if (!partialContainer.isEmpty()) {
+            replaceCursorItemStack(partialContainer);
+        }
         playSound(tankFluid, false);
-        return fluidContainer;
+        return !fullContainer.isEmpty() ? fullContainer : partialContainer;
+    }
+
+    private void shrinkCursorItem(int count) {
+        ItemStack remaining = getSyncManager().getCursorItem().copy();
+        remaining.shrink(count);
+        getSyncManager().setCursorItem(remaining.isEmpty() ? ItemStack.EMPTY : remaining);
+        armCursorTracking();
+    }
+
+    private void rollbackTankFill(int amount) {
+        FluidStack rolledBack = tank.drain(amount, true);
+        int remaining = amount - (rolledBack == null ? 0 : rolledBack.amount);
+        if (remaining > 0 && tank instanceof FluidTank fluidTank && !fluidTank.canDrain()) {
+            fluidTank.drainInternal(remaining, true);
+        }
+    }
+
+    private void rollbackTankDrain(FluidStack fluid, int amount) {
+        FluidStack restore = GTUtility.copy(amount, fluid);
+        if (restore == null) return;
+        int restored = tank.fill(restore, true);
+        int remaining = amount - restored;
+        if (remaining > 0 && tank instanceof FluidTank fluidTank && !fluidTank.canFill()) {
+            fluidTank.fillInternal(GTUtility.copy(remaining, fluid), true);
+        }
     }
 
     /**

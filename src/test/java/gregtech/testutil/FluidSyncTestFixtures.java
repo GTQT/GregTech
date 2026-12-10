@@ -1,7 +1,9 @@
 package gregtech.testutil;
 
 import gregtech.api.capability.impl.GTFluidHandlerItemStack;
+import gregtech.api.mui.sync.GTFluidSyncHandler;
 
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -23,13 +25,20 @@ import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.FluidUtil;
+import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.fluids.capability.templates.FluidHandlerItemStackSimple;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
+import com.cleanroommc.modularui.api.IPacketWriter;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
+import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -67,6 +76,47 @@ public final class FluidSyncTestFixtures {
         return fluidCell(registerFluidHandlerItem("test_gt_fluid_cell_shared", s -> new GTFluidHandlerItemStack(s, 1000)), fluid, count);
     }
 
+    public static ItemStack bucketStack(Fluid fluid, int count) {
+        Item full = registerFluidHandlerItem("test_full_bucket_shared",
+                s -> new FluidHandlerItemStackSimple.SwapEmpty(s, new ItemStack(emptyBucketItem()), 1000));
+        return fluid == null ? new ItemStack(emptyBucketItem(), count) : fluidCell(full, fluid, count);
+    }
+
+    private static Item emptyBucketItem() {
+        return registerFluidHandlerItem("test_empty_bucket_shared", s -> new FluidHandlerItemStackSimple(s, 1000) {
+            @Override public int fill(FluidStack resource, boolean doFill) {
+                int filled = super.fill(resource, doFill);
+                if (filled == capacity && doFill) {
+                    container = bucketStack(resource.getFluid(), 1);
+                }
+                return filled;
+            }
+        });
+    }
+
+    public static int fluidAmount(ItemStack stack, Fluid expectedFluid) {
+        if (stack.isEmpty()) return 0;
+        FluidStack contained = FluidUtil.getFluidContained(stack);
+        if (contained == null || (expectedFluid != null && contained.getFluid() != expectedFluid)) return 0;
+        return contained.amount * stack.getCount();
+    }
+
+    public static int totalFluid(IFluidTank tank, EntityPlayer player, Fluid expectedFluid) {
+        int total = 0;
+        FluidStack tankFluid = tank.getFluid();
+        if (tankFluid != null && (expectedFluid == null || tankFluid.getFluid() == expectedFluid)) {
+            total += tankFluid.amount;
+        }
+        total += fluidAmount(player.inventory.getItemStack(), expectedFluid);
+        for (int i = 0; i < player.inventory.getSizeInventory(); i++) {
+            total += fluidAmount(player.inventory.getStackInSlot(i), expectedFluid);
+        }
+        for (EntityItem drop : player.capturedDrops) {
+            total += fluidAmount(drop.getItem(), expectedFluid);
+        }
+        return total;
+    }
+
     public static PacketBuffer mouseBuf(int mouseButton) {
         PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
         buf.writeVarInt(mouseButton);
@@ -94,6 +144,45 @@ public final class FluidSyncTestFixtures {
         EntityPlayer p = new EntityPlayer(world, new GameProfile(new UUID(0L, 1L), "t")) { @Override public boolean isSpectator() { return false; } @Override public boolean isCreative() { return false; } };
         for (int i = 0; i < p.inventory.mainInventory.size(); i++) p.inventory.mainInventory.set(i, new ItemStack(Items.APPLE));
         return p;
+    }
+
+    public static FluidTank partialFillTank(int execCap) {
+        return new FluidTank(4000) {
+            @Override public int fill(FluidStack r, boolean doFill) {
+                if (r == null) return 0;
+                return doFill ? super.fill(new FluidStack(r, Math.min(r.amount, execCap)), true) : super.fill(r, false);
+            }
+        };
+    }
+
+    public static FluidTank partialDrainTank(int initial, int execCap) {
+        return new FluidTank(new FluidStack(FluidRegistry.WATER, initial), 4000) {
+            @Override public FluidStack drain(int maxDrain, boolean doDrain) {
+                return doDrain ? super.drain(Math.min(maxDrain, execCap), true) : super.drain(maxDrain, false);
+            }
+        };
+    }
+
+    public static final class FluidSlotRig {
+        public final EntityPlayer player = newPlayer(false);
+        public final PanelSyncManager syncManager = Mockito.mock(PanelSyncManager.class);
+        public final GTFluidSyncHandler handler;
+        public int setCursorCalls, soundCalls;
+
+        public FluidSlotRig(IFluidTank tank, ItemStack cursor, int freeSlots) {
+            player.captureDrops = true;
+            for (int i = 0; i < freeSlots; i++) player.inventory.mainInventory.set(i, ItemStack.EMPTY);
+            player.inventory.setItemStack(cursor);
+            handler = new GTFluidSyncHandler(tank) {
+                @Override protected void sendClientPacket(int id, IPacketWriter writer) {}
+                @Override protected void playSound(FluidStack fluid, boolean fill) { soundCalls++; }
+            };
+            handler.init("fluid:0", syncManager);
+            Mockito.when(syncManager.isClient()).thenReturn(false);
+            Mockito.when(syncManager.getPlayer()).thenReturn(player);
+            Mockito.when(syncManager.getCursorItem()).thenAnswer(inv -> player.inventory.getItemStack());
+            Mockito.doAnswer(inv -> { setCursorCalls++; player.inventory.setItemStack(inv.getArgument(0)); return null; }).when(syncManager).setCursorItem(Mockito.any());
+        }
     }
 
     public interface ItemFluidFactory { Object create(ItemStack stack); }
