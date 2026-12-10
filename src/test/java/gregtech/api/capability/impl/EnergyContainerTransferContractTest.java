@@ -24,6 +24,8 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import java.util.Arrays;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
@@ -161,5 +163,26 @@ class EnergyContainerTransferContractTest {
         } finally {
             ConfigHolder.compat.energy.euToFeRatio = oldRatio;
         }
+    }
+
+    @Test
+    void energyContainerListCapsAmperageAndSaturatesLargeTotals() {
+        IEnergyContainer oneAmp = mock(IEnergyContainer.class);
+        IEnergyContainer twoAmp = mock(IEnergyContainer.class);
+        doReturn(1L).when(oneAmp).acceptEnergyFromNetwork(null, 32L, 2L);
+        doReturn(1L).when(twoAmp).acceptEnergyFromNetwork(null, 32L, 1L);
+        doReturn(Long.MAX_VALUE - 500L).when(oneAmp).getEnergyCapacity();
+        doReturn(Long.MAX_VALUE - 500L).when(oneAmp).getEnergyStored();
+        doReturn(0L).when(oneAmp).getEnergyCanBeInserted();
+        doReturn(Long.MAX_VALUE - 500L).when(twoAmp).getEnergyCapacity();
+        doReturn(Long.MAX_VALUE - 1_500L).when(twoAmp).getEnergyStored();
+        doReturn(1_000L).when(twoAmp).getEnergyCanBeInserted();
+
+        EnergyContainerList list = new EnergyContainerList(Arrays.asList(oneAmp, twoAmp));
+        assertEquals(0L, list.acceptEnergyFromNetwork(null, 32L, 0L));
+        assertEquals(2L, list.acceptEnergyFromNetwork(null, 32L, 2L));
+        assertEquals(Long.MAX_VALUE, list.getEnergyCapacity());
+        assertEquals(Long.MAX_VALUE, list.getEnergyStored());
+        assertEquals(1_000L, list.getEnergyCanBeInserted());
     }
 }

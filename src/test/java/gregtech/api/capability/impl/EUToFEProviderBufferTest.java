@@ -106,7 +106,6 @@ class EUToFEProviderBufferTest {
         assertEquals(1L, provider.new GTEnergyWrapper(initial).acceptEnergyFromNetwork(
                 EnumFacing.NORTH, GTValues.V[GTValues.MAX], 1L));
         assertEquals(100, initial.getEnergyStored());
-        assertEquals(8_589_934_492L, provider.serializeNBT().getLong("feBuffer"));
 
         long totalDrained = initial.getEnergyStored();
         for (int i = 0; i < 3; i++) {
@@ -121,7 +120,9 @@ class EUToFEProviderBufferTest {
         totalDrained += tail.getEnergyStored();
 
         assertEquals(4L * GTValues.V[GTValues.MAX], totalDrained);
-        assertEquals(0L, provider.serializeNBT().getLong("feBuffer"));
+        EnergyStorage probe = new EnergyStorage(10_000, 128, 0);
+        assertEquals(1L, provider.new GTEnergyWrapper(probe).acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(128, probe.getEnergyStored());
     }
 
     @Test
@@ -143,7 +144,10 @@ class EUToFEProviderBufferTest {
 
         ConfigHolder.compat.energy.euToFeRatio = 0;
         assertEquals(0L, negativeWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
-        assertEquals(28L, provider.serializeNBT().getLong("feBuffer"));
+        ConfigHolder.compat.energy.euToFeRatio = 4;
+        EnergyStorage drainAfter = new EnergyStorage(10_000, 28, 0);
+        assertEquals(0L, provider.new GTEnergyWrapper(drainAfter).acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(28, drainAfter.getEnergyStored());
     }
 
     @Test
@@ -156,6 +160,8 @@ class EUToFEProviderBufferTest {
         long amps = provider.new GTEnergyWrapper(overdelivering).acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L);
 
         assertEquals(1L, amps);
-        assertEquals(0L, provider.serializeNBT().getLong("feBuffer"));
+        EnergyStorage probe = new EnergyStorage(10_000, 128, 0);
+        assertEquals(1L, provider.new GTEnergyWrapper(probe).acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(128, probe.getEnergyStored());
     }
 }

@@ -11,7 +11,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
-import net.minecraftforge.common.util.INBTSerializable;
 import net.minecraftforge.energy.CapabilityEnergy;
 import net.minecraftforge.energy.IEnergyStorage;
 
@@ -20,7 +19,9 @@ import org.jetbrains.annotations.Nullable;
 
 import static gregtech.api.util.GTUtility.safeCastLongToInt;
 
-public class EUToFEProvider extends CapabilityCompatProvider implements INBTSerializable<NBTTagCompound> {
+public class EUToFEProvider extends CapabilityCompatProvider {
+
+    private static final String FE_BUFFER_NBT_KEY = "gregtech:feBuffer";
 
     @Nullable
     private final TileEntity tileEntity;
@@ -37,18 +38,23 @@ public class EUToFEProvider extends CapabilityCompatProvider implements INBTSeri
         this.tileEntity = tileEntity;
     }
 
-    @Override
-    public NBTTagCompound serializeNBT() {
-        NBTTagCompound tag = new NBTTagCompound();
-        if (feBuffer > 0L) {
-            tag.setLong("feBuffer", feBuffer);
+    private long readPersistedBuffer() {
+        if (tileEntity == null) {
+            return Math.max(0L, feBuffer);
         }
-        return tag;
+        return Math.max(0L, tileEntity.getTileData().getLong(FE_BUFFER_NBT_KEY));
     }
 
-    @Override
-    public void deserializeNBT(NBTTagCompound nbt) {
-        this.feBuffer = nbt != null ? Math.max(0L, nbt.getLong("feBuffer")) : 0L;
+    private void writePersistedBuffer(long nextBuffer) {
+        if (tileEntity == null) {
+            return;
+        }
+        NBTTagCompound tileData = tileEntity.getTileData();
+        if (nextBuffer > 0L) {
+            tileData.setLong(FE_BUFFER_NBT_KEY, nextBuffer);
+        } else {
+            tileData.removeTag(FE_BUFFER_NBT_KEY);
+        }
     }
 
     private void markBufferDirty() {
@@ -93,9 +99,11 @@ public class EUToFEProvider extends CapabilityCompatProvider implements INBTSeri
                 return 0L;
             }
 
-            long previousBuffer = feBuffer;
+            long previousBuffer = readPersistedBuffer();
+            feBuffer = previousBuffer;
             long consumed = acceptEnergyFromNetworkInternal(voltage, amperage, ratio);
             if (feBuffer != previousBuffer) {
+                writePersistedBuffer(feBuffer);
                 markBufferDirty();
             }
             return consumed;

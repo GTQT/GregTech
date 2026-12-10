@@ -8,6 +8,7 @@ import gregtech.testutil.HeadlessServerWorld;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.CapabilityDispatcher;
@@ -50,6 +51,9 @@ class EUToFEProviderPersistenceTest {
         ConfigHolder.compat.energy.euToFeRatio = 4;
         CapabilityEnergy.ENERGY = mock(Capability.class, CALLS_REAL_METHODS);
         GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER = mock(Capability.class, CALLS_REAL_METHODS);
+        if (TileEntity.getKey(TrackingFeTileEntity.class) == null) {
+            TileEntity.register("gregtech:test_tracking_fe", TrackingFeTileEntity.class);
+        }
     }
 
     @AfterEach
@@ -61,7 +65,7 @@ class EUToFEProviderPersistenceTest {
     }
 
     @Test
-    void capabilityDispatcherRoundTripPreservesBufferAcrossReloadAndMarksDirty() {
+    void tileDataRoundTripPreservesBufferAcrossReloadAndMarksDirty() {
         TrackingFeTileEntity te = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), true);
         CapabilityDispatcher dispatcher = attachDispatcher(te);
         IEnergyContainer wrapper = dispatcher.getCapability(
@@ -72,11 +76,13 @@ class EUToFEProviderPersistenceTest {
         assertEquals(1, te.dirtyCalls);
 
         NBTTagCompound savedCaps = dispatcher.serializeNBT();
-        assertEquals(28L, savedCaps.getCompoundTag("gregtech:fe_capability").getLong("feBuffer"));
+        assertFalse(savedCaps.hasKey("gregtech:fe_capability"));
+        NBTTagCompound savedTile = te.writeToNBT(new NBTTagCompound());
+        assertEquals(28L, savedTile.getCompoundTag("ForgeData").getLong("gregtech:feBuffer"));
 
         TrackingFeTileEntity reloadedTe = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0, 100), true);
+        reloadedTe.readFromNBT(savedTile);
         CapabilityDispatcher reloadedDispatcher = attachDispatcher(reloadedTe);
-        reloadedDispatcher.deserializeNBT(savedCaps);
         assertEquals(0, reloadedTe.dirtyCalls);
 
         IEnergyContainer reloadedWrapper = reloadedDispatcher.getCapability(
@@ -84,28 +90,29 @@ class EUToFEProviderPersistenceTest {
         assertEquals(1L, reloadedWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 8L, 1L));
         assertEquals(160, reloadedTe.storage.getEnergyStored());
         assertEquals(1, reloadedTe.dirtyCalls);
-        assertFalse(reloadedDispatcher.serializeNBT().getCompoundTag("gregtech:fe_capability").hasKey("feBuffer"));
+        assertFalse(reloadedTe.getTileData().hasKey("gregtech:feBuffer"));
     }
 
     @Test
-    void legacySaveWithoutFeCapabilityLoadsZeroAndClampsNegativeNbt() {
-        TrackingFeTileEntity te = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), true);
-        CapabilityDispatcher dispatcher = attachDispatcher(te);
-        dispatcher.deserializeNBT(new NBTTagCompound());
+    void untouchedTileEntitiesWriteNeitherForgeCapsNorForgeData() {
+        TileEntity plainTe = new TileEntityChest();
+        CapabilityDispatcher dispatcher = attachDispatcher(plainTe);
+        NBTTagCompound capsNbt = dispatcher.serializeNBT();
+        NBTTagCompound tileNbt = plainTe.writeToNBT(new NBTTagCompound());
+        assertFalse(capsNbt.hasKey("gregtech:fe_capability"));
+        assertFalse(tileNbt.hasKey("ForgeData"));
+        assertFalse(tileNbt.hasKey("ForgeCaps"));
+    }
 
-        IEnergyContainer wrapper = dispatcher.getCapability(
+    @Test
+    void legacySaveWithoutBufferLoadsZeroAndClampsNegativeTileData() {
+        TrackingFeTileEntity te = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), true);
+        te.getTileData().setLong("gregtech:feBuffer", -50L);
+        IEnergyContainer wrapper = attachDispatcher(te).getCapability(
                 GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
         assertEquals(1L, wrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 8L, 1L));
         assertEquals(32, te.storage.getEnergyStored());
         assertEquals(0, te.dirtyCalls);
-
-        EUToFEProvider provider = new EUToFEProvider(null);
-        NBTTagCompound corrupt = new NBTTagCompound();
-        corrupt.setLong("feBuffer", -50L);
-        provider.deserializeNBT(corrupt);
-        assertFalse(provider.serializeNBT().hasKey("feBuffer"));
-        provider.deserializeNBT(null);
-        assertFalse(provider.serializeNBT().hasKey("feBuffer"));
     }
 
     @Test
