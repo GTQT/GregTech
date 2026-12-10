@@ -18,6 +18,7 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 
+import com.cleanroommc.modularui.integration.jei.GhostIngredientTarget;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.AfterAll;
@@ -126,20 +127,19 @@ class GTFluidSyncHandlerLockTest {
     void ghostIngredientDoesNotBypassServerAndRejectsMismatchedFluid() {
         LockFixture f = new LockFixture();
         GTFluidSlot slot = new GTFluidSlot().syncHandler(f.handler);
-        FluidStack water = fs(FluidRegistry.WATER, 1000);
-        FluidStack lava = fs(FluidRegistry.LAVA, 1000);
+        GhostIngredientTarget<FluidStack> target = GhostIngredientTarget.of(slot);
+        FluidStack water = fs(FluidRegistry.WATER, 1000), lava = fs(FluidRegistry.LAVA, 1000);
         f.setLock(true, fs(FluidRegistry.WATER, 1));
-        assertNull(slot.castGhostIngredientIfValid(lava));
-        slot.setGhostIngredient(lava);
+        assertNotNull(slot.castGhostIngredientIfValid(lava));
+        target.accept(lava);
         Mockito.verifyNoInteractions(f.syncManager);
         f.setLock(false, null);
         f.tank.setFluid(fs(FluidRegistry.WATER, 500));
-        assertNull(slot.castGhostIngredientIfValid(lava));
-        slot.setGhostIngredient(lava);
+        assertNotNull(slot.castGhostIngredientIfValid(lava));
+        target.accept(lava);
         Mockito.verifyNoInteractions(f.syncManager);
         f.tank.setFluid(null);
-        assertNotNull(slot.castGhostIngredientIfValid(water));
-        slot.setGhostIngredient(water);
+        target.accept(water);
         assertLock(f, false, null);
         assertFalse(Mockito.mockingDetails(f.syncManager).getInvocations().isEmpty());
     }

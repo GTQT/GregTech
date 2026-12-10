@@ -30,7 +30,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -343,7 +342,7 @@ public class GTFluidSyncHandler extends SyncHandler {
             } else {
                 var stack = tryClickContainer(data.mouseButton == 0);
                 if (!stack.isEmpty())
-                    syncToClient(TRY_CLICK_CONTAINER, buffer -> NetworkUtils.writeItemStack(buffer, stack));
+                    syncToClient(TRY_CLICK_CONTAINER, buffer -> buffer.writeItemStack(stack));
             }
         } else if (id == UPDATE_TANK) {
             var fluid = readFluidStack(buf);
@@ -474,7 +473,7 @@ public class GTFluidSyncHandler extends SyncHandler {
             FluidStack lockedFluid = getLockedFluid();
             if (lockedFluid == null && heldFluid != null) {
                 lockFluid(heldFluid);
-            } else if (!Objects.equals(heldFluid, lockedFluid)) {
+            } else if (heldFluid != null && !heldFluid.isFluidEqual(lockedFluid)) {
                 return ItemStack.EMPTY;
             }
         }
@@ -573,7 +572,7 @@ public class GTFluidSyncHandler extends SyncHandler {
         ItemStack playerStack = getSyncManager().getCursorItem();
 
         if (!getSyncManager().isClient())
-            syncToClient(TRY_CLICK_CONTAINER, buffer -> NetworkUtils.writeItemStack(buffer, resultStack));
+            syncToClient(TRY_CLICK_CONTAINER, buffer -> buffer.writeItemStack(resultStack));
 
         while (resultStack.getCount() > resultStackSize) {
             playerStack.shrink(resultStackSize);
@@ -605,7 +604,7 @@ public class GTFluidSyncHandler extends SyncHandler {
      * Play the appropriate fluid interaction sound for the fluid. <br />
      * Must be called on server to work correctly
      **/
-    private void playSound(FluidStack fluid, boolean fill) {
+    protected void playSound(FluidStack fluid, boolean fill) {
         if (fluid == null) return;
         SoundEvent soundEvent;
         if (fill) {

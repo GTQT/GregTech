@@ -153,7 +153,7 @@ public final class GTFluidSlot extends Widget<GTFluidSlot> implements Interactab
 
     @Override
     public @Nullable FluidStack castGhostIngredientIfValid(@NotNull Object ingredient) {
-        if (!(syncHandler.canLockFluid() || syncHandler.isPhantom())) return null;
+        if (!syncHandler.isPhantom() && !syncHandler.canLockFluid()) return null;
 
         FluidStack stack = null;
         if (ingredient instanceof FluidStack fluidStack) {
@@ -161,9 +161,7 @@ public final class GTFluidSlot extends Widget<GTFluidSlot> implements Interactab
         } else if (ingredient instanceof ItemStack itemStack) {
             stack = FluidUtil.getFluidContained(itemStack);
         }
-        if (stack == null) return null;
-        if (!syncHandler.isPhantom() && !canAcceptGhostLock(stack)) return null;
-        return stack;
+        return GTUtility.isEmpty(stack) ? null : stack;
     }
 
     private boolean canAcceptGhostLock(@Nullable FluidStack ingredient) {
