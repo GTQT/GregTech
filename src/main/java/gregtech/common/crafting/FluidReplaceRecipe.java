@@ -134,7 +134,7 @@ public class FluidReplaceRecipe extends GTShapedOreRecipe {
         return false;
     }
 
-    private static boolean hasSingle1000mBFluid(@NotNull IFluidHandlerItem handler) {
+    public static boolean hasSingle1000mBFluid(@NotNull IFluidHandlerItem handler) {
         int occupiedTanks = 0;
         for (IFluidTankProperties prop : handler.getTankProperties()) {
             FluidStack contents = prop.getContents();
