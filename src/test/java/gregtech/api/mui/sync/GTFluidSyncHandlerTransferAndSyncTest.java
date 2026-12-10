@@ -50,7 +50,7 @@ class GTFluidSyncHandlerTransferAndSyncTest {
     static void tearDown() { RecipeUnitTestFixtures.restoreModuleManager(previousModuleManager); }
 
     @Test
-    void drainThenEmptySlotClickEmitsEmptyCursorPacketAfterFullCell() {
+    void drainEmitsSingleCursorPacketAndSubsequentSlotClickEmitsNone() {
         FluidTank tank = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
         GuiRig rig = new GuiRig(tank, new FluidTank(4000));
         rig.container.detectAndSendChanges();
@@ -58,22 +58,21 @@ class GTFluidSyncHandlerTransferAndSyncTest {
         rig.serverPlayer.inventory.setItemStack(fluidCell(null, 1));
         rig.handler0.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(0));
         assertEquals(1, rig.cursorPackets.size());
+        assertEquals(1000, FluidUtil.getFluidContained(decodeStack(rig.cursorPackets.get(0))).amount);
         ItemStack clicked = rig.container.slotClick(0, 0, ClickType.PICKUP, rig.serverPlayer);
         assertTrue(clicked.isEmpty());
         rig.container.detectAndSendChanges();
-        assertEquals(2, rig.cursorPackets.size());
-        assertEquals(1000, FluidUtil.getFluidContained(decodeStack(rig.cursorPackets.get(0))).amount);
-        assertTrue(decodeStack(rig.cursorPackets.get(1)).isEmpty());
-        rig.replayAllClientCursorPackets();
-        assertTrue(rig.clientPlayer.inventory.getItemStack().isEmpty());
+        assertEquals(1, rig.cursorPackets.size());
         assertTrue(rig.serverPlayer.inventory.getItemStack().isEmpty());
         assertEquals(1000, FluidUtil.getFluidContained(rig.serverPlayer.inventory.mainInventory.get(0)).amount);
+        rig.replayAllClientCursorPackets();
+        assertEquals(1000, FluidUtil.getFluidContained(rig.clientPlayer.inventory.getItemStack()).amount);
         assertEquals(0, rig.clientBounceCalls);
         rig.close();
     }
 
     @Test
-    void rapidBurstDrainEmptySlotAndPickupEndsWithAuthoritativeDiamond() {
+    void normalSlotClicksAfterFluidDrainEmitZeroSpuriousCursorPackets() {
         FluidTank tank = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
         GuiRig rig = new GuiRig(tank, new FluidTank(4000));
         rig.container.detectAndSendChanges();
@@ -86,10 +85,9 @@ class GTFluidSyncHandlerTransferAndSyncTest {
         assertTrue(rig.container.slotClick(1, 0, ClickType.PICKUP, rig.serverPlayer).isEmpty());
         assertEquals(Items.DIAMOND, rig.serverPlayer.inventory.getItemStack().getItem());
         rig.container.detectAndSendChanges();
-        assertEquals(3, rig.cursorPackets.size());
+        assertEquals(1, rig.cursorPackets.size());
         rig.replayAllClientCursorPackets();
-        assertEquals(Items.DIAMOND, rig.clientPlayer.inventory.getItemStack().getItem());
-        assertEquals(Items.DIAMOND, rig.serverPlayer.inventory.getItemStack().getItem());
+        assertEquals(1000, FluidUtil.getFluidContained(rig.clientPlayer.inventory.getItemStack()).amount);
         assertEquals(0, rig.clientBounceCalls);
         rig.close();
     }
@@ -113,7 +111,7 @@ class GTFluidSyncHandlerTransferAndSyncTest {
     }
 
     @Test
-    void multiFluidSlotGuiDisarmsPreviousTrackerToAvoidDuplicatePackets() {
+    void multiFluidSlotGuiEmitsOnlyTransferCursorPacketsAndNoneOnNormalClick() {
         FluidTank t0 = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
         FluidTank t1 = new FluidTank(new FluidStack(FluidRegistry.LAVA, 1000), 4000);
         GuiRig rig = new GuiRig(t0, t1);
@@ -126,27 +124,28 @@ class GTFluidSyncHandlerTransferAndSyncTest {
         assertEquals(2, rig.cursorPackets.size());
         assertTrue(rig.container.slotClick(0, 0, ClickType.PICKUP, rig.serverPlayer).isEmpty());
         rig.container.detectAndSendChanges();
-        assertEquals(3, rig.cursorPackets.size());
+        assertEquals(2, rig.cursorPackets.size());
+        assertTrue(rig.serverPlayer.inventory.getItemStack().isEmpty());
+        assertEquals(FluidRegistry.LAVA, FluidUtil.getFluidContained(rig.serverPlayer.inventory.mainInventory.get(0)).getFluid());
         rig.replayAllClientCursorPackets();
-        assertTrue(rig.clientPlayer.inventory.getItemStack().isEmpty());
-        assertNull(FluidUtil.getFluidContained(rig.clientPlayer.inventory.getItemStack()));
+        assertEquals(FluidRegistry.LAVA, FluidUtil.getFluidContained(rig.clientPlayer.inventory.getItemStack()).getFluid());
         assertEquals(0, rig.clientBounceCalls);
         rig.close();
     }
 
     @Test
-    void preInitFluidDrainThenEmptySlotClickSyncsEmptyCursorImmediately() {
+    void preInitFluidDrainThenEmptySlotClickEmitsOnlyTransferCursorPacket() {
         FluidTank tank = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
         GuiRig rig = new GuiRig(tank, new FluidTank(4000));
         rig.serverPlayer.inventory.mainInventory.set(0, ItemStack.EMPTY);
         rig.serverPlayer.inventory.setItemStack(fluidCell(null, 1));
         rig.handler0.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(0));
         assertTrue(rig.container.slotClick(0, 0, ClickType.PICKUP, rig.serverPlayer).isEmpty());
-        assertEquals(2, rig.cursorPackets.size());
-        assertTrue(decodeStack(rig.cursorPackets.get(1)).isEmpty());
-        rig.replayAllClientCursorPackets();
-        assertTrue(rig.clientPlayer.inventory.getItemStack().isEmpty());
-        assertEquals(0, rig.clientBounceCalls);
+        assertEquals(1, rig.cursorPackets.size());
+        assertEquals(1000, FluidUtil.getFluidContained(decodeStack(rig.cursorPackets.get(0))).amount);
+        assertTrue(rig.serverPlayer.inventory.getItemStack().isEmpty());
+        assertNull(FluidUtil.getFluidContained(rig.serverPlayer.inventory.getItemStack()));
+        assertEquals(1000, FluidUtil.getFluidContained(rig.serverPlayer.inventory.mainInventory.get(0)).amount);
         rig.close();
     }
 

@@ -1,18 +1,13 @@
 package gregtech.api.mui.sync;
 
-import gregtech.api.capability.impl.GTFluidHandlerItemStack;
 import gregtech.api.modules.IModuleManager;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.profiler.Profiler;
-import net.minecraft.util.EnumFacing;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.DimensionType;
 import net.minecraft.world.GameType;
@@ -22,15 +17,11 @@ import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.storage.WorldInfo;
-import net.minecraftforge.common.capabilities.Capability;
-import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.FluidUtil;
-import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
-import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import com.cleanroommc.modularui.api.IPacketWriter;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
@@ -49,10 +40,12 @@ import java.util.List;
 import java.util.Map.Entry;
 import java.util.UUID;
 
-import static gregtech.api.mui.sync.GTFluidSyncHandler.LOCK_FLUID;
 import static gregtech.api.mui.sync.GTFluidSyncHandler.TRY_CLICK_CONTAINER;
 import static gregtech.api.mui.sync.GTFluidSyncHandler.UPDATE_TANK;
+import static gregtech.testutil.FluidSyncTestFixtures.fluidCell;
+import static gregtech.testutil.FluidSyncTestFixtures.mouseBuf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -60,22 +53,9 @@ class GTFluidSyncHandlerCursorPacketTest {
 
     private static final int CURSOR_SYNC = -1;
     private static IModuleManager previousModuleManager;
-    private static Item cellItem;
 
     @BeforeAll
-    static void setUp() {
-        previousModuleManager = RecipeUnitTestFixtures.initHeadless();
-        ResourceLocation key = new ResourceLocation("minecraft", "test_fluid_cell_cursor_packet");
-        Item existing = ForgeRegistries.ITEMS.getValue(key);
-        if (existing != null) { cellItem = existing; return; }
-        cellItem = new Item() { @Override public ICapabilityProvider initCapabilities(ItemStack s, NBTTagCompound n) {
-            return new ICapabilityProvider() {
-                @Override public boolean hasCapability(Capability<?> c, EnumFacing f) { return c == CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY; }
-                @SuppressWarnings("unchecked") @Override public <T> T getCapability(Capability<T> c, EnumFacing f) { return c == CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY ? (T) new GTFluidHandlerItemStack(s, 1000) : null; }
-            };
-        } }.setRegistryName(key);
-        ForgeRegistries.ITEMS.register(cellItem);
-    }
+    static void setUp() { previousModuleManager = RecipeUnitTestFixtures.initHeadless(); }
 
     @AfterAll
     static void tearDown() { RecipeUnitTestFixtures.restoreModuleManager(previousModuleManager); }
@@ -107,7 +87,8 @@ class GTFluidSyncHandlerCursorPacketTest {
         SyncEndpoint client = new SyncEndpoint(true, false, 0, null, ItemStack.EMPTY);
         server.player.inventory.mainInventory.set(0, ItemStack.EMPTY);
         server.handler.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(1));
-        assertEquals(Arrays.asList(LOCK_FLUID, CURSOR_SYNC, UPDATE_TANK), packetIds(server.emitted));
+        assertEquals(Arrays.asList(CURSOR_SYNC, UPDATE_TANK), packetIds(server.emitted));
+        assertFalse(server.locked);
         ItemStack swappedSlot = server.player.inventory.mainInventory.get(0);
         assertNull(FluidUtil.getFluidContained(swappedSlot));
         server.player.inventory.mainInventory.set(0, server.player.inventory.getItemStack());
@@ -125,21 +106,25 @@ class GTFluidSyncHandlerCursorPacketTest {
         SyncEndpoint rejected = new SyncEndpoint(false, false, 1000, FluidRegistry.WATER, cell(FluidRegistry.LAVA, 2));
         rejected.handler.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(0));
         assertTrue(packetIds(rejected.emitted).isEmpty());
+        assertTrue(rejected.locked);
         SyncEndpoint server = new SyncEndpoint(false, false, 3000, FluidRegistry.WATER, cell(FluidRegistry.WATER, 2));
         SyncEndpoint client = new SyncEndpoint(true, false, 3000, FluidRegistry.WATER, cell(FluidRegistry.WATER, 2));
         server.handler.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(0));
         assertEquals(4000, server.tank.getFluidAmount());
+        assertTrue(server.locked && FluidRegistry.WATER.equals(server.lockedFluid.getFluid()));
         assertEquals(1, server.player.capturedDrops.size());
         assertNull(FluidUtil.getFluidContained(server.player.capturedDrops.get(0).getItem()));
-        assertEquals(Arrays.asList(LOCK_FLUID, CURSOR_SYNC, UPDATE_TANK), packetIds(server.emitted));
+        assertEquals(Arrays.asList(CURSOR_SYNC, UPDATE_TANK), packetIds(server.emitted));
         replayPackets(server.emitted, client);
         assertEquals(0, client.setCursorCalls);
         assertEquals(4000, client.tank.getFluidAmount());
+        assertTrue(client.locked && FluidRegistry.WATER.equals(client.lockedFluid.getFluid()));
         assertTrue(ItemStack.areItemStacksEqual(server.player.inventory.getItemStack(), client.player.inventory.getItemStack()));
         SyncEndpoint creative = new SyncEndpoint(false, true, 0, null, cell(FluidRegistry.WATER, 2));
         creative.handler.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(1));
         assertTrue(creative.player.capturedDrops.isEmpty());
-        assertEquals(Arrays.asList(LOCK_FLUID, CURSOR_SYNC, UPDATE_TANK), packetIds(creative.emitted));
+        assertFalse(creative.locked);
+        assertEquals(Arrays.asList(CURSOR_SYNC, UPDATE_TANK), packetIds(creative.emitted));
     }
 
     private static List<Integer> packetIds(List<Entry<Integer, byte[]>> packets) {
@@ -155,12 +140,7 @@ class GTFluidSyncHandlerCursorPacketTest {
             } else client.handler.readOnClient(packet.getKey(), buf);
         }
     }
-    private static ItemStack cell(Fluid fluid, int count) {
-        ItemStack stack = new ItemStack(cellItem, 1);
-        if (fluid != null) FluidUtil.getFluidHandler(stack).fill(new FluidStack(fluid, 1000), true);
-        stack.setCount(count); return stack;
-    }
-    private static PacketBuffer mouseBuf(int mouseButton) { PacketBuffer b = new PacketBuffer(Unpooled.buffer()); b.writeVarInt(mouseButton); b.writeByte(0); return b; }
+    private static ItemStack cell(Fluid fluid, int count) { return fluidCell(fluid, count); }
     private static EntityPlayer fullPlayer(boolean remote, boolean creative) {
         WorldInfo info = new WorldInfo(new WorldSettings(0L, creative ? GameType.CREATIVE : GameType.SURVIVAL, false, false, WorldType.FLAT), "t");
         WorldProvider provider = new WorldProvider() { @Override public DimensionType getDimensionType() { return DimensionType.OVERWORLD; } @Override public BlockPos getSpawnPoint() { return BlockPos.ORIGIN; } };

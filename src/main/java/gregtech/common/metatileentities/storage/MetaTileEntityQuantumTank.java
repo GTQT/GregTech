@@ -326,8 +326,14 @@ public class MetaTileEntityQuantumTank extends MetaTileEntityQuantumStorage<IFlu
                         .syncHandler(fluidSyncHandler
                                 .accessibility(true, false)
                                 .handleLocking(() -> lockedFluid, fluidStack -> {
+                                    boolean wasLocked = isLocked();
+                                    boolean changed = !GTUtility.areFluidStacksEqual(lockedFluid, fluidStack);
                                     setLocked(fluidStack != null);
                                     lockedFluid = fluidStack;
+                                    if (wasLocked && fluidStack != null && changed &&
+                                            getWorld() != null && !getWorld().isRemote) {
+                                        markDirty();
+                                    }
                                 }, this::setLocked, this::isLocked)
                                 .showAmount(false, false))
                         .pos(148, 41));

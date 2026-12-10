@@ -25,15 +25,11 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.screen.RichTooltip;
 import com.cleanroommc.modularui.utils.BooleanConsumer;
 import com.cleanroommc.modularui.utils.MouseData;
-import com.cleanroommc.modularui.value.sync.ModularSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.lang.ref.WeakReference;
-import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -46,9 +42,6 @@ public class GTFluidSyncHandler extends SyncHandler {
     public static final int PHANTOM_SCROLL = 4;
     public static final int LOCK_FLUID = 5;
 
-    private static final Map<ModularSyncManager, WeakReference<GTFluidSyncHandler>> ACTIVE_CURSOR_TRACKERS =
-            new WeakHashMap<>();
-
     private final IFluidTank tank;
     private Consumer<FluidStack> jeiHandler;
     private BooleanConsumer lockHandler;
@@ -57,8 +50,6 @@ public class GTFluidSyncHandler extends SyncHandler {
     private FluidStack lastFluid;
     private FluidStack phantomFluid;
     private boolean lastLocked;
-    private boolean cursorTrackingArmed;
-    private ItemStack lastTrackedCursor = ItemStack.EMPTY;
     private boolean canDrainSlot = true;
     private boolean canFillSlot = true;
     private boolean phantom;
@@ -90,28 +81,6 @@ public class GTFluidSyncHandler extends SyncHandler {
                 syncLockStateToClient();
             }
         }
-        if (cursorTrackingArmed && !getSyncManager().isClient()) {
-            ItemStack currentCursor = nonNullCursor(getSyncManager().getCursorItem());
-            if (!ItemStack.areItemStacksEqual(lastTrackedCursor, currentCursor)) {
-                lastTrackedCursor = copyCursorStack(currentCursor);
-                getSyncManager().setCursorItem(currentCursor.isEmpty() ? ItemStack.EMPTY : currentCursor);
-            }
-        }
-    }
-
-    @Override
-    public void dispose() {
-        if (isValid() && !getSyncManager().isClient()) {
-            ModularSyncManager modularSyncManager = getSyncManager().getModularSyncManager();
-            if (modularSyncManager != null) {
-                WeakReference<GTFluidSyncHandler> activeRef = ACTIVE_CURSOR_TRACKERS.get(modularSyncManager);
-                if (activeRef != null && activeRef.get() == this) {
-                    ACTIVE_CURSOR_TRACKERS.remove(modularSyncManager);
-                }
-            }
-        }
-        disarmCursorTracking();
-        super.dispose();
     }
 
     public void lockFluid(FluidStack stack) {
@@ -365,23 +334,27 @@ public class GTFluidSyncHandler extends SyncHandler {
     public void readOnServer(int id, PacketBuffer buf) {
         if (id == TRY_CLICK_CONTAINER) {
             var data = MouseData.readPacket(buf);
-            if (canLockFluid())
-                toggleLockFluid();
             if (isPhantom()) {
                 tryClickPhantom(data);
             } else {
+                if (canLockFluid() && !(canFillSlot() &&
+                        !GTUtility.isEmpty(FluidUtil.getFluidContained(getSyncManager().getCursorItem())))) {
+                    toggleLockFluid();
+                }
                 tryClickContainer(data.mouseButton == 0);
             }
         } else if (id == UPDATE_TANK) {
+            if (!isPhantom()) return;
             var fluid = readFluidStack(buf);
             setFluid(fluid);
         } else if (id == PHANTOM_SCROLL) {
+            if (!isPhantom()) return;
             tryScrollPhantom(MouseData.readPacket(buf));
         } else if (id == LOCK_FLUID) {
-            FluidStack fluid = GTUtility.copy(1, readFluidStack(buf));
             if (isPhantom() || !canLockFluid()) {
                 return;
             }
+            FluidStack fluid = GTUtility.copy(1, readFluidStack(buf));
             lockFluid(fluid);
             syncLockStateToClient();
         }
@@ -501,6 +474,9 @@ public class GTFluidSyncHandler extends SyncHandler {
             FluidStack lockedFluid = getLockedFluid();
             if (lockedFluid == null && heldFluid != null) {
                 lockFluid(heldFluid);
+                if (!GTUtility.isEmpty(getLockedFluid())) {
+                    syncLockStateToClient();
+                }
             } else if (heldFluid != null && !heldFluid.isFluidEqual(lockedFluid)) {
                 return ItemStack.EMPTY;
             }
@@ -730,7 +706,6 @@ public class GTFluidSyncHandler extends SyncHandler {
         } else {
             getSyncManager().setCursorItem(ItemStack.EMPTY);
         }
-        armCursorTracking();
         return returnStack;
     }
 
@@ -741,34 +716,6 @@ public class GTFluidSyncHandler extends SyncHandler {
             addItemToPlayerInventory(stack.splitStack(maxStack));
         }
         addItemToPlayerInventory(stack);
-    }
-
-    private void armCursorTracking() {
-        if (getSyncManager().isClient()) return;
-        ModularSyncManager modularSyncManager = getSyncManager().getModularSyncManager();
-        if (modularSyncManager != null) {
-            WeakReference<GTFluidSyncHandler> previousRef =
-                    ACTIVE_CURSOR_TRACKERS.put(modularSyncManager, new WeakReference<>(this));
-            GTFluidSyncHandler previous = previousRef != null ? previousRef.get() : null;
-            if (previous != null && previous != this) {
-                previous.disarmCursorTracking();
-            }
-        }
-        cursorTrackingArmed = true;
-        lastTrackedCursor = copyCursorStack(getSyncManager().getCursorItem());
-    }
-
-    private void disarmCursorTracking() {
-        cursorTrackingArmed = false;
-        lastTrackedCursor = ItemStack.EMPTY;
-    }
-
-    private static ItemStack nonNullCursor(@Nullable ItemStack stack) {
-        return stack == null ? ItemStack.EMPTY : stack;
-    }
-
-    private static ItemStack copyCursorStack(@Nullable ItemStack stack) {
-        return stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
     }
 
     /** Place an item into the player's inventory, or drop it in-world as an item entity if it cannot fit. */
