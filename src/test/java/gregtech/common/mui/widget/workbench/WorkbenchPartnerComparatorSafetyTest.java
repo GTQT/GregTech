@@ -66,6 +66,13 @@ class WorkbenchPartnerComparatorSafetyTest {
         southStone.placeRealComparator(new BlockPos(14, 64, 14), EnumFacing.SOUTH);
         assertEquals(0, southStone.insertIntoWestAndGetUnloaded(new BlockPos(13, 64, 14)));
         assertEquals(1, southStone.chunkDirtyCalls.getOrDefault(southStone.eastPos, 0));
+
+        ComparatorRig fiveHopBorder = new ComparatorRig(new BlockPos(11, 64, 8), new BlockPos(12, 64, 8));
+        fiveHopBorder.states.put(new BlockPos(13, 64, 8), Blocks.STONE.getDefaultState());
+        fiveHopBorder.placeRealComparator(new BlockPos(14, 64, 8), EnumFacing.EAST);
+        fiveHopBorder.states.put(new BlockPos(15, 64, 8), Blocks.STONE.getDefaultState());
+        assertEquals(0, fiveHopBorder.insertIntoWestAndGetUnloaded(new BlockPos(10, 64, 8)));
+        assertEquals(1, fiveHopBorder.chunkDirtyCalls.getOrDefault(fiveHopBorder.eastPos, 0));
     }
 
     @Test

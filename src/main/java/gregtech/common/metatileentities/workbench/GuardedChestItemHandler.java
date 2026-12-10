@@ -104,7 +104,7 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
             return;
         }
         BlockPos partnerPos = !accessedUpper ? upperPos : lowerPos;
-        if (world.isAreaLoaded(partnerPos, 3, false)) {
+        if (world.isAreaLoaded(partnerPos, 5, false)) {
             partner.markDirty();
             return;
         }
