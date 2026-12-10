@@ -152,6 +152,7 @@ public class BlockLongDistancePipe extends Block implements ILDNetworkPart {
             }
         }
         for (ILDEndpoint endpoint : conflicts) {
+            endpoint.invalidateLink();
             LongDistanceNetwork network = access.getNetwork(endpoint.pos());
             if (network != null) {
                 network.detachEndpointFromSavedTopology(endpoint);

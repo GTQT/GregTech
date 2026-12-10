@@ -108,14 +108,16 @@ class LongDistanceCrossChunkUnloadTest {
         assertFalse(MetaTileEntityLongDistanceEndpoint.isTargetBlockLoaded(epOut, targetPos));
         assertEquals(0, cached.fill(new FluidStack(testFluid, 500), true));
         assertEquals(0, cached.getTankProperties().length);
-        assertEquals(0, prop.getCapacity());
-        assertFalse(prop.canFill());
+        assertEquals(4000, prop.getCapacity());
+        assertEquals(500, prop.getContents().amount);
+        assertFalse(prop.canFillFluidType(new FluidStack(testFluid, 500)));
+        assertFalse(prop.canDrain());
         assertEquals(500, tank.getFluidAmount());
     }
 
     @Test
     void crossChunkNeighborOnUnloadNeverCallsWorldGetTileEntity() {
-        LongDistanceTestWorld strictWorld = new LongDistanceTestWorld(true);
+        LongDistanceTestWorld strictWorld = new LongDistanceTestWorld(false);
         try {
             BlockPos posIn = new BlockPos(0, 64, 0), posOut = new BlockPos(31, 64, 0), targetPos = new BlockPos(32, 64, 0);
             strictWorld.putTile(targetPos, new CapTile<>(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
@@ -125,6 +127,7 @@ class LongDistanceCrossChunkUnloadTest {
             strictWorld.wirePair(LDItemPipeType.INSTANCE, posIn, epIn, posOut, epOut);
 
             IItemHandler cached = epIn.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.WEST);
+            strictWorld.forbidGetTileEntityInChunk(targetPos);
             Chunk targetChunk = strictWorld.chunkAt(targetPos, false);
             targetChunk.onUnload();
             assertTrue(strictWorld.isBlockLoaded(targetPos, false));

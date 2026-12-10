@@ -21,6 +21,7 @@ import net.minecraft.world.WorldProviderSurface;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.storage.MapStorage;
 import net.minecraft.world.storage.WorldInfo;
+import net.minecraft.world.storage.WorldSavedData;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
@@ -37,7 +38,9 @@ import java.util.Set;
 public final class LongDistanceTestWorld extends World {
 
     public final Set<Long> loadedChunks = new HashSet<>();
-    private final boolean forbidGetTileEntity;
+    public final Set<Long> forbiddenTileEntityChunks = new HashSet<>();
+    public boolean forbidGetTileEntity;
+    public int loadDataCalls;
 
     public LongDistanceTestWorld(boolean forbidGetTileEntity) {
         super(new DummySaveHandler(), new WorldInfo(new NBTTagCompound()),
@@ -95,9 +98,21 @@ public final class LongDistanceTestWorld extends World {
         return this.loadedChunks.contains(ChunkPos.asLong(x, z));
     }
 
+    public void forbidGetTileEntityInChunk(BlockPos pos) {
+        this.forbiddenTileEntityChunks.add(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
+    }
+
+    @Nullable
+    @Override
+    public WorldSavedData loadData(@NotNull Class<? extends WorldSavedData> clazz, @NotNull String dataID) {
+        this.loadDataCalls++;
+        return super.loadData(clazz, dataID);
+    }
+
     @Override
     public TileEntity getTileEntity(@NotNull BlockPos pos) {
-        if (this.forbidGetTileEntity) {
+        if (this.forbidGetTileEntity ||
+                this.forbiddenTileEntityChunks.contains(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4))) {
             throw new AssertionError("World.getTileEntity must not be called for " + pos);
         }
         return super.getTileEntity(pos);

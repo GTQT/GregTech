@@ -73,6 +73,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     @Override
     public void setFrontFacing(EnumFacing frontFacing) {
         this.placed = true;
+        clearLinkPair();
         super.setFrontFacing(frontFacing);
         updateNetwork();
     }
@@ -105,6 +106,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
             LongDistanceNetwork target = frontNet != null ? frontNet : backNet;
             IOType expectedIo = frontNet != null ? IOType.OUTPUT : IOType.INPUT;
             if (current != target) {
+                clearLinkPair();
                 if (current != null) {
                     current.detachEndpointFromSavedTopology(this);
                 }
@@ -115,11 +117,13 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
             BlockPos oppositeRolePos = expectedIo == IOType.INPUT ? current.getActiveOutputPos() :
                     current.getActiveInputPos();
             if (this.ioType != expectedIo || pos.equals(oppositeRolePos)) {
+                clearLinkPair();
                 setIoType(expectedIo);
                 current.invalidateEndpoints();
             }
             current.onEndpointLoad(this);
         } else {
+            clearLinkPair();
             setIoType(IOType.NONE);
             if (current == null || current.getTotalSize() > 1) {
                 if (current != null) {
@@ -207,6 +211,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
+        clearLinkPair();
         this.ioType = decodeIoType(data.getByte("Type"), getPos());
         this.placed = true;
     }
@@ -228,14 +233,19 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
 
     @Override
     public void setIoType(IOType ioType) {
-        this.ioType = Objects.requireNonNull(ioType);
+        IOType next = Objects.requireNonNull(ioType);
+        if (this.ioType != next) {
+            this.ioType = next;
+            clearLinkPair();
+        }
     }
 
     public boolean isEndpointOnline() {
         World world = getWorld();
         BlockPos pos = getPos();
         return !this.unloaded && isValid() && world != null && !world.isRemote &&
-                pos != null && world.isBlockLoaded(pos, false);
+                pos != null && isTargetBlockLoaded(this, pos) &&
+                world.getTileEntity(pos) == getHolder();
     }
 
     @Override
@@ -243,6 +253,13 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
         if (!isEndpointOnline() || (!isInput() && !isOutput())) {
             clearLinkPair();
             return null;
+        }
+        if (this.link != null) {
+            if (isTargetEndpointOnline(this.link) &&
+                    ((isInput() && this.link.isOutput()) || (isOutput() && this.link.isInput()))) {
+                return this.link;
+            }
+            clearLinkPair();
         }
         World world = getWorld();
         LongDistanceNetwork network = LongDistanceNetwork.get(world, getPos());

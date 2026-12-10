@@ -110,8 +110,10 @@ class LongDistanceUnloadAndReplacementTest {
         assertTrue(world.isBlockLoaded(posOut, false));
         assertEquals(0, cached.fill(new FluidStack(testFluid, 500), true));
         assertEquals(0, cached.getTankProperties().length);
-        assertEquals(0, prop.getCapacity());
-        assertFalse(prop.canFill());
+        assertEquals(4000, prop.getCapacity());
+        assertEquals(500, prop.getContents().amount);
+        assertFalse(prop.canFillFluidType(new FluidStack(testFluid, 500)));
+        assertFalse(prop.canDrain());
         assertEquals(500, tank.getFluidAmount());
     }
 

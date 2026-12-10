@@ -242,6 +242,7 @@ public class NetworkBuilder implements Runnable {
         if (existing != null && existing != this.network) {
             existing.detachEndpointFromSavedTopology(endpoint);
         }
+        endpoint.invalidateLink();
         addPosition(targetPos);
         this.endpoints.add(endpoint);
         if (endpoint.getIoType() != ioType) {

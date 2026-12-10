@@ -138,21 +138,30 @@ public class MetaTileEntityLDFluidEndpoint extends MetaTileEntityLongDistanceEnd
 
         @Override
         public IFluidTankProperties[] getTankProperties() {
-            int tankCount = access(handler -> {
+            return access(handler -> {
                 if (handler == DEFAULT_TANK) {
-                    return 0;
+                    return NO_TANKS;
                 }
-                IFluidTankProperties[] properties = handler.getTankProperties();
-                return properties == null ? 0 : properties.length;
+                IFluidTankProperties[] remote = handler.getTankProperties();
+                if (remote == null || remote.length == 0) {
+                    return NO_TANKS;
+                }
+                IFluidTankProperties[] snapshots = new IFluidTankProperties[remote.length];
+                for (int tank = 0; tank < remote.length; tank++) {
+                    IFluidTankProperties prop = remote[tank];
+                    if (prop == null) {
+                        snapshots[tank] = EMPTY_TANK_PROPERTIES;
+                        continue;
+                    }
+                    FluidStack contents = prop.getContents();
+                    FluidStack contentsCopy = contents == null ? null : contents.copy();
+                    int capacity = prop.getCapacity();
+                    snapshots[tank] = prop.canFill()
+                            ? new LinkedTankPropertiesSnapshot(tank, contentsCopy, capacity)
+                            : new FluidTankProperties(contentsCopy, capacity, false, false);
+                }
+                return snapshots;
             });
-            if (tankCount == 0) {
-                return NO_TANKS;
-            }
-            IFluidTankProperties[] properties = new IFluidTankProperties[tankCount];
-            for (int tank = 0; tank < tankCount; tank++) {
-                properties[tank] = new LinkedTankProperties(tank);
-            }
-            return properties;
         }
 
         @Override
@@ -160,39 +169,33 @@ public class MetaTileEntityLDFluidEndpoint extends MetaTileEntityLongDistanceEnd
             return access(handler -> handler.fill(resource, doFill));
         }
 
-        private final class LinkedTankProperties implements IFluidTankProperties {
+        private final class LinkedTankPropertiesSnapshot implements IFluidTankProperties {
 
             private final int tank;
+            @Nullable
+            private final FluidStack contents;
+            private final int capacity;
 
-            private LinkedTankProperties(int tank) {
+            private LinkedTankPropertiesSnapshot(int tank, @Nullable FluidStack contents, int capacity) {
                 this.tank = tank;
-            }
-
-            private <R> R query(Function<IFluidTankProperties, R> operation) {
-                return access(handler -> {
-                    IFluidTankProperties[] properties = handler == DEFAULT_TANK ? NO_TANKS :
-                            handler.getTankProperties();
-                    if (properties == null || this.tank >= properties.length || properties[this.tank] == null) {
-                        return operation.apply(EMPTY_TANK_PROPERTIES);
-                    }
-                    return operation.apply(properties[this.tank]);
-                });
+                this.contents = contents;
+                this.capacity = capacity;
             }
 
             @Nullable
             @Override
             public FluidStack getContents() {
-                return query(IFluidTankProperties::getContents);
+                return this.contents == null ? null : this.contents.copy();
             }
 
             @Override
             public int getCapacity() {
-                return query(IFluidTankProperties::getCapacity);
+                return this.capacity;
             }
 
             @Override
             public boolean canFill() {
-                return query(IFluidTankProperties::canFill);
+                return true;
             }
 
             @Override
@@ -202,7 +205,16 @@ public class MetaTileEntityLDFluidEndpoint extends MetaTileEntityLongDistanceEnd
 
             @Override
             public boolean canFillFluidType(FluidStack fluidStack) {
-                return query(properties -> properties.canFillFluidType(fluidStack));
+                return access(handler -> {
+                    if (handler == DEFAULT_TANK) {
+                        return false;
+                    }
+                    IFluidTankProperties[] properties = handler.getTankProperties();
+                    if (properties == null || this.tank >= properties.length || properties[this.tank] == null) {
+                        return false;
+                    }
+                    return properties[this.tank].canFill() && properties[this.tank].canFillFluidType(fluidStack);
+                });
             }
 
             @Override
