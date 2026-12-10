@@ -40,48 +40,47 @@ class WorkbenchBorderDistinctChestBlockTest {
     @Test void vanillaBorderChestDoesNotPairWithAdjacentModdedDoubleChest() {
         ChestRig rig = new ChestRig();
         BlockChest modded = new BlockChest(BlockChest.Type.BASIC) {};
-        TrackingChest vanilla15 = rig.place(new BlockPos(15, 64, 7), Blocks.CHEST);
-        TrackingChest mod14 = rig.place(new BlockPos(14, 64, 7), modded);
-        TrackingChest mod13 = rig.place(new BlockPos(13, 64, 7), modded);
-        int before = 12;
+        BlockPos p15 = new BlockPos(15, 64, 7), p14 = new BlockPos(14, 64, 7), p13 = new BlockPos(13, 64, 7);
+        TrackingChest vanilla15 = rig.place(p15, Blocks.CHEST);
+        TrackingChest mod14 = rig.place(p14, modded);
+        TrackingChest mod13 = rig.place(p13, modded);
 
         ItemHandlerList scanned = IWorkbenchHolder.scanConnectedInventories(rig.borderWorld, new BlockPos(15, 64, 6), 24);
         assertEquals(81, scanned.getSlots());
         assertEquals(2, scanned.getBackingHandlers().size());
         assertEquals(81, IWorkbenchHolder.scanConnectedInventories(rig.borderWorld, new BlockPos(14, 64, 6), 24).getSlots());
         assertTrue(scanned.insertItem(0, new ItemStack(Items.PAPER, 5), false).isEmpty());
-        assertEquals(0, mod14.dirtyCount + mod13.dirtyCount);
-        vanilla15.dirtyCount = 0;
+        assertEquals(0, rig.dirtyCalls(p14) + rig.dirtyCalls(p13));
+        rig.chunkDirtyCalls.clear();
         assertTrue(scanned.insertItem(54, new ItemStack(Items.PAPER, 7), false).isEmpty());
-        assertEquals(0, vanilla15.dirtyCount);
-        assertEquals(1, mod13.dirtyCount);
-        assertEquals(before, count(vanilla15, mod14, mod13));
+        assertEquals(0, rig.dirtyCalls(p15));
+        assertEquals(1, rig.dirtyCalls(p13));
+        assertEquals(12, count(vanilla15, mod14, mod13));
         assertEquals(0, rig.chunk10Gets);
     }
 
     @Test void sameModdedChestBlockPairsAtBorderWhileDistinctBlocksStaySeparate() {
         ChestRig rig = new ChestRig();
         BlockChest modded = new BlockChest(BlockChest.Type.BASIC) {};
-        TrackingChest west = rig.place(new BlockPos(14, 64, 7), modded);
-        TrackingChest east = rig.place(new BlockPos(15, 64, 7), modded);
+        BlockPos westPos = new BlockPos(14, 64, 7), eastPos = new BlockPos(15, 64, 7);
+        TrackingChest west = rig.place(westPos, modded), east = rig.place(eastPos, modded);
         ItemHandlerList paired = IWorkbenchHolder.scanConnectedInventories(rig.borderWorld, new BlockPos(15, 64, 6), 24);
         assertEquals(54, paired.getSlots());
         assertEquals(1, paired.getBackingHandlers().size());
         assertTrue(paired.insertItem(27, new ItemStack(Items.PAPER, 6), false).isEmpty());
-        assertEquals(1, west.dirtyCount);
+        assertEquals(1, rig.dirtyCalls(westPos));
         assertEquals(6, count(west, east));
 
         ChestRig mixed = new ChestRig();
-        TrackingChest mix14 = mixed.place(new BlockPos(14, 64, 7), modded);
-        TrackingChest mix15 = mixed.place(new BlockPos(15, 64, 7), Blocks.CHEST);
+        TrackingChest mix14 = mixed.place(westPos, modded), mix15 = mixed.place(eastPos, Blocks.CHEST);
         ItemHandlerList separate = IWorkbenchHolder.scanConnectedInventories(mixed.borderWorld, new BlockPos(15, 64, 6), 24);
         assertEquals(54, separate.getSlots());
         assertEquals(2, separate.getBackingHandlers().size());
         assertTrue(separate.insertItem(0, new ItemStack(Items.PAPER, 4), false).isEmpty());
-        assertEquals(0, mix14.dirtyCount);
-        mix15.dirtyCount = 0;
+        assertEquals(0, mixed.dirtyCalls(westPos));
+        mixed.chunkDirtyCalls.clear();
         assertTrue(separate.insertItem(27, new ItemStack(Items.PAPER, 3), false).isEmpty());
-        assertEquals(0, mix15.dirtyCount);
+        assertEquals(0, mixed.dirtyCalls(eastPos));
         assertEquals(7, count(mix14, mix15));
         assertEquals(0, rig.chunk10Gets + mixed.chunk10Gets);
     }
@@ -91,13 +90,13 @@ class WorkbenchBorderDistinctChestBlockTest {
     }
 
     private static final class TrackingChest extends TileEntityChest {
-        int dirtyCount; TrackingChest() { super(BlockChest.Type.BASIC); }
-        @Override public void markDirty() { dirtyCount++; super.markDirty(); }
+        TrackingChest() { super(BlockChest.Type.BASIC); }
     }
 
     private static final class ChestRig {
         final Map<BlockPos, Block> blocks = new HashMap<>();
         final Map<BlockPos, TileEntity> tiles = new HashMap<>();
+        final Map<BlockPos, Integer> chunkDirtyCalls = new HashMap<>();
         final World borderWorld;
         int chunk10Gets;
 
@@ -112,9 +111,11 @@ class WorkbenchBorderDistinctChestBlockTest {
                     return blocks.getOrDefault(pos, Blocks.AIR).getDefaultState();
                 }
                 @Override public TileEntity getTileEntity(@NotNull BlockPos pos) { if (!isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4, false)) throw new AssertionError("Unloaded: " + pos); return tiles.get(pos); }
-                @Override public void markChunkDirty(@NotNull BlockPos pos, @NotNull TileEntity te) {}
+                @Override public void markChunkDirty(@NotNull BlockPos pos, @NotNull TileEntity te) { chunkDirtyCalls.merge(pos.toImmutable(), 1, Integer::sum); }
             };
         }
+
+        int dirtyCalls(BlockPos pos) { return chunkDirtyCalls.getOrDefault(pos, 0); }
 
         TrackingChest place(BlockPos pos, Block block) {
             blocks.put(pos, block);

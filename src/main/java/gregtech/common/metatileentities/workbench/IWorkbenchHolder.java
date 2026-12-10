@@ -161,8 +161,33 @@ public interface IWorkbenchHolder {
             }
             if (upper != null) seenChests.add(upper);
             if (lower != null) seenChests.add(lower);
+            return resolveDoubleChestHalves(world, pos, chest, upper, lower);
+        }
+        if (handler != null && handler == chest.getSingleChestHandler()) {
+            return guardSingleChest(world, pos, chest);
         }
         return handler;
+    }
+
+    @Nullable
+    static IItemHandler resolveDoubleChestHalves(@NotNull World world, @NotNull BlockPos pos,
+                                                 @NotNull TileEntityChest scannedChest,
+                                                 @Nullable TileEntityChest upper,
+                                                 @Nullable TileEntityChest lower) {
+        BlockPos upperPos = upper == scannedChest ? pos : (upper != null ? upper.getPos() : null);
+        BlockPos lowerPos = lower == scannedChest ? pos : (lower != null ? lower.getPos() : null);
+        boolean upperLive = GuardedChestItemHandler.isLiveChest(world, upperPos, upper);
+        boolean lowerLive = GuardedChestItemHandler.isLiveChest(world, lowerPos, lower);
+        if (upperLive && lowerLive) {
+            return combineChestHandlers(world, upperPos, upper, lowerPos, lower);
+        }
+        if (upperLive) {
+            return guardSingleChest(world, upperPos, upper);
+        }
+        if (lowerLive) {
+            return guardSingleChest(world, lowerPos, lower);
+        }
+        return null;
     }
 
     @Nullable
@@ -193,7 +218,16 @@ public interface IWorkbenchHolder {
                 }
             }
         }
-        return chest.getSingleChestHandler();
+        return guardSingleChest(world, pos, chest);
+    }
+
+    @Nullable
+    static IItemHandler guardSingleChest(@NotNull World world, @NotNull BlockPos pos,
+                                         @NotNull TileEntityChest chest) {
+        if (!GuardedChestItemHandler.isLiveChest(world, pos, chest) || chest.getSingleChestHandler() == null) {
+            return null;
+        }
+        return GuardedChestItemHandler.single(world, pos, chest);
     }
 
     @Nullable
@@ -211,13 +245,16 @@ public interface IWorkbenchHolder {
                                              @NotNull TileEntityChest lower) {
         IItemHandler upperHandler = upper.getSingleChestHandler();
         IItemHandler lowerHandler = lower.getSingleChestHandler();
+        if (upperHandler == null && lowerHandler == null) {
+            return null;
+        }
         if (upperHandler == null) {
-            return lowerHandler;
+            return guardSingleChest(world, lowerPos, lower);
         }
         if (lowerHandler == null) {
-            return upperHandler;
+            return guardSingleChest(world, upperPos, upper);
         }
-        return new BorderDoubleChestItemHandler(world, upperPos, upper, lowerPos, lower);
+        return GuardedChestItemHandler.doubleChest(world, upperPos, upper, lowerPos, lower);
     }
 
     static boolean areHorizontalNeighborsLoaded(@NotNull World world, @NotNull BlockPos pos) {

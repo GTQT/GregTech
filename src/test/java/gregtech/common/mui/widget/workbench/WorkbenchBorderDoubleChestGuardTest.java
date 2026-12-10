@@ -10,6 +10,7 @@ import gregtech.testutil.ItemHandlerTestSupport;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockChest;
+import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
@@ -21,6 +22,7 @@ import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.IChunkProvider;
@@ -97,20 +99,20 @@ class WorkbenchBorderDoubleChestGuardTest {
         TestRig rig = new TestRig();
         rig.east.setInventorySlotContents(0, new ItemStack(Items.DIAMOND, 64));
         ItemHandlerList connected = rig.scanWorkbench();
-        rig.west.dirtyCount = 0;
-        rig.comparatorCalls.clear();
+        rig.west.dirtyCount = 0; rig.chunkDirtyCalls.clear(); rig.neighborCalls = 0;
         int before = count(rig.west, rig.east) + 11;
 
         assertTrue(connected.insertItem(48, new ItemStack(Items.PAPER, 9), true).isEmpty());
         assertEquals(64, connected.extractItem(47, 64, true).getCount());
         assertEquals(9, connected.insertItem(47, new ItemStack(Items.PAPER, 9), false).getCount());
         assertTrue(connected.extractItem(48, 0, false).isEmpty());
-        assertEquals(0, rig.west.dirtyCount + rig.comparatorCalls.getOrDefault(rig.westPos, 0));
+        assertEquals(0, rig.west.dirtyCount + rig.chunkDirtyCalls.getOrDefault(rig.westPos, 0) + rig.neighborCalls);
 
         assertTrue(connected.insertItem(48, new ItemStack(Items.PAPER, 9), false).isEmpty());
         ItemStack taken = connected.extractItem(48, 9, false);
         connected.setStackInSlot(48, new ItemStack(Items.PAPER, 2));
-        assertEquals(3, rig.west.dirtyCount); assertEquals(3, rig.comparatorCalls.getOrDefault(rig.westPos, 0));
+        assertEquals(0, rig.west.dirtyCount);
+        assertEquals(3, rig.chunkDirtyCalls.getOrDefault(rig.westPos, 0)); assertEquals(3, rig.neighborCalls);
         assertEquals(before, count(rig.west, rig.east) + taken.getCount()); assertEquals(0, rig.chunk10Gets);
     }
 
@@ -133,7 +135,7 @@ class WorkbenchBorderDoubleChestGuardTest {
         container.slotClick(1, 0, ClickType.PICKUP, player);
         assertTrue(player.inventory.getItemStack().isEmpty());
         assertEquals(9, rig.east.getStackInSlot(0).getCount());
-        assertEquals(0, rig.west.dirtyCount + rig.chunk10Gets);
+        assertEquals(0, rig.chunkDirtyCalls.getOrDefault(rig.westPos, 0) + rig.neighborCalls + rig.chunk10Gets);
         assertEquals(before, count(rig.west, rig.east) + player.inventory.getItemStack().getCount());
     }
 
@@ -159,33 +161,30 @@ class WorkbenchBorderDoubleChestGuardTest {
 
     private static final class TestRig {
         final Map<BlockPos, TileEntity> tiles = new HashMap<>();
-        final Map<BlockPos, Integer> comparatorCalls = new HashMap<>();
-        final BlockPos westPos = new BlockPos(14, 64, 7), eastPos = new BlockPos(15, 64, 7);
+        final Map<BlockPos, Integer> chunkDirtyCalls = new HashMap<>();
+        final BlockPos westPos = new BlockPos(14, 64, 7), eastPos = new BlockPos(15, 64, 7), probePos = new BlockPos(14, 64, 6);
         final World borderWorld;
         final TrackingChest west, east;
-        int chunk10Gets;
+        int chunk10Gets, neighborCalls;
 
         TestRig() {
             World base = ItemHandlerTestSupport.createMinimalPlayer().world;
+            Block probe = new Block(Material.CIRCUITS) { @Override public void onNeighborChange(@NotNull IBlockAccess w, @NotNull BlockPos p, @NotNull BlockPos n) { if (n.equals(westPos)) neighborCalls++; } };
             this.borderWorld = new World(null, base.getWorldInfo(), base.provider, base.profiler, false) {
                 @Override protected IChunkProvider createChunkProvider() { return null; }
                 @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return x == 0 && z == 0; }
                 @Override public @NotNull Chunk getChunk(int cx, int cz) { if (cx == 1 && cz == 0) chunk10Gets++; return null; }
-                @Override public @NotNull IBlockState getBlockState(@NotNull BlockPos pos) {
-                    if (!isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4, false)) { getChunk(pos.getX() >> 4, pos.getZ() >> 4); return Blocks.AIR.getDefaultState(); }
-                    return tiles.get(pos) instanceof TileEntityChest ? Blocks.CHEST.getDefaultState() : Blocks.AIR.getDefaultState();
+                @Override public @NotNull IBlockState getBlockState(@NotNull BlockPos p) {
+                    if (!isChunkLoaded(p.getX() >> 4, p.getZ() >> 4, false)) { getChunk(p.getX() >> 4, p.getZ() >> 4); return Blocks.AIR.getDefaultState(); }
+                    return p.equals(probePos) ? probe.getDefaultState() : (tiles.get(p) instanceof TileEntityChest ? Blocks.CHEST.getDefaultState() : Blocks.AIR.getDefaultState());
                 }
-                @Override public TileEntity getTileEntity(@NotNull BlockPos pos) { if (!isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4, false)) throw new AssertionError("Unloaded: " + pos); return tiles.get(pos); }
-                @Override public void markChunkDirty(@NotNull BlockPos pos, @NotNull TileEntity te) {}
-                @Override public void updateComparatorOutputLevel(@NotNull BlockPos pos, @NotNull Block blockIn) { comparatorCalls.merge(pos.toImmutable(), 1, Integer::sum); super.updateComparatorOutputLevel(pos, blockIn); }
+                @Override public TileEntity getTileEntity(@NotNull BlockPos p) { if (!isChunkLoaded(p.getX() >> 4, p.getZ() >> 4, false)) throw new AssertionError("Unloaded: " + p); return tiles.get(p); }
+                @Override public void markChunkDirty(@NotNull BlockPos p, @NotNull TileEntity te) { chunkDirtyCalls.merge(p.toImmutable(), 1, Integer::sum); }
             };
-            for (int z = 3; z <= 6; z++) {
-                ItemStackHandler inv = new ItemStackHandler(5);
-                tiles.put(new BlockPos(15, 64, z), new TileEntity() {
-                    @Override public boolean hasCapability(@NotNull Capability<?> cap, @Nullable EnumFacing f) { return cap == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY; }
-                    @SuppressWarnings("unchecked") @Nullable @Override public <T> T getCapability(@NotNull Capability<T> cap, @Nullable EnumFacing f) { return cap == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY ? (T) inv : null; }
-                });
-            }
+            for (int z = 3; z <= 6; z++) { ItemStackHandler inv = new ItemStackHandler(5); tiles.put(new BlockPos(15, 64, z), new TileEntity() {
+                @Override public boolean hasCapability(@NotNull Capability<?> c, @Nullable EnumFacing f) { return c == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY; }
+                @SuppressWarnings("unchecked") @Nullable @Override public <T> T getCapability(@NotNull Capability<T> c, @Nullable EnumFacing f) { return c == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY ? (T) inv : null; }
+            }); }
             this.west = placeChest(westPos); this.east = placeChest(eastPos);
         }
 

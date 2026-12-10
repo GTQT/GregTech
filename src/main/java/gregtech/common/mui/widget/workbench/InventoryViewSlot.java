@@ -53,11 +53,9 @@ class InventoryViewSlot extends ModularSlot {
         }
         int slot = getSlotIndex();
         ItemStack raw = viewHandler.getStackInSlot(slot);
-        if (!isOversized(raw) && viewHandler.isSlotModifiable(slot)) {
-            return super.isItemValid(stack);
-        }
-        if (!raw.isEmpty() && !ItemHandlerHelper.canItemStacksStack(raw, stack)) {
-            return false;
+        boolean readOnlyQuery = raw.isEmpty() || ItemHandlerHelper.canItemStacksStack(raw, stack);
+        if (!readOnlyQuery) {
+            return !isOversized(raw) && viewHandler.isSlotModifiable(slot) && super.isItemValid(stack);
         }
         if (!viewHandler.isItemValid(slot, stack)) {
             return false;
@@ -70,16 +68,14 @@ class InventoryViewSlot extends ModularSlot {
         if (isIgnoreMaxStackSize()) {
             return getSlotStackLimit();
         }
-        int slot = getSlotIndex();
-        ItemStack raw = viewHandler.getStackInSlot(slot);
-        if (!isOversized(raw) && viewHandler.isSlotModifiable(slot)) {
-            return super.getItemStackLimit(stack);
-        }
         if (stack.isEmpty()) {
             return 0;
         }
-        if (!raw.isEmpty() && !ItemHandlerHelper.canItemStacksStack(raw, stack)) {
-            return 0;
+        int slot = getSlotIndex();
+        ItemStack raw = viewHandler.getStackInSlot(slot);
+        boolean readOnlyQuery = raw.isEmpty() || ItemHandlerHelper.canItemStacksStack(raw, stack);
+        if (!readOnlyQuery) {
+            return !isOversized(raw) && viewHandler.isSlotModifiable(slot) ? super.getItemStackLimit(stack) : 0;
         }
         int presented = presentedCount(raw);
         int maxInput = maxStackSize(stack);
