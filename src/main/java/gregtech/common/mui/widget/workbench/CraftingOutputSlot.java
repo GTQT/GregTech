@@ -358,7 +358,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
 
         private boolean insertStack(ItemStack fromStack, ModularSlot toSlot, boolean simulate) {
             ItemStack toStack = toSlot.getStack().copy();
-            int maxSize = Math.min(toSlot.getSlotStackLimit(), fromStack.getMaxStackSize());
+            int maxSize = Math.min(toSlot.getItemStackLimit(fromStack), fromStack.getMaxStackSize());
             if (ItemHandlerHelper.canItemStacksStack(fromStack, toStack)) {
                 int room = maxSize - toStack.getCount();
                 if (room <= 0) return false;

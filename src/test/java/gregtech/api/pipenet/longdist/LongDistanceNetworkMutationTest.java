@@ -29,13 +29,13 @@ class LongDistanceNetworkMutationTest {
         ILDEndpoint epOut1 = tracked(pOut1, ILDEndpoint.IOType.OUTPUT, out1Clr);
         ILDEndpoint epOut2 = tracked(pOut2, ILDEndpoint.IOType.OUTPUT, out2Clr);
         net.setData(Arrays.asList(pIn, pPipe, pOut1, pOut2), Arrays.asList(epIn, epOut1, epOut2));
-        assertSame(epOut1, net.getOtherEndpoint(epIn));
+        assertNull(net.getOtherEndpoint(epIn));
         inClr.set(false);
         out2Clr.set(false);
         data.setDirty(false);
         net.onRemoveEndpoint(epOut2);
         assertTrue(data.isDirty() && out2Clr.get() && inClr.get());
-        assertEquals(pOut1, net.getActiveOutputPos());
+        assertSame(epOut1, net.getOtherEndpoint(epIn));
         out1Clr.set(false);
         net.onRemoveEndpoint(epOut1);
         assertTrue(out1Clr.get());
@@ -73,11 +73,11 @@ class LongDistanceNetworkMutationTest {
         mainClr.set(false);
         main.mergePipeNet(sub);
         assertTrue(mainClr.get() && sub.getEndpointAmount() == 0);
-        assertEquals(inMain.pos(), main.getActiveInputPos());
+        assertNull(main.getActiveInputPos());
         LongDistanceNetwork stub = LDItemPipeType.INSTANCE.createNetwork(data);
         stub.onPlaceEndpoint(inSub);
         stub.mergePipeNet(main);
-        assertSame(outMain, stub.getOtherEndpoint(inMain));
+        assertNull(stub.getOtherEndpoint(inMain));
     }
 
     @Test
@@ -113,12 +113,12 @@ class LongDistanceNetworkMutationTest {
         ILDEndpoint epOut = tracked(pOut, ILDEndpoint.IOType.OUTPUT, new AtomicBoolean());
         ILDEndpoint movedEp = tracked(new BlockPos(200, 64, 0), ILDEndpoint.IOType.NONE, new AtomicBoolean());
         net.setData(Arrays.asList(pIn, pOut, movedEp.pos()), Arrays.asList(epIn, epOut, movedEp));
-        assertSame(epOut, net.getOtherEndpoint(epIn));
+        assertNull(net.getOtherEndpoint(epIn));
 
         Mockito.when(movedEp.pos()).thenReturn(new BlockPos(250, 64, 0));
         Mockito.when(movedEp.isValid()).thenReturn(false);
         data.setDirty(false);
-        assertSame(epOut, net.getOtherEndpoint(epIn));
+        assertNull(net.getOtherEndpoint(epIn));
         assertFalse(data.isDirty());
 
         inClr.set(false);

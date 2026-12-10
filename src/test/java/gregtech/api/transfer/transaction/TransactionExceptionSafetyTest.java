@@ -86,6 +86,80 @@ class TransactionExceptionSafetyTest {
         assertTrue(storage.drainRollbackOverflow().isEmpty());
     }
 
+    @Test
+    void throwInPrePhase1OpaqueCountAbortsRestoresSnapshotsAndRethrows() {
+        List<String> events = new ArrayList<>();
+        ItemStackHandler backing = singleIron(5);
+        OverlayItemHandlerStorage storage = new OverlayItemHandlerStorage(backing);
+        OpaqueCountThrowParticipant throwing = new OpaqueCountThrowParticipant(1, "opaque-pre-boom");
+        Transaction[] txRef = new Transaction[1];
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> {
+            try (Transaction tx = Transaction.openOuter()) {
+                txRef[0] = tx;
+                tx.addCloseCallback((t, r) -> events.add("close:" + r));
+                tx.addOuterCloseCallback(r -> events.add("outer:" + r));
+                assertEquals(2, storage.extract(0, 2, tx).getCount());
+                throwing.touch(tx);
+                tx.tryCommit();
+            }
+        });
+        assertEquals("opaque-pre-boom", thrown.getMessage());
+        assertFalse(Transaction.isOpen());
+        assertTrue(txRef[0].wasAborted());
+        assertEquals(5, backing.getStackInSlot(0).getCount());
+        assertEquals(Arrays.asList("close:ABORTED", "outer:ABORTED"), events);
+    }
+
+    @Test
+    void throwInPhase2OrderingOpaqueCountRollsBackPhase1ExtractionAndAborts() {
+        List<String> events = new ArrayList<>();
+        ItemStackHandler backing = singleIron(5);
+        OverlayItemHandlerStorage storage = new OverlayItemHandlerStorage(backing);
+        OpaqueCountThrowParticipant throwing = new OpaqueCountThrowParticipant(2, "opaque-phase2-boom");
+        Transaction[] txRef = new Transaction[1];
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> {
+            try (Transaction tx = Transaction.openOuter()) {
+                txRef[0] = tx;
+                tx.addCloseCallback((t, r) -> events.add("close:" + r));
+                tx.addOuterCloseCallback(r -> events.add("outer:" + r));
+                assertEquals(3, storage.extract(0, 3, tx).getCount());
+                throwing.touch(tx);
+                tx.tryCommit();
+            }
+        });
+        assertEquals("opaque-phase2-boom", thrown.getMessage());
+        assertFalse(Transaction.isOpen());
+        assertTrue(txRef[0].wasAborted());
+        assertEquals(5, backing.getStackInSlot(0).getCount());
+        assertTrue(storage.drainRollbackOverflow().isEmpty());
+        assertEquals(Arrays.asList("close:ABORTED", "outer:ABORTED"), events);
+        backing.setStackInSlot(0, new ItemStack(Items.IRON_INGOT, 8));
+        assertEquals(8, storage.getStackInSlot(0).getCount());
+    }
+
+    private static ItemStackHandler singleIron(int count) {
+        ItemStackHandler h = new ItemStackHandler(1);
+        h.setStackInSlot(0, new ItemStack(Items.IRON_INGOT, count));
+        return h;
+    }
+
+    private static final class OpaqueCountThrowParticipant extends SnapshotParticipant<Integer> {
+        private final int throwOnCall;
+        private final String message;
+        private int calls;
+        OpaqueCountThrowParticipant(int throwOnCall, String message) {
+            this.throwOnCall = throwOnCall;
+            this.message = message;
+        }
+        void touch(TransactionContext tx) { updateSnapshots(tx); }
+        @NotNull @Override protected Integer createSnapshot() { return 0; }
+        @Override protected void readSnapshot(@NotNull Integer snapshot) {}
+        @Override protected int countOpaqueFinalWrites() {
+            if (++calls == throwOnCall) throw new IllegalStateException(message);
+            return 0;
+        }
+    }
+
     private static final class RecordingParticipant extends SnapshotParticipant<Integer> {
 
         final String name;

@@ -214,7 +214,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         }
         data.setTag("FluidTanks", tankList);
 
-        if (locked) {
+        if (locked || hasAnyLockedFluid()) {
             NBTTagList lockedList = new NBTTagList();
             for (int i = 0; i < TANK_COUNT; i++) {
                 NBTTagCompound lockTag = new NBTTagCompound();
@@ -226,6 +226,18 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             data.setTag("LockedFluids", lockedList);
         }
         return data;
+    }
+
+    private boolean hasAnyLockedFluid() {
+        if (lockedFluids == null) {
+            return false;
+        }
+        for (FluidStack fluid : lockedFluids) {
+            if (fluid != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -515,10 +527,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                             .accessibility(true, false)
                             .handleLocking(
                                     () -> lockedFluids[slotIndex],
-                                    fluidStack -> {
-                                        setSlotLocked(slotIndex, fluidStack != null);
-                                        lockedFluids[slotIndex] = fluidStack;
-                                    },
+                                    fluidStack -> setSlotLockedFluid(slotIndex, fluidStack),
                                     locked -> setSlotLocked(slotIndex, locked),
                                     () -> isSlotLocked(slotIndex)
 
@@ -529,18 +538,30 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
 
     }
 
-    protected void setSlotLocked(int slotIndex, boolean locked) {
-        if (locked == isSlotLocked(slotIndex)) return;
-        FluidTank tank = getTankAt(slotIndex);
-        if (locked && tank != null && tank.getFluid() != null) {
-            this.lockedFluids[slotIndex] = GTUtility.copy(1, tank.getFluid());
-        } else {
-            this.lockedFluids[slotIndex] = null;
+    private void setSlotLockedFluid(int slotIndex, @Nullable FluidStack fluidStack) {
+        if (lockedFluids == null || slotIndex < 0 || slotIndex >= lockedFluids.length) {
+            return;
+        }
+        FluidStack normalized = GTUtility.copy(1, fluidStack);
+        FluidStack previous = this.lockedFluids[slotIndex];
+        this.lockedFluids[slotIndex] = normalized;
+        if (!GTUtility.areFluidStacksEqual(previous, normalized) && getWorld() != null && !getWorld().isRemote) {
+            markDirty();
         }
     }
 
+    protected void setSlotLocked(int slotIndex, boolean locked) {
+        if (lockedFluids == null || slotIndex < 0 || slotIndex >= lockedFluids.length) {
+            return;
+        }
+        if (locked == isSlotLocked(slotIndex)) return;
+        FluidTank tank = getTankAt(slotIndex);
+        setSlotLockedFluid(slotIndex, locked && tank != null ? tank.getFluid() : null);
+    }
+
     protected boolean isSlotLocked(int slotIndex) {
-        return lockedFluids[slotIndex] != null;
+        return lockedFluids != null && slotIndex >= 0 && slotIndex < lockedFluids.length &&
+                lockedFluids[slotIndex] != null;
     }
 
     @Override
