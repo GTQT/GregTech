@@ -40,19 +40,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchGTHandlerPurityAndSwapTest {
 
     private static Capability<IItemHandler> prevCap;
-    private static boolean[] prevNea;
     private static MTEManager prevMteManager;
 
     @BeforeAll static void bootstrap() {
         prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        prevNea = WorkbenchTestHarness.disableNeaModCheck();
         prevMteManager = GregTechAPI.mteManager;
         if (GregTechAPI.mteManager == null) GregTechAPI.mteManager = MTEManager.getInstance();
     }
 
     @AfterAll static void tearDown() {
         GregTechAPI.mteManager = prevMteManager;
-        WorkbenchTestHarness.restoreNeaModCheck(prevNea);
         ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
@@ -62,7 +59,7 @@ class WorkbenchGTHandlerPurityAndSwapTest {
         LargeSlotItemStackHandler huge = new LargeSlotItemStackHandler(tracker, 1, tracker, false);
         huge.setStackInSlot(0, new ItemStack(Items.PAPER, 64));
         tracker.reset();
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         WorkbenchContainer c = WorkbenchTestHarness.createContainer(player, WorkbenchTestHarness.viewSlot(huge));
         assertTrue(ItemHandlerList.hasReadOnlyItemValidity(huge, 0));
         assertEquals(1, ItemHandlerList.checkEmptiedSlotValidity(huge, 0, new ItemStack(Items.APPLE)));
@@ -87,7 +84,7 @@ class WorkbenchGTHandlerPurityAndSwapTest {
         lockable.setStackInSlot(0, new ItemStack(Items.PAPER, 64));
         lockable.setLock(true);
         tracker.reset();
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         WorkbenchContainer c = WorkbenchTestHarness.createContainer(player, WorkbenchTestHarness.viewSlot(lockable));
 
         assertFalse(c.getSlot(0).isItemValid(new ItemStack(Items.APPLE)));
@@ -113,7 +110,7 @@ class WorkbenchGTHandlerPurityAndSwapTest {
                 st -> st.getItem() == Items.PAPER || st.getItem() == Items.BOOK);
         filtered.setStackInSlot(0, new ItemStack(Items.PAPER, 64));
         tracker.reset();
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         WorkbenchContainer c = WorkbenchTestHarness.createContainer(player, WorkbenchTestHarness.viewSlot(filtered));
         assertFalse(c.getSlot(0).isItemValid(new ItemStack(Items.APPLE)));
         assertEquals(0, c.getSlot(0).getItemStackLimit(new ItemStack(Items.APPLE)));
@@ -141,15 +138,20 @@ class WorkbenchGTHandlerPurityAndSwapTest {
         };
         noGold.setStackInSlot(0, new ItemStack(Items.IRON_INGOT, 64));
         changes.set(0);
-        EntityPlayer p = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer p = WorkbenchTestHarness.createPlayer(false);
         WorkbenchContainer c = WorkbenchTestHarness.createContainer(p, WorkbenchTestHarness.viewSlot(noGold));
         cancelDragHover(c, p, new ItemStack(Items.IRON_INGOT, 9));
         assertFalse(c.getSlot(0).isItemValid(new ItemStack(Items.DIAMOND)));
         assertEquals(0, c.getSlot(0).getItemStackLimit(new ItemStack(Items.DIAMOND)));
+        assertEquals(0, changes.get());
+        p.inventory.setItemStack(new ItemStack(Items.GOLD_INGOT, 2));
+        c.slotClick(0, 0, ClickType.PICKUP, p);
+        assertEquals(Items.IRON_INGOT, noGold.getStackInSlot(0).getItem());
         p.inventory.setItemStack(new ItemStack(Items.DIAMOND, 2));
         c.slotClick(0, 0, ClickType.PICKUP, p);
-        assertEquals(0, changes.get());
-        assertEquals(Items.IRON_INGOT, noGold.getStackInSlot(0).getItem());
+        assertEquals(Items.DIAMOND, noGold.getStackInSlot(0).getItem());
+        assertEquals(2, noGold.getStackInSlot(0).getCount());
+        assertEquals(Items.IRON_INGOT, p.inventory.getItemStack().getItem());
         p.inventory.setItemStack(ItemStack.EMPTY);
         c.slotClick(0, 0, ClickType.PICKUP, p);
         p.inventory.setItemStack(new ItemStack(Items.GOLD_INGOT, 2));

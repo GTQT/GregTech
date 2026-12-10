@@ -4,6 +4,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -318,12 +319,16 @@ public final class Transaction implements TransactionContext, AutoCloseable {
         try {
             int phase1Completed = 0;
             int phase1ThrowIdx = -1;
+            int[] phase2Order = null;
             int phase2Completed = 0;
             int phase2ThrowIdx = -1;
             boolean allSucceeded = true;
 
             if (participants != null) {
-                for (int i = 0; i < participants.size(); i++) {
+                if (countOpaqueWrites(participants) > 1) {
+                    allSucceeded = false;
+                }
+                for (int i = 0; allSucceeded && i < participants.size(); i++) {
                     try {
                         if (participants.get(i).invokeTryFinalExtractCommit()) {
                             phase1Completed++;
@@ -340,9 +345,16 @@ public final class Transaction implements TransactionContext, AutoCloseable {
                 }
 
                 if (allSucceeded) {
+                    phase2Order = orderPhase2Participants(participants);
+                    if (phase2Order == null) {
+                        allSucceeded = false;
+                    }
+                }
+
+                if (allSucceeded) {
                     for (int i = 0; i < participants.size(); i++) {
                         try {
-                            if (participants.get(i).invokeTryFinalCommit()) {
+                            if (participants.get(phase2Order[i]).invokeTryFinalCommit()) {
                                 phase2Completed++;
                             } else {
                                 allSucceeded = false;
@@ -359,12 +371,11 @@ public final class Transaction implements TransactionContext, AutoCloseable {
 
                 if (!allSucceeded) {
                     finalResult = Result.ABORTED;
-                    for (int j = participants.size() - 1; j >= 0; j--) {
-                        SnapshotParticipant<?> participant = participants.get(j);
-                        boolean ranPhase2 = j < phase2Completed || j == phase2ThrowIdx;
-                        boolean ranPhase1 = (j < phase1Completed || j == phase1ThrowIdx) &&
-                                participant.didCustomExtractCommit();
-                        if (ranPhase2 || ranPhase1) {
+                    int[] rollbackOrder = buildRollbackOrder(participants, phase1Completed, phase1ThrowIdx,
+                            phase2Order, phase2Completed, phase2ThrowIdx);
+                    for (int j = 0; j < rollbackOrder.length; j++) {
+                        SnapshotParticipant<?> participant = participants.get(rollbackOrder[j]);
+                        if (participant != null) {
                             try {
                                 participant.invokeRollbackFinalCommit();
                             } catch (Throwable t) {
@@ -487,6 +498,70 @@ public final class Transaction implements TransactionContext, AutoCloseable {
             }
         }
         return primary;
+    }
+
+    private static int countOpaqueWrites(@NotNull List<SnapshotParticipant<?>> participants) {
+        int total = 0;
+        for (int i = 0; i < participants.size(); i++) {
+            total += participants.get(i).invokeCountOpaqueFinalWrites();
+        }
+        return total;
+    }
+
+    @Nullable
+    private static int[] orderPhase2Participants(@NotNull List<SnapshotParticipant<?>> participants) {
+        int count = participants.size();
+        int[] opaqueCounts = new int[count];
+        int totalOpaque = 0;
+        for (int i = 0; i < count; i++) {
+            int opaque = participants.get(i).invokeCountOpaqueFinalWrites();
+            opaqueCounts[i] = opaque;
+            totalOpaque += opaque;
+            if (totalOpaque > 1) {
+                return null;
+            }
+        }
+        int[] order = new int[count];
+        int cursor = 0;
+        for (int i = 0; i < count; i++) {
+            if (opaqueCounts[i] == 0) {
+                order[cursor++] = i;
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            if (opaqueCounts[i] > 0) {
+                order[cursor++] = i;
+            }
+        }
+        return order;
+    }
+
+    @NotNull
+    private static int[] buildRollbackOrder(@NotNull List<SnapshotParticipant<?>> participants,
+                                            int phase1Completed, int phase1ThrowIdx,
+                                            @Nullable int[] phase2Order, int phase2Completed, int phase2ThrowIdx) {
+        int count = participants.size();
+        boolean[] scheduled = new boolean[count];
+        int[] order = new int[count];
+        int cursor = 0;
+        if (phase2Order != null) {
+            for (int k = count - 1; k >= 0; k--) {
+                if (k < phase2Completed || k == phase2ThrowIdx) {
+                    int idx = phase2Order[k];
+                    scheduled[idx] = true;
+                    order[cursor++] = idx;
+                }
+            }
+        }
+        for (int j = count - 1; j >= 0; j--) {
+            if (!scheduled[j]
+                    && (j < phase1Completed || j == phase1ThrowIdx)
+                    && participants.get(j).didCustomExtractCommit()) {
+                scheduled[j] = true;
+                order[cursor++] = j;
+            }
+        }
+        return cursor == count ? order : Arrays.copyOf(order, cursor);
     }
 
     private void finishPop(@NotNull Result finalResult) {

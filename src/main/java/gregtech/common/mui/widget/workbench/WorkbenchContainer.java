@@ -54,7 +54,7 @@ class WorkbenchContainer extends ModularContainer {
             }
             boolean syncDrag = dragEvent == 2 && (this.dragTouchedViewSlot || this.authoritativeSyncArmed);
             int[] draggedSlotIds = syncDrag ? this.dragSlotIds.toIntArray() : null;
-            ItemStack result = super.slotClick(slotId, dragType, clickTypeIn, player);
+            ItemStack result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
             if (syncDrag) {
                 sendSlotsAndCursor(player, draggedSlotIds);
             }
@@ -93,15 +93,29 @@ class WorkbenchContainer extends ModularContainer {
         }
 
         boolean isSwap = clickTypeIn == ClickType.SWAP;
-        EntityPlayerMP swapTarget = isSwap ? resolvePacketTarget(player) : null;
+        boolean canSyncSwap = isSwap && canSendSyncPackets(player);
         boolean syncSwap = isSwap && (viewSlot != null || this.authoritativeSyncArmed);
-        ItemStack[] beforePlayerStacks = syncSwap && swapTarget != null
+        ItemStack[] beforePlayerStacks = syncSwap && canSyncSwap
                 ? snapshotPlayerStacks(player)
                 : null;
-        ItemStack beforeOffhand = swapTarget != null
+        ItemStack beforeOffhand = canSyncSwap
                 ? player.inventory.offHandInventory.get(0).copy()
                 : null;
-        ItemStack result = super.slotClick(slotId, dragType, clickTypeIn, player);
+        boolean activeSwapProbe = viewSlot != null && this.acc().getDragEvent() == 0
+                && ((clickTypeIn == ClickType.PICKUP && (dragType == 0 || dragType == 1))
+                        || (isSwap && dragType >= 0 && dragType < 9));
+        ItemStack result;
+        if (activeSwapProbe) {
+            boolean previousProbe = viewSlot.allowActiveSwapProbe;
+            viewSlot.allowActiveSwapProbe = true;
+            try {
+                result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
+            } finally {
+                viewSlot.allowActiveSwapProbe = previousProbe;
+            }
+        } else {
+            result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
+        }
         if (clickTypeIn == ClickType.PICKUP || clickTypeIn == ClickType.THROW) {
             if (viewSlot != null) {
                 sendSlotAndCursor(player, slotId, viewSlot);
@@ -120,8 +134,8 @@ class WorkbenchContainer extends ModularContainer {
         } else if (isSwap) {
             if (beforePlayerStacks != null) {
                 sendSwapSync(player, slotId, dragType, beforePlayerStacks, beforeOffhand);
-            } else if (swapTarget != null && beforeOffhand != null) {
-                sendOffhandIfChanged(swapTarget, beforeOffhand);
+            } else if (canSyncSwap && beforeOffhand != null) {
+                sendOffhandIfChanged(player, beforeOffhand);
             }
         } else if ((clickTypeIn == ClickType.QUICK_MOVE || clickTypeIn == ClickType.PICKUP_ALL) && slotId >= 0) {
             sendFullSync(player);
@@ -221,10 +235,33 @@ class WorkbenchContainer extends ModularContainer {
 
     @Nullable
     private static EntityPlayerMP resolvePacketTarget(@Nullable EntityPlayer player) {
-        if (player instanceof EntityPlayerMP mp && (mp.world == null || !mp.world.isRemote) && mp.connection != null) {
+        if (player instanceof EntityPlayerMP mp && mp.world != null && !mp.world.isRemote && mp.connection != null) {
             return mp;
         }
         return null;
+    }
+
+    boolean canSendSyncPackets(@Nullable EntityPlayer player) {
+        return resolvePacketTarget(player) != null;
+    }
+
+    void sendSlotPacket(@NotNull EntityPlayer player, int windowId, int slotId, @NotNull ItemStack stack) {
+        EntityPlayerMP mp = resolvePacketTarget(player);
+        if (mp != null) {
+            mp.connection.sendPacket(new SPacketSetSlot(windowId, slotId, stack));
+        }
+    }
+
+    void sendAllContentsPacket(@NotNull EntityPlayer player) {
+        EntityPlayerMP mp = resolvePacketTarget(player);
+        if (mp != null) {
+            mp.sendAllContents(this, this.getInventory());
+        }
+    }
+
+    ItemStack delegateSlotClick(int slotId, int dragType, @NotNull ClickType clickTypeIn,
+                                @NotNull EntityPlayer player) {
+        return super.slotClick(slotId, dragType, clickTypeIn, player);
     }
 
     private ItemStack[] snapshotPlayerStacks(EntityPlayer player) {
@@ -260,24 +297,22 @@ class WorkbenchContainer extends ModularContainer {
     }
 
     private void sendSlotsAndCursor(EntityPlayer player, int[] slotIds) {
-        EntityPlayerMP mp = resolvePacketTarget(player);
-        if (mp == null) {
+        if (!canSendSyncPackets(player)) {
             return;
         }
         this.authoritativeSyncArmed = true;
         for (int id : slotIds) {
             Slot slot = getSlotOrNull(id);
             if (slot != null) {
-                mp.connection.sendPacket(new SPacketSetSlot(this.windowId, id, slot.getStack()));
+                sendSlotPacket(player, this.windowId, id, slot.getStack());
             }
         }
-        mp.connection.sendPacket(new SPacketSetSlot(-1, -1, mp.inventory.getItemStack()));
+        sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
     }
 
     private void sendSwapSync(EntityPlayer player, int slotId, int dragType, ItemStack[] beforePlayerStacks,
                               @Nullable ItemStack beforeOffhand) {
-        EntityPlayerMP mp = resolvePacketTarget(player);
-        if (mp == null) {
+        if (!canSendSyncPackets(player)) {
             return;
         }
         this.authoritativeSyncArmed = true;
@@ -289,47 +324,44 @@ class WorkbenchContainer extends ModularContainer {
             boolean playerChanged = i < beforePlayerStacks.length && beforePlayerStacks[i] != null
                     && !ItemStack.areItemStacksEqual(beforePlayerStacks[i], slot.getStack());
             if (isTarget || isHotbar || playerChanged) {
-                mp.connection.sendPacket(new SPacketSetSlot(this.windowId, i, slot.getStack()));
+                sendSlotPacket(player, this.windowId, i, slot.getStack());
             }
         }
         if (beforeOffhand != null) {
-            sendOffhandIfChanged(mp, beforeOffhand);
+            sendOffhandIfChanged(player, beforeOffhand);
         }
-        mp.connection.sendPacket(new SPacketSetSlot(-1, -1, mp.inventory.getItemStack()));
+        sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
     }
 
-    private static void sendOffhandIfChanged(@NotNull EntityPlayerMP mp, @NotNull ItemStack beforeOffhand) {
-        ItemStack afterOffhand = mp.inventory.offHandInventory.get(0);
+    private void sendOffhandIfChanged(@NotNull EntityPlayer player, @NotNull ItemStack beforeOffhand) {
+        ItemStack afterOffhand = player.inventory.offHandInventory.get(0);
         if (!ItemStack.areItemStacksEqual(beforeOffhand, afterOffhand)) {
-            mp.connection.sendPacket(new SPacketSetSlot(-2, OFFHAND_INVENTORY_INDEX, afterOffhand));
+            sendSlotPacket(player, -2, OFFHAND_INVENTORY_INDEX, afterOffhand);
         }
     }
 
     private void sendSlotAndCursor(EntityPlayer player, int slotId, Slot slot) {
-        EntityPlayerMP mp = resolvePacketTarget(player);
-        if (mp == null) {
+        if (!canSendSyncPackets(player)) {
             return;
         }
         this.authoritativeSyncArmed = true;
-        mp.connection.sendPacket(new SPacketSetSlot(this.windowId, slotId, slot.getStack()));
-        mp.connection.sendPacket(new SPacketSetSlot(-1, -1, mp.inventory.getItemStack()));
+        sendSlotPacket(player, this.windowId, slotId, slot.getStack());
+        sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
     }
 
     private void sendCursor(EntityPlayer player) {
-        EntityPlayerMP mp = resolvePacketTarget(player);
-        if (mp == null) {
+        if (!canSendSyncPackets(player)) {
             return;
         }
         this.authoritativeSyncArmed = true;
-        mp.connection.sendPacket(new SPacketSetSlot(-1, -1, mp.inventory.getItemStack()));
+        sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
     }
 
     private void sendFullSync(EntityPlayer player) {
-        EntityPlayerMP mp = resolvePacketTarget(player);
-        if (mp == null) {
+        if (!canSendSyncPackets(player)) {
             return;
         }
         this.authoritativeSyncArmed = true;
-        mp.sendAllContents(this, this.getInventory());
+        sendAllContentsPacket(player);
     }
 }

@@ -48,15 +48,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchBorderDoubleChestGuardTest {
 
     private static Capability<IItemHandler> prevCap;
-    private static boolean[] prevNea;
     private static MTEManager prevMte;
 
     @BeforeAll static void bootstrap() {
-        prevCap = ItemHandlerTestSupport.initItemHandlerCapability(); prevNea = WorkbenchTestHarness.disableNeaModCheck();
+        prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
         prevMte = GregTechAPI.mteManager; if (GregTechAPI.mteManager == null) GregTechAPI.mteManager = MTEManager.getInstance();
     }
     @AfterAll static void tearDown() {
-        GregTechAPI.mteManager = prevMte; WorkbenchTestHarness.restoreNeaModCheck(prevNea); ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
+        GregTechAPI.mteManager = prevMte; ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
     @Test void breakingWestHalfAfterScanRejectsBrokenHalfAndKeepsEastHalfLive() {
@@ -125,7 +124,7 @@ class WorkbenchBorderDoubleChestGuardTest {
         assertTrue(border.getStackInSlot(-1).isEmpty() && border.getStackInSlot(54).isEmpty());
         assertFalse(border.isItemValid(-1, new ItemStack(Items.PAPER)) || border.isItemValid(54, new ItemStack(Items.PAPER)));
         InventoryViewHandler view = new InventoryViewHandler(() -> connected, 74, 9);
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         WorkbenchContainer container = WorkbenchTestHarness.createContainer(player, new InventoryViewSlot(view, 20), new InventoryViewSlot(view, 47));
         player.inventory.setItemStack(new ItemStack(Items.PAPER, 9));
         int before = count(rig.west, rig.east) + 9;

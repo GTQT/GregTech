@@ -11,7 +11,6 @@ import gregtech.testutil.ItemHandlerTestSupport;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.ClickType;
@@ -47,13 +46,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchPipelinedSyncAndChunkBorderTest {
 
     private static Capability<IItemHandler> previousItemCap;
-    private static boolean[] previousNeaState;
     private static MTEManager previousMteManager;
 
     @BeforeAll
     static void bootstrap() {
         previousItemCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        previousNeaState = WorkbenchTestHarness.disableNeaModCheck();
         previousMteManager = GregTechAPI.mteManager;
         if (GregTechAPI.mteManager == null) GregTechAPI.mteManager = MTEManager.getInstance();
     }
@@ -61,7 +58,6 @@ class WorkbenchPipelinedSyncAndChunkBorderTest {
     @AfterAll
     static void tearDown() {
         GregTechAPI.mteManager = previousMteManager;
-        WorkbenchTestHarness.restoreNeaModCheck(previousNeaState);
         ItemHandlerTestSupport.restoreItemHandlerCapability(previousItemCap);
     }
 
@@ -161,12 +157,12 @@ class WorkbenchPipelinedSyncAndChunkBorderTest {
 
     private static final class SyncPair {
         final List<Packet<?>> packets = new ArrayList<>();
-        final EntityPlayerMP player = WorkbenchTestHarness.createServerPlayer(packets, false);
+        final EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         final EntityPlayer clientPlayer = ItemHandlerTestSupport.createMinimalPlayer();
         final WorkbenchContainer server;
         final ModularContainer client;
         SyncPair(int diamonds) {
-            this.server = WorkbenchTestHarness.createContainer(player, WorkbenchTestHarness.viewSlot(new ItemHandlerTestSupport.OversizedChestStub(Items.DIAMOND, diamonds)));
+            this.server = WorkbenchTestHarness.createContainer(player, packets, WorkbenchTestHarness.viewSlot(new ItemHandlerTestSupport.OversizedChestStub(Items.DIAMOND, diamonds)));
             this.client = WorkbenchTestHarness.clientMirror(clientPlayer, diamonds);
         }
         SyncPair arm() { server.slotClick(0, 0, ClickType.PICKUP, player); packets.clear(); return this; }

@@ -5,17 +5,12 @@ import gregtech.testutil.ItemHandlerTestSupport;
 
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
-import net.minecraft.entity.player.PlayerCapabilities;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
-import net.minecraft.network.EnumPacketDirection;
-import net.minecraft.network.NetHandlerPlayServer;
-import net.minecraft.network.NetworkManager;
 import net.minecraft.network.Packet;
 import net.minecraft.network.play.server.SPacketSetSlot;
 import net.minecraft.network.play.server.SPacketWindowItems;
@@ -25,64 +20,57 @@ import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 
-import com.cleanroommc.modularui.ModularUI;
 import com.cleanroommc.modularui.core.mixins.early.minecraft.ContainerAccessor;
 import com.cleanroommc.modularui.screen.ModularContainer;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
+import com.mojang.authlib.GameProfile;
 import org.jetbrains.annotations.NotNull;
-import sun.misc.Unsafe;
+import org.jetbrains.annotations.Nullable;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 final class WorkbenchTestHarness {
 
     private WorkbenchTestHarness() {}
-
-    static boolean[] disableNeaModCheck() {
-        try {
-            Field initF = ModularUI.Mods.class.getDeclaredField("initialized");
-            Field loadedF = ModularUI.Mods.class.getDeclaredField("loaded");
-            initF.setAccessible(true);
-            loadedF.setAccessible(true);
-            boolean[] prev = { initF.getBoolean(ModularUI.Mods.NEA), loadedF.getBoolean(ModularUI.Mods.NEA) };
-            initF.setBoolean(ModularUI.Mods.NEA, true);
-            loadedF.setBoolean(ModularUI.Mods.NEA, false);
-            return prev;
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    static void restoreNeaModCheck(boolean[] prev) {
-        try {
-            Field initF = ModularUI.Mods.class.getDeclaredField("initialized");
-            Field loadedF = ModularUI.Mods.class.getDeclaredField("loaded");
-            initF.setAccessible(true);
-            loadedF.setAccessible(true);
-            initF.setBoolean(ModularUI.Mods.NEA, prev[0]);
-            loadedF.setBoolean(ModularUI.Mods.NEA, prev[1]);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
-    }
 
     static InventoryViewSlot viewSlot(IItemHandler handler) {
         return new InventoryViewSlot(new InventoryViewHandler(() -> new ItemHandlerList(handler), 1, 1), 0);
     }
 
     static WorkbenchContainer createContainer(EntityPlayer player, InventoryViewSlot viewSlot,
-                                            ModularSlot... extraSlots) {
-        return new TestWorkbenchContainer(player, viewSlot, extraSlots);
+                                              ModularSlot... extraSlots) {
+        return new TestWorkbenchContainer(player, null, viewSlot, extraSlots);
+    }
+
+    static WorkbenchContainer createContainer(EntityPlayer player, @Nullable List<Packet<?>> packets,
+                                              InventoryViewSlot viewSlot, ModularSlot... extraSlots) {
+        return new TestWorkbenchContainer(player, packets, viewSlot, extraSlots);
     }
 
     static ModularContainer clientMirror(EntityPlayer player, int diamondCount) {
         ItemStackHandler dummy = new ItemStackHandler(1);
         dummy.setStackInSlot(0, new ItemStack(Items.DIAMOND, Math.min(64, diamondCount)));
-        return new TestWorkbenchContainer(player, viewSlot(dummy));
+        return new TestWorkbenchContainer(player, null, viewSlot(dummy));
+    }
+
+    static EntityPlayer createPlayer(boolean remote) {
+        EntityPlayer base = ItemHandlerTestSupport.createMinimalPlayer();
+        if (!remote) {
+            return base;
+        }
+        World remoteWorld = new World(null, base.world.getWorldInfo(), base.world.provider, base.world.profiler, true) {
+            @Override protected IChunkProvider createChunkProvider() { return null; }
+            @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return false; }
+        };
+        return new EntityPlayer(remoteWorld, new GameProfile(UUID.randomUUID(), "remote")) {
+            @Override public boolean isSpectator() { return false; }
+            @Override public boolean isCreative() { return false; }
+            @Override public EntityItem dropItem(@NotNull ItemStack stack, boolean unused) { return null; }
+        };
     }
 
     static void applyPackets(ModularContainer client, InventoryPlayer inv, List<Packet<?>> packets) {
@@ -111,47 +99,17 @@ final class WorkbenchTestHarness {
         }
     }
 
-    static EntityPlayerMP createServerPlayer(List<Packet<?>> packets, boolean remote) {
-        RecordingPlayerMP mp = allocatePlayerMP();
-        if (remote) {
-            EntityPlayer base = ItemHandlerTestSupport.createMinimalPlayer();
-            mp.world = new World(null, base.world.getWorldInfo(), base.world.provider, base.world.profiler, true) {
-                @Override protected IChunkProvider createChunkProvider() { return null; }
-                @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return false; }
-            };
-        }
-        mp.inventory = new InventoryPlayer(mp);
-        mp.capabilities = new PlayerCapabilities();
-        if (packets != null) {
-            mp.connection = new NetHandlerPlayServer(null, new NetworkManager(EnumPacketDirection.SERVERBOUND), mp) {
-                @Override public void sendPacket(@NotNull Packet<?> packetIn) { packets.add(packetIn); }
-            };
-        }
-        return mp;
-    }
-
-    private static RecordingPlayerMP allocatePlayerMP() {
-        try {
-            Field f = Unsafe.class.getDeclaredField("theUnsafe");
-            f.setAccessible(true);
-            return (RecordingPlayerMP) ((Unsafe) f.get(null)).allocateInstance(RecordingPlayerMP.class);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static final class RecordingPlayerMP extends EntityPlayerMP {
-        private RecordingPlayerMP() { super(null, null, null, null); }
-        @Override public boolean isSpectator() { return false; }
-        @Override public boolean isCreative() { return false; }
-        @Override public EntityItem dropItem(@NotNull ItemStack stack, boolean unused) { return null; }
-    }
-
     private static final class TestWorkbenchContainer extends WorkbenchContainer implements ContainerAccessor {
+
+        private final EntityPlayer packetOwner;
+        private final @Nullable List<Packet<?>> packets;
         private final List<ModularSlot> shiftSlots = new ArrayList<>();
         private int dragEvent;
 
-        TestWorkbenchContainer(EntityPlayer player, InventoryViewSlot viewSlot, ModularSlot... extraSlots) {
+        TestWorkbenchContainer(EntityPlayer player, @Nullable List<Packet<?>> packets,
+                               InventoryViewSlot viewSlot, ModularSlot... extraSlots) {
+            this.packetOwner = player;
+            this.packets = packets;
             SlotGroup viewGroup = new SlotGroup("connected_inventory", 1, 100, true);
             SlotGroup playerGroup = new SlotGroup("player_inventory", 9, 0, true);
             addSlotAndTrack(viewSlot.slotGroup(viewGroup));
@@ -165,6 +123,51 @@ final class WorkbenchTestHarness {
         @Override protected void resetDrag() { super.resetDrag(); dragEvent = 0; }
         @Override protected Slot findPlayerSlot(EntityPlayer player, int index) { return findExternalPlayerSlot(player, index); }
         @Override public List<ModularSlot> getShiftClickSlots() { return shiftSlots; }
+
+        private boolean capturesFor(@Nullable EntityPlayer player) {
+            return packets != null && player == packetOwner && player != null
+                    && player.world != null && !player.world.isRemote;
+        }
+
+        @Override
+        boolean canSendSyncPackets(@Nullable EntityPlayer player) {
+            return capturesFor(player) || super.canSendSyncPackets(player);
+        }
+
+        @Override
+        void sendSlotPacket(@NotNull EntityPlayer player, int windowId, int slotId, @NotNull ItemStack stack) {
+            if (capturesFor(player)) {
+                packets.add(new SPacketSetSlot(windowId, slotId, stack));
+                return;
+            }
+            super.sendSlotPacket(player, windowId, slotId, stack);
+        }
+
+        @Override
+        void sendAllContentsPacket(@NotNull EntityPlayer player) {
+            if (capturesFor(player)) {
+                packets.add(new SPacketWindowItems(this.windowId, this.getInventory()));
+                packets.add(new SPacketSetSlot(-1, -1, player.inventory.getItemStack()));
+                return;
+            }
+            super.sendAllContentsPacket(player);
+        }
+
+        @Override
+        ItemStack delegateSlotClick(int slotId, int dragType, @NotNull ClickType clickTypeIn,
+                                    @NotNull EntityPlayer player) {
+            if (clickTypeIn == ClickType.QUICK_MOVE && (dragType == 0 || dragType == 1)
+                    && this.acc().getDragEvent() == 0 && slotId >= 0) {
+                Slot slot = getSlot(slotId);
+                if (!slot.canTakeStack(player)) {
+                    return ItemStack.EMPTY;
+                }
+                ItemStack moved = handleQuickMove(player, slotId, slot);
+                detectAndSendChanges();
+                return moved;
+            }
+            return super.delegateSlotClick(slotId, dragType, clickTypeIn, player);
+        }
 
         @Override
         public @NotNull ItemStack slotClick(int id, int drag, @NotNull ClickType type, @NotNull EntityPlayer p) {

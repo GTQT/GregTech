@@ -13,6 +13,7 @@ import org.jetbrains.annotations.NotNull;
 class InventoryViewSlot extends ModularSlot {
 
     private final InventoryViewHandler viewHandler;
+    boolean allowActiveSwapProbe;
 
     InventoryViewSlot(@NotNull InventoryViewHandler viewHandler, int index) {
         super(viewHandler, index);
@@ -75,7 +76,11 @@ class InventoryViewSlot extends ModularSlot {
                 return false;
             }
         }
-        return viewHandler.checkEmptiedSlotValidity(slot, stack) == 1;
+        int validity = viewHandler.checkEmptiedSlotValidity(slot, stack);
+        if (validity >= 0) {
+            return validity == 1;
+        }
+        return allowActiveSwapProbe && probeEmptiedSlotInsert(slot, raw, stack);
     }
 
     @Override
@@ -92,9 +97,11 @@ class InventoryViewSlot extends ModularSlot {
             if (isOversized(raw) || !viewHandler.isSlotModifiable(slot) || !viewHandler.isItemValid(slot, stack)) {
                 return 0;
             }
-            return viewHandler.checkEmptiedSlotValidity(slot, stack) == 1
-                    ? Math.min(Math.max(0, viewHandler.getSlotLimit(slot)), maxStackSize(stack))
-                    : 0;
+            int validity = viewHandler.checkEmptiedSlotValidity(slot, stack);
+            if (validity == 1) {
+                return Math.min(Math.max(0, viewHandler.getSlotLimit(slot)), maxStackSize(stack));
+            }
+            return validity < 0 && allowActiveSwapProbe ? probeEmptiedSlotLimit(slot, raw, stack) : 0;
         }
         if (!viewHandler.isItemValid(slot, stack)) {
             return 0;
@@ -203,6 +210,28 @@ class InventoryViewSlot extends ModularSlot {
             return;
         }
         syncHandler.checkUpdate();
+    }
+
+    private boolean probeEmptiedSlotInsert(int slot, @NotNull ItemStack raw, @NotNull ItemStack stack) {
+        ItemStack saved = raw.copy();
+        viewHandler.setStackInSlot(slot, ItemStack.EMPTY);
+        try {
+            return viewHandler.insertItem(slot, GTUtility.copy(1, stack), true).isEmpty();
+        } finally {
+            viewHandler.setStackInSlot(slot, saved);
+        }
+    }
+
+    private int probeEmptiedSlotLimit(int slot, @NotNull ItemStack raw, @NotNull ItemStack stack) {
+        int maxInput = maxStackSize(stack);
+        ItemStack saved = raw.copy();
+        viewHandler.setStackInSlot(slot, ItemStack.EMPTY);
+        try {
+            ItemStack remainder = viewHandler.insertItem(slot, GTUtility.copy(maxInput, stack), true);
+            return Math.max(0, maxInput - remainder.getCount());
+        } finally {
+            viewHandler.setStackInSlot(slot, saved);
+        }
     }
 
     private static int maxStackSize(@NotNull ItemStack stack) {

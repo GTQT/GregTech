@@ -15,4 +15,8 @@ public interface ISlotModifiableHandler {
     default int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
         return hasReadOnlyItemValidity(slot) ? 1 : -1;
     }
+
+    default boolean isSlotInsertReversible(int slot) {
+        return isSlotModifiable(slot);
+    }
 }

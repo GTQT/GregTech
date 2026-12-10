@@ -25,15 +25,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchCustomLargeSlotAndFilterLimitTest {
 
     private static Capability<IItemHandler> prevCap;
-    private static boolean[] prevNea;
 
     @BeforeAll static void bootstrap() {
         prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        prevNea = WorkbenchTestHarness.disableNeaModCheck();
     }
 
     @AfterAll static void tearDown() {
-        WorkbenchTestHarness.restoreNeaModCheck(prevNea);
         ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
@@ -47,7 +44,7 @@ class WorkbenchCustomLargeSlotAndFilterLimitTest {
         };
         barrel.setStackInSlot(0, new ItemStack(Items.PAPER, 64));
         changes.set(0);
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         WorkbenchContainer c = WorkbenchTestHarness.createContainer(player, WorkbenchTestHarness.viewSlot(barrel));
         assertTrue(c.getSlot(0).isItemValid(new ItemStack(Items.PAPER, 10)));
         assertEquals(128, c.getSlot(0).getItemStackLimit(new ItemStack(Items.PAPER, 10)));
@@ -72,7 +69,7 @@ class WorkbenchCustomLargeSlotAndFilterLimitTest {
             @Override protected int getStackLimit(int s, @NotNull ItemStack st) { return 2000; }
         };
         barrel.setStackInSlot(0, new ItemStack(Items.DIAMOND_SWORD, 1));
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         WorkbenchContainer c = WorkbenchTestHarness.createContainer(player, WorkbenchTestHarness.viewSlot(barrel));
         assertTrue(c.getSlot(0).isItemValid(new ItemStack(Items.DIAMOND_SWORD, 1)));
         player.inventory.setItemStack(new ItemStack(Items.DIAMOND_SWORD, 1));
@@ -94,7 +91,7 @@ class WorkbenchCustomLargeSlotAndFilterLimitTest {
         FilteredItemHandler filtered = new FilteredItemHandler(null, 1,
                 st -> st.getItem() == Items.DIAMOND);
         filtered.setStackInSlot(0, new ItemStack(Items.PAPER, 4));
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         WorkbenchContainer c = WorkbenchTestHarness.createContainer(player, WorkbenchTestHarness.viewSlot(filtered));
 
         assertFalse(c.getSlot(0).isItemValid(new ItemStack(Items.PAPER, 1)));

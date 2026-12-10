@@ -172,7 +172,7 @@ public interface IWorkbenchHolder {
         if (chest.isInvalid() || !seenChests.add(chest)) {
             return null;
         }
-        if (!areHorizontalNeighborsLoaded(world, pos)) {
+        if (!areHorizontalNeighborsLoaded(world, pos) && GuardedChestItemHandler.usesVanillaChestCapability(chest)) {
             return resolveBorderChestHandler(world, pos, chest, seenChests);
         }
         IItemHandler handler = chest.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, accessSide);
@@ -230,6 +230,7 @@ public interface IWorkbenchHolder {
                 }
                 TileEntity te = world.getTileEntity(neighborPos);
                 if (te instanceof TileEntityChest other && !other.isInvalid()
+                        && GuardedChestItemHandler.usesVanillaChestCapability(other)
                         && other.getChestType() == chest.getChestType()) {
                     if (!seenChests.add(other)) {
                         return null;

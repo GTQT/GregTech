@@ -47,16 +47,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchAllBranchChestToctouTest {
 
     private static Capability<IItemHandler> prevCap;
-    private static boolean[] prevNea;
     private static MTEManager prevMte;
 
     @BeforeAll static void bootstrap() {
-        prevCap = ItemHandlerTestSupport.initItemHandlerCapability(); prevNea = WorkbenchTestHarness.disableNeaModCheck();
+        prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
         prevMte = GregTechAPI.mteManager; if (GregTechAPI.mteManager == null) GregTechAPI.mteManager = MTEManager.getInstance();
     }
 
     @AfterAll static void tearDown() {
-        GregTechAPI.mteManager = prevMte; WorkbenchTestHarness.restoreNeaModCheck(prevNea); ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
+        GregTechAPI.mteManager = prevMte; ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
     @Test void innerFirstDoubleChestBreakWestRejectsGuiWriteAndConservesItems() {
@@ -64,7 +63,7 @@ class WorkbenchAllBranchChestToctouTest {
         for (int z = 3; z <= 6; z++) rig.placeHopper(new BlockPos(14, 64, z));
         TileEntityChest west = rig.placeChest(new BlockPos(14, 64, 7)), east = rig.placeChest(new BlockPos(15, 64, 7));
         ItemHandlerList connected = rig.scanWorkbench(new BlockPos(14, 64, 2), 74);
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         InventoryViewHandler view = new InventoryViewHandler(() -> connected, 74, 9);
         WorkbenchContainer container = WorkbenchTestHarness.createContainer(player, new InventoryViewSlot(view, 20), new InventoryViewSlot(view, 47));
         player.inventory.setItemStack(new ItemStack(Items.PAPER, 9));
@@ -86,7 +85,7 @@ class WorkbenchAllBranchChestToctouTest {
         for (int z = 3; z <= 6; z++) rig.placeHopper(new BlockPos(14, 64, z));
         TileEntityChest west = rig.placeChest(new BlockPos(14, 64, 7)), east = rig.placeChest(new BlockPos(15, 64, 7));
         ItemHandlerList connected = rig.scanWorkbench(new BlockPos(14, 64, 2), 74);
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         InventoryViewHandler view = new InventoryViewHandler(() -> connected, 74, 9);
         WorkbenchContainer container = WorkbenchTestHarness.createContainer(player, new InventoryViewSlot(view, 47), new InventoryViewSlot(view, 20));
         player.inventory.setItemStack(new ItemStack(Items.PAPER, 9));
@@ -110,7 +109,7 @@ class WorkbenchAllBranchChestToctouTest {
             ToctouRig rig = new ToctouRig();
             TileEntityChest chest = rig.placeChest(c[0]);
             ItemHandlerList connected = rig.scanWorkbench(c[1], 27);
-            EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+            EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
             WorkbenchContainer container = WorkbenchTestHarness.createContainer(player, WorkbenchTestHarness.viewSlot(connected));
             player.inventory.setItemStack(new ItemStack(Items.PAPER, 9));
             rig.breakChest(c[0], chest);

@@ -1,12 +1,17 @@
 package gregtech.api.transfer.item;
 
+import gregtech.api.capability.DualHandler;
+import gregtech.api.capability.ISlotModifiableHandler;
+import gregtech.api.capability.impl.ItemHandlerDelegate;
 import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.transfer.transaction.SnapshotParticipant;
 import gregtech.api.transfer.transaction.Transaction;
 import gregtech.api.transfer.transaction.TransactionContext;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
+import gregtech.api.util.virtualregistry.VirtualChest;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
@@ -40,6 +45,8 @@ import java.util.Objects;
 public class OverlayItemHandlerStorage
         extends SnapshotParticipant<Int2ObjectMap<OverlayItemHandlerStorage.SlotMirror>>
         implements TransactionalItemStorage {
+
+    private static final int MAX_UNWRAP_DEPTH = 16;
 
     private final IItemHandler backing;
     private final Int2ObjectMap<SlotMirror> modifiedSlots = new Int2ObjectOpenHashMap<>();
@@ -373,6 +380,35 @@ public class OverlayItemHandlerStorage
     }
 
     @Override
+    protected int countOpaqueFinalWrites() {
+        if (pendingInsertions != null) {
+            int opaque = 0;
+            for (int i = 0; i < pendingInsertions.size(); i++) {
+                PlannedOp op = pendingInsertions.get(i);
+                if (!isReversibleInsertSlot(op.slot, op.template, op.count)) {
+                    opaque++;
+                }
+            }
+            return opaque;
+        }
+        if (modifiedSlots.isEmpty()) {
+            return 0;
+        }
+        int opaque = 0;
+        int liveSlots = backing.getSlots();
+        for (Int2ObjectMap.Entry<SlotMirror> entry : modifiedSlots.int2ObjectEntrySet()) {
+            int slot = entry.getIntKey();
+            SlotMirror mirror = entry.getValue();
+            int plannedCount = plannedInsertionCount(mirror);
+            if (slot >= 0 && slot < liveSlots && plannedCount > 0
+                    && !isReversibleInsertSlot(slot, mirror.currStack, plannedCount)) {
+                opaque++;
+            }
+        }
+        return opaque;
+    }
+
+    @Override
     protected boolean tryFinalCommit() {
         List<PlannedOp> insertions = pendingInsertions;
         pendingInsertions = null;
@@ -380,9 +416,15 @@ public class OverlayItemHandlerStorage
             return true;
         }
 
-        committedInsertions = new ArrayList<>(insertions.size());
-        for (int i = 0; i < insertions.size(); i++) {
-            PlannedOp op = insertions.get(i);
+        List<PlannedOp> ordered = orderInsertions(insertions);
+        if (ordered == null) {
+            rollbackFinalCommit();
+            return false;
+        }
+
+        committedInsertions = new ArrayList<>(ordered.size());
+        for (int i = 0; i < ordered.size(); i++) {
+            PlannedOp op = ordered.get(i);
             if (op.slot < 0 || op.slot >= backing.getSlots()) {
                 rollbackFinalCommit();
                 return false;
@@ -424,24 +466,7 @@ public class OverlayItemHandlerStorage
         pendingInsertions = null;
         if (committedInsertions != null) {
             for (int i = committedInsertions.size() - 1; i >= 0; i--) {
-                InsertedRecord rec = committedInsertions.get(i);
-                int remaining = rec.count;
-                while (remaining > 0 && rec.slot >= 0 && rec.slot < backing.getSlots()) {
-                    ItemStack pulled = backing.extractItem(rec.slot, remaining, false);
-                    if (pulled.isEmpty() || pulled.getCount() <= 0) {
-                        break;
-                    }
-                    remaining -= pulled.getCount();
-                }
-                if (remaining > 0) {
-                    if (ItemHandlerList.isSlotModifiable(backing, rec.slot)) {
-                        ((IItemHandlerModifiable) backing).setStackInSlot(rec.slot, rec.preInsertStack.copy());
-                    } else {
-                        GTLog.logger.error(
-                                "Failed to roll back {}x {} inserted into non-modifiable or out-of-bounds IItemHandler {} at slot {}",
-                                remaining, rec.template, backing.getClass().getName(), rec.slot);
-                    }
-                }
+                rollbackInsertedRecord(committedInsertions.get(i));
             }
             committedInsertions.clear();
         }
@@ -465,6 +490,190 @@ public class OverlayItemHandlerStorage
             }
             committedExtractions.clear();
         }
+    }
+
+    private static int plannedInsertionCount(@NotNull SlotMirror mirror) {
+        boolean sameAsOrig = !mirror.origStack.isEmpty() && !mirror.currStack.isEmpty() &&
+                ItemStackHashStrategy.comparingAllButCount().equals(mirror.origStack, mirror.currStack);
+        if (sameAsOrig) {
+            return Math.max(0, mirror.currCount - mirror.origCount);
+        }
+        return !mirror.currStack.isEmpty() ? Math.max(0, mirror.currCount) : 0;
+    }
+
+    @Nullable
+    private List<PlannedOp> orderInsertions(@NotNull List<PlannedOp> insertions) {
+        List<PlannedOp> reversible = null;
+        PlannedOp singleOpaque = null;
+        for (int i = 0; i < insertions.size(); i++) {
+            PlannedOp op = insertions.get(i);
+            if (isReversibleInsertSlot(op.slot, op.template, op.count)) {
+                if (reversible == null) {
+                    reversible = new ArrayList<>(insertions.size());
+                }
+                reversible.add(op);
+            } else {
+                if (singleOpaque != null) {
+                    return null;
+                }
+                singleOpaque = op;
+            }
+        }
+        if (singleOpaque == null) {
+            return reversible != null ? reversible : insertions;
+        }
+        if (reversible == null) {
+            return Collections.singletonList(singleOpaque);
+        }
+        reversible.add(singleOpaque);
+        return reversible;
+    }
+
+    private boolean isReversibleInsertSlot(int slot, @NotNull ItemStack template, int plannedCount) {
+        IItemHandler current = backing;
+        int currentSlot = slot;
+        for (int depth = 0; depth <= MAX_UNWRAP_DEPTH && current != null; depth++) {
+            if (currentSlot >= 0 && currentSlot < current.getSlots()) {
+                if (ItemHandlerList.isSlotModifiable(current, currentSlot)) {
+                    return true;
+                }
+                if (current instanceof ISlotModifiableHandler handler && handler.isSlotInsertReversible(currentSlot)) {
+                    return true;
+                }
+                ItemStack live = current.getStackInSlot(currentSlot);
+                if (!live.isEmpty()
+                        && ItemStackHashStrategy.comparingAllButCount().equals(live, template)
+                        && (long) live.getCount() + plannedCount <= current.getSlotLimit(currentSlot)) {
+                    ItemStack simExtract = current.extractItem(currentSlot, 1, true);
+                    if (!simExtract.isEmpty()
+                            && ItemStackHashStrategy.comparingAllButCount().equals(simExtract, template)) {
+                        return true;
+                    }
+                }
+            }
+            SlotTarget next = unwrapOneStep(current, currentSlot);
+            if (next == null) {
+                break;
+            }
+            current = next.handler;
+            currentSlot = next.slot;
+        }
+        return false;
+    }
+
+    private void rollbackInsertedRecord(@NotNull InsertedRecord rec) {
+        int remaining = rec.count;
+        int preCount = !rec.preInsertStack.isEmpty()
+                && ItemStackHashStrategy.comparingAllButCount().equals(rec.preInsertStack, rec.template)
+                ? rec.preInsertStack.getCount()
+                : 0;
+        IItemHandler current = backing;
+        int currentSlot = rec.slot;
+        IItemHandlerModifiable fallbackModifiable = null;
+        int fallbackSlot = -1;
+
+        for (int depth = 0; depth <= MAX_UNWRAP_DEPTH && current != null; depth++) {
+            if (currentSlot >= 0 && currentSlot < current.getSlots()) {
+                remaining = extractInsertedFromLayer(current, currentSlot, rec.template, preCount, remaining);
+                if (remaining <= 0) {
+                    return;
+                }
+                if (fallbackModifiable == null && ItemHandlerList.isSlotModifiable(current, currentSlot)) {
+                    fallbackModifiable = (IItemHandlerModifiable) current;
+                    fallbackSlot = currentSlot;
+                }
+            }
+            SlotTarget next = unwrapOneStep(current, currentSlot);
+            if (next == null) {
+                break;
+            }
+            current = next.handler;
+            currentSlot = next.slot;
+        }
+
+        if (remaining > 0 && fallbackModifiable != null && fallbackSlot >= 0
+                && fallbackSlot < fallbackModifiable.getSlots()) {
+            ItemStack live = fallbackModifiable.getStackInSlot(fallbackSlot);
+            if (!live.isEmpty()
+                    && ItemStackHashStrategy.comparingAllButCount().equals(live, rec.template)
+                    && live.getCount() > preCount) {
+                int targetCount = Math.max(preCount, live.getCount() - remaining);
+                ItemStack restored = targetCount == preCount
+                        ? rec.preInsertStack.copy()
+                        : GTUtility.copy(targetCount, live);
+                fallbackModifiable.setStackInSlot(fallbackSlot, restored);
+                return;
+            }
+        }
+
+        if (remaining > 0) {
+            GTLog.logger.error(
+                    "Failed to roll back {}x {} inserted into non-modifiable or out-of-bounds IItemHandler {} at slot {}",
+                    remaining, rec.template, backing.getClass().getName(), rec.slot);
+        }
+    }
+
+    private static int extractInsertedFromLayer(@NotNull IItemHandler handler, int slot,
+                                                @NotNull ItemStack template, int preCount, int remaining) {
+        while (remaining > 0 && slot >= 0 && slot < handler.getSlots()) {
+            ItemStack live = handler.getStackInSlot(slot);
+            if (live.isEmpty() || !ItemStackHashStrategy.comparingAllButCount().equals(live, template)) {
+                break;
+            }
+            int available = live.getCount() - preCount;
+            if (available <= 0) {
+                break;
+            }
+            int toPull = Math.min(remaining, available);
+            ItemStack pulled = handler.extractItem(slot, toPull, false);
+            if (pulled.isEmpty() || pulled.getCount() <= 0) {
+                break;
+            }
+            if (!ItemStackHashStrategy.comparingAllButCount().equals(pulled, template)) {
+                handler.insertItem(slot, pulled, false);
+                break;
+            }
+            if (pulled.getCount() > toPull) {
+                handler.insertItem(slot, GTUtility.copy(pulled.getCount() - toPull, pulled), false);
+                remaining -= toPull;
+                break;
+            }
+            remaining -= pulled.getCount();
+        }
+        return remaining;
+    }
+
+    @Nullable
+    private static SlotTarget unwrapOneStep(@NotNull IItemHandler handler, int slot) {
+        if (handler instanceof ItemHandlerDelegate delegateWrapper) {
+            IItemHandler next = delegateWrapper.delegate;
+            return next != null && next != handler ? new SlotTarget(next, slot) : null;
+        }
+        if (handler instanceof ItemHandlerProxy proxy) {
+            IItemHandler insertSide = proxy.getInsertHandler();
+            if (insertSide != null && insertSide != handler && slot >= 0 && slot < insertSide.getSlots()) {
+                return new SlotTarget(insertSide, slot);
+            }
+            return null;
+        }
+        if (handler instanceof DualHandler dual) {
+            IItemHandler next = dual.getItemDelegate();
+            return next != handler ? new SlotTarget(next, slot) : null;
+        }
+        if (handler instanceof VirtualChest virtualChest) {
+            return new SlotTarget(virtualChest.getBackingHandler(), slot);
+        }
+        if (handler instanceof ItemHandlerList list) {
+            for (IItemHandler child : list.getBackingHandlers()) {
+                int offset = list.getIndexOffset(child);
+                int count = list.getSlotCount(child);
+                if (offset >= 0 && slot >= offset && slot < offset + count) {
+                    int localSlot = slot - offset;
+                    return child != handler && localSlot < child.getSlots() ? new SlotTarget(child, localSlot) : null;
+                }
+            }
+        }
+        return null;
     }
 
     @NotNull
@@ -598,6 +807,17 @@ public class OverlayItemHandlerStorage
             this.template = template;
             this.count = count;
             this.preInsertStack = preInsertStack;
+        }
+    }
+
+    private static final class SlotTarget {
+
+        final IItemHandler handler;
+        final int slot;
+
+        SlotTarget(@NotNull IItemHandler handler, int slot) {
+            this.handler = handler;
+            this.slot = slot;
         }
     }
 }

@@ -115,7 +115,7 @@ class DynamicBoundsTransactionalStorageTest {
             assertTrue(storage.insert(1, new ItemStack(Items.EMERALD, 2), tx).isEmpty());
             assertFalse(tx.tryCommit());
         }
-        assertEquals(4, backingA.getStackInSlot(0).getCount());
+        assertTrue(backingA.getStackInSlot(0).isEmpty());
     }
 
     private static class DynamicHandler extends ItemStackHandler {

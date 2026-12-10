@@ -13,9 +13,9 @@ import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
-import net.minecraftforge.items.wrapper.InvWrapper;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -25,6 +25,18 @@ import java.lang.ref.WeakReference;
 final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModifiableHandler {
 
     private static final int CHEST_SLOTS = 27;
+    private static final ClassValue<Boolean> USES_VANILLA_CHEST_CAPABILITY = new ClassValue<>() {
+
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                return type.getMethod("getCapability", Capability.class, EnumFacing.class)
+                        .getDeclaringClass() == TileEntityChest.class;
+            } catch (NoSuchMethodException e) {
+                return Boolean.FALSE;
+            }
+        }
+    };
 
     private final World world;
     private final BlockPos upperPos;
@@ -54,10 +66,19 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
         return new GuardedChestItemHandler(world, pos, chest, null, null, slots, slots);
     }
 
+    static boolean usesVanillaChestCapability(@NotNull TileEntityChest chest) {
+        return USES_VANILLA_CHEST_CAPABILITY.get(chest.getClass());
+    }
+
     static GuardedChestItemHandler doubleChest(@NotNull World world, @NotNull BlockPos upperPos,
                                                @NotNull TileEntityChest upper, @NotNull BlockPos lowerPos,
                                                @NotNull TileEntityChest lower) {
-        return new GuardedChestItemHandler(world, upperPos, upper, lowerPos, lower, CHEST_SLOTS, CHEST_SLOTS * 2);
+        IItemHandler upperHandler = upper.getSingleChestHandler();
+        IItemHandler lowerHandler = lower.getSingleChestHandler();
+        int upperSlots = upperHandler != null ? Math.max(0, upperHandler.getSlots()) : CHEST_SLOTS;
+        int lowerSlots = lowerHandler != null ? Math.max(0, lowerHandler.getSlots()) : CHEST_SLOTS;
+        return new GuardedChestItemHandler(world, upperPos, upper, lowerPos, lower, upperSlots,
+                upperSlots + lowerSlots);
     }
 
     static boolean isLiveChest(@Nullable World world, @Nullable BlockPos pos, @Nullable TileEntityChest chest) {
@@ -202,9 +223,7 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
         boolean accessingUpper = isUpperSlot(slot);
         int localSlot = toLocalSlot(slot, accessingUpper);
         IItemHandler handler = getLiveSlotHandler(slot, accessingUpper, localSlot);
-        return handler != null
-                && (handler.getClass() == InvWrapper.class
-                        || ItemHandlerList.hasReadOnlyItemValidity(handler, localSlot));
+        return ItemHandlerList.hasReadOnlyItemValidity(handler, localSlot);
     }
 
     @Override
@@ -212,13 +231,7 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
         boolean accessingUpper = isUpperSlot(slot);
         int localSlot = toLocalSlot(slot, accessingUpper);
         IItemHandler handler = getLiveSlotHandler(slot, accessingUpper, localSlot);
-        if (handler == null) {
-            return 0;
-        }
-        if (handler.getClass() == InvWrapper.class) {
-            return handler.isItemValid(localSlot, stack) && handler.getSlotLimit(localSlot) > 0 ? 1 : 0;
-        }
-        return ItemHandlerList.checkEmptiedSlotValidity(handler, localSlot, stack);
+        return handler != null ? ItemHandlerList.checkEmptiedSlotValidity(handler, localSlot, stack) : 0;
     }
 
     @NotNull

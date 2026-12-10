@@ -49,15 +49,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchQueryPurityAndShiftTransferTest {
 
     private static Capability<IItemHandler> prevCap;
-    private static boolean[] prevNea;
 
     @BeforeAll static void bootstrap() {
         prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        prevNea = WorkbenchTestHarness.disableNeaModCheck();
     }
 
     @AfterAll static void tearDown() {
-        WorkbenchTestHarness.restoreNeaModCheck(prevNea);
         ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
@@ -164,7 +161,7 @@ class WorkbenchQueryPurityAndShiftTransferTest {
     private static final class PurityRig {
         final Map<BlockPos, IBlockState> blocks = new HashMap<>();
         final Map<BlockPos, TileEntity> tiles = new HashMap<>();
-        final EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        final EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         final World world;
         int unloadedGets;
 

@@ -4,7 +4,6 @@ import gregtech.common.inventory.handlers.SingleItemStackHandler;
 import gregtech.testutil.ItemHandlerTestSupport;
 
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.ContainerPlayer;
@@ -26,7 +25,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.createContainer;
-import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.createServerPlayer;
+import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.createPlayer;
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.viewSlot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,28 +33,25 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 class WorkbenchSwapOffhandSyncTest {
 
     private static Capability<IItemHandler> previousItemCap;
-    private static boolean[] previousNeaState;
 
     @BeforeAll
     static void bootstrap() {
         previousItemCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        previousNeaState = WorkbenchTestHarness.disableNeaModCheck();
     }
 
     @AfterAll
     static void tearDown() {
-        WorkbenchTestHarness.restoreNeaModCheck(previousNeaState);
         ItemHandlerTestSupport.restoreItemHandlerCapability(previousItemCap);
     }
 
     @Test
     void swapOverflowMergingIntoOffhandEmitsWindowMinus2Slot40AndUpdatesClient() {
         List<Packet<?>> packets = new ArrayList<>();
-        EntityPlayerMP serverPlayer = createServerPlayer(packets, false);
+        EntityPlayer serverPlayer = createPlayer(false);
         EntityPlayer clientPlayer = ItemHandlerTestSupport.createMinimalPlayer();
         SingleItemStackHandler single = new SingleItemStackHandler(1);
         single.setStackInSlot(0, new ItemStack(Items.GOLD_INGOT, 1));
-        WorkbenchContainer server = createContainer(serverPlayer, viewSlot(single));
+        WorkbenchContainer server = createContainer(serverPlayer, packets, viewSlot(single));
         ModularContainer client = openClientContainer(clientPlayer, 5, 1);
         server.windowId = 5;
         setupSwapInventories(serverPlayer, clientPlayer, client);
@@ -77,11 +73,11 @@ class WorkbenchSwapOffhandSyncTest {
     @Test
     void swapOverflowOnLimitedNonViewSlotBeforeArmingAlsoSyncsOffhandSlot40() {
         List<Packet<?>> packets = new ArrayList<>();
-        EntityPlayerMP serverPlayer = createServerPlayer(packets, false);
+        EntityPlayer serverPlayer = createPlayer(false);
         EntityPlayer clientPlayer = ItemHandlerTestSupport.createMinimalPlayer();
         SingleItemStackHandler toolSlot = new SingleItemStackHandler(1);
         toolSlot.setStackInSlot(0, new ItemStack(Items.GOLD_INGOT, 1));
-        WorkbenchContainer server = createContainer(serverPlayer, viewSlot(new SingleItemStackHandler(1)),
+        WorkbenchContainer server = createContainer(serverPlayer, packets, viewSlot(new SingleItemStackHandler(1)),
                 new ModularSlot(toolSlot, 0));
         ModularContainer client = WorkbenchTestHarness.clientMirror(clientPlayer, 0);
         server.windowId = 7;
@@ -105,11 +101,11 @@ class WorkbenchSwapOffhandSyncTest {
     @Test
     void swapWithoutOffhandMutationEmitsZeroOffhandPacketsAndIgnoresSlot45OnWindow0() {
         List<Packet<?>> packets = new ArrayList<>();
-        EntityPlayerMP serverPlayer = createServerPlayer(packets, false);
+        EntityPlayer serverPlayer = createPlayer(false);
         EntityPlayer clientPlayer = ItemHandlerTestSupport.createMinimalPlayer();
         SingleItemStackHandler single = new SingleItemStackHandler(1);
         single.setStackInSlot(0, new ItemStack(Items.GOLD_INGOT, 1));
-        WorkbenchContainer server = createContainer(serverPlayer, viewSlot(single));
+        WorkbenchContainer server = createContainer(serverPlayer, packets, viewSlot(single));
         ModularContainer client = openClientContainer(clientPlayer, 5, 1);
         server.windowId = 5;
         serverPlayer.inventory.setInventorySlotContents(1, new ItemStack(Items.IRON_INGOT, 10));
@@ -134,7 +130,7 @@ class WorkbenchSwapOffhandSyncTest {
         return client;
     }
 
-    private static void setupSwapInventories(EntityPlayerMP serverPlayer, EntityPlayer clientPlayer,
+    private static void setupSwapInventories(EntityPlayer serverPlayer, EntityPlayer clientPlayer,
                                              ModularContainer client) {
         client.putStackInSlot(0, new ItemStack(Items.GOLD_INGOT, 1));
         serverPlayer.inventory.setInventorySlotContents(1, new ItemStack(Items.IRON_INGOT, 10));

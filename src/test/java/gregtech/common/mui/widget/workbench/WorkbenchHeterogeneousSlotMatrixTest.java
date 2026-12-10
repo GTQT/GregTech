@@ -43,15 +43,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchHeterogeneousSlotMatrixTest {
 
     private static Capability<IItemHandler> prevCap;
-    private static boolean[] prevNea;
 
     @BeforeAll static void bootstrap() {
         prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        prevNea = WorkbenchTestHarness.disableNeaModCheck();
     }
 
     @AfterAll static void tearDown() {
-        WorkbenchTestHarness.restoreNeaModCheck(prevNea);
         ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
@@ -129,7 +126,7 @@ class WorkbenchHeterogeneousSlotMatrixTest {
             }
         };
         noGold.setStackInSlot(0, new ItemStack(Items.IRON_INGOT, 4));
-        EntityPlayer p = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer p = WorkbenchTestHarness.createPlayer(false);
         WorkbenchContainer c = WorkbenchTestHarness.createContainer(p, WorkbenchTestHarness.viewSlot(noGold));
         p.inventory.setItemStack(new ItemStack(Items.GOLD_INGOT, 2));
         c.slotClick(0, 0, ClickType.PICKUP, p);
@@ -140,10 +137,11 @@ class WorkbenchHeterogeneousSlotMatrixTest {
         assertEquals(Items.IRON_INGOT, noGold.getStackInSlot(0).getItem());
         p.inventory.setItemStack(new ItemStack(Items.DIAMOND, 2));
         c.slotClick(0, 0, ClickType.PICKUP, p);
-        assertEquals(Items.IRON_INGOT, noGold.getStackInSlot(0).getItem());
-        p.inventory.setItemStack(new ItemStack(Items.IRON_INGOT, 2));
+        assertEquals(Items.DIAMOND, noGold.getStackInSlot(0).getItem());
+        assertEquals(Items.IRON_INGOT, p.inventory.getItemStack().getItem());
+        p.inventory.setItemStack(new ItemStack(Items.DIAMOND, 2));
         c.slotClick(0, 0, ClickType.PICKUP, p);
-        assertEquals(6, noGold.getStackInSlot(0).getCount());
+        assertEquals(4, noGold.getStackInSlot(0).getCount());
         assertFalse(ItemHandlerList.hasReadOnlyItemValidity(noGold, 0));
     }
 
@@ -170,7 +168,7 @@ class WorkbenchHeterogeneousSlotMatrixTest {
     private static final class MatrixRig {
         final Map<BlockPos, IBlockState> blocks = new HashMap<>();
         final Map<BlockPos, TileEntity> tiles = new HashMap<>();
-        final EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        final EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         final World world;
 
         MatrixRig() {

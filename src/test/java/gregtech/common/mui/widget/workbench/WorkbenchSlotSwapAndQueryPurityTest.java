@@ -41,17 +41,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchSlotSwapAndQueryPurityTest {
 
     private static Capability<IItemHandler> prevCap;
-    private static boolean[] prevNea;
 
     @BeforeAll
     static void bootstrap() {
         prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        prevNea = WorkbenchTestHarness.disableNeaModCheck();
     }
 
     @AfterAll
     static void tearDown() {
-        WorkbenchTestHarness.restoreNeaModCheck(prevNea);
         ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
@@ -60,7 +57,7 @@ class WorkbenchSlotSwapAndQueryPurityTest {
         ItemStackHandler chest = new ItemStackHandler(2);
         chest.setStackInSlot(0, new ItemStack(Blocks.STONE, 64));
         chest.setStackInSlot(1, new ItemStack(Items.ENDER_PEARL, 16));
-        EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         player.inventory.setInventorySlotContents(0, new ItemStack(Blocks.STONE, 16));
         player.inventory.setInventorySlotContents(1, new ItemStack(Items.ENDER_PEARL, 4));
         InventoryViewHandler view = new InventoryViewHandler(() -> new ItemHandlerList(chest), 2, 2);
@@ -137,7 +134,7 @@ class WorkbenchSlotSwapAndQueryPurityTest {
         final Map<BlockPos, Integer> chunkDirtyCalls = new HashMap<>();
         final BlockPos westPos, eastPos, probePos = new BlockPos(14, 64, 6);
         final TrackingChest west, east;
-        final EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        final EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         final World world;
         int unloadedGets, neighborCalls;
 

@@ -1,6 +1,7 @@
 package gregtech.common.metatileentities.storage;
 
 import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.cover.CoverRayTracer;
@@ -664,7 +665,17 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         return 0;
     }
 
-    protected class QuantumChestItemHandler extends SyncHandler implements IItemHandler {
+    protected class QuantumChestItemHandler extends SyncHandler implements IItemHandler, ISlotModifiableHandler {
+
+        @Override
+        public boolean isSlotModifiable(int slot) {
+            return false;
+        }
+
+        @Override
+        public boolean isSlotInsertReversible(int slot) {
+            return slot == 0 && !MetaTileEntityQuantumChest.this.isVoiding();
+        }
 
         @Override
         public int getSlots() {

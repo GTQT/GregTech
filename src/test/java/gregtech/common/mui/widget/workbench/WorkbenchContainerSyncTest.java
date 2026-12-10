@@ -6,7 +6,6 @@ import gregtech.testutil.ItemHandlerTestSupport;
 import gregtech.testutil.ItemHandlerTestSupport.OversizedChestStub;
 
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.ClickType;
 import net.minecraft.item.ItemStack;
@@ -29,7 +28,7 @@ import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.applyPac
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.assertTargetedSetSlots;
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.clientMirror;
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.createContainer;
-import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.createServerPlayer;
+import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.createPlayer;
 import static gregtech.common.mui.widget.workbench.WorkbenchTestHarness.viewSlot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -38,27 +37,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchContainerSyncTest {
 
     private static Capability<IItemHandler> previousItemCap;
-    private static boolean[] previousNeaState;
 
     @BeforeAll
     static void bootstrap() {
         previousItemCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        previousNeaState = WorkbenchTestHarness.disableNeaModCheck();
     }
 
     @AfterAll
     static void tearDown() {
-        WorkbenchTestHarness.restoreNeaModCheck(previousNeaState);
         ItemHandlerTestSupport.restoreItemHandlerCapability(previousItemCap);
     }
 
     @Test
     void oversizedPickupAndThrowEmitAuthoritativeSlotAndCursorPackets() {
         List<Packet<?>> packets = new ArrayList<>();
-        EntityPlayerMP player = createServerPlayer(packets, false);
+        EntityPlayer player = createPlayer(false);
         EntityPlayer clientPlayer = ItemHandlerTestSupport.createMinimalPlayer();
         OversizedChestStub chest = new OversizedChestStub(Items.DIAMOND, 1000);
-        WorkbenchContainer server = createContainer(player, viewSlot(chest));
+        WorkbenchContainer server = createContainer(player, packets, viewSlot(chest));
         ModularContainer client = clientMirror(clientPlayer, 1000);
 
         server.slotClick(0, 0, ClickType.PICKUP, player);
@@ -85,11 +81,11 @@ class WorkbenchContainerSyncTest {
     @Test
     void insertOnlyMergeAndRejectedPickupSendAuthoritativeSlotAndCursorPackets() {
         List<Packet<?>> packets = new ArrayList<>();
-        EntityPlayerMP player = createServerPlayer(packets, false);
+        EntityPlayer player = createPlayer(false);
         EntityPlayer clientPlayer = ItemHandlerTestSupport.createMinimalPlayer();
         ItemStackHandler chest = new ItemStackHandler(1);
         chest.setStackInSlot(0, new ItemStack(Items.DIAMOND, 6));
-        WorkbenchContainer server = createContainer(player, viewSlot(
+        WorkbenchContainer server = createContainer(player, packets, viewSlot(
                 ItemHandlerTestSupport.wrapWithFilterCover(chest, ItemFilterMode.FILTER_INSERT, Items.DIAMOND)));
         ModularContainer client = clientMirror(clientPlayer, 6);
 
@@ -113,9 +109,9 @@ class WorkbenchContainerSyncTest {
     @Test
     void swapOnViewSlotEmitsTargetedSetSlotsAndReconcilesHotbarAndOverflow() {
         List<Packet<?>> packets = new ArrayList<>();
-        EntityPlayerMP player = createServerPlayer(packets, false);
+        EntityPlayer player = createPlayer(false);
         OversizedChestStub chest = new OversizedChestStub(Items.DIAMOND, 1000);
-        WorkbenchContainer server = createContainer(player, viewSlot(chest));
+        WorkbenchContainer server = createContainer(player, packets, viewSlot(chest));
         player.inventory.setInventorySlotContents(0, new ItemStack(Items.EMERALD, 10));
         server.slotClick(0, 0, ClickType.SWAP, player);
         assertEquals(1000, chest.count);
@@ -128,7 +124,7 @@ class WorkbenchContainerSyncTest {
         packets.clear();
         SingleItemStackHandler single = new SingleItemStackHandler(1);
         single.setStackInSlot(0, new ItemStack(Items.GOLD_INGOT, 1));
-        WorkbenchContainer singleServer = createContainer(player, viewSlot(single));
+        WorkbenchContainer singleServer = createContainer(player, packets, viewSlot(single));
         player.inventory.setInventorySlotContents(1, new ItemStack(Items.IRON_INGOT, 10));
         singleServer.slotClick(0, 1, ClickType.SWAP, player);
         assertTargetedSetSlots(packets, 0, 2, 3, -1);
@@ -140,10 +136,13 @@ class WorkbenchContainerSyncTest {
     @Test
     void nullConnectionAndClientSidePlayersNeverThrowOrSendPackets() {
         List<Packet<?>> packets = new ArrayList<>();
-        WorkbenchContainer server = createContainer(createServerPlayer(packets, false),
+        EntityPlayer owner = createPlayer(false);
+        WorkbenchContainer server = createContainer(owner, packets,
                 viewSlot(new OversizedChestStub(Items.DIAMOND, 100)));
-        EntityPlayerMP nullConn = createServerPlayer(null, false);
-        EntityPlayerMP remotePlayer = createServerPlayer(packets, true);
+        EntityPlayer nullConn = createPlayer(false);
+        EntityPlayer remotePlayer = createPlayer(true);
+        WorkbenchContainer remoteServer = createContainer(remotePlayer, packets,
+                viewSlot(new OversizedChestStub(Items.DIAMOND, 100)));
         packets.clear();
 
         server.slotClick(0, 0, ClickType.PICKUP, nullConn);
@@ -151,8 +150,8 @@ class WorkbenchContainerSyncTest {
         server.slotClick(0, 0, ClickType.THROW, nullConn);
         server.slotClick(0, 0, ClickType.QUICK_MOVE, nullConn);
         server.slotClick(0, 0, ClickType.PICKUP_ALL, nullConn);
-        server.slotClick(0, 0, ClickType.PICKUP, remotePlayer);
-        server.slotClick(1, 0, ClickType.QUICK_MOVE, remotePlayer);
+        remoteServer.slotClick(0, 0, ClickType.PICKUP, remotePlayer);
+        remoteServer.slotClick(1, 0, ClickType.QUICK_MOVE, remotePlayer);
         assertTrue(packets.isEmpty());
     }
 }

@@ -37,17 +37,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkbenchDragHoverPurityAndSwapTest {
 
     private static Capability<IItemHandler> prevCap;
-    private static boolean[] prevNea;
 
     @BeforeAll
     static void bootstrap() {
         prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        prevNea = WorkbenchTestHarness.disableNeaModCheck();
     }
 
     @AfterAll
     static void tearDown() {
-        WorkbenchTestHarness.restoreNeaModCheck(prevNea);
         ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
@@ -135,7 +132,7 @@ class WorkbenchDragHoverPurityAndSwapTest {
         final Map<BlockPos, Integer> chunkDirtyCalls = new HashMap<>();
         final BlockPos westPos = new BlockPos(14, 64, 7), eastPos = new BlockPos(15, 64, 7), probePos = new BlockPos(14, 64, 6);
         final TrackingChest west, east;
-        final EntityPlayer player = WorkbenchTestHarness.createServerPlayer(null, false);
+        final EntityPlayer player = WorkbenchTestHarness.createPlayer(false);
         final World borderWorld;
         int chunk10Gets, neighborCalls;
 
