@@ -80,6 +80,7 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
                                             @Nullable NBTTagCompound tagCompound,
                                             @Nullable NBTTagCompound itemStackData) {
         Preconditions.checkNotNull(sampleMetaTileEntity, "metaTileEntity");
+        boolean replacingLoaded = this.metaTileEntity != null && hasWorld();
         setRawMetaTileEntity(sampleMetaTileEntity.createMetaTileEntity(this));
         if (tagCompound != null && !tagCompound.isEmpty())
             getMetaTileEntity().readFromNBT(tagCompound);
@@ -95,6 +96,9 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
                         sampleMetaTileEntity.getRegistry().getIdByObjectName(getMetaTileEntity().metaTileEntityId));
                 getMetaTileEntity().writeInitialSyncData(buffer);
             });
+            if (replacingLoaded) {
+                getMetaTileEntity().onLoad();
+            }
             // just to update neighbours so cables and other things will work properly
             this.needToUpdateLightning = true;
             world.neighborChanged(getPos(), getBlockType(), getPos());
@@ -104,6 +108,12 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
     }
 
     protected void setRawMetaTileEntity(MetaTileEntity metaTileEntity) {
+        MetaTileEntity previous = this.metaTileEntity;
+        if (previous != null && previous != metaTileEntity) {
+            previous.onReplaced(metaTileEntity);
+            previous.invalidate();
+            previous.holder = null;
+        }
         this.metaTileEntity = metaTileEntity;
         this.metaTileEntity.holder = this;
     }
@@ -132,12 +142,16 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
             MetaTileEntity sampleMetaTileEntity = registry.getObject(metaTileEntityId);
             NBTTagCompound metaTileEntityData = compound.getCompoundTag("MetaTileEntity");
             if (sampleMetaTileEntity != null) {
+                boolean replacingLoaded = this.metaTileEntity != null && hasWorld();
                 setRawMetaTileEntity(sampleMetaTileEntity.createMetaTileEntity(this));
                 /*
                  * Note: NBTs need to be read before onAttached is run, since NBTs may contain important information
                  * about the structure definition that onAttached may generate.
                  */
                 this.metaTileEntity.readFromNBT(metaTileEntityData);
+                if (replacingLoaded) {
+                    this.metaTileEntity.onLoad();
+                }
             } else {
                 GTLog.logger.error("Failed to load MetaTileEntity with invalid ID {}", metaTileEntityIdRaw);
             }
@@ -164,6 +178,15 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
             metaTileEntity.invalidate();
         }
         super.invalidate();
+    }
+
+    @Override
+    public void validate() {
+        boolean wasInvalid = isInvalid();
+        super.validate();
+        if (wasInvalid && metaTileEntity != null) {
+            metaTileEntity.validate();
+        }
     }
 
     @Override

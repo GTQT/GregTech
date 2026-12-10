@@ -176,11 +176,12 @@ public class EnergyContainerList implements IEnergyContainer {
 
     @Override
     public long acceptEnergyFromNetwork(EnumFacing side, long voltage, long amperage) {
+        if (amperage <= 0L) return 0L;
         long amperesUsed = 0L;
         List<IEnergyContainer> energyContainerList = this.energyContainerList;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            amperesUsed += iEnergyContainer.acceptEnergyFromNetwork(null, voltage, amperage);
-            if (amperage == amperesUsed) {
+            amperesUsed += iEnergyContainer.acceptEnergyFromNetwork(null, voltage, amperage - amperesUsed);
+            if (amperesUsed >= amperage) {
                 return amperesUsed;
             }
         }
@@ -202,10 +203,36 @@ public class EnergyContainerList implements IEnergyContainer {
     }
 
     @Override
+    public long insertEnergy(long maxInsert) {
+        if (maxInsert <= 0L) return 0L;
+        long remaining = maxInsert;
+        for (IEnergyContainer container : energyContainerList) {
+            remaining -= container.insertEnergy(remaining);
+            if (remaining == 0L) break;
+        }
+        return maxInsert - remaining;
+    }
+
+    @Override
+    public long extractEnergy(long maxExtract) {
+        if (maxExtract <= 0L) return 0L;
+        long remaining = maxExtract;
+        for (IEnergyContainer container : energyContainerList) {
+            remaining -= container.extractEnergy(remaining);
+            if (remaining == 0L) break;
+        }
+        return maxExtract - remaining;
+    }
+
+    private static long saturatingAdd(long a, long b) {
+        return b > 0L && a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
+    }
+
+    @Override
     public long getEnergyStored() {
         long energyStored = 0L;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            energyStored += iEnergyContainer.getEnergyStored();
+            energyStored = saturatingAdd(energyStored, Math.max(0L, iEnergyContainer.getEnergyStored()));
         }
         return energyStored;
     }
@@ -214,9 +241,18 @@ public class EnergyContainerList implements IEnergyContainer {
     public long getEnergyCapacity() {
         long energyCapacity = 0L;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            energyCapacity += iEnergyContainer.getEnergyCapacity();
+            energyCapacity = saturatingAdd(energyCapacity, Math.max(0L, iEnergyContainer.getEnergyCapacity()));
         }
         return energyCapacity;
+    }
+
+    @Override
+    public long getEnergyCanBeInserted() {
+        long insertable = 0L;
+        for (IEnergyContainer iEnergyContainer : energyContainerList) {
+            insertable = saturatingAdd(insertable, Math.max(0L, iEnergyContainer.getEnergyCanBeInserted()));
+        }
+        return insertable;
     }
 
     /** The highest single voltage of an energy container in this list. */
