@@ -67,9 +67,13 @@ class InventoryViewSlot extends ModularSlot {
         if (slotLimit <= 0) {
             return false;
         }
-        if (ItemHandlerHelper.canItemStacksStack(raw, stack)
-                && raw.getCount() < Math.min(slotLimit, maxStackSize(stack))) {
-            return viewHandler.insertItem(slot, GTUtility.copy(1, stack), true).isEmpty();
+        if (ItemHandlerHelper.canItemStacksStack(raw, stack)) {
+            if (viewHandler.insertItem(slot, GTUtility.copy(1, stack), true).isEmpty()) {
+                return true;
+            }
+            if (raw.getCount() < Math.min(slotLimit, maxStackSize(stack))) {
+                return false;
+            }
         }
         return viewHandler.checkEmptiedSlotValidity(slot, stack) == 1;
     }
@@ -92,7 +96,7 @@ class InventoryViewSlot extends ModularSlot {
                     ? Math.min(Math.max(0, viewHandler.getSlotLimit(slot)), maxStackSize(stack))
                     : 0;
         }
-        if (raw.isEmpty() && !viewHandler.isItemValid(slot, stack)) {
+        if (!viewHandler.isItemValid(slot, stack)) {
             return 0;
         }
         int presented = presentedCount(raw);
