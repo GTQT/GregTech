@@ -325,12 +325,14 @@ public final class Transaction implements TransactionContext, AutoCloseable {
             boolean allSucceeded = true;
 
             if (participants != null) {
-                if (countOpaqueWrites(participants) > 1) {
-                    allSucceeded = false;
-                }
-                for (int i = 0; allSucceeded && i < participants.size(); i++) {
+                for (int i = -1; allSucceeded && i < participants.size(); i++) {
                     try {
-                        if (participants.get(i).invokeTryFinalExtractCommit()) {
+                        if (i < 0) {
+                            if (countOpaqueWrites(participants) > 1) {
+                                allSucceeded = false;
+                                break;
+                            }
+                        } else if (participants.get(i).invokeTryFinalExtractCommit()) {
                             phase1Completed++;
                         } else {
                             allSucceeded = false;
@@ -345,16 +347,15 @@ public final class Transaction implements TransactionContext, AutoCloseable {
                 }
 
                 if (allSucceeded) {
-                    phase2Order = orderPhase2Participants(participants);
-                    if (phase2Order == null) {
-                        allSucceeded = false;
-                    }
-                }
-
-                if (allSucceeded) {
-                    for (int i = 0; i < participants.size(); i++) {
+                    for (int i = -1; i < participants.size(); i++) {
                         try {
-                            if (participants.get(phase2Order[i]).invokeTryFinalCommit()) {
+                            if (i < 0) {
+                                phase2Order = orderPhase2Participants(participants);
+                                if (phase2Order == null) {
+                                    allSucceeded = false;
+                                    break;
+                                }
+                            } else if (participants.get(phase2Order[i]).invokeTryFinalCommit()) {
                                 phase2Completed++;
                             } else {
                                 allSucceeded = false;
@@ -503,7 +504,11 @@ public final class Transaction implements TransactionContext, AutoCloseable {
     private static int countOpaqueWrites(@NotNull List<SnapshotParticipant<?>> participants) {
         int total = 0;
         for (int i = 0; i < participants.size(); i++) {
-            total += participants.get(i).invokeCountOpaqueFinalWrites();
+            int opaque = participants.get(i).invokeCountOpaqueFinalWrites();
+            if (opaque > 1 - total) {
+                return 2;
+            }
+            total += opaque;
         }
         return total;
     }
@@ -515,11 +520,11 @@ public final class Transaction implements TransactionContext, AutoCloseable {
         int totalOpaque = 0;
         for (int i = 0; i < count; i++) {
             int opaque = participants.get(i).invokeCountOpaqueFinalWrites();
-            opaqueCounts[i] = opaque;
-            totalOpaque += opaque;
-            if (totalOpaque > 1) {
+            if (opaque > 1 - totalOpaque) {
                 return null;
             }
+            opaqueCounts[i] = opaque;
+            totalOpaque += opaque;
         }
         int[] order = new int[count];
         int cursor = 0;

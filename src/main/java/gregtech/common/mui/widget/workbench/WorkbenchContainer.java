@@ -24,9 +24,29 @@ import java.util.Objects;
 class WorkbenchContainer extends ModularContainer {
 
     private static final int OFFHAND_INVENTORY_INDEX = 40;
+    private static final int MIN_AUTHORITATIVE_SYNC_TICKS = 4;
+    private static final int MAX_PING_MS_FOR_SYNC = 2000;
     private final IntList dragSlotIds = new IntArrayList();
     private boolean dragTouchedViewSlot;
-    private boolean authoritativeSyncArmed;
+    private boolean quickMoveTouchedViewSlot;
+    private boolean inSlotClick;
+    private int authoritativeSyncTicksRemaining;
+
+    @Override
+    public void detectAndSendChanges() {
+        super.detectAndSendChanges();
+        if (!this.inSlotClick && this.authoritativeSyncTicksRemaining > 0 && !isAnyListenerChangingQuantityOnly()) {
+            this.authoritativeSyncTicksRemaining--;
+        }
+    }
+
+    @Override
+    public boolean canMergeSlot(ItemStack stack, Slot slotIn) {
+        if (slotIn instanceof InventoryViewSlot viewSlot && !viewSlot.isEnabled()) {
+            return false;
+        }
+        return super.canMergeSlot(stack, slotIn);
+    }
 
     @Override
     protected void resetDrag() {
@@ -39,6 +59,18 @@ class WorkbenchContainer extends ModularContainer {
     @Override
     public ItemStack slotClick(int slotId, int dragType, @NotNull ClickType clickTypeIn,
                                @NotNull EntityPlayer player) {
+        boolean previousInSlotClick = this.inSlotClick;
+        this.inSlotClick = true;
+        try {
+            return handleSlotClick(slotId, dragType, clickTypeIn, player);
+        } finally {
+            this.inSlotClick = previousInSlotClick;
+        }
+    }
+
+    @NotNull
+    private ItemStack handleSlotClick(int slotId, int dragType, @NotNull ClickType clickTypeIn,
+                                      @NotNull EntityPlayer player) {
         if (clickTypeIn == ClickType.QUICK_CRAFT) {
             int dragEvent = Container.getDragEvent(dragType);
             if (dragEvent == 0) {
@@ -52,11 +84,12 @@ class WorkbenchContainer extends ModularContainer {
                     this.dragTouchedViewSlot = true;
                 }
             }
-            boolean syncDrag = dragEvent == 2 && (this.dragTouchedViewSlot || this.authoritativeSyncArmed);
+            boolean touchedView = dragEvent == 2 && this.dragTouchedViewSlot;
+            boolean syncDrag = dragEvent == 2 && (touchedView || isAuthoritativeSyncActive());
             int[] draggedSlotIds = syncDrag ? this.dragSlotIds.toIntArray() : null;
             ItemStack result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
             if (syncDrag) {
-                sendSlotsAndCursor(player, draggedSlotIds);
+                sendSlotsAndCursor(player, draggedSlotIds, touchedView);
             }
             return result;
         }
@@ -87,58 +120,82 @@ class WorkbenchContainer extends ModularContainer {
                 }
                 viewSlot.onSlotChanged();
                 this.detectAndSendChanges();
-                sendSlotAndCursor(player, slotId, viewSlot);
+                sendSlotAndCursor(player, slotId, viewSlot, true);
                 return ItemStack.EMPTY;
             }
         }
 
+        boolean authSyncActive = isAuthoritativeSyncActive();
         boolean isSwap = clickTypeIn == ClickType.SWAP;
         boolean canSyncSwap = isSwap && canSendSyncPackets(player);
-        boolean syncSwap = isSwap && (viewSlot != null || this.authoritativeSyncArmed);
+        boolean syncSwap = isSwap && (viewSlot != null || authSyncActive);
         ItemStack[] beforePlayerStacks = syncSwap && canSyncSwap
                 ? snapshotPlayerStacks(player)
                 : null;
         ItemStack beforeOffhand = canSyncSwap
                 ? player.inventory.offHandInventory.get(0).copy()
                 : null;
+
+        boolean isQuickMove = clickTypeIn == ClickType.QUICK_MOVE && slotId >= 0;
+        boolean isPickupAll = clickTypeIn == ClickType.PICKUP_ALL && slotId >= 0;
+        boolean canSyncBulk = (isQuickMove || isPickupAll) && canSendSyncPackets(player);
+        boolean pickupAllViewInvolved = isPickupAll && canSyncBulk
+                && (viewSlot != null || hasEnabledMatchingInventoryViewSlot(player.inventory.getItemStack()));
+        boolean captureBulkDiff = canSyncBulk && authSyncActive && viewSlot == null && !pickupAllViewInvolved;
+        ItemStack[] beforeAllStacks = captureBulkDiff ? snapshotAllStacks() : null;
+        ItemStack beforeCursor = captureBulkDiff ? player.inventory.getItemStack().copy() : null;
+
         boolean activeSwapProbe = viewSlot != null && this.acc().getDragEvent() == 0
                 && ((clickTypeIn == ClickType.PICKUP && (dragType == 0 || dragType == 1))
                         || (isSwap && dragType >= 0 && dragType < 9));
+        boolean touchedViewInQuickMove;
+        this.quickMoveTouchedViewSlot = false;
         ItemStack result;
-        if (activeSwapProbe) {
-            boolean previousProbe = viewSlot.allowActiveSwapProbe;
-            viewSlot.allowActiveSwapProbe = true;
-            try {
+        try {
+            if (activeSwapProbe) {
+                boolean previousProbe = viewSlot.allowActiveSwapProbe;
+                viewSlot.allowActiveSwapProbe = true;
+                try {
+                    result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
+                } finally {
+                    viewSlot.allowActiveSwapProbe = previousProbe;
+                }
+            } else {
                 result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
-            } finally {
-                viewSlot.allowActiveSwapProbe = previousProbe;
             }
-        } else {
-            result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
+            touchedViewInQuickMove = this.quickMoveTouchedViewSlot;
+        } finally {
+            this.quickMoveTouchedViewSlot = false;
         }
+
         if (clickTypeIn == ClickType.PICKUP || clickTypeIn == ClickType.THROW) {
             if (viewSlot != null) {
-                sendSlotAndCursor(player, slotId, viewSlot);
-            } else if (this.authoritativeSyncArmed) {
+                sendSlotAndCursor(player, slotId, viewSlot, true);
+            } else if (authSyncActive) {
                 Slot slot = getSlotOrNull(slotId);
                 if (slot != null) {
-                    sendSlotAndCursor(player, slotId, slot);
+                    sendSlotAndCursor(player, slotId, slot, false);
                 } else {
                     sendCursor(player);
                 }
             }
         } else if (clickTypeIn == ClickType.CLONE) {
-            if (this.authoritativeSyncArmed) {
+            if (authSyncActive) {
                 sendCursor(player);
             }
         } else if (isSwap) {
             if (beforePlayerStacks != null) {
-                sendSwapSync(player, slotId, dragType, beforePlayerStacks, beforeOffhand);
+                sendSwapSync(player, slotId, dragType, beforePlayerStacks, beforeOffhand, viewSlot != null);
             } else if (canSyncSwap && beforeOffhand != null) {
                 sendOffhandIfChanged(player, beforeOffhand);
             }
-        } else if ((clickTypeIn == ClickType.QUICK_MOVE || clickTypeIn == ClickType.PICKUP_ALL) && slotId >= 0) {
-            sendFullSync(player);
+        } else if (canSyncBulk) {
+            boolean viewInvolved = viewSlot != null || (isQuickMove && touchedViewInQuickMove) || pickupAllViewInvolved;
+            if (viewInvolved) {
+                sendFullSync(player);
+            } else if (beforeAllStacks != null && beforeCursor != null) {
+                sendBulkDiffSync(player, slotId, beforeAllStacks, beforeCursor, isPickupAll);
+            }
         }
         return result;
     }
@@ -156,6 +213,9 @@ class WorkbenchContainer extends ModularContainer {
                 ItemStack stackInSlot = toSlot.getStack();
                 if (stackInSlot.isEmpty() || !ItemHandlerHelper.canItemStacksStack(stack, stackInSlot)) {
                     continue;
+                }
+                if (toSlot instanceof InventoryViewSlot) {
+                    this.quickMoveTouchedViewSlot = true;
                 }
                 int maxCount = toSlot.getItemStackLimit(stack);
                 if (stackInSlot.getCount() >= maxCount || !toSlot.isItemValid(stack)) {
@@ -195,7 +255,13 @@ class WorkbenchContainer extends ModularContainer {
                 }
                 continue;
             }
-            if (!stackInSlot.isEmpty() || !toSlot.isItemValid(stack)) {
+            if (!stackInSlot.isEmpty()) {
+                continue;
+            }
+            if (toSlot instanceof InventoryViewSlot) {
+                this.quickMoveTouchedViewSlot = true;
+            }
+            if (!toSlot.isItemValid(stack)) {
                 continue;
             }
             int maxCount = Math.max(0, toSlot.getItemStackLimit(stack));
@@ -296,11 +362,66 @@ class WorkbenchContainer extends ModularContainer {
                 && slot.getSlotIndex() == dragType;
     }
 
-    private void sendSlotsAndCursor(EntityPlayer player, int[] slotIds) {
+    private boolean isAnyListenerChangingQuantityOnly() {
+        for (int i = 0; i < this.listeners.size(); i++) {
+            if (this.listeners.get(i) instanceof EntityPlayerMP mp && mp.isChangingQuantityOnly) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isAuthoritativeSyncActive() {
+        return this.authoritativeSyncTicksRemaining > 0;
+    }
+
+    private void armAuthoritativeSync(@NotNull EntityPlayer player) {
+        int ticks = computeAuthoritativeSyncTicks(player);
+        if (ticks > this.authoritativeSyncTicksRemaining) {
+            this.authoritativeSyncTicksRemaining = ticks;
+        }
+    }
+
+    private static int computeAuthoritativeSyncTicks(@NotNull EntityPlayer player) {
+        EntityPlayerMP mp = resolvePacketTarget(player);
+        if (mp == null) {
+            return MIN_AUTHORITATIVE_SYNC_TICKS;
+        }
+        int ping = Math.max(0, Math.min(mp.ping, MAX_PING_MS_FOR_SYNC));
+        return Math.max(MIN_AUTHORITATIVE_SYNC_TICKS, (ping + 49) / 50 + 2);
+    }
+
+    private boolean hasEnabledMatchingInventoryViewSlot(@NotNull ItemStack cursor) {
+        if (cursor.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < this.inventorySlots.size(); i++) {
+            Slot slot = this.inventorySlots.get(i);
+            if (slot instanceof InventoryViewSlot viewSlot && viewSlot.isEnabled()) {
+                ItemStack stack = viewSlot.getStack();
+                if (!stack.isEmpty() && ItemHandlerHelper.canItemStacksStack(stack, cursor)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private ItemStack[] snapshotAllStacks() {
+        ItemStack[] snapshots = new ItemStack[this.inventorySlots.size()];
+        for (int i = 0; i < snapshots.length; i++) {
+            snapshots[i] = this.inventorySlots.get(i).getStack().copy();
+        }
+        return snapshots;
+    }
+
+    private void sendSlotsAndCursor(EntityPlayer player, int[] slotIds, boolean arm) {
         if (!canSendSyncPackets(player)) {
             return;
         }
-        this.authoritativeSyncArmed = true;
+        if (arm) {
+            armAuthoritativeSync(player);
+        }
         for (int id : slotIds) {
             Slot slot = getSlotOrNull(id);
             if (slot != null) {
@@ -311,11 +432,13 @@ class WorkbenchContainer extends ModularContainer {
     }
 
     private void sendSwapSync(EntityPlayer player, int slotId, int dragType, ItemStack[] beforePlayerStacks,
-                              @Nullable ItemStack beforeOffhand) {
+                              @Nullable ItemStack beforeOffhand, boolean arm) {
         if (!canSendSyncPackets(player)) {
             return;
         }
-        this.authoritativeSyncArmed = true;
+        if (arm) {
+            armAuthoritativeSync(player);
+        }
         Slot hotbarSlot = dragType >= 0 && dragType < 9 ? this.findPlayerSlot(player, dragType) : null;
         for (int i = 0; i < this.inventorySlots.size(); i++) {
             Slot slot = this.inventorySlots.get(i);
@@ -340,11 +463,13 @@ class WorkbenchContainer extends ModularContainer {
         }
     }
 
-    private void sendSlotAndCursor(EntityPlayer player, int slotId, Slot slot) {
+    private void sendSlotAndCursor(EntityPlayer player, int slotId, Slot slot, boolean arm) {
         if (!canSendSyncPackets(player)) {
             return;
         }
-        this.authoritativeSyncArmed = true;
+        if (arm) {
+            armAuthoritativeSync(player);
+        }
         sendSlotPacket(player, this.windowId, slotId, slot.getStack());
         sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
     }
@@ -353,15 +478,35 @@ class WorkbenchContainer extends ModularContainer {
         if (!canSendSyncPackets(player)) {
             return;
         }
-        this.authoritativeSyncArmed = true;
         sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
+    }
+
+    private void sendBulkDiffSync(@NotNull EntityPlayer player, int slotId, @NotNull ItemStack[] beforeStacks,
+                                  @NotNull ItemStack beforeCursor, boolean forceCursor) {
+        if (!canSendSyncPackets(player)) {
+            return;
+        }
+        int limit = Math.min(this.inventorySlots.size(), beforeStacks.length);
+        for (int i = 0; i < limit; i++) {
+            ItemStack after = this.inventorySlots.get(i).getStack();
+            if (i == slotId || !ItemStack.areItemStacksEqual(beforeStacks[i], after)) {
+                sendSlotPacket(player, this.windowId, i, after);
+            }
+        }
+        for (int i = limit; i < this.inventorySlots.size(); i++) {
+            sendSlotPacket(player, this.windowId, i, this.inventorySlots.get(i).getStack());
+        }
+        ItemStack afterCursor = player.inventory.getItemStack();
+        if (forceCursor || !ItemStack.areItemStacksEqual(beforeCursor, afterCursor)) {
+            sendSlotPacket(player, -1, -1, afterCursor);
+        }
     }
 
     private void sendFullSync(EntityPlayer player) {
         if (!canSendSyncPackets(player)) {
             return;
         }
-        this.authoritativeSyncArmed = true;
+        armAuthoritativeSync(player);
         sendAllContentsPacket(player);
     }
 }

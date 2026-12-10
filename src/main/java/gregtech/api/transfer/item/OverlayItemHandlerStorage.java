@@ -429,6 +429,27 @@ public class OverlayItemHandlerStorage
                 rollbackFinalCommit();
                 return false;
             }
+            if (op.opaque) {
+                if (!backing.insertItem(op.slot, GTUtility.copy(op.count, op.template), true).isEmpty()
+                        || op.slot >= backing.getSlots()) {
+                    rollbackFinalCommit();
+                    return false;
+                }
+                ItemStack preInsertRaw = backing.getStackInSlot(op.slot);
+                ItemStack preInsertStack = preInsertRaw.isEmpty() ? ItemStack.EMPTY : preInsertRaw.copy();
+                ItemStack rem = backing.insertItem(op.slot, GTUtility.copy(op.count, op.template), false);
+                if (!rem.isEmpty()) {
+                    int inserted = op.count - rem.getCount();
+                    if (inserted > 0) {
+                        committedInsertions.add(
+                                new InsertedRecord(op.slot, op.template, inserted, preInsertStack));
+                    }
+                    rollbackFinalCommit();
+                    return false;
+                }
+                committedInsertions.add(new InsertedRecord(op.slot, op.template, op.count, preInsertStack));
+                continue;
+            }
             ItemStack preInsertRaw = backing.getStackInSlot(op.slot);
             ItemStack preInsertStack = preInsertRaw.isEmpty() ? ItemStack.EMPTY : preInsertRaw.copy();
             int remaining = op.count;
@@ -508,6 +529,7 @@ public class OverlayItemHandlerStorage
         for (int i = 0; i < insertions.size(); i++) {
             PlannedOp op = insertions.get(i);
             if (isReversibleInsertSlot(op.slot, op.template, op.count)) {
+                op.opaque = false;
                 if (reversible == null) {
                     reversible = new ArrayList<>(insertions.size());
                 }
@@ -516,6 +538,7 @@ public class OverlayItemHandlerStorage
                 if (singleOpaque != null) {
                     return null;
                 }
+                op.opaque = true;
                 singleOpaque = op;
             }
         }
@@ -776,6 +799,7 @@ public class OverlayItemHandlerStorage
         final int slot;
         final ItemStack template;
         final int count;
+        boolean opaque;
 
         PlannedOp(int slot, @NotNull ItemStack template, int count) {
             this.slot = slot;
