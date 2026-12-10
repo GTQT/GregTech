@@ -20,7 +20,7 @@ import java.util.Collection;
 import java.util.List;
 
 public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler, INotifiableHandler,
-                                    IMultipleNotifiableHandler {
+                                    IMultipleNotifiableHandler, ISlotModifiableHandler {
 
     @NotNull
     private static final ItemStackHashStrategy strategy = ItemStackHashStrategy.comparingAll();
@@ -95,11 +95,36 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
     }
 
     @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        return itemDelegate.isItemValid(slot, stack);
+    }
+
+    @Override
     public void setStackInSlot(int slot, @NotNull ItemStack stack) {
         var oldStack = itemDelegate.getStackInSlot(slot);
         itemDelegate.setStackInSlot(slot, stack);
         if (!strategy.equals(oldStack, stack))
             onContentsChanged();
+    }
+
+    @Override
+    public boolean isSlotModifiable(int slot) {
+        return ItemHandlerList.isSlotModifiable(itemDelegate, slot);
+    }
+
+    @Override
+    public boolean isSlotInsertReversible(int slot) {
+        return ItemHandlerList.isSlotInsertReversible(itemDelegate, slot);
+    }
+
+    @Override
+    public boolean hasReadOnlyItemValidity(int slot) {
+        return ItemHandlerList.hasReadOnlyItemValidity(itemDelegate, slot);
+    }
+
+    @Override
+    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+        return ItemHandlerList.checkEmptiedSlotValidity(itemDelegate, slot, stack);
     }
 
     @Override

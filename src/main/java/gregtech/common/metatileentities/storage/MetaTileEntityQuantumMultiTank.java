@@ -234,8 +234,8 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         if (lockedFluids == null) {
             return false;
         }
-        for (int i = 0; i < TANK_COUNT; i++) {
-            if (lockedFluids[i] != null) {
+        for (FluidStack fluid : lockedFluids) {
+            if (fluid != null) {
                 return true;
             }
         }
@@ -530,17 +530,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                             .accessibility(true, false)
                             .handleLocking(
                                     () -> lockedFluids[slotIndex],
-                                    fluidStack -> {
-                                        FluidStack normalized = GTUtility.copy(1, fluidStack);
-                                        if (normalized != null) {
-                                            this.lockedFluids[slotIndex] = normalized;
-                                            if (getWorld() != null && !getWorld().isRemote) {
-                                                markDirty();
-                                            }
-                                        } else {
-                                            setSlotLocked(slotIndex, false);
-                                        }
-                                    },
+                                    fluidStack -> setSlotLockedFluid(slotIndex, fluidStack),
                                     locked -> setSlotLocked(slotIndex, locked),
                                     () -> isSlotLocked(slotIndex)
 
@@ -574,25 +564,33 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         }
     }
 
+    private void setSlotLockedFluid(int slotIndex, @Nullable FluidStack fluidStack) {
+        if (lockedFluids == null || slotIndex < 0 || slotIndex >= lockedFluids.length) {
+            return;
+        }
+        FluidStack normalized = GTUtility.copy(1, fluidStack);
+        FluidStack previous = this.lockedFluids[slotIndex];
+        this.lockedFluids[slotIndex] = normalized;
+        if (!GTUtility.areFluidStacksEqual(previous, normalized) && getWorld() != null && !getWorld().isRemote) {
+            markDirty();
+        }
+    }
+
     protected void setSlotLocked(int slotIndex, boolean locked) {
-        if (slotIndex < 0 || slotIndex >= TANK_COUNT) return;
+        if (lockedFluids == null || slotIndex < 0 || slotIndex >= lockedFluids.length) {
+            return;
+        }
         if (locked == isSlotLocked(slotIndex)) return;
         FluidTank tank = getTankAt(slotIndex);
         FluidStack current = tank instanceof QuantumFluidTank quantumTank ?
                 quantumTank.getFluidUnchecked() :
                 (tank != null ? tank.getFluid() : null);
-        FluidStack updated = locked ? GTUtility.copy(1, current) : null;
-        if (updated == null && this.lockedFluids[slotIndex] == null) {
-            return;
-        }
-        this.lockedFluids[slotIndex] = updated;
-        if (getWorld() != null && !getWorld().isRemote) {
-            markDirty();
-        }
+        setSlotLockedFluid(slotIndex, locked ? current : null);
     }
 
     protected boolean isSlotLocked(int slotIndex) {
-        return slotIndex >= 0 && slotIndex < TANK_COUNT && lockedFluids[slotIndex] != null;
+        return lockedFluids != null && slotIndex >= 0 && slotIndex < lockedFluids.length &&
+                lockedFluids[slotIndex] != null;
     }
 
     @Override

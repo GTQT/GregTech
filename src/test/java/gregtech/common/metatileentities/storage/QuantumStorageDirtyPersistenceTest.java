@@ -36,16 +36,17 @@ class QuantumStorageDirtyPersistenceTest {
 
     private static final ResourceLocation TEST_ID = new ResourceLocation("gregtech", "test_dirty_storage");
     private static final BlockPos POS = new BlockPos(4, 64, 4);
-    private final QuantumTestWorld world = new QuantumTestWorld();
+    private QuantumTestWorld world;
     private Fluid water;
     private Fluid lava;
 
     @BeforeEach void setUp() {
+        world = new QuantumTestWorld();
         water = RecipeUnitTestFixtures.testFluid("dirty_persistence_water");
         lava = RecipeUnitTestFixtures.testFluid("dirty_persistence_lava");
     }
 
-    @AfterEach void tearDown() { world.cleanup(); }
+    @AfterEach void tearDown() { if (world != null) world.cleanup(); }
 
     @Test
     void quantumChestVirtualInsertAndExtractMarkDirty() {

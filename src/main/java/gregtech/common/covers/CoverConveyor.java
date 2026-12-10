@@ -776,6 +776,17 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
             super(delegate);
         }
 
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            if (conveyorMode == ConveyorMode.EXPORT && manualImportExportMode == ManualImportExportMode.DISABLED) {
+                return false;
+            }
+            if (manualImportExportMode == ManualImportExportMode.FILTERED && !itemFilterContainer.test(stack)) {
+                return false;
+            }
+            return super.isItemValid(slot, stack);
+        }
+
         @NotNull
         @Override
         public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {

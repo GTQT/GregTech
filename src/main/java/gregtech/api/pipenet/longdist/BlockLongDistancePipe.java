@@ -96,47 +96,85 @@ public class BlockLongDistancePipe extends Block implements ILDNetworkPart {
 
     static void placePipe(LongDistancePipeType pipeType, BlockPos pos, PlacementAccess access) {
         List<LongDistanceNetwork> networks = new ArrayList<>();
+        List<ILDEndpoint> endpoints = new ArrayList<>();
+        List<ILDEndpoint> conflicts = new ArrayList<>();
+        boolean rebuild = false;
         BlockPos.PooledMutableBlockPos offsetPos = BlockPos.PooledMutableBlockPos.retain();
         try {
             for (EnumFacing facing : EnumFacing.VALUES) {
                 offsetPos.setPos(pos).move(facing);
                 if (!access.isChunkAvailable(offsetPos)) {
+                    LongDistanceNetwork saved = access.getNetwork(offsetPos);
+                    if (saved != null && saved.getPipeType() == pipeType && saved.isPipeAt(offsetPos) &&
+                            !networks.contains(saved)) {
+                        networks.add(saved);
+                    }
                     continue;
                 }
                 ILDNetworkPart networkPart = access.getNetworkPart(offsetPos);
-                if (networkPart != null && networkPart.getPipeType() == pipeType) {
-                    LongDistanceNetwork network = access.getNetwork(offsetPos);
-                    if (network == null) {
-                        network = access.createNetwork(networkPart.getPipeType());
-                        network.recalculateNetwork(Collections.singleton(offsetPos.toImmutable()));
-                        return;
+                if (!pipeType.isValidPart(networkPart)) {
+                    continue;
+                }
+                ILDEndpoint endpoint = access.getEndpoint(offsetPos);
+                if (endpoint != null) {
+                    if (endpoint.getFrontFacing().getAxis() != facing.getAxis()) {
+                        continue;
                     }
-                    if (!network.getPipeType().isValidPart(networkPart)) {
-                        throw new IllegalStateException("NetworkPart " + networkPart + " pipeType " +
-                                networkPart.getPipeType() + " is not valid for network type " + network.getPipeType());
+                    if (hasPipe(pipeType, access, offsetPos.offset(facing))) {
+                        conflicts.add(endpoint);
+                        continue;
                     }
-                    ILDEndpoint endpoint = access.getEndpoint(offsetPos);
-                    if ((endpoint == null || endpoint.getFrontFacing().getAxis() == facing.getAxis()) &&
-                            !networks.contains(network)) {
-                        networks.add(network);
-                    }
+                    endpoints.add(endpoint);
+                }
+                LongDistanceNetwork network = access.getNetwork(offsetPos);
+                if (network == null) {
+                    rebuild = true;
+                    continue;
+                }
+                if (!network.getPipeType().isValidPart(networkPart)) {
+                    throw new IllegalStateException("NetworkPart " + networkPart + " pipeType " +
+                            networkPart.getPipeType() + " is not valid for network type " + network.getPipeType());
+                }
+                if ((endpoint == null || network.getTotalSize() == 1) && !networks.contains(network)) {
+                    networks.add(network);
                 }
             }
         } finally {
             offsetPos.release();
         }
-        if (networks.isEmpty()) {
-            LongDistanceNetwork network = access.createNetwork(pipeType);
-            network.onPlacePipe(pos);
-        } else if (networks.size() == 1) {
-            networks.get(0).onPlacePipe(pos);
+        if (rebuild) {
+            access.createNetwork(pipeType).recalculateNetwork(Collections.singleton(pos));
         } else {
-            LongDistanceNetwork main = networks.get(0);
+            LongDistanceNetwork main = networks.isEmpty() ? access.createNetwork(pipeType) : networks.get(0);
             main.onPlacePipe(pos);
             for (int i = 1; i < networks.size(); i++) {
                 main.mergePipeNet(networks.get(i));
             }
         }
+        for (ILDEndpoint endpoint : conflicts) {
+            endpoint.invalidateLink();
+            LongDistanceNetwork network = access.getNetwork(endpoint.pos());
+            if (network != null) {
+                network.detachEndpointFromSavedTopology(endpoint);
+            }
+            if (endpoint.getIoType() != ILDEndpoint.IOType.NONE) {
+                endpoint.setIoType(ILDEndpoint.IOType.NONE);
+                endpoint.markAsDirty();
+            }
+        }
+        for (ILDEndpoint endpoint : endpoints) {
+            EnumFacing front = endpoint.getFrontFacing();
+            endpoint.onNeighborChanged(pos.equals(endpoint.pos().offset(front)) ? front : front.getOpposite());
+        }
+    }
+
+    private static boolean hasPipe(LongDistancePipeType pipeType, PlacementAccess access, BlockPos pos) {
+        if (access.isChunkAvailable(pos)) {
+            ILDNetworkPart part = access.getNetworkPart(pos);
+            return !(part instanceof ILDEndpoint) && pipeType.isValidPart(part);
+        }
+        LongDistanceNetwork saved = access.getNetwork(pos);
+        return saved != null && saved.getPipeType() == pipeType && saved.isPipeAt(pos);
     }
 
     @Override

@@ -12,6 +12,7 @@ import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -24,12 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class QuantumStorageValidateAndOrphanTest {
 
     private static final BlockPos CTRL_POS = new BlockPos(15, 64, 15);
-    private final QuantumTestWorld world = new QuantumTestWorld();
+    private QuantumTestWorld world;
+
+    @BeforeEach
+    void setUp() { world = new QuantumTestWorld(); }
 
     @AfterEach
-    void tearDown() {
-        world.cleanup();
-    }
+    void tearDown() { if (world != null) world.cleanup(); }
 
     @Test
     void holderInvalidateThenValidateRestoresControllerStorageAndEnergyHatch() {

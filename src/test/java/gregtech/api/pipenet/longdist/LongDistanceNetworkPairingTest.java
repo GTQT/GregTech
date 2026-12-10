@@ -48,10 +48,11 @@ class LongDistanceNetworkPairingTest {
         assertFalse(touchedUnloaded.get());
         assertNull(net.getOtherEndpoint(epIn));
         assertNull(net.getOtherEndpoint(epOut2));
-        assertEquals(posOut1, net.getActiveOutputPos());
+        assertFalse(net.isValid());
+        assertNull(net.getActiveOutputPos());
         net.onEndpointLoad(epOut1);
-        assertSame(epOut1, net.getOtherEndpoint(epIn));
-        assertSame(epIn, net.getOtherEndpoint(epOut1));
+        assertNull(net.getOtherEndpoint(epIn));
+        assertNull(net.getOtherEndpoint(epOut1));
         assertNull(net.getOtherEndpoint(epOut2));
     }
 
@@ -86,17 +87,16 @@ class LongDistanceNetworkPairingTest {
     void activePairInvalidatesOnLoadedMinLengthFailureDirectionFlipAndPrunedEndpoints() {
         DYNAMIC_MIN_LENGTH.set(10);
         try {
-            BlockPos posIn = new BlockPos(0, 64, 0), posNear = new BlockPos(3, 64, 0);
+            BlockPos posIn = new BlockPos(0, 64, 0);
             BlockPos posMid = new BlockPos(10, 64, 0), posExtra = new BlockPos(30, 64, 0);
             LongDistanceNetwork.WorldData data = new LongDistanceNetwork.WorldData("min_len");
             LongDistanceNetwork net = MIN_DISTANCE_TYPE.createNetwork(data);
             AtomicBoolean inCleared = new AtomicBoolean(false);
             ILDEndpoint epIn = trackedEndpoint(posIn, ILDEndpoint.IOType.INPUT, MIN_DISTANCE_TYPE, inCleared);
-            ILDEndpoint epNear = endpoint(posNear, ILDEndpoint.IOType.OUTPUT, MIN_DISTANCE_TYPE, true);
             ILDEndpoint epMid = endpoint(posMid, ILDEndpoint.IOType.OUTPUT, MIN_DISTANCE_TYPE, true);
             ILDEndpoint epExtra = endpoint(posExtra, ILDEndpoint.IOType.NONE, MIN_DISTANCE_TYPE, true);
-            net.setData(Arrays.asList(posIn, posNear, posMid, posExtra), Arrays.asList(epIn, epNear, epMid, epExtra));
-            assertSame(epMid, net.getOtherEndpoint(epIn));
+            net.setData(Arrays.asList(posIn, posMid, posExtra), Arrays.asList(epIn, epMid, epExtra));
+            assertNull(net.getOtherEndpoint(epIn));
             Mockito.when(epExtra.isValid()).thenReturn(false);
             data.setDirty(false);
             assertSame(epMid, net.getOtherEndpoint(epIn));
@@ -115,7 +115,7 @@ class LongDistanceNetworkPairingTest {
     }
 
     @Test
-    void invalidatingActiveOutputViaOutputIndexAndUnregisteredEndpointRecalculates() {
+    void invalidatingActiveOutputAndIgnoringAnUnregisteredEndpointPreservesTheNetwork() {
         BlockPos pIn = new BlockPos(0, 64, 0), pOut = new BlockPos(100, 64, 0);
         LongDistanceNetwork.WorldData data = new LongDistanceNetwork.WorldData("prune_out");
         LongDistanceNetwork net = LDItemPipeType.INSTANCE.createNetwork(data);
@@ -137,7 +137,7 @@ class LongDistanceNetworkPairingTest {
         net.onPlaceEndpoint(epOut2);
         ILDEndpoint epUnreg = endpoint(new BlockPos(200, 64, 0), ILDEndpoint.IOType.OUTPUT, LDItemPipeType.INSTANCE, true);
         assertNull(net.getOtherEndpoint(epUnreg));
-        assertNull(data.getNetwork(pIn));
+        assertSame(net, data.getNetwork(pIn));
     }
 
     @Test

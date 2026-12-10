@@ -17,14 +17,11 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
-import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemStackHandler;
@@ -44,14 +41,10 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Queue;
-import java.util.Set;
 
 public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenchHolder {
 
@@ -190,39 +183,8 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
      * 使用 BFS 搜索周围可达的库存方块。 搜索从工作台位置开始，通过有 IItemHandler 能力的方块级联扩展。 最多搜索 {@link #MAX_SCAN_RANGE} 个方块（不含起始位置）。
      */
     private ItemHandlerList computeConnectedInventory() {
-        ArrayList<IItemHandler> handlers = new ArrayList<>();
-        // 用 IdentityHashSet 去重，防止同一个 IItemHandler 实例被多次添加（如大箱子的两个方块位置）
-        Set<IItemHandler> seenHandlers = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-
-        Queue<BlockPos> toCheck = new ArrayDeque<>();
-        Set<BlockPos> visited = new HashSet<>();
-        toCheck.add(getPos());
-        visited.add(getPos());
-
-        while (!toCheck.isEmpty() && visited.size() <= MAX_SCAN_RANGE) {
-            BlockPos current = toCheck.poll();
-            for (EnumFacing facing : EnumFacing.VALUES) {
-                BlockPos neighbor = current.offset(facing);
-                if (visited.contains(neighbor)) continue;
-                if (visited.size() > MAX_SCAN_RANGE) break;
-                visited.add(neighbor);
-
-                TileEntity te = getWorld().getTileEntity(neighbor);
-                if (te == null) continue;
-                IItemHandler handler = te.getCapability(
-                        CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
-                        facing.getOpposite());
-                if (handler == null) continue;
-
-                if (seenHandlers.add(handler)) {
-                    handlers.add(handler);
-                }
-                // 通过有库存的方块继续扩展搜索
-                toCheck.add(neighbor);
-            }
-        }
-
-        return this.connectedInventory = new ItemHandlerList(handlers);
+        return this.connectedInventory = IWorkbenchHolder.scanConnectedInventories(
+                getWorld(), getPos(), MAX_SCAN_RANGE);
     }
 
     @Override
@@ -240,27 +202,23 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
             // 定期重扫描，使用坐标哈希错开执行时机（参考 Tom's Simple Storage）
             long time = getWorld().getTotalWorldTime();
             if (time % SCAN_INTERVAL == IWorkbenchHolder.scanTickOffset(getPos().hashCode(), SCAN_INTERVAL)) {
-                // 记录旧的 slot 数用于比较
-                int oldSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : -1;
-                // 标记缓存脏，下次 getAvailableHandlers() 时重建
-                inventoryCacheDirty = true;
-                IItemHandlerModifiable newHandlers = getAvailableHandlers();
-                int newSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : 0;
-                getCraftingRecipeLogic().updateInventory(newHandlers);
-                // 只在 slot 数量变化时才发包给客户端，避免不必要的网络开销
-                if (newSlots != oldSlots) {
-                    writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, this::sendHandlerToClient);
-                }
+                refreshConnectedInventoryAndSync();
             }
         }
     }
 
     @Override
     public void onNeighborChanged() {
-        // 邻居变化时立即标记缓存脏
-        inventoryCacheDirty = true;
-        getCraftingRecipeLogic().updateInventory(getAvailableHandlers());
-        if (!getWorld().isRemote) {
+        refreshConnectedInventoryAndSync();
+    }
+
+    private void refreshConnectedInventoryAndSync() {
+        int oldSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : -1;
+        this.inventoryCacheDirty = true;
+        IItemHandlerModifiable newHandlers = getAvailableHandlers();
+        int newSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : 0;
+        getCraftingRecipeLogic().updateInventory(newHandlers);
+        if (!getWorld().isRemote && newSlots != oldSlots) {
             writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, this::sendHandlerToClient);
         }
     }
@@ -297,7 +255,7 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
 
     @Override
     public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager syncManager, UISettings settings) {
-        return WorkbenchUI.build(this, syncManager);
+        return WorkbenchUI.build(this, syncManager, settings);
     }
 
     @Override
@@ -319,19 +277,27 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
         buffer.writeVarInt(this.connectedInventory.getSlots());
     }
 
-    public void readHandler(PacketBuffer buf) {
-        int connected = buf.readVarInt();
-
-        // set connected inventory
-        this.connectedInventory = new ItemHandlerList(Collections.singletonList(new ItemStackHandler(connected)));
-
-        // set combined inventory
+    @Override
+    public void resizeClientConnectedInventory(int slotCount) {
+        int normalized = Math.max(0, slotCount);
+        boolean sizeMatches = this.connectedInventory != null && this.connectedInventory.getSlots() == normalized;
+        if (sizeMatches && this.combinedInventory != null) {
+            return;
+        }
+        if (!sizeMatches) {
+            this.connectedInventory = new ItemHandlerList(Collections.singletonList(new ItemStackHandler(normalized)));
+        }
         this.combinedInventory = new ItemHandlerList(Arrays.asList(
                 this.internalInventory,
                 this.toolInventory,
                 this.connectedInventory));
+        if (getWorld() != null) {
+            getCraftingRecipeLogic().updateInventory(this.combinedInventory);
+        }
+    }
 
-        getCraftingRecipeLogic().updateInventory(this.combinedInventory);
+    public void readHandler(PacketBuffer buf) {
+        resizeClientConnectedInventory(buf.readVarInt());
     }
 
     @Override

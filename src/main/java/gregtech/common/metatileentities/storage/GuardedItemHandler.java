@@ -1,14 +1,18 @@
 package gregtech.common.metatileentities.storage;
 
+import gregtech.api.capability.ISlotModifiableHandler;
+import gregtech.api.capability.impl.ItemHandlerList;
+
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
-final class GuardedItemHandler implements IItemHandler {
+final class GuardedItemHandler implements IItemHandler, ISlotModifiableHandler {
 
     private final BooleanSupplier active;
     private final Supplier<IItemHandler> delegateSupplier;
@@ -57,5 +61,26 @@ final class GuardedItemHandler implements IItemHandler {
         if (!active.getAsBoolean()) return false;
         IItemHandler delegate = delegateSupplier.get();
         return slot >= 0 && slot < delegate.getSlots() && delegate.isItemValid(slot, stack);
+    }
+
+    @Nullable
+    private IItemHandler resolve() {
+        return active.getAsBoolean() ? delegateSupplier.get() : null;
+    }
+
+    @Override
+    public boolean isSlotModifiable(int slot) {
+        return false;
+    }
+
+    @Override
+    public boolean isSlotInsertReversible(int slot) {
+        IItemHandler current = resolve();
+        return current != null && ItemHandlerList.isSlotInsertReversible(current, slot);
+    }
+
+    @Override
+    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+        return 0;
     }
 }

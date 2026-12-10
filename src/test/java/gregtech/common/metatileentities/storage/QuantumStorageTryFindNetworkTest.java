@@ -8,6 +8,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -20,12 +21,13 @@ class QuantumStorageTryFindNetworkTest {
     private static final BlockPos CTRL_A_POS = new BlockPos(10, 64, 1);
     private static final BlockPos CTRL_B_POS = new BlockPos(13, 65, 0);
     private static final BlockPos TARGET_POS = new BlockPos(12, 65, 0);
-    private final QuantumTestWorld world = new QuantumTestWorld();
+    private QuantumTestWorld world;
+
+    @BeforeEach
+    void setUp() { world = new QuantumTestWorld(); }
 
     @AfterEach
-    void tearDown() {
-        world.cleanup();
-    }
+    void tearDown() { if (world != null) world.cleanup(); }
 
     @Test
     void tryFindNetworkSkipsDeferredMemberOnDownAndJoinsEastControllerOncePerCandidate() {

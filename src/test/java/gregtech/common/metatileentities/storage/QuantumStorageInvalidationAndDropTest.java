@@ -16,6 +16,7 @@ import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -28,11 +29,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class QuantumStorageInvalidationAndDropTest {
 
     private static final BlockPos CTRL_POS = new BlockPos(15, 64, 0);
-    private final QuantumTestWorld world = new QuantumTestWorld();
+    private QuantumTestWorld world;
+
+    @BeforeEach
+    void setUp() {
+        world = new QuantumTestWorld();
+    }
 
     @AfterEach
     void tearDown() {
-        world.cleanup();
+        if (world != null) world.cleanup();
     }
 
     @Test
@@ -59,7 +65,9 @@ class QuantumStorageInvalidationAndDropTest {
         assertFalse(controller.isActiveMember(CTRL_POS.east()));
         ctrlHolder.setTimer(10L);
         controller.update();
-        assertEquals(euAfterPower, hatch.getEnergyContainer().getEnergyStored());
+        assertEquals(0L, hatch.getEnergyContainer().getEnergyStored());
+        assertEquals(euAfterPower,
+                hatch.writeToNBT(new NBTTagCompound()).getCompoundTag("EnergyContainer").getLong("EnergyStored"));
     }
 
     @Test

@@ -15,6 +15,7 @@ import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidTankProperties;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -27,11 +28,16 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class QuantumMultiTankUnloadGuardTest {
 
     private static final BlockPos CTRL_POS = new BlockPos(15, 64, 0);
-    private final QuantumTestWorld world = new QuantumTestWorld();
+    private QuantumTestWorld world;
+
+    @BeforeEach
+    void setUp() {
+        world = new QuantumTestWorld();
+    }
 
     @AfterEach
     void tearDown() {
-        world.cleanup();
+        if (world != null) world.cleanup();
     }
 
     @Test

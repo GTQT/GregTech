@@ -11,16 +11,20 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
-import net.minecraftforge.common.util.INBTSerializable;
 import net.minecraftforge.energy.CapabilityEnergy;
 import net.minecraftforge.energy.IEnergyStorage;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Field;
+
 import static gregtech.api.util.GTUtility.safeCastLongToInt;
 
-public class EUToFEProvider extends CapabilityCompatProvider implements INBTSerializable<NBTTagCompound> {
+public class EUToFEProvider extends CapabilityCompatProvider {
+
+    private static final String FE_BUFFER_NBT_KEY = "gregtech:feBuffer";
+    private static final Field CUSTOM_TILE_DATA_FIELD = findCustomTileDataField();
 
     @Nullable
     private final TileEntity tileEntity;
@@ -37,18 +41,56 @@ public class EUToFEProvider extends CapabilityCompatProvider implements INBTSeri
         this.tileEntity = tileEntity;
     }
 
-    @Override
-    public NBTTagCompound serializeNBT() {
-        NBTTagCompound tag = new NBTTagCompound();
-        if (feBuffer > 0L) {
-            tag.setLong("feBuffer", feBuffer);
+    private static Field findCustomTileDataField() {
+        try {
+            Field field = TileEntity.class.getDeclaredField("customTileData");
+            field.setAccessible(true);
+            return field;
+        } catch (NoSuchFieldException e) {
+            throw new IllegalStateException("Unable to locate TileEntity.customTileData", e);
         }
-        return tag;
     }
 
-    @Override
-    public void deserializeNBT(NBTTagCompound nbt) {
-        this.feBuffer = nbt != null ? Math.max(0L, nbt.getLong("feBuffer")) : 0L;
+    @Nullable
+    private static NBTTagCompound getExistingTileData(TileEntity tileEntity) {
+        try {
+            return (NBTTagCompound) CUSTOM_TILE_DATA_FIELD.get(tileEntity);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Unable to read TileEntity.customTileData", e);
+        }
+    }
+
+    private static void clearTileData(TileEntity tileEntity) {
+        try {
+            CUSTOM_TILE_DATA_FIELD.set(tileEntity, null);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Unable to clear TileEntity.customTileData", e);
+        }
+    }
+
+    private long readPersistedBuffer() {
+        if (tileEntity == null) {
+            return Math.max(0L, feBuffer);
+        }
+        NBTTagCompound tileData = getExistingTileData(tileEntity);
+        return tileData == null ? 0L : Math.max(0L, tileData.getLong(FE_BUFFER_NBT_KEY));
+    }
+
+    private void writePersistedBuffer(long nextBuffer) {
+        if (tileEntity == null) {
+            return;
+        }
+        if (nextBuffer > 0L) {
+            tileEntity.getTileData().setLong(FE_BUFFER_NBT_KEY, nextBuffer);
+            return;
+        }
+        NBTTagCompound tileData = getExistingTileData(tileEntity);
+        if (tileData != null) {
+            tileData.removeTag(FE_BUFFER_NBT_KEY);
+            if (tileData.isEmpty()) {
+                clearTileData(tileEntity);
+            }
+        }
     }
 
     private void markBufferDirty() {
@@ -93,9 +135,11 @@ public class EUToFEProvider extends CapabilityCompatProvider implements INBTSeri
                 return 0L;
             }
 
-            long previousBuffer = feBuffer;
+            long previousBuffer = readPersistedBuffer();
+            feBuffer = previousBuffer;
             long consumed = acceptEnergyFromNetworkInternal(voltage, amperage, ratio);
             if (feBuffer != previousBuffer) {
+                writePersistedBuffer(feBuffer);
                 markBufferDirty();
             }
             return consumed;

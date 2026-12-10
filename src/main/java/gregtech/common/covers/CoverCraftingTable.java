@@ -19,15 +19,12 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ITickable;
-import net.minecraft.util.math.BlockPos;
-import net.minecraftforge.items.CapabilityItemHandler;
-import net.minecraftforge.items.IItemHandler;
+import net.minecraft.world.World;
 import net.minecraftforge.items.ItemStackHandler;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
@@ -43,13 +40,8 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.google.common.base.Preconditions;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
-import java.util.Queue;
-import java.util.Set;
 
 /**
  * 工作台覆盖板：直接安装在机器 / 管道侧面，右键即可打开与工作台机器完全一致的合成站界面。
@@ -156,7 +148,7 @@ public class CoverCraftingTable extends CoverBase
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        return WorkbenchUI.build(this, guiSyncManager);
+        return WorkbenchUI.build(this, guiSyncManager, settings);
     }
 
     // ==================== IWorkbenchHolder ====================
@@ -256,45 +248,14 @@ public class CoverCraftingTable extends CoverBase
     /** 重建库存缓存（BFS + ItemHandlerList 构造），仅在结构变化时调用。 */
     private void rebuildInventoryCache() {
         this.inventoryCacheDirty = false;
-        if (getWorld().isRemote) {
+        World world = getWorld();
+        if (world.isRemote) {
             // 客户端只使用服务端同步过来的槽位数
             rebuildInventoryList();
             return;
         }
 
-        ArrayList<IItemHandler> handlers = new ArrayList<>();
-        // 用 IdentityHashSet 去重，防止同一个 IItemHandler 实例被多次添加（如大箱子的两个方块位置）
-        Set<IItemHandler> seenHandlers = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-
-        Queue<BlockPos> toCheck = new ArrayDeque<>();
-        Set<BlockPos> visited = new HashSet<>();
-        toCheck.add(getPos());
-        visited.add(getPos());
-
-        while (!toCheck.isEmpty() && visited.size() <= MAX_SCAN_RANGE) {
-            BlockPos current = toCheck.poll();
-            for (EnumFacing facing : EnumFacing.VALUES) {
-                BlockPos neighbor = current.offset(facing);
-                if (visited.contains(neighbor)) continue;
-                if (visited.size() > MAX_SCAN_RANGE) break;
-                visited.add(neighbor);
-
-                TileEntity te = getWorld().getTileEntity(neighbor);
-                if (te == null) continue;
-                IItemHandler handler = te.getCapability(
-                        CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
-                        facing.getOpposite());
-                if (handler == null) continue;
-
-                if (seenHandlers.add(handler)) {
-                    handlers.add(handler);
-                }
-                // 通过有库存的方块继续扩展搜索
-                toCheck.add(neighbor);
-            }
-        }
-
-        this.connectedInventory = new ItemHandlerList(handlers);
+        this.connectedInventory = IWorkbenchHolder.scanConnectedInventories(world, getPos(), MAX_SCAN_RANGE);
         rebuildInventoryList();
         this.recipeLogicUpdateInventory();
     }
@@ -305,12 +266,22 @@ public class CoverCraftingTable extends CoverBase
         }
     }
 
-    /** 读取服务端同步过来的周围库存槽位数 */
-    private void readHandler(PacketBuffer buf) {
-        int connected = buf.readVarInt();
-        this.connectedInventory = new ItemHandlerList(Collections.singletonList(new ItemStackHandler(connected)));
+    @Override
+    public void resizeClientConnectedInventory(int slotCount) {
+        int normalized = Math.max(0, slotCount);
+        if (this.connectedInventory != null
+                && this.connectedInventory.getSlots() == normalized
+                && this.combinedInventory != null) {
+            return;
+        }
+        this.connectedInventory = new ItemHandlerList(Collections.singletonList(new ItemStackHandler(normalized)));
         rebuildInventoryList();
         recipeLogicUpdateInventory();
+    }
+
+    /** 读取服务端同步过来的周围库存槽位数 */
+    private void readHandler(PacketBuffer buf) {
+        resizeClientConnectedInventory(buf.readVarInt());
     }
 
     // ==================== sync ====================

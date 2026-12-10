@@ -12,6 +12,7 @@ import gregtech.api.transfer.item.TransactionalItemStorage;
 import gregtech.api.transfer.transaction.Transaction;
 import gregtech.api.transfer.transaction.TransactionContext;
 import gregtech.api.util.DummyContainer;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
@@ -117,11 +118,46 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             List<ShiftTransferSlot> list = new ArrayList<>(slots);
             for (int i = 0; i < slots; i++) {
                 int idx = i;
+                Consumer<ItemStack> writer = ItemHandlerList.isSlotModifiable(handler, idx) ?
+                        stack -> handler.setStackInSlot(idx, stack) :
+                        stack -> writeNonModifiableShiftSlot(handler, idx, stack);
                 list.add(new ShiftTransferSlot(handler, idx, handler.getSlotLimit(idx),
-                        stack -> handler.isItemValid(idx, stack),
-                        stack -> handler.setStackInSlot(idx, stack)));
+                        stack -> handler.isItemValid(idx, stack), writer));
             }
             return list;
+        }
+
+        private static void writeNonModifiableShiftSlot(@NotNull IItemHandler handler, int slot,
+                                                        @NotNull ItemStack target) {
+            if (target.isEmpty()) {
+                return;
+            }
+            ItemStack current = handler.getStackInSlot(slot);
+            ItemStack toInsert;
+            if (current.isEmpty()) {
+                toInsert = target.copy();
+            } else if (ItemHandlerHelper.canItemStacksStack(current, target)) {
+                int delta = target.getCount() - current.getCount();
+                if (delta <= 0) {
+                    return;
+                }
+                toInsert = GTUtility.copy(delta, target);
+            } else {
+                GTLog.logger.error(
+                        "Refused cross-item shift-transfer write on non-modifiable handler {} at slot {}: current={}, target={}",
+                        handler.getClass().getName(), slot, current, target);
+                return;
+            }
+            while (!toInsert.isEmpty()) {
+                int before = toInsert.getCount();
+                toInsert = handler.insertItem(slot, toInsert, false);
+                if (toInsert.getCount() >= before) {
+                    GTLog.logger.error(
+                            "Non-modifiable shift-transfer handler {} at slot {} refused {}x {}",
+                            handler.getClass().getName(), slot, toInsert.getCount(), toInsert);
+                    break;
+                }
+            }
         }
     }
 
@@ -551,12 +587,15 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                     if (room <= 0) {
                         continue;
                     }
-                    int move = Math.min(room, fromStack.getCount());
+                    int move = capShiftTransferMove(toSlot, fromStack, Math.min(room, fromStack.getCount()));
+                    if (move <= 0) {
+                        continue;
+                    }
                     fromStack.shrink(move);
                     toStack.grow(move);
                     toSlot.slotWriter.accept(toStack);
                 } else {
-                    int move = Math.min(maxSize, fromStack.getCount());
+                    int move = capShiftTransferMove(toSlot, fromStack, Math.min(maxSize, fromStack.getCount()));
                     if (move <= 0) {
                         continue;
                     }
@@ -569,6 +608,14 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             }
         }
         return fromStack.isEmpty();
+    }
+
+    private static int capShiftTransferMove(@NotNull ShiftTransferSlot toSlot, @NotNull ItemStack fromStack, int move) {
+        if (move <= 0 || ItemHandlerList.hasReadOnlyItemValidity(toSlot.handler, toSlot.slotIndex)) {
+            return move;
+        }
+        ItemStack remainder = toSlot.handler.insertItem(toSlot.slotIndex, GTUtility.copy(move, fromStack), true);
+        return Math.max(0, move - remainder.getCount());
     }
 
     public static int resolveHandlerOffset(@NotNull IItemHandler root, @NotNull IItemHandler target) {

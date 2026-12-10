@@ -1,6 +1,7 @@
 package gregtech.common.metatileentities.storage;
 
 import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.cover.CoverRayTracer;
@@ -322,7 +323,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         return new GuardedChestStackHandler();
     }
 
-    private class GuardedChestStackHandler extends GTItemStackHandler {
+    private class GuardedChestStackHandler extends GTItemStackHandler implements ISlotModifiableHandler {
 
         GuardedChestStackHandler() {
             super(MetaTileEntityQuantumChest.this, 1);
@@ -341,6 +342,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         @Override public void setStackInSlot(int slot, @NotNull ItemStack stack) { if (isQuantumOnline()) super.setStackInSlot(slot, stack); }
         @Override public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) { return isQuantumOnline() ? super.insertItem(slot, stack, simulate) : stack; }
         @Override public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) { return isQuantumOnline() ? super.extractItem(slot, amount, simulate) : ItemStack.EMPTY; }
+        @Override public boolean isSlotModifiable(int slot) { return slot == 0 && isQuantumOnline(); }
     }
 
     @Override
@@ -697,7 +699,17 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         return 0;
     }
 
-    protected class QuantumChestItemHandler extends SyncHandler implements IItemHandler {
+    protected class QuantumChestItemHandler extends SyncHandler implements IItemHandler, ISlotModifiableHandler {
+
+        @Override
+        public boolean isSlotModifiable(int slot) {
+            return false;
+        }
+
+        @Override
+        public boolean isSlotInsertReversible(int slot) {
+            return slot == 0 && isQuantumOnline() && !MetaTileEntityQuantumChest.this.isVoiding();
+        }
 
         @Override
         public int getSlots() {
