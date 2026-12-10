@@ -17,11 +17,14 @@ import net.minecraftforge.energy.IEnergyStorage;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Field;
+
 import static gregtech.api.util.GTUtility.safeCastLongToInt;
 
 public class EUToFEProvider extends CapabilityCompatProvider {
 
     private static final String FE_BUFFER_NBT_KEY = "gregtech:feBuffer";
+    private static final Field CUSTOM_TILE_DATA_FIELD = findCustomTileDataField();
 
     @Nullable
     private final TileEntity tileEntity;
@@ -38,22 +41,55 @@ public class EUToFEProvider extends CapabilityCompatProvider {
         this.tileEntity = tileEntity;
     }
 
+    private static Field findCustomTileDataField() {
+        try {
+            Field field = TileEntity.class.getDeclaredField("customTileData");
+            field.setAccessible(true);
+            return field;
+        } catch (NoSuchFieldException e) {
+            throw new IllegalStateException("Unable to locate TileEntity.customTileData", e);
+        }
+    }
+
+    @Nullable
+    private static NBTTagCompound getExistingTileData(TileEntity tileEntity) {
+        try {
+            return (NBTTagCompound) CUSTOM_TILE_DATA_FIELD.get(tileEntity);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Unable to read TileEntity.customTileData", e);
+        }
+    }
+
+    private static void clearTileData(TileEntity tileEntity) {
+        try {
+            CUSTOM_TILE_DATA_FIELD.set(tileEntity, null);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Unable to clear TileEntity.customTileData", e);
+        }
+    }
+
     private long readPersistedBuffer() {
         if (tileEntity == null) {
             return Math.max(0L, feBuffer);
         }
-        return Math.max(0L, tileEntity.getTileData().getLong(FE_BUFFER_NBT_KEY));
+        NBTTagCompound tileData = getExistingTileData(tileEntity);
+        return tileData == null ? 0L : Math.max(0L, tileData.getLong(FE_BUFFER_NBT_KEY));
     }
 
     private void writePersistedBuffer(long nextBuffer) {
         if (tileEntity == null) {
             return;
         }
-        NBTTagCompound tileData = tileEntity.getTileData();
         if (nextBuffer > 0L) {
-            tileData.setLong(FE_BUFFER_NBT_KEY, nextBuffer);
-        } else {
+            tileEntity.getTileData().setLong(FE_BUFFER_NBT_KEY, nextBuffer);
+            return;
+        }
+        NBTTagCompound tileData = getExistingTileData(tileEntity);
+        if (tileData != null) {
             tileData.removeTag(FE_BUFFER_NBT_KEY);
+            if (tileData.isEmpty()) {
+                clearTileData(tileEntity);
+            }
         }
     }
 

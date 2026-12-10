@@ -26,6 +26,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 
@@ -82,51 +83,72 @@ class EUToFEProviderPersistenceTest {
 
         TrackingFeTileEntity reloadedTe = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0, 100), true);
         reloadedTe.readFromNBT(savedTile);
-        CapabilityDispatcher reloadedDispatcher = attachDispatcher(reloadedTe);
+        IEnergyContainer reloadedWrapper = attachWrapper(reloadedTe);
         assertEquals(0, reloadedTe.dirtyCalls);
 
-        IEnergyContainer reloadedWrapper = reloadedDispatcher.getCapability(
-                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
         assertEquals(1L, reloadedWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 8L, 1L));
         assertEquals(160, reloadedTe.storage.getEnergyStored());
         assertEquals(1, reloadedTe.dirtyCalls);
-        assertFalse(reloadedTe.getTileData().hasKey("gregtech:feBuffer"));
+        assertNoForgeData(reloadedTe);
+    }
+
+    @Test
+    void drainingBufferPreservesUnrelatedForgeDataKeys() {
+        TrackingFeTileEntity te = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), true);
+        te.getTileData().setString("otherMod:tag", "keep");
+        IEnergyContainer wrapper = attachWrapper(te);
+
+        assertEquals(1L, wrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(28L, te.writeToNBT(new NBTTagCompound()).getCompoundTag("ForgeData").getLong("gregtech:feBuffer"));
+
+        assertEquals(1L, wrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 8L, 1L));
+        NBTTagCompound savedTile = te.writeToNBT(new NBTTagCompound());
+        assertTrue(savedTile.hasKey("ForgeData"));
+        assertFalse(savedTile.getCompoundTag("ForgeData").hasKey("gregtech:feBuffer"));
+        assertEquals("keep", savedTile.getCompoundTag("ForgeData").getString("otherMod:tag"));
+        NBTTagCompound updateTag = te.getUpdateTag();
+        assertFalse(updateTag.getCompoundTag("ForgeData").hasKey("gregtech:feBuffer"));
+        assertEquals("keep", updateTag.getCompoundTag("ForgeData").getString("otherMod:tag"));
+    }
+
+    @Test
+    void fullAndExactRatioTransfersWriteNoForgeData() {
+        TrackingFeTileEntity fullTe = new TrackingFeTileEntity(new EnergyStorage(100, 100, 0, 100), true);
+        assertEquals(0L, attachWrapper(fullTe).acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(0, fullTe.dirtyCalls);
+        assertNoForgeData(fullTe);
+
+        TrackingFeTileEntity exactTe = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), true);
+        assertEquals(1L, attachWrapper(exactTe).acceptEnergyFromNetwork(EnumFacing.NORTH, 8L, 1L));
+        assertEquals(32, exactTe.storage.getEnergyStored());
+        assertEquals(0, exactTe.dirtyCalls);
+        assertNoForgeData(exactTe);
     }
 
     @Test
     void untouchedTileEntitiesWriteNeitherForgeCapsNorForgeData() {
         TileEntity plainTe = new TileEntityChest();
         CapabilityDispatcher dispatcher = attachDispatcher(plainTe);
-        NBTTagCompound capsNbt = dispatcher.serializeNBT();
         NBTTagCompound tileNbt = plainTe.writeToNBT(new NBTTagCompound());
-        assertFalse(capsNbt.hasKey("gregtech:fe_capability"));
+        assertFalse(dispatcher.serializeNBT().hasKey("gregtech:fe_capability"));
         assertFalse(tileNbt.hasKey("ForgeData"));
         assertFalse(tileNbt.hasKey("ForgeCaps"));
+        assertFalse(plainTe.getUpdateTag().hasKey("ForgeData"));
     }
 
     @Test
     void legacySaveWithoutBufferLoadsZeroAndClampsNegativeTileData() {
         TrackingFeTileEntity te = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), true);
         te.getTileData().setLong("gregtech:feBuffer", -50L);
-        IEnergyContainer wrapper = attachDispatcher(te).getCapability(
-                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
-        assertEquals(1L, wrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 8L, 1L));
+        assertEquals(1L, attachWrapper(te).acceptEnergyFromNetwork(EnumFacing.NORTH, 8L, 1L));
         assertEquals(32, te.storage.getEnergyStored());
         assertEquals(0, te.dirtyCalls);
     }
 
     @Test
-    void unchangedBufferOrMissingWorldDoesNotTriggerMarkDirty() {
-        TrackingFeTileEntity fullTe = new TrackingFeTileEntity(new EnergyStorage(100, 100, 0, 100), true);
-        IEnergyContainer fullWrapper = attachDispatcher(fullTe).getCapability(
-                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
-        assertEquals(0L, fullWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
-        assertEquals(0, fullTe.dirtyCalls);
-
+    void missingWorldDoesNotTriggerMarkDirty() {
         TrackingFeTileEntity worldlessTe = new TrackingFeTileEntity(new EnergyStorage(10_000, 100, 0), false);
-        IEnergyContainer worldlessWrapper = attachDispatcher(worldlessTe).getCapability(
-                GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
-        assertEquals(1L, worldlessWrapper.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
+        assertEquals(1L, attachWrapper(worldlessTe).acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 1L));
         assertEquals(0, worldlessTe.dirtyCalls);
     }
 
@@ -134,6 +156,15 @@ class EUToFEProviderPersistenceTest {
         AttachCapabilitiesEvent<TileEntity> event = new AttachCapabilitiesEvent<>(TileEntity.class, te);
         GregtechCapabilities.attachTileCapability(event);
         return new CapabilityDispatcher(event.getCapabilities());
+    }
+
+    private static IEnergyContainer attachWrapper(TileEntity te) {
+        return attachDispatcher(te).getCapability(GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, EnumFacing.NORTH);
+    }
+
+    private static void assertNoForgeData(TileEntity te) {
+        assertFalse(te.writeToNBT(new NBTTagCompound()).hasKey("ForgeData"));
+        assertFalse(te.getUpdateTag().hasKey("ForgeData"));
     }
 
     private static final class TrackingFeTileEntity extends TileEntity {
