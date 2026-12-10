@@ -25,11 +25,14 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.screen.RichTooltip;
 import com.cleanroommc.modularui.utils.BooleanConsumer;
 import com.cleanroommc.modularui.utils.MouseData;
+import com.cleanroommc.modularui.value.sync.ModularSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -42,6 +45,8 @@ public class GTFluidSyncHandler extends SyncHandler {
     public static final int PHANTOM_SCROLL = 4;
     public static final int LOCK_FLUID = 5;
 
+    private static final Map<ModularSyncManager, GTFluidSyncHandler> ACTIVE_CURSOR_TRACKERS = new WeakHashMap<>();
+
     private final IFluidTank tank;
     private Consumer<FluidStack> jeiHandler;
     private BooleanConsumer lockHandler;
@@ -50,6 +55,8 @@ public class GTFluidSyncHandler extends SyncHandler {
     private FluidStack lastFluid;
     private FluidStack phantomFluid;
     private boolean lastLocked;
+    private boolean cursorTrackingArmed;
+    private ItemStack lastTrackedCursor = ItemStack.EMPTY;
     private boolean canDrainSlot = true;
     private boolean canFillSlot = true;
     private boolean phantom;
@@ -81,6 +88,25 @@ public class GTFluidSyncHandler extends SyncHandler {
                 syncLockStateToClient();
             }
         }
+        if (!init && cursorTrackingArmed && !getSyncManager().isClient()) {
+            ItemStack currentCursor = nonNullCursor(getSyncManager().getCursorItem());
+            if (!ItemStack.areItemStacksEqual(lastTrackedCursor, currentCursor)) {
+                lastTrackedCursor = copyCursorStack(currentCursor);
+                getSyncManager().setCursorItem(currentCursor.isEmpty() ? ItemStack.EMPTY : currentCursor);
+            }
+        }
+    }
+
+    @Override
+    public void dispose() {
+        if (isValid() && !getSyncManager().isClient()) {
+            ModularSyncManager modularSyncManager = getSyncManager().getModularSyncManager();
+            if (modularSyncManager != null) {
+                ACTIVE_CURSOR_TRACKERS.remove(modularSyncManager, this);
+            }
+        }
+        disarmCursorTracking();
+        super.dispose();
     }
 
     public void lockFluid(FluidStack stack) {
@@ -507,24 +533,40 @@ public class GTFluidSyncHandler extends SyncHandler {
         int freeSpace = tank.getCapacity() - tank.getFluidAmount();
         if (freeSpace <= 0) return ItemStack.EMPTY;
 
-        ItemStack itemStackEmptied = ItemStack.EMPTY;
-        int fluidAmountTaken = 0;
+        int acceptable = tank.fill(GTUtility.copy(freeSpace, heldFluid), false);
+        if (acceptable <= 0) return ItemStack.EMPTY;
 
-        FluidStack drained = fluidHandler.drain(freeSpace, true);
-        if (drained != null && drained.amount > 0) {
-            itemStackEmptied = fluidHandler.getContainer();
-            fluidAmountTaken = drained.amount;
+        FluidStack simDrained = fluidHandler.drain(acceptable, false);
+        if (simDrained == null || simDrained.amount <= 0) return ItemStack.EMPTY;
+
+        int singleAccepted = tank.fill(simDrained.copy(), false);
+        if (singleAccepted < simDrained.amount) return ItemStack.EMPTY;
+
+        int additional = tryFillAll ? Math.min(acceptable / simDrained.amount, heldItem.getCount()) : 1;
+        if (additional <= 0) return ItemStack.EMPTY;
+        if (additional > 1) {
+            int totalAccepted = tank.fill(GTUtility.copy(simDrained.amount * additional, simDrained), false);
+            additional = Math.min(additional, totalAccepted / simDrained.amount);
+            if (additional <= 0) return ItemStack.EMPTY;
         }
-        if (itemStackEmptied == ItemStack.EMPTY) {
+
+        FluidStack drained = fluidHandler.drain(simDrained.amount, true);
+        if (drained == null || drained.amount <= 0) return ItemStack.EMPTY;
+
+        FluidStack copiedFluidStack = drained.copy();
+        copiedFluidStack.amount = drained.amount * additional;
+        int filled = tank.fill(copiedFluidStack, true);
+        if (filled <= 0) return ItemStack.EMPTY;
+
+        ItemStack itemStackEmptied = fluidHandler.getContainer();
+        if (itemStackEmptied.isEmpty()) {
+            ItemStack remaining = heldItem.copy();
+            remaining.shrink(additional);
+            getSyncManager().setCursorItem(remaining.isEmpty() ? ItemStack.EMPTY : remaining);
+            armCursorTracking();
+            playSound(heldFluid, true);
             return ItemStack.EMPTY;
         }
-
-        // find out how many fills we can do
-        // same round down behavior as drain
-        int additional = tryFillAll ? Math.min(freeSpace / fluidAmountTaken, heldItem.getCount()) : 1;
-        FluidStack copiedFluidStack = heldFluid.copy();
-        copiedFluidStack.amount = fluidAmountTaken * additional;
-        tank.fill(copiedFluidStack, true);
 
         itemStackEmptied.setCount(additional);
         replaceCursorItemStack(itemStackEmptied);
@@ -534,28 +576,37 @@ public class GTFluidSyncHandler extends SyncHandler {
 
     private ItemStack drainTankIntoStack(IFluidHandlerItem fluidHandler, FluidStack tankFluid, boolean tryFillAll) {
         ItemStack heldItem = getSyncManager().getCursorItem();
-        if (heldItem.isEmpty()) return ItemStack.EMPTY;
+        if (heldItem.isEmpty() || tankFluid == null || tankFluid.amount <= 0) return ItemStack.EMPTY;
 
-        ItemStack fluidContainer = ItemStack.EMPTY;
-        int filled = fluidHandler.fill(tankFluid, false);
-        int stored = tankFluid.amount;
-        if (filled > 0) {
-            fluidHandler.fill(tankFluid, true);
-            tank.drain(filled, true);
-            fluidContainer = fluidHandler.getContainer();
-            if (tryFillAll) {
-                // Determine how many more items we can fill. One item is already filled.
-                // Integer division means it will round down, so it will only fill equivalent fluid amounts.
-                // For example:
-                // Click with 3 cells, with 2500L of fluid in the tank.
-                // 2 cells will be filled, and 500L will be left behind in the tank.
-                int additional = Math.min(heldItem.getCount(), stored / filled) - 1;
-                tank.drain(filled * additional, true);
-                fluidContainer.grow(additional);
-            }
-            replaceCursorItemStack(fluidContainer);
-            playSound(tankFluid, false);
+        int maxFill = fluidHandler.fill(tankFluid, false);
+        if (maxFill <= 0) return ItemStack.EMPTY;
+
+        FluidStack simDrained = tank.drain(maxFill, false);
+        if (simDrained == null || simDrained.amount <= 0) return ItemStack.EMPTY;
+
+        int fillable = simDrained.amount == maxFill ? maxFill : fluidHandler.fill(simDrained, false);
+        if (fillable <= 0) return ItemStack.EMPTY;
+
+        int additional = tryFillAll ? Math.min(heldItem.getCount(), tankFluid.amount / fillable) : 1;
+        if (additional <= 0) return ItemStack.EMPTY;
+        if (additional > 1) {
+            FluidStack simTotalDrained = tank.drain(fillable * additional, false);
+            if (simTotalDrained == null || simTotalDrained.amount < fillable) return ItemStack.EMPTY;
+            additional = Math.min(additional, simTotalDrained.amount / fillable);
         }
+
+        int actualFilled = fluidHandler.fill(GTUtility.copy(fillable, simDrained), true);
+        if (actualFilled < fillable) return ItemStack.EMPTY;
+
+        ItemStack fluidContainer = fluidHandler.getContainer();
+        if (fluidContainer.isEmpty()) return ItemStack.EMPTY;
+
+        FluidStack drained = tank.drain(actualFilled * additional, true);
+        if (drained == null || drained.amount < actualFilled) return ItemStack.EMPTY;
+
+        fluidContainer.setCount(Math.min(additional, drained.amount / actualFilled));
+        replaceCursorItemStack(fluidContainer);
+        playSound(tankFluid, false);
         return fluidContainer;
     }
 
@@ -581,6 +632,33 @@ public class GTFluidSyncHandler extends SyncHandler {
             getSyncManager().setCursorItem(playerStack);
             addItemToPlayerInventory(resultStack);
         }
+        armCursorTracking();
+    }
+
+    private void armCursorTracking() {
+        if (getSyncManager().isClient()) return;
+        ModularSyncManager modularSyncManager = getSyncManager().getModularSyncManager();
+        if (modularSyncManager != null) {
+            GTFluidSyncHandler previous = ACTIVE_CURSOR_TRACKERS.put(modularSyncManager, this);
+            if (previous != null && previous != this) {
+                previous.disarmCursorTracking();
+            }
+        }
+        cursorTrackingArmed = true;
+        lastTrackedCursor = copyCursorStack(getSyncManager().getCursorItem());
+    }
+
+    private void disarmCursorTracking() {
+        cursorTrackingArmed = false;
+        lastTrackedCursor = ItemStack.EMPTY;
+    }
+
+    private static ItemStack nonNullCursor(@Nullable ItemStack stack) {
+        return stack == null ? ItemStack.EMPTY : stack;
+    }
+
+    private static ItemStack copyCursorStack(@Nullable ItemStack stack) {
+        return stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
     }
 
     /** Place an item into the player's inventory, or drop it in-world as an item entity if it cannot fit. */
