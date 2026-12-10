@@ -4,6 +4,8 @@ import gregtech.api.capability.IMultipleNotifiableHandler;
 import gregtech.api.capability.INotifiableHandler;
 import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
+import gregtech.api.items.itemhandlers.LockableItemStackHandler;
+import gregtech.api.util.LargeStackSizeItemStackHandler;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
@@ -112,12 +114,26 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         return true;
     }
 
+    private static boolean isStandardItemStackHandler(@NotNull Class<?> clazz) {
+        return clazz == ItemStackHandler.class
+                || clazz == InvWrapper.class
+                || clazz == LargeStackSizeItemStackHandler.class;
+    }
+
+    private static boolean isKnownGTItemStackHandler(@NotNull Class<?> clazz) {
+        return clazz == GTItemStackHandler.class
+                || clazz == NotifiableItemStackHandler.class
+                || clazz == LargeSlotItemStackHandler.class
+                || clazz == FilteredItemHandler.class
+                || clazz == LockableItemStackHandler.class;
+    }
+
     public static boolean hasReadOnlyItemValidity(@Nullable IItemHandler handler, int slot) {
         if (!isSlotModifiable(handler, slot)) return false;
         if (handler instanceof ISlotModifiableHandler modifiable) return modifiable.hasReadOnlyItemValidity(slot);
         Class<?> clazz = handler.getClass();
-        if (clazz == ItemStackHandler.class || clazz == InvWrapper.class) return true;
-        if (clazz == GTItemStackHandler.class || clazz == NotifiableItemStackHandler.class) {
+        if (isStandardItemStackHandler(clazz)) return true;
+        if (isKnownGTItemStackHandler(clazz)) {
             return ((GTItemStackHandler) handler).getAllowSameItemInsert();
         }
         return false;
@@ -129,9 +145,14 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
             return modifiable.checkEmptiedSlotValidity(slot, stack);
         }
         Class<?> clazz = handler.getClass();
-        if (clazz == ItemStackHandler.class || clazz == InvWrapper.class) return 1;
-        if (clazz == GTItemStackHandler.class || clazz == NotifiableItemStackHandler.class) {
+        if (isStandardItemStackHandler(clazz)) {
+            return handler.isItemValid(slot, stack) && handler.getSlotLimit(slot) > 0 ? 1 : 0;
+        }
+        if (isKnownGTItemStackHandler(clazz)) {
             GTItemStackHandler gt = (GTItemStackHandler) handler;
+            if (!gt.isItemValid(slot, stack) || gt.getSlotLimit(slot) <= 0) {
+                return 0;
+            }
             if (!gt.getAllowSameItemInsert() && !stack.isEmpty()) {
                 for (int i = 0; i < gt.getSlots(); i++) {
                     if (i != slot && stack.isItemEqual(gt.getStackInSlot(i))) {

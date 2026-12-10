@@ -140,7 +140,10 @@ class WorkbenchHeterogeneousSlotMatrixTest {
         assertEquals(Items.IRON_INGOT, noGold.getStackInSlot(0).getItem());
         p.inventory.setItemStack(new ItemStack(Items.DIAMOND, 2));
         c.slotClick(0, 0, ClickType.PICKUP, p);
-        assertEquals(Items.DIAMOND, noGold.getStackInSlot(0).getItem());
+        assertEquals(Items.IRON_INGOT, noGold.getStackInSlot(0).getItem());
+        p.inventory.setItemStack(new ItemStack(Items.IRON_INGOT, 2));
+        c.slotClick(0, 0, ClickType.PICKUP, p);
+        assertEquals(6, noGold.getStackInSlot(0).getCount());
         assertFalse(ItemHandlerList.hasReadOnlyItemValidity(noGold, 0));
     }
 

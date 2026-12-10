@@ -45,6 +45,11 @@ final class ReadOnlyValidatedSidedInvHandler extends ItemHandlerDelegate
     }
 
     @Override
+    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+        return isSlotModifiable(slot) && isItemValid(slot, stack) && getSlotLimit(slot) > 0 ? 1 : 0;
+    }
+
+    @Override
     public boolean isItemValid(int slot, @NotNull ItemStack stack) {
         if (slot < 0) {
             return false;

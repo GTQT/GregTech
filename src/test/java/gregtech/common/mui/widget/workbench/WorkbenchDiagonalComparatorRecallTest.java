@@ -7,6 +7,7 @@ import gregtech.testutil.ItemHandlerTestSupport;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockChest;
 import net.minecraft.block.BlockHorizontal;
+import net.minecraft.block.BlockRedstoneWire;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.Entity;
 import net.minecraft.init.Blocks;
@@ -55,7 +56,6 @@ class WorkbenchDiagonalComparatorRecallTest {
         DiagonalRig rig = new DiagonalRig(new BlockPos(14, 64, 15), new BlockPos(15, 64, 15), false);
         BlockPos compPos = new BlockPos(15, 64, 14);
         TileEntityComparator compTe = rig.placeRealComparator(compPos, EnumFacing.SOUTH);
-
         assertEquals(0, rig.insertFullStackIntoWest(new BlockPos(13, 64, 15)));
         assertEquals(1, rig.comparatorTicks.getOrDefault(compPos, 0));
         Blocks.UNPOWERED_COMPARATOR.updateTick(rig.world, compPos, rig.world.getBlockState(compPos), new Random(0));
@@ -70,7 +70,6 @@ class WorkbenchDiagonalComparatorRecallTest {
         rig.states.put(new BlockPos(15, 64, 14), Blocks.STONE.getDefaultState());
         BlockPos compPos = new BlockPos(15, 64, 13);
         TileEntityComparator compTe = rig.placeRealComparator(compPos, EnumFacing.SOUTH);
-
         assertEquals(0, rig.insertFullStackIntoWest(new BlockPos(13, 64, 15)));
         assertEquals(1, rig.comparatorTicks.getOrDefault(compPos, 0));
         Blocks.UNPOWERED_COMPARATOR.updateTick(rig.world, compPos, rig.world.getBlockState(compPos), new Random(0));
@@ -80,10 +79,25 @@ class WorkbenchDiagonalComparatorRecallTest {
     }
 
     @Test
-    void redstoneWireThreeHopAndUnloadedSideComparatorBlockedSafely() {
+    void unpoweredWireAllowsBorderComparatorUpdateWithoutUnloadedLoads() {
         DiagonalRig wireThreeHop = new DiagonalRig(new BlockPos(13, 64, 9), new BlockPos(14, 64, 9), true);
         wireThreeHop.states.put(new BlockPos(14, 64, 8), Blocks.STONE.getDefaultState());
         wireThreeHop.states.put(new BlockPos(15, 64, 8), Blocks.REDSTONE_WIRE.getDefaultState());
+        BlockPos wireComp = new BlockPos(14, 64, 7);
+        TileEntityComparator compTe = wireThreeHop.placeRealComparator(wireComp, EnumFacing.SOUTH);
+
+        assertEquals(0, wireThreeHop.insertFullStackIntoWest(new BlockPos(12, 64, 9)));
+        assertEquals(1, wireThreeHop.comparatorTicks.getOrDefault(wireComp, 0));
+        Blocks.UNPOWERED_COMPARATOR.updateTick(wireThreeHop.world, wireComp, wireThreeHop.world.getBlockState(wireComp), new Random(0));
+        assertEquals(1, compTe.getOutputSignal());
+        assertEquals(0, wireThreeHop.unloadedDiagonalGets + wireThreeHop.otherUnloadedGets);
+    }
+
+    @Test
+    void poweredRedstoneWireAndUnloadedSideComparatorBlockedSafely() {
+        DiagonalRig wireThreeHop = new DiagonalRig(new BlockPos(13, 64, 9), new BlockPos(14, 64, 9), true);
+        wireThreeHop.states.put(new BlockPos(14, 64, 8), Blocks.STONE.getDefaultState());
+        wireThreeHop.states.put(new BlockPos(15, 64, 8), Blocks.REDSTONE_WIRE.getDefaultState().withProperty(BlockRedstoneWire.POWER, 15));
         BlockPos wireComp = new BlockPos(14, 64, 7);
         wireThreeHop.placeRealComparator(wireComp, EnumFacing.SOUTH);
         assertEquals(0, wireThreeHop.insertFullStackIntoWest(new BlockPos(12, 64, 9)));

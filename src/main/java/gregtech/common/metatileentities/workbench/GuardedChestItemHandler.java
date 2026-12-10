@@ -5,6 +5,7 @@ import gregtech.api.capability.impl.ItemHandlerList;
 
 import net.minecraft.block.BlockHorizontal;
 import net.minecraft.block.BlockRedstoneDiode;
+import net.minecraft.block.BlockRedstoneWire;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -166,7 +167,10 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
             if (inputState.getBlock().shouldCheckWeakPower(inputState, world, inputPos, inputFacing)) {
                 for (EnumFacing side : EnumFacing.HORIZONTALS) {
                     BlockPos powerSource = inputPos.offset(side);
-                    if (world.getBlockState(powerSource).getBlock() == Blocks.REDSTONE_WIRE
+                    IBlockState powerState = world.getBlockState(powerSource);
+                    if (powerState.getBlock() == Blocks.REDSTONE_WIRE
+                            && powerState.getPropertyKeys().contains(BlockRedstoneWire.POWER)
+                            && powerState.getValue(BlockRedstoneWire.POWER) > 0
                             && !areHorizontalLoaded(world, powerSource)) {
                         return false;
                     }
@@ -201,6 +205,20 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
         return handler != null
                 && (handler.getClass() == InvWrapper.class
                         || ItemHandlerList.hasReadOnlyItemValidity(handler, localSlot));
+    }
+
+    @Override
+    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+        boolean accessingUpper = isUpperSlot(slot);
+        int localSlot = toLocalSlot(slot, accessingUpper);
+        IItemHandler handler = getLiveSlotHandler(slot, accessingUpper, localSlot);
+        if (handler == null) {
+            return 0;
+        }
+        if (handler.getClass() == InvWrapper.class) {
+            return handler.isItemValid(localSlot, stack) && handler.getSlotLimit(localSlot) > 0 ? 1 : 0;
+        }
+        return ItemHandlerList.checkEmptiedSlotValidity(handler, localSlot, stack);
     }
 
     @NotNull
