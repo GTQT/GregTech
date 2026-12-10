@@ -48,6 +48,7 @@ import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
+import net.minecraftforge.fluids.capability.IFluidTankProperties;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -90,6 +91,7 @@ import static net.minecraftforge.fluids.capability.templates.FluidHandlerItemSta
 public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage<FluidTankList>
         implements ITieredMetaTileEntity, IActiveOutputSide, IFastRenderMetaTileEntity {
 
+    private static final IFluidTankProperties[] EMPTY_TANK_PROPERTIES = new IFluidTankProperties[0];
     private static final int TANK_COUNT = 4;  // 4个流体槽
     private final int tier;
     private final int maxFluidCapacity;
@@ -144,7 +146,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
     public void update() {
         super.update();
         EnumFacing currentOutputFacing = getOutputFacing();
-        if (!getWorld().isRemote) {
+        if (!getWorld().isRemote && isQuantumOnline()) {
             fillContainerFromInternalTank();
             fillInternalTankFromFluidContainer();
             if (isAutoOutputFluids()) {
@@ -302,7 +304,9 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         for (int i = 0; i < TANK_COUNT; i++) {
             FluidTank tank = getTankAt(i);
             if (tank != null) {
-                FluidStack stack = tank.getFluid();
+                FluidStack stack = tank instanceof QuantumFluidTank quantumTank ?
+                        quantumTank.getFluidUnchecked() :
+                        tank.getFluid();
                 if (stack != null && stack.amount > 0) {
                     tag.setTag(FLUID_NBT_KEY + "_" + i, stack.writeToNBT(new NBTTagCompound()));
                 }
@@ -637,6 +641,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             }
             return null;
         } else if (capability == CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY) {
+            if (!isQuantumOnline()) return null;
             IFluidHandler fluidHandler = (side == getOutputFacing() && !isAllowInputFromOutputSideFluids()) ?
                     outputFluidInventory : fluidInventory;
             if (fluidHandler.getTankProperties().length > 0) {
@@ -759,27 +764,89 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             this.slotIndex = slotIndex;
         }
 
+        @Nullable
+        FluidStack getFluidUnchecked() {
+            return super.getFluid();
+        }
+
+        @Nullable
+        @Override
+        public FluidStack getFluid() {
+            return isQuantumOnline() ? super.getFluid() : null;
+        }
+
+        @Override
+        public int getFluidAmount() {
+            return isQuantumOnline() ? super.getFluidAmount() : 0;
+        }
+
+        @Override
+        public boolean canFill() {
+            return isQuantumOnline() && super.canFill();
+        }
+
+        @Override
+        public boolean canDrain() {
+            return isQuantumOnline() && super.canDrain();
+        }
+
+        @Override
+        public IFluidTankProperties[] getTankProperties() {
+            return isQuantumOnline() ? super.getTankProperties() : EMPTY_TANK_PROPERTIES;
+        }
+
         @Override
         public int fillInternal(FluidStack resource, boolean doFill) {
+            if (!isQuantumOnline() || resource == null || resource.amount <= 0) {
+                return 0;
+            }
             // 检查是否锁定且流体不匹配
             if (lockedFluids[slotIndex] != null && !resource.isFluidEqual(lockedFluids[slotIndex])) {
                 return 0;
             }
 
             int accepted = super.fillInternal(resource, doFill);
+            boolean dirty = doFill && accepted > 0;
 
             // 首次填充时自动锁定
             if (doFill && accepted > 0 && lockedFluids[slotIndex] == null) {
                 lockedFluids[slotIndex] = resource.copy();
                 lockedFluids[slotIndex].amount = 1;
+                dirty = true;
+            }
+
+            if (dirty && getWorld() != null && !getWorld().isRemote) {
+                markDirty();
             }
 
             return voiding ? resource.amount : accepted;
         }
 
+        @Nullable
+        @Override
+        public FluidStack drainInternal(FluidStack resource, boolean doDrain) {
+            if (!isQuantumOnline()) {
+                return null;
+            }
+            return super.drainInternal(resource, doDrain);
+        }
+
+        @Nullable
+        @Override
+        public FluidStack drainInternal(int maxDrain, boolean doDrain) {
+            if (!isQuantumOnline()) {
+                return null;
+            }
+            FluidStack drained = super.drainInternal(maxDrain, doDrain);
+            if (doDrain && drained != null && drained.amount > 0 && getWorld() != null && !getWorld().isRemote) {
+                markDirty();
+            }
+            return drained;
+        }
+
         @Override
         public boolean canFillFluidType(FluidStack fluid) {
-            return test(fluid);
+            return isQuantumOnline() && test(fluid);
         }
 
         @Override

@@ -49,10 +49,10 @@ public class QuantumStorageProvider implements IProbeInfoProvider {
         }
     }
 
-    private static @NotNull String getConnectionStatus(IQuantumStorage<?> storage) {
+    static @NotNull String getConnectionStatus(IQuantumStorage<?> storage) {
         var qcontroller = storage.getQuantumController();
         String status = "gregtech.top.quantum_status.disconnected";
-        if (qcontroller != null) {
+        if (qcontroller != null && qcontroller.isQuantumOnline() && qcontroller.isActiveMember(storage.getPos())) {
             status = qcontroller.isPowered() ?
                     "gregtech.top.quantum_status.powered" :
                     "gregtech.top.quantum_status.connected";

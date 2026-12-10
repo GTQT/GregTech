@@ -24,6 +24,7 @@ import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.client.utils.PipelineUtil;
 import gregtech.common.metatileentities.MetaTileEntities;
+import gregtech.common.metatileentities.storage.QuantumControllerRegistry;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.creativetab.CreativeTabs;
@@ -88,6 +89,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     /** synced, server and client */
     private BlockPos controllerPos;
+    private boolean unloaded;
 
     public MetaTileEntityEnergyHatch(ResourceLocation metaTileEntityId, int tier, int amperage, boolean isExportHatch) {
         super(metaTileEntityId, tier);
@@ -276,6 +278,49 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         @Override
         public long getOutputAmperage() {
             return hatch.isExportHatch ? hatch.currentAmperage : 0L;
+        }
+
+        @Override
+        public boolean inputsEnergy(EnumFacing side) {
+            return hatch.isQuantumOnline() && super.inputsEnergy(side);
+        }
+
+        @Override
+        public boolean outputsEnergy(EnumFacing side) {
+            return hatch.isQuantumOnline() && super.outputsEnergy(side);
+        }
+
+        @Override
+        public long acceptEnergyFromNetwork(EnumFacing side, long voltage, long amperage) {
+            return hatch.isQuantumOnline() ? super.acceptEnergyFromNetwork(side, voltage, amperage) : 0L;
+        }
+
+        @Override
+        public long changeEnergy(long energyToAdd) {
+            return hatch.isQuantumOnline() ? super.changeEnergy(energyToAdd) : 0L;
+        }
+
+        @Override
+        public long getEnergyStored() {
+            return hatch.isQuantumOnline() ? super.getEnergyStored() : 0L;
+        }
+
+        @Override
+        public long getEnergyCapacity() {
+            return hatch.isQuantumOnline() ? super.getEnergyCapacity() : 0L;
+        }
+
+        @Override
+        public long getEnergyCanBeInserted() {
+            return hatch.isQuantumOnline() ? super.getEnergyCanBeInserted() : 0L;
+        }
+
+        @Override
+        public <T> T getCapability(Capability<T> capability) {
+            if (capability == GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER && !hatch.isQuantumOnline()) {
+                return null;
+            }
+            return super.getCapability(capability);
         }
     }
 
@@ -481,12 +526,76 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    public boolean isQuantumOnline() {
+        return !unloaded && (getHolder() == null || isValid());
+    }
+
+    @Override
+    public boolean canConnectToQuantumNetwork() {
+        return !isExportHatch;
+    }
+
+    @Override
+    public void onLoad() {
+        this.unloaded = false;
+        super.onLoad();
+        if (!isExportHatch) {
+            QuantumControllerRegistry.markDirtyAround(getWorld(), getPos());
+        }
+    }
+
+    @Override
+    public void onChunkUnloading() {
+        this.unloaded = true;
+        IQuantumController owner = this.controller.get();
+        this.controller.clear();
+        QuantumControllerRegistry.notifyMemberUnloading(this, owner);
+    }
+
+    @Override
+    public void onUnload() {
+        super.onUnload();
+        onChunkUnloading();
+    }
+
+    @Override
     public void onRemoval() {
         super.onRemoval();
-        if (!getWorld().isRemote && isConnected()) {
-            IQuantumController controller = getQuantumController();
-            if (controller != null) controller.rebuildNetwork();
+        handleQuantumDetached();
+    }
+
+    @Override
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {
+        super.onReplaced(replacement);
+        handleQuantumDetached();
+    }
+
+    @Override
+    public void invalidate() {
+        if (!this.unloaded) {
+            handleQuantumDetached();
+        } else {
+            this.controller.clear();
         }
+        super.invalidate();
+    }
+
+    @Override
+    public void validate() {
+        super.validate();
+        this.unloaded = false;
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (!isExportHatch && world != null && !world.isRemote && pos != null && world.isBlockLoaded(pos, false)) {
+            QuantumControllerRegistry.markDirtyAround(world, pos);
+        }
+    }
+
+    private void handleQuantumDetached() {
+        this.unloaded = true;
+        IQuantumController owner = this.controller.get();
+        this.controller.clear();
+        QuantumControllerRegistry.notifyMemberDetached(this, owner);
     }
 
     @Override
@@ -515,12 +624,12 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setConnected(IQuantumController controller) {
-        if (getWorld().isRemote) return;
-        if (isExportHatch) return;
+        if (getWorld() == null || getWorld().isRemote || isExportHatch) return;
 
-        if (!controller.getPos().equals(controllerPos)) {
-            this.controller = new WeakReference<>(controller);
-            this.controllerPos = controller.getPos();
+        this.controller = new WeakReference<>(controller);
+        BlockPos pos = controller.getPos();
+        if (!pos.equals(controllerPos)) {
+            this.controllerPos = pos.toImmutable();
             writeCustomData(GregtechDataCodes.UPDATE_CONTROLLER_POS, buf -> buf.writeBlockPos(controllerPos));
             markDirty();
         }
@@ -528,12 +637,14 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setDisconnected() {
-        if (getWorld().isRemote) return;
+        if (getWorld() == null || getWorld().isRemote) return;
 
         controller.clear();
-        controllerPos = null;
-        writeCustomData(GregtechDataCodes.REMOVE_CONTROLLER, buf -> {});
-        markDirty();
+        if (controllerPos != null) {
+            controllerPos = null;
+            writeCustomData(GregtechDataCodes.REMOVE_CONTROLLER, buf -> {});
+            markDirty();
+        }
     }
 
     @Override
@@ -575,22 +686,10 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         this.currentAmperage = buf.readInt();
     }
 
-    // use this to make sure controller is properly initialized
     @Override
     public final IQuantumController getQuantumController() {
-        if (isConnected()) {
-            if (controller.get() != null) return controller.get();
-            MetaTileEntity mte = GTUtility.getMetaTileEntity(getWorld(), controllerPos);
-            if (mte instanceof IQuantumController quantumController) {
-                controller = new WeakReference<>(quantumController);
-                return quantumController;
-            } else {
-                // controller is no longer there for some reason, need to disconnect
-                setDisconnected();
-                tryFindNetwork();
-            }
-        }
-        return null;
+        return QuantumControllerRegistry.resolveController(this, controller.get(),
+                resolved -> controller = resolved == null ? new WeakReference<>(null) : new WeakReference<>(resolved));
     }
 
     @Override
@@ -606,6 +705,9 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     @Override
     public <T> T getCapability(@NotNull Capability<T> capability, EnumFacing side) {
         if (capability == GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER) {
+            if (!isQuantumOnline()) {
+                return null;
+            }
             getEnergyContainer();
         }
         return super.getCapability(capability, side);
