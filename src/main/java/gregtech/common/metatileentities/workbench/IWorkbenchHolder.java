@@ -10,10 +10,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.VanillaDoubleChestItemHandler;
-import net.minecraftforge.items.wrapper.CombinedInvWrapper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -185,7 +183,8 @@ public interface IWorkbenchHolder {
                 boolean chestIsUpper = side != EnumFacing.WEST && side != EnumFacing.NORTH;
                 TileEntityChest upper = chestIsUpper ? chest : other;
                 TileEntityChest lower = chestIsUpper ? other : chest;
-                return combineChestHandlers(upper, lower);
+                return combineChestHandlers(world, chestIsUpper ? pos : neighborPos, upper,
+                        chestIsUpper ? neighborPos : pos, lower);
             }
         }
         return chest.getSingleChestHandler();
@@ -193,6 +192,17 @@ public interface IWorkbenchHolder {
 
     @Nullable
     static IItemHandler combineChestHandlers(@NotNull TileEntityChest upper, @NotNull TileEntityChest lower) {
+        World world = upper.getWorld() != null ? upper.getWorld() : lower.getWorld();
+        if (world == null) {
+            return null;
+        }
+        return combineChestHandlers(world, upper.getPos(), upper, lower.getPos(), lower);
+    }
+
+    @Nullable
+    static IItemHandler combineChestHandlers(@NotNull World world, @NotNull BlockPos upperPos,
+                                             @NotNull TileEntityChest upper, @NotNull BlockPos lowerPos,
+                                             @NotNull TileEntityChest lower) {
         IItemHandler upperHandler = upper.getSingleChestHandler();
         IItemHandler lowerHandler = lower.getSingleChestHandler();
         if (upperHandler == null) {
@@ -201,11 +211,7 @@ public interface IWorkbenchHolder {
         if (lowerHandler == null) {
             return upperHandler;
         }
-        if (upperHandler instanceof IItemHandlerModifiable upperMod
-                && lowerHandler instanceof IItemHandlerModifiable lowerMod) {
-            return new CombinedInvWrapper(upperMod, lowerMod);
-        }
-        return new ItemHandlerList(upperHandler, lowerHandler);
+        return new BorderDoubleChestItemHandler(world, upperPos, upper, lowerPos, lower);
     }
 
     static boolean areHorizontalNeighborsLoaded(@NotNull World world, @NotNull BlockPos pos) {
