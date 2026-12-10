@@ -77,19 +77,18 @@ class GTFluidSyncHandlerTransferGuardTest {
     }
 
     @Test
-    void voidingTankAndTryFillAllRespectAcceptedCapacity() {
-        FluidTank voidingTank = new FluidTank(4000) {
+    void voidingTankOverfillAndTryFillAllRespectAcceptedCapacity() {
+        FluidTank voidingTank = new FluidTank(new FluidStack(FluidRegistry.WATER, 3500), 4000) {
             @Override public int fill(FluidStack resource, boolean doFill) {
                 if (resource == null || (fluid != null && !fluid.isFluidEqual(resource))) return 0;
                 super.fill(resource, doFill);
                 return resource.amount;
             }
         };
-        GuardRig voidRig = new GuardRig(voidingTank, fluidCell(FluidRegistry.WATER, 3));
+        GuardRig voidRig = new GuardRig(voidingTank, fluidCell(overdrainingItem, FluidRegistry.WATER, 1));
         voidRig.handler.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(0));
-        assertEquals(3000, voidingTank.getFluidAmount());
+        assertEquals(4000, voidingTank.getFluidAmount());
         assertNull(FluidUtil.getFluidContained(voidRig.player.inventory.getItemStack()));
-        assertEquals(3, voidRig.player.inventory.getItemStack().getCount());
         FluidTank cappedTank = new FluidTank(4000) {
             @Override public int fill(FluidStack r, boolean doFill) {
                 return super.fill(r == null ? null : new FluidStack(r, Math.min(r.amount, 2000)), doFill);
@@ -100,6 +99,35 @@ class GTFluidSyncHandlerTransferGuardTest {
         assertEquals(2000, cappedTank.getFluidAmount());
         assertEquals(1, capRig.player.inventory.getItemStack().getCount());
         assertEquals(1000, FluidUtil.getFluidContained(capRig.player.inventory.getItemStack()).amount);
+    }
+
+    @Test
+    void partialCommitOnFillPreservesUnconsumedCellsAndRejectsShortBucket() {
+        FluidTank oneCellOnCommit = new FluidTank(4000) {
+            @Override public int fill(FluidStack r, boolean doFill) {
+                if (r == null) return 0;
+                return doFill ? super.fill(new FluidStack(r, Math.min(r.amount, 1000)), true) : super.fill(r, false);
+            }
+        };
+        GuardRig cellsRig = new GuardRig(oneCellOnCommit, fluidCell(FluidRegistry.WATER, 3));
+        cellsRig.player.inventory.mainInventory.set(0, ItemStack.EMPTY);
+        cellsRig.handler.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(0));
+        assertEquals(1000, oneCellOnCommit.getFluidAmount());
+        assertEquals(2, cellsRig.player.inventory.getItemStack().getCount());
+        assertEquals(1000, FluidUtil.getFluidContained(cellsRig.player.inventory.getItemStack()).amount);
+        assertEquals(1, cellsRig.player.inventory.mainInventory.get(0).getCount());
+        assertNull(FluidUtil.getFluidContained(cellsRig.player.inventory.mainInventory.get(0)));
+        FluidTank halfOnCommit = new FluidTank(4000) {
+            @Override public int fill(FluidStack r, boolean doFill) {
+                if (r == null) return 0;
+                return doFill ? super.fill(new FluidStack(r, Math.min(r.amount, 500)), true) : super.fill(r, false);
+            }
+        };
+        GuardRig bucketRig = new GuardRig(halfOnCommit, fluidCell(bucketItem, FluidRegistry.WATER, 1));
+        bucketRig.handler.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(0));
+        assertEquals(bucketItem, bucketRig.player.inventory.getItemStack().getItem());
+        assertEquals(1000, FluidUtil.getFluidContained(bucketRig.player.inventory.getItemStack()).amount);
+        assertEquals(0, bucketRig.setCursorCalls);
     }
 
     @Test

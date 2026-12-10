@@ -134,6 +134,22 @@ class GTFluidSyncHandlerTransferAndSyncTest {
         rig.close();
     }
 
+    @Test
+    void preInitFluidDrainThenEmptySlotClickSyncsEmptyCursorImmediately() {
+        FluidTank tank = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
+        GuiRig rig = new GuiRig(tank, new FluidTank(4000));
+        rig.serverPlayer.inventory.mainInventory.set(0, ItemStack.EMPTY);
+        rig.serverPlayer.inventory.setItemStack(fluidCell(null, 1));
+        rig.handler0.readOnServer(TRY_CLICK_CONTAINER, mouseBuf(0));
+        assertTrue(rig.container.slotClick(0, 0, ClickType.PICKUP, rig.serverPlayer).isEmpty());
+        assertEquals(2, rig.cursorPackets.size());
+        assertTrue(decodeStack(rig.cursorPackets.get(1)).isEmpty());
+        rig.replayAllClientCursorPackets();
+        assertTrue(rig.clientPlayer.inventory.getItemStack().isEmpty());
+        assertEquals(0, rig.clientBounceCalls);
+        rig.close();
+    }
+
     private static final class TestContainer extends ModularContainer implements ContainerAccessor { @Override public int getDragEvent() { return 0; } }
 
     private static final class GuiRig {

@@ -31,6 +31,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
@@ -45,7 +46,8 @@ public class GTFluidSyncHandler extends SyncHandler {
     public static final int PHANTOM_SCROLL = 4;
     public static final int LOCK_FLUID = 5;
 
-    private static final Map<ModularSyncManager, GTFluidSyncHandler> ACTIVE_CURSOR_TRACKERS = new WeakHashMap<>();
+    private static final Map<ModularSyncManager, WeakReference<GTFluidSyncHandler>> ACTIVE_CURSOR_TRACKERS =
+            new WeakHashMap<>();
 
     private final IFluidTank tank;
     private Consumer<FluidStack> jeiHandler;
@@ -88,7 +90,7 @@ public class GTFluidSyncHandler extends SyncHandler {
                 syncLockStateToClient();
             }
         }
-        if (!init && cursorTrackingArmed && !getSyncManager().isClient()) {
+        if (cursorTrackingArmed && !getSyncManager().isClient()) {
             ItemStack currentCursor = nonNullCursor(getSyncManager().getCursorItem());
             if (!ItemStack.areItemStacksEqual(lastTrackedCursor, currentCursor)) {
                 lastTrackedCursor = copyCursorStack(currentCursor);
@@ -102,7 +104,10 @@ public class GTFluidSyncHandler extends SyncHandler {
         if (isValid() && !getSyncManager().isClient()) {
             ModularSyncManager modularSyncManager = getSyncManager().getModularSyncManager();
             if (modularSyncManager != null) {
-                ACTIVE_CURSOR_TRACKERS.remove(modularSyncManager, this);
+                WeakReference<GTFluidSyncHandler> activeRef = ACTIVE_CURSOR_TRACKERS.get(modularSyncManager);
+                if (activeRef != null && activeRef.get() == this) {
+                    ACTIVE_CURSOR_TRACKERS.remove(modularSyncManager);
+                }
             }
         }
         disarmCursorTracking();
@@ -542,7 +547,8 @@ public class GTFluidSyncHandler extends SyncHandler {
         int singleAccepted = tank.fill(simDrained.copy(), false);
         if (singleAccepted < simDrained.amount) return ItemStack.EMPTY;
 
-        int additional = tryFillAll ? Math.min(acceptable / simDrained.amount, heldItem.getCount()) : 1;
+        int maxForFreeSpace = Math.max(1, acceptable / simDrained.amount);
+        int additional = tryFillAll ? Math.min(maxForFreeSpace, heldItem.getCount()) : 1;
         if (additional <= 0) return ItemStack.EMPTY;
         if (additional > 1) {
             int totalAccepted = tank.fill(GTUtility.copy(simDrained.amount * additional, simDrained), false);
@@ -551,24 +557,25 @@ public class GTFluidSyncHandler extends SyncHandler {
         }
 
         FluidStack drained = fluidHandler.drain(simDrained.amount, true);
-        if (drained == null || drained.amount <= 0) return ItemStack.EMPTY;
+        if (drained == null || drained.amount != simDrained.amount) return ItemStack.EMPTY;
 
         FluidStack copiedFluidStack = drained.copy();
         copiedFluidStack.amount = drained.amount * additional;
         int filled = tank.fill(copiedFluidStack, true);
-        if (filled <= 0) return ItemStack.EMPTY;
+        if (filled < drained.amount) return ItemStack.EMPTY;
 
+        int consumed = Math.min(additional, filled / drained.amount);
         ItemStack itemStackEmptied = fluidHandler.getContainer();
         if (itemStackEmptied.isEmpty()) {
             ItemStack remaining = heldItem.copy();
-            remaining.shrink(additional);
+            remaining.shrink(consumed);
             getSyncManager().setCursorItem(remaining.isEmpty() ? ItemStack.EMPTY : remaining);
             armCursorTracking();
             playSound(heldFluid, true);
             return ItemStack.EMPTY;
         }
 
-        itemStackEmptied.setCount(additional);
+        itemStackEmptied.setCount(consumed);
         replaceCursorItemStack(itemStackEmptied);
         playSound(heldFluid, true);
         return itemStackEmptied;
@@ -639,7 +646,9 @@ public class GTFluidSyncHandler extends SyncHandler {
         if (getSyncManager().isClient()) return;
         ModularSyncManager modularSyncManager = getSyncManager().getModularSyncManager();
         if (modularSyncManager != null) {
-            GTFluidSyncHandler previous = ACTIVE_CURSOR_TRACKERS.put(modularSyncManager, this);
+            WeakReference<GTFluidSyncHandler> previousRef =
+                    ACTIVE_CURSOR_TRACKERS.put(modularSyncManager, new WeakReference<>(this));
+            GTFluidSyncHandler previous = previousRef != null ? previousRef.get() : null;
             if (previous != null && previous != this) {
                 previous.disarmCursorTracking();
             }
