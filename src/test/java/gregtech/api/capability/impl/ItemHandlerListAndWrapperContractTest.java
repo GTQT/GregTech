@@ -6,9 +6,14 @@ import gregtech.api.util.ItemContainerSwitchShim;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.ItemFilterMode;
 import gregtech.common.covers.ManualImportExportMode;
+import gregtech.common.covers.filter.ItemFilterContainer;
+import gregtech.common.covers.filter.SimpleItemFilter;
+import gregtech.common.metatileentities.workbench.CraftingRecipeLogic;
+import gregtech.common.metatileentities.workbench.CraftingRecipeLogic.ShiftTransferSlot;
 import gregtech.common.mui.widget.workbench.InventoryViewHandler;
 import gregtech.testutil.ItemHandlerTestSupport;
 
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.capabilities.Capability;
@@ -31,15 +36,8 @@ class ItemHandlerListAndWrapperContractTest {
 
     private static Capability<IItemHandler> previousItemCap;
 
-    @BeforeAll
-    static void bootstrap() {
-        previousItemCap = ItemHandlerTestSupport.initItemHandlerCapability();
-    }
-
-    @AfterAll
-    static void tearDown() {
-        ItemHandlerTestSupport.restoreItemHandlerCapability(previousItemCap);
-    }
+    @BeforeAll static void bootstrap() { previousItemCap = ItemHandlerTestSupport.initItemHandlerCapability(); }
+    @AfterAll static void tearDown() { ItemHandlerTestSupport.restoreItemHandlerCapability(previousItemCap); }
 
     @Test
     void setStackInSlotThrowsOnNonModifiableChildWithoutMutatingBacking() {
@@ -162,18 +160,28 @@ class ItemHandlerListAndWrapperContractTest {
         assertFalse(importFiltered.isItemValid(0, new ItemStack(Items.COAL)));
     }
 
+    @Test void wrapperIsItemValidDelegatesAndBlocksShiftTransferFilterBypass() {
+        ItemStackHandler backing = new ItemStackHandler(1);
+        ItemFilterContainer filter = new ItemFilterContainer(() -> {});
+        SimpleItemFilter itemFilter = new SimpleItemFilter(new ItemStack(Items.PAPER));
+        itemFilter.getFilterReader().setStackInSlot(0, new ItemStack(Items.IRON_INGOT));
+        filter.setFilter(itemFilter);
+        FilteredExportItemHandler filtered = new FilteredExportItemHandler(backing, filter);
+        DualHandler dual = new DualHandler(filtered, new FluidTankList(false), false);
+        ItemContainerSwitchShim shim = new ItemContainerSwitchShim(dual);
+        ItemStack dirt = new ItemStack(Blocks.DIRT, 4), iron = new ItemStack(Items.IRON_INGOT, 4);
+
+        assertFalse(filtered.isItemValid(0, dirt) || dual.isItemValid(0, dirt) || shim.isItemValid(0, dirt));
+        assertTrue(filtered.isItemValid(0, iron) && dual.isItemValid(0, iron) && shim.isItemValid(0, iron));
+        CraftingRecipeLogic.transferToShiftSlots(ShiftTransferSlot.fromHandler(filtered), dirt.copy());
+        assertTrue(backing.getStackInSlot(0).isEmpty());
+        CraftingRecipeLogic.transferToShiftSlots(ShiftTransferSlot.fromHandler(filtered), iron.copy());
+        assertEquals(4, backing.getStackInSlot(0).getCount());
+    }
+
     private static final class ResizableHandler extends ItemStackHandler {
-
         int liveSlots;
-
-        ResizableHandler(int initialSlots) {
-            super(Math.max(initialSlots, 5));
-            this.liveSlots = initialSlots;
-        }
-
-        @Override
-        public int getSlots() {
-            return liveSlots;
-        }
+        ResizableHandler(int initialSlots) { super(Math.max(initialSlots, 5)); this.liveSlots = initialSlots; }
+        @Override public int getSlots() { return liveSlots; }
     }
 }

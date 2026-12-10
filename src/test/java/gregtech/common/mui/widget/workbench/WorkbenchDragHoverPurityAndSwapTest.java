@@ -112,7 +112,9 @@ class WorkbenchDragHoverPurityAndSwapTest {
         assertEquals(new ItemStack(Blocks.STONE).getItem(), rig.player.inventory.getItemStack().getItem());
         assertEquals(64, rig.player.inventory.getItemStack().getCount());
         assertEquals(before, count(rig.west, rig.east) + rig.player.inventory.getItemStack().getCount());
-        assertTrue(rig.chunkDirtyCalls.getOrDefault(rig.westPos, 0) >= 1);
+        assertEquals(1, rig.east.dirtyCount);
+        assertEquals(1, rig.chunkDirtyCalls.getOrDefault(rig.westPos, 0));
+        assertEquals(1, rig.neighborCalls);
         assertEquals(0, rig.chunk10Gets);
     }
 

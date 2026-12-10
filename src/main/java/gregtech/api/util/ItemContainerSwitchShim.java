@@ -50,7 +50,7 @@ public class ItemContainerSwitchShim implements IItemHandlerModifiable, ISlotMod
 
     @Override
     public boolean isItemValid(int slot, @NotNull ItemStack stack) {
-        return IItemHandlerModifiable.super.isItemValid(slot, stack);
+        return this.container.isItemValid(slot, stack);
     }
 
     @Override

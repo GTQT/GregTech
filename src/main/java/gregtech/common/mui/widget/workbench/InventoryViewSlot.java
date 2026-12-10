@@ -52,15 +52,26 @@ class InventoryViewSlot extends ModularSlot {
             return false;
         }
         int slot = getSlotIndex();
-        ItemStack raw = viewHandler.getStackInSlot(slot);
-        boolean readOnlyQuery = raw.isEmpty() || ItemHandlerHelper.canItemStacksStack(raw, stack);
-        if (!readOnlyQuery) {
-            return !isOversized(raw) && viewHandler.isSlotModifiable(slot) && super.isItemValid(stack);
-        }
         if (!viewHandler.isItemValid(slot, stack)) {
             return false;
         }
-        return viewHandler.insertItem(slot, GTUtility.copy(1, stack), true).isEmpty();
+        ItemStack raw = viewHandler.getStackInSlot(slot);
+        if (raw.isEmpty()) {
+            return viewHandler.insertItem(slot, GTUtility.copy(1, stack), true).isEmpty();
+        }
+        if (isOversized(raw) || !viewHandler.isSlotModifiable(slot)) {
+            return ItemHandlerHelper.canItemStacksStack(raw, stack)
+                    && viewHandler.insertItem(slot, GTUtility.copy(1, stack), true).isEmpty();
+        }
+        int slotLimit = viewHandler.getSlotLimit(slot);
+        if (slotLimit <= 0) {
+            return false;
+        }
+        if (ItemHandlerHelper.canItemStacksStack(raw, stack)
+                && raw.getCount() < Math.min(slotLimit, maxStackSize(stack))) {
+            return viewHandler.insertItem(slot, GTUtility.copy(1, stack), true).isEmpty();
+        }
+        return true;
     }
 
     @Override
@@ -73,9 +84,11 @@ class InventoryViewSlot extends ModularSlot {
         }
         int slot = getSlotIndex();
         ItemStack raw = viewHandler.getStackInSlot(slot);
-        boolean readOnlyQuery = raw.isEmpty() || ItemHandlerHelper.canItemStacksStack(raw, stack);
-        if (!readOnlyQuery) {
-            return !isOversized(raw) && viewHandler.isSlotModifiable(slot) ? super.getItemStackLimit(stack) : 0;
+        if (!raw.isEmpty() && !ItemHandlerHelper.canItemStacksStack(raw, stack)) {
+            if (isOversized(raw) || !viewHandler.isSlotModifiable(slot) || !viewHandler.isItemValid(slot, stack)) {
+                return 0;
+            }
+            return Math.min(Math.max(0, viewHandler.getSlotLimit(slot)), maxStackSize(stack));
         }
         int presented = presentedCount(raw);
         int maxInput = maxStackSize(stack);

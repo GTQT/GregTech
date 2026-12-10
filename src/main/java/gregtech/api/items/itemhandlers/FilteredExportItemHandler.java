@@ -57,6 +57,11 @@ public class FilteredExportItemHandler implements IItemHandlerModifiable,
     }
 
     @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        return (filter == null || filter.test(stack)) && delegate.isItemValid(slot, stack);
+    }
+
+    @Override
     public void setStackInSlot(int slot, @NotNull ItemStack stack) {
         delegate.setStackInSlot(slot, stack);
     }

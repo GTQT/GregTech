@@ -3,6 +3,8 @@ package gregtech.common.metatileentities.workbench;
 import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 
+import net.minecraft.block.BlockHorizontal;
+import net.minecraft.block.BlockRedstoneDiode;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -102,8 +104,13 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
             return;
         }
         BlockPos partnerPos = !accessedUpper ? upperPos : lowerPos;
+        if (world.isAreaLoaded(partnerPos, 3, false)) {
+            partner.markDirty();
+            return;
+        }
         world.markChunkDirty(partnerPos, partner);
-        if (world.getBlockState(partnerPos).getBlock() == Blocks.AIR) {
+        if (!world.isAreaLoaded(partnerPos, 1, false)
+                || world.getBlockState(partnerPos).getBlock() == Blocks.AIR) {
             return;
         }
         for (EnumFacing facing : EnumFacing.VALUES) {
@@ -112,17 +119,41 @@ final class GuardedChestItemHandler implements IItemHandlerModifiable, ISlotModi
                 continue;
             }
             IBlockState adjState = world.getBlockState(adj);
-            adjState.getBlock().onNeighborChange(world, adj, partnerPos);
+            if (isSafeNeighborTarget(world, adj, adjState)) {
+                adjState.getBlock().onNeighborChange(world, adj, partnerPos);
+            }
             if (adjState.getBlock().isNormalCube(adjState, world, adj)) {
                 BlockPos second = adj.offset(facing);
                 if (world.isBlockLoaded(second, false)) {
                     IBlockState secondState = world.getBlockState(second);
-                    if (secondState.getBlock().getWeakChanges(world, second)) {
+                    if (secondState.getBlock().getWeakChanges(world, second)
+                            && isSafeNeighborTarget(world, second, secondState)) {
                         secondState.getBlock().onNeighborChange(world, second, partnerPos);
                     }
                 }
             }
         }
+    }
+
+    private static boolean isSafeNeighborTarget(@NotNull World world, @NotNull BlockPos pos,
+                                                @NotNull IBlockState state) {
+        if (!world.isAreaLoaded(pos, 1, false)) {
+            return false;
+        }
+        if (state.getBlock() instanceof BlockRedstoneDiode
+                && state.getPropertyKeys().contains(BlockHorizontal.FACING)) {
+            EnumFacing inputFacing = state.getValue(BlockHorizontal.FACING);
+            BlockPos inputPos = pos.offset(inputFacing);
+            if (!world.isAreaLoaded(inputPos, 1, false)) {
+                return false;
+            }
+            IBlockState inputState = world.getBlockState(inputPos);
+            if (inputState.getBlock().isNormalCube(inputState, world, inputPos)
+                    && !world.isAreaLoaded(inputPos.offset(inputFacing), 1, false)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
