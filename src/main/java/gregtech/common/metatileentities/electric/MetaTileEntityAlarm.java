@@ -16,7 +16,9 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundEvent;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -47,9 +49,12 @@ import java.util.List;
 public class MetaTileEntityAlarm extends TieredMetaTileEntity {
 
     public static final int BASE_EU_CONSUMPTION = 4;
+    public static final int MIN_RADIUS = 0;
+    public static final int MAX_RADIUS = 128;
+    private static final int DEFAULT_RADIUS = 64;
     private static final List<SoundEvent> sounds = new ArrayList<>(5);
     private boolean isActive;
-    private int radius = 64;
+    private int radius = DEFAULT_RADIUS;
     @NotNull
     private SoundEvent selectedSound;
 
@@ -90,6 +95,7 @@ public class MetaTileEntityAlarm extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
@@ -98,6 +104,8 @@ public class MetaTileEntityAlarm extends TieredMetaTileEntity {
                 I18n.format("gregtech.universal.tooltip.energy_storage_capacity", energyContainer.getEnergyCapacity()));
     }
 
+    @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (this.isActive) {
@@ -129,7 +137,7 @@ public class MetaTileEntityAlarm extends TieredMetaTileEntity {
                                 .margin(0, 2)
                                 .height(16)
                                 .setMaxLength(10)
-                                .setNumbers(0, 128)
+                                .setNumbers(MIN_RADIUS, MAX_RADIUS)
                                 .value(radiusSync)
                                 .background(GTGuiTextures.DISPLAY))
                         .child(Flow.row()
@@ -238,12 +246,25 @@ public class MetaTileEntityAlarm extends TieredMetaTileEntity {
             isActive = buf.readBoolean();
             scheduleRenderUpdate();
         } else if (dataId == GregtechDataCodes.UPDATE_RADIUS) {
-            radius = buf.readVarInt();
-            GregTechAPI.soundManager.stopTileSound(getPos());
+            radius = clampRadius(buf.readVarInt());
+            if (getWorld() != null && getWorld().isRemote) {
+                stopClientTileSound();
+            }
         } else if (dataId == GregtechDataCodes.UPDATE_SOUND) {
             selectedSound = getSound(buf.readResourceLocation());
-            GregTechAPI.soundManager.stopTileSound(getPos());
+            if (getWorld() != null && getWorld().isRemote) {
+                stopClientTileSound();
+            }
         }
+    }
+
+    static int clampRadius(int radius) {
+        return MathHelper.clamp(radius, MIN_RADIUS, MAX_RADIUS);
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void stopClientTileSound() {
+        GregTechAPI.soundManager.stopTileSound(getPos());
     }
 
     @Override
@@ -256,8 +277,20 @@ public class MetaTileEntityAlarm extends TieredMetaTileEntity {
     }
 
     public void setRadius(int radius) {
-        this.radius = radius;
-        GregTechAPI.soundManager.stopTileSound(getPos());
+        int clamped = clampRadius(radius);
+        if (this.radius == clamped) {
+            return;
+        }
+        this.radius = clamped;
+        World world = getWorld();
+        if (world != null) {
+            if (world.isRemote) {
+                stopClientTileSound();
+            } else {
+                writeCustomData(GregtechDataCodes.UPDATE_RADIUS, buf -> buf.writeVarInt(this.radius));
+                markDirty();
+            }
+        }
     }
 
     @Override
@@ -273,7 +306,7 @@ public class MetaTileEntityAlarm extends TieredMetaTileEntity {
         super.receiveInitialSyncData(buf);
         isActive = buf.readBoolean();
         selectedSound = getSound(buf.readResourceLocation());
-        radius = buf.readVarInt();
+        radius = clampRadius(buf.readVarInt());
     }
 
     @Override
@@ -288,7 +321,8 @@ public class MetaTileEntityAlarm extends TieredMetaTileEntity {
     public void readFromNBT(NBTTagCompound data) {
         this.isActive = data.getBoolean("isActive");
         this.selectedSound = getSound(data.getString("selectedSound"));
-        this.radius = data.getInteger("radius");
+        this.radius = data.hasKey("radius", Constants.NBT.TAG_ANY_NUMERIC) ?
+                clampRadius(data.getInteger("radius")) : DEFAULT_RADIUS;
         super.readFromNBT(data);
     }
 

@@ -14,6 +14,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.FlappyGreg;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.utils.TooltipHelper;
@@ -32,8 +33,11 @@ import net.minecraft.util.EnumHand;
 import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.Tuple;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.Constants;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -138,6 +142,7 @@ public class MetaTileEntityMaintenanceHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
 
@@ -338,8 +343,30 @@ public class MetaTileEntityMaintenanceHatch extends MetaTileEntityMultiblockPart
         return durationMultiplier;
     }
 
+    static double sanitizeDurationMultiplier(boolean configurable, double currentMultiplier,
+                                             double requestedMultiplier) {
+        if (!configurable) {
+            return 1.0d;
+        }
+        if (!Double.isFinite(requestedMultiplier)) {
+            return currentMultiplier;
+        }
+        return MathHelper.clamp(requestedMultiplier, MIN_DURATION_MULTIPLIER, MAX_DURATION_MULTIPLIER);
+    }
+
     protected void setDurationMultiplier(double multiplier) {
-        this.durationMultiplier = multiplier;
+        if (!isConfigurable || !Double.isFinite(multiplier)) {
+            GTLog.logger.error("Rejected invalid maintenance duration multiplier {} (configurable={}) at {}",
+                    multiplier, isConfigurable, getPos());
+            return;
+        }
+        double clamped = MathHelper.clamp(multiplier, MIN_DURATION_MULTIPLIER, MAX_DURATION_MULTIPLIER);
+        if (Double.compare(this.durationMultiplier, clamped) != 0) {
+            this.durationMultiplier = clamped;
+            if (getWorld() != null && !getWorld().isRemote) {
+                markDirty();
+            }
+        }
     }
 
     @Override
@@ -386,8 +413,9 @@ public class MetaTileEntityMaintenanceHatch extends MetaTileEntityMultiblockPart
                     if (panelSyncManager.isClient()) return;
                     fixMaintenanceProblems(guiData.getPlayer());
                 });
-        DoubleSyncValue multiplierSync = SyncHandlers.doubleNumber(this::getDurationMultiplier,
-                this::setDurationMultiplier);
+        DoubleSyncValue multiplierSync = isConfigurable ?
+                SyncHandlers.doubleNumber(this::getDurationMultiplier, this::setDurationMultiplier) :
+                new DoubleSyncValue(this::getDurationMultiplier);
         panelSyncManager.syncValue("multiplierSync", 0, multiplierSync);
         panelSyncManager.registerSlotGroup("tape_slot", 1);
 
@@ -501,7 +529,11 @@ public class MetaTileEntityMaintenanceHatch extends MetaTileEntityMultiblockPart
         }
 
         if (isConfigurable) {
-            durationMultiplier = data.getDouble("DurationMultiplier");
+            double loaded = data.hasKey("DurationMultiplier", Constants.NBT.TAG_ANY_NUMERIC) ?
+                    data.getDouble("DurationMultiplier") : 1.0d;
+            durationMultiplier = sanitizeDurationMultiplier(true, 1.0d, loaded);
+        } else {
+            durationMultiplier = 1.0d;
         }
 
         // Legacy Inventory Handler Support
@@ -560,6 +592,7 @@ public class MetaTileEntityMaintenanceHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);
@@ -576,6 +609,7 @@ public class MetaTileEntityMaintenanceHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
