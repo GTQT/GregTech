@@ -1,5 +1,7 @@
 package gregtech.api.pipenet.longdist;
 
+import gregtech.api.util.world.ChunkUnloadChecks;
+
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
@@ -20,11 +22,15 @@ public interface ILDNetworkPart {
 
     @Nullable
     static ILDNetworkPart tryGet(World world, BlockPos pos) {
-        return tryGet(world, pos, world.getBlockState(pos));
+        return ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos) ?
+                tryGet(world, pos, world.getBlockState(pos)) : null;
     }
 
     @Nullable
     static ILDNetworkPart tryGet(World world, BlockPos pos, IBlockState blockState) {
+        if (blockState == null) {
+            return null;
+        }
         return blockState.getBlock() instanceof ILDNetworkPart part ? part : ILDEndpoint.tryGet(world, pos);
     }
 }

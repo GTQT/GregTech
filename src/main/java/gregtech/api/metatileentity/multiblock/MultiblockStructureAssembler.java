@@ -67,7 +67,7 @@ public final class MultiblockStructureAssembler {
             @NotNull List<IMultiblockPart> parts,
             @NotNull Collection<IMultiblockPart> alreadyAttachedParts) {
         for (IMultiblockPart part : parts) {
-            if (part.isAttachedToMultiBlock() && !alreadyAttachedParts.contains(part) && !part.canPartShare()) {
+            if (part.isAttachedIncludingPendingUnload() && !alreadyAttachedParts.contains(part) && !part.canPartShare()) {
                 return part;
             }
         }

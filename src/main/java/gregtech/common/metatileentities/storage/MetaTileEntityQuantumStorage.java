@@ -8,6 +8,7 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.util.LocalizationUtils;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.client.gui.QuantumStorageClientHelper;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
@@ -137,7 +138,12 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
 
     @Override
     public boolean isQuantumOnline() {
-        return !unloaded && (getHolder() == null || isValid());
+        return !unloaded && (getHolder() == null ||
+                (isValid() && !ChunkUnloadChecks.isUnloadQueued(getWorld(), getPos())));
+    }
+
+    protected final boolean isUnloaded() {
+        return unloaded;
     }
 
     @Nullable
@@ -230,7 +236,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
         this.unloaded = false;
         World world = getWorld();
         BlockPos pos = getPos();
-        if (world != null && !world.isRemote && pos != null && world.isBlockLoaded(pos, false)) {
+        if (world != null && !world.isRemote && pos != null && ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) {
             QuantumControllerRegistry.markDirtyAround(world, pos);
         }
     }

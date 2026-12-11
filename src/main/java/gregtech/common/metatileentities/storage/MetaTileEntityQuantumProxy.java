@@ -7,6 +7,7 @@ import gregtech.api.gui.ModularUI;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.client.renderer.texture.Textures;
 
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -14,6 +15,8 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fml.relauncher.Side;
@@ -40,6 +43,7 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
     private WeakReference<IQuantumController> cachedHandlerController = new WeakReference<>(null);
     private GuardedItemHandler cachedItemHandler;
     private GuardedMultipleTankHandler cachedFluidHandler;
+    private boolean pendingUnloadCapabilityMiss;
 
     public MetaTileEntityQuantumProxy(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -83,6 +87,23 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
         return false;
     }
 
+    @Override
+    public void update() {
+        super.update();
+        if (!this.pendingUnloadCapabilityMiss) {
+            return;
+        }
+        World world = getWorld();
+        if (world == null || world.isRemote || !isQuantumOnline()) {
+            return;
+        }
+        if (!ChunkUnloadChecks.isUnloadQueued(world, getPos()) &&
+                !isControllerPendingUnload() && !isControllerRebuildPending()) {
+            this.pendingUnloadCapabilityMiss = false;
+            MetaTileEntityQuantumStorageController.notifyCapabilityNeighbors(world, getPos());
+        }
+    }
+
     @SuppressWarnings("unchecked")
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
@@ -98,6 +119,8 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
                         cachedFluidHandler.getTanks() > 0) {
                     return (T) cachedFluidHandler;
                 }
+            } else if (isPendingUnloadSuppression()) {
+                this.pendingUnloadCapabilityMiss = true;
             }
         }
         return super.getCapability(capability, side);
@@ -198,9 +221,43 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
         cachedFluidHandler = new GuardedMultipleTankHandler(serving, gen, fluids);
     }
 
+    private boolean isPendingUnloadSuppression() {
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (world == null || world.isRemote || pos == null || isUnloaded() ||
+                (getHolder() != null && !isValid()) || !isConnected()) {
+            return false;
+        }
+        return ChunkUnloadChecks.isUnloadQueued(world, pos) || isControllerPendingUnload();
+    }
+
+    private boolean isControllerPendingUnload() {
+        World world = getWorld();
+        BlockPos controllerPos = getControllerPos();
+        if (world == null || world.isRemote || controllerPos == null) {
+            return false;
+        }
+        Chunk chunk = ChunkUnloadChecks.getLoadedChunkWithoutUnqueue(world,
+                QuantumControllerRegistry.chunkKey(controllerPos));
+        return chunk != null && ChunkUnloadChecks.isChunkPendingUnload(world, world.getChunkProvider(), chunk);
+    }
+
+    private boolean isControllerRebuildPending() {
+        World world = getWorld();
+        BlockPos controllerPos = getControllerPos();
+        if (world == null || world.isRemote || controllerPos == null ||
+                !ChunkUnloadChecks.isBlockActiveAndLoaded(world, controllerPos)) {
+            return false;
+        }
+        MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
+        return mte instanceof MetaTileEntityQuantumStorageController controller &&
+                controller.isQuantumOnline() && controller.isRebuildPending();
+    }
+
     private void clearCachedProxyHandlers() {
         cachedHandlerController.clear();
         cachedItemHandler = null;
         cachedFluidHandler = null;
+        pendingUnloadCapabilityMiss = false;
     }
 }

@@ -14,16 +14,19 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.AbilityInstances;
 import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.KeyUtil;
 import gregtech.api.util.TextFormattingUtil;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.client.utils.PipelineUtil;
 import gregtech.common.metatileentities.MetaTileEntities;
+import gregtech.common.metatileentities.storage.MetaTileEntityQuantumStorageController;
 import gregtech.common.metatileentities.storage.QuantumControllerRegistry;
 
 import net.minecraft.client.resources.I18n;
@@ -90,6 +93,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     /** synced, server and client */
     private BlockPos controllerPos;
     private boolean unloaded;
+    private boolean pendingUnloadCapabilityMiss;
 
     public MetaTileEntityEnergyHatch(ResourceLocation metaTileEntityId, int tier, int amperage, boolean isExportHatch) {
         super(metaTileEntityId, tier);
@@ -116,6 +120,12 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void update() {
+        World world = getWorld();
+        if (this.pendingUnloadCapabilityMiss && world != null && !world.isRemote &&
+                isQuantumOnline() && !ChunkUnloadChecks.isUnloadQueued(world, getPos())) {
+            this.pendingUnloadCapabilityMiss = false;
+            MetaTileEntityQuantumStorageController.notifyCapabilityNeighbors(world, getPos());
+        }
         checkWeatherOrTerrainExplosion(getTier(), getTier() * 10, getEnergyContainer());
         super.update();
     }
@@ -518,8 +528,9 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void doExplosion(float explosionPower) {
-        if (getController() != null)
-            getController().explodeMultiblock(explosionPower);
+        MultiblockControllerBase controller = getLoadedController();
+        if (controller != null)
+            controller.explodeMultiblock(explosionPower);
         else {
             super.doExplosion(explosionPower);
         }
@@ -527,7 +538,8 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public boolean isQuantumOnline() {
-        return !unloaded && (getHolder() == null || isValid());
+        return !unloaded && (getHolder() == null ||
+                (isValid() && !ChunkUnloadChecks.isUnloadQueued(getWorld(), getPos())));
     }
 
     @Override
@@ -547,6 +559,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     @Override
     public void onChunkUnloading() {
         this.unloaded = true;
+        this.pendingUnloadCapabilityMiss = false;
         IQuantumController owner = this.controller.get();
         this.controller.clear();
         QuantumControllerRegistry.notifyMemberUnloading(this, owner);
@@ -566,8 +579,8 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     protected void onReplaced(@Nullable MetaTileEntity replacement) {
-        super.onReplaced(replacement);
         handleQuantumDetached();
+        super.onReplaced(replacement);
     }
 
     @Override
@@ -575,6 +588,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         if (!this.unloaded) {
             handleQuantumDetached();
         } else {
+            this.pendingUnloadCapabilityMiss = false;
             this.controller.clear();
         }
         super.invalidate();
@@ -584,15 +598,18 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     public void validate() {
         super.validate();
         this.unloaded = false;
+        this.pendingUnloadCapabilityMiss = false;
         World world = getWorld();
         BlockPos pos = getPos();
-        if (!isExportHatch && world != null && !world.isRemote && pos != null && world.isBlockLoaded(pos, false)) {
+        if (!isExportHatch && world != null && !world.isRemote && pos != null &&
+                ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) {
             QuantumControllerRegistry.markDirtyAround(world, pos);
         }
     }
 
     private void handleQuantumDetached() {
         this.unloaded = true;
+        this.pendingUnloadCapabilityMiss = false;
         IQuantumController owner = this.controller.get();
         this.controller.clear();
         QuantumControllerRegistry.notifyMemberDetached(this, owner);
@@ -706,6 +723,13 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     public <T> T getCapability(@NotNull Capability<T> capability, EnumFacing side) {
         if (capability == GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER) {
             if (!isQuantumOnline()) {
+                World world = getWorld();
+                BlockPos pos = getPos();
+                if (world != null && !world.isRemote && pos != null && !this.unloaded &&
+                        (getHolder() == null || isValid()) &&
+                        ChunkUnloadChecks.isUnloadQueued(world, pos)) {
+                    this.pendingUnloadCapabilityMiss = true;
+                }
                 return null;
             }
             getEnergyContainer();

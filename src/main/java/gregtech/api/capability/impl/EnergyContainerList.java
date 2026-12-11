@@ -4,6 +4,7 @@ import gregtech.api.capability.IEnergyContainer;
 
 import net.minecraft.util.EnumFacing;
 
+import com.google.common.math.LongMath;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -46,56 +47,12 @@ public class EnergyContainerList implements IEnergyContainer {
     @NotNull
     private static long[] calculateVoltageAmperage(long voltage, long amperage) {
         if (voltage > 1 && amperage > 1) {
-            // don't operate if there is no voltage or no amperage
-            if (hasPrimeFactorGreaterThanTwo(amperage)) {
-                // scenarios like 3A, 5A, 6A, etc.
-                // treated as 1A of the sum of voltage * amperage for each hatch
-                amperage = 1;
-            } else if (isPowerOfFour(amperage)) {
-                // scenarios like 4A, 16A, etc.
-                // treated as 1A of the sum of voltage * amperage for each hatch
-                amperage = 1;
-            } else if (amperage % 4 == 0) {
-                // scenarios like 8A, 32A, etc.
-                // reduced to an amperage < 4 and equivalent voltage for the new amperage
-                while (amperage > 4) {
-                    amperage /= 4;
-                }
-                voltage /= amperage;
-            } else if (amperage == 2) {
-                // exactly 2A, all other cases covered by earlier checks
-                // reduced to the voltage per amp
-                voltage /= amperage;
-            } else {
-                // fallback case, that should never be hit
-                // forced to 1A to prevent excess power draw/output if something falls through
-                amperage = 1;
-            }
+            // An odd power of two amperes compresses to 2 A. Every other amperage compresses to 1 A.
+            boolean oddPowerOfTwo = Long.bitCount(amperage) == 1 && (Long.numberOfTrailingZeros(amperage) & 1) != 0;
+            amperage = oddPowerOfTwo ? 2 : 1;
+            voltage /= amperage;
         }
         return new long[] { voltage, amperage };
-    }
-
-    private static boolean hasPrimeFactorGreaterThanTwo(long l) {
-        int i = 2;
-        final long max = l / 2;
-        while (i <= max) {
-            if (l % i == 0) {
-                if (i > 2) return true;
-                l /= i;
-            } else {
-                i++;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Checks if a number is a power of 4. Does not include 1, despite it being 4**0.
-     */
-    private static boolean isPowerOfFour(long l) {
-        if (l == 0) return false;
-        if ((l & (l - 1)) != 0) return false;
-        return (l & 0x55555555) != 0;
     }
 
     private void refresh() {
@@ -106,14 +63,16 @@ public class EnergyContainerList implements IEnergyContainer {
         long totalOutputAmperage = 0;
         long highestInputVoltage = 0;
         for (IEnergyContainer container : containers) {
-            long inputVoltage = container.getInputVoltage();
-            long inputAmperage = container.getInputAmperage();
-            long outputVoltage = container.getOutputVoltage();
-            long outputAmperage = container.getOutputAmperage();
-            totalInputVoltage += inputVoltage * inputAmperage;
-            totalOutputVoltage += outputVoltage * outputAmperage;
-            totalInputAmperage += inputAmperage;
-            totalOutputAmperage += outputAmperage;
+            long inputVoltage = Math.max(0L, container.getInputVoltage());
+            long inputAmperage = Math.max(0L, container.getInputAmperage());
+            long outputVoltage = Math.max(0L, container.getOutputVoltage());
+            long outputAmperage = Math.max(0L, container.getOutputAmperage());
+            totalInputVoltage = LongMath.saturatedAdd(totalInputVoltage,
+                    LongMath.saturatedMultiply(inputVoltage, inputAmperage));
+            totalOutputVoltage = LongMath.saturatedAdd(totalOutputVoltage,
+                    LongMath.saturatedMultiply(outputVoltage, outputAmperage));
+            totalInputAmperage = LongMath.saturatedAdd(totalInputAmperage, inputAmperage);
+            totalOutputAmperage = LongMath.saturatedAdd(totalOutputAmperage, outputAmperage);
             if (inputVoltage > highestInputVoltage) {
                 highestInputVoltage = inputVoltage;
             }
@@ -159,7 +118,7 @@ public class EnergyContainerList implements IEnergyContainer {
         long sum = 0;
         List<IEnergyContainer> energyContainerList = this.energyContainerList;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            sum += iEnergyContainer.getInputPerSec();
+            sum = LongMath.saturatedAdd(sum, iEnergyContainer.getInputPerSec());
         }
         return sum;
     }
@@ -169,7 +128,7 @@ public class EnergyContainerList implements IEnergyContainer {
         long sum = 0;
         List<IEnergyContainer> energyContainerList = this.energyContainerList;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            sum += iEnergyContainer.getOutputPerSec();
+            sum = LongMath.saturatedAdd(sum, iEnergyContainer.getOutputPerSec());
         }
         return sum;
     }

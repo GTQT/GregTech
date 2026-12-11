@@ -17,6 +17,7 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.TaskScheduler;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.ConfigHolder;
 
@@ -36,6 +37,9 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fluids.IFluidTank;
@@ -51,6 +55,7 @@ import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.ColourMultiplier;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import org.apache.commons.lang3.ArrayUtils;
@@ -65,8 +70,10 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -79,6 +86,7 @@ import static gregtech.api.capability.IQuantumStorage.Type.VALUES;
 public class MetaTileEntityQuantumStorageController extends MetaTileEntity implements IQuantumController {
 
     private static final int MAX_DISTANCE_RADIUS = 16;
+    private static final int MAX_PENDING_NEIGHBOR_NOTIFICATIONS = 256;
     static final IItemHandlerModifiable EMPTY_ITEM = new ItemStackHandler(0);
     static final IMultipleTankHandler EMPTY_TANK = new FluidTankList(false);
     private static final EnergyContainerList EMPTY_ENERGY_HANDLER = new EnergyContainerList(Collections.emptyList());
@@ -89,6 +97,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     private final LongSet registeredChunks = new LongOpenHashSet();
     private final LongSet activeMemberChunks = new LongOpenHashSet();
     private final LongSet activeEnergyChunks = new LongOpenHashSet();
+    private final LongSet pendingUnloadChunks = new LongOpenHashSet();
+    private final Set<PendingNeighborNotification> pendingNeighborNotifications = new HashSet<>();
     private IItemHandlerModifiable backingItemDelegate = EMPTY_ITEM;
     private IMultipleTankHandler backingFluidDelegate = EMPTY_TANK;
     private int handlerGeneration = 0;
@@ -113,28 +123,62 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         }
     }
 
-    static void notifyCapabilityNeighbors(@Nullable World world, @Nullable BlockPos pos) {
-        if (world == null || world.isRemote || pos == null || !world.isBlockLoaded(pos, false)) {
+    public static void notifyCapabilityNeighbors(@Nullable World world, @Nullable BlockPos pos) {
+        notifyCapabilityNeighbors(world, pos, null);
+    }
+
+    private static void notifyCapabilityNeighbors(@Nullable World world, @Nullable BlockPos pos,
+                                                  @Nullable MetaTileEntityQuantumStorageController pendingTarget) {
+        if (world == null || world.isRemote || pos == null) {
+            return;
+        }
+        if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) {
+            if (pendingTarget != null && isLoadedPendingUnloadChunk(world, pos)) {
+                for (EnumFacing side : EnumFacing.VALUES) {
+                    BlockPos neighbor = pos.offset(side);
+                    if (ChunkUnloadChecks.getLoadedChunkWithoutUnqueue(
+                            world, QuantumControllerRegistry.chunkKey(neighbor)) != null) {
+                        pendingTarget.recordPendingNeighborNotification(pos, neighbor);
+                    }
+                }
+            }
             return;
         }
         Block selfBlock = world.getBlockState(pos).getBlock();
         for (EnumFacing side : EnumFacing.VALUES) {
             BlockPos neighbor = pos.offset(side);
-            if (!world.isBlockLoaded(neighbor, false)) {
+            if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, neighbor)) {
+                if (pendingTarget != null && isLoadedPendingUnloadChunk(world, neighbor)) {
+                    pendingTarget.recordPendingNeighborNotification(pos, neighbor);
+                }
                 continue;
             }
-            IBlockState neighborState = world.getBlockState(neighbor);
-            Block neighborBlock = neighborState.getBlock();
-            if (!(neighborBlock instanceof BlockRedstoneDiode)) {
-                neighborBlock.onNeighborChange(world, neighbor, pos);
-            }
-            if (neighborBlock instanceof BlockPipe<?, ?, ?>) {
-                neighborBlock.observedNeighborChange(neighborState, world, neighbor, selfBlock, pos);
-                if (!ConfigHolder.machines.gt6StylePipesCables) {
-                    neighborState.neighborChanged(world, neighbor, selfBlock, pos);
-                }
+            notifyNeighborBlock(world, pos, selfBlock, neighbor);
+        }
+    }
+
+    private static void notifyNeighborBlock(@NotNull World world, @NotNull BlockPos pos,
+                                            @NotNull Block selfBlock, @NotNull BlockPos neighbor) {
+        IBlockState neighborState = world.getBlockState(neighbor);
+        Block neighborBlock = neighborState.getBlock();
+        if (!(neighborBlock instanceof BlockRedstoneDiode)) {
+            neighborBlock.onNeighborChange(world, neighbor, pos);
+        }
+        if (neighborBlock instanceof BlockPipe<?, ?, ?>) {
+            neighborBlock.observedNeighborChange(neighborState, world, neighbor, selfBlock, pos);
+            if (!ConfigHolder.machines.gt6StylePipesCables) {
+                neighborState.neighborChanged(world, neighbor, selfBlock, pos);
             }
         }
+    }
+
+    private static boolean isLoadedPendingUnloadChunk(@NotNull World world, @NotNull BlockPos pos) {
+        if (!(world.getChunkProvider() instanceof ChunkProviderServer)) {
+            return false;
+        }
+        Chunk chunk = ChunkUnloadChecks.getLoadedChunkWithoutUnqueue(world, QuantumControllerRegistry.chunkKey(pos));
+        return chunk != null && chunk.isLoaded() &&
+                ChunkUnloadChecks.isChunkPendingUnload(world, world.getChunkProvider(), chunk);
     }
 
     private static LongSet computeBaseRegisteredChunks(@NotNull BlockPos pos) {
@@ -174,8 +218,15 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         World world = getWorld();
         if (world == null || world.isRemote || !isQuantumOnline()) return;
 
+        if (!this.needsRebuild && !this.pendingUnloadChunks.isEmpty() && getOffsetTimer() % 10 == 0) {
+            pollPendingUnloadChunks(world);
+        }
+
         if (this.needsRebuild || this.topologySuspended) {
             rebuildNetwork();
+        }
+        if (!this.pendingNeighborNotifications.isEmpty()) {
+            flushPendingNeighborNotifications(world);
         }
 
         if (getOffsetTimer() % 10 == 0) {
@@ -204,9 +255,13 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         return isPowered;
     }
 
+    private boolean isControllerLoaded() {
+        return !unloaded && !isDead && isValid();
+    }
+
     @Override
     public boolean isQuantumOnline() {
-        return !unloaded && !isDead && isValid();
+        return isControllerLoaded() && !ChunkUnloadChecks.isUnloadQueued(getWorld(), getPos());
     }
 
     boolean isServingCapabilities() {
@@ -220,7 +275,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
     @Override
     public void markTopologyDirty() {
-        if (isQuantumOnline()) {
+        if (isControllerLoaded()) {
             this.needsRebuild = true;
         }
     }
@@ -235,6 +290,10 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
     int getHandlerGeneration() {
         return handlerGeneration;
+    }
+
+    boolean isRebuildPending() {
+        return needsRebuild || topologySuspended;
     }
 
     @Override
@@ -297,7 +356,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
                 return storage;
             }
         }
-        if (!world.isBlockLoaded(pos, false)) {
+        if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) {
             return null;
         }
         MetaTileEntity mte = GTUtility.getMetaTileEntity(world, pos);
@@ -339,7 +398,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         if (world != null && !world.isRemote && !proxiesToNotify.isEmpty()) {
             TaskScheduler.scheduleTask(world, () -> {
                 for (BlockPos proxyPos : proxiesToNotify) {
-                    if (!world.isBlockLoaded(proxyPos, false)) {
+                    if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, proxyPos)) {
                         continue;
                     }
                     MetaTileEntity mte = GTUtility.getMetaTileEntity(world, proxyPos);
@@ -369,6 +428,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         this.typePosMap.values().forEach(Set::clear);
         this.activeMemberChunks.clear();
         this.activeEnergyChunks.clear();
+        this.pendingUnloadChunks.clear();
+        this.pendingNeighborNotifications.clear();
         this.energyContainers.clear();
         this.energyHandler = EMPTY_ENERGY_HANDLER;
         QuantumControllerRegistry.unregister(getWorld(), this, registeredChunks);
@@ -385,7 +446,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
     }
 
     void onTrackedChunkUnloading(long chunkKey) {
-        if (!isQuantumOnline()) return;
+        if (!isControllerLoaded()) return;
+        pendingUnloadChunks.remove(chunkKey);
         boolean hadMember = activeMemberChunks.contains(chunkKey);
         boolean hadEnergy = activeEnergyChunks.contains(chunkKey);
         if (hadMember) {
@@ -399,7 +461,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
     @Override
     public void onMemberChunkUnloading(@NotNull BlockPos pos, @NotNull IQuantumStorage<?> member) {
-        if (isQuantumOnline() && storageInstances.remove(pos) != null) {
+        if (isControllerLoaded() && storageInstances.remove(pos) != null) {
             typePosMap.get(member.getType()).remove(pos);
             suspendTopology(member.getType() == ENERGY);
         }
@@ -407,7 +469,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
     @Override
     public void onMemberRemoved(@NotNull BlockPos pos, @NotNull IQuantumStorage<?> member) {
-        if (!isQuantumOnline()) return;
+        if (!isControllerLoaded()) return;
         storagePositions.remove(pos);
         if (storageInstances.remove(pos) != null) {
             typePosMap.get(member.getType()).remove(pos);
@@ -448,7 +510,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         this.unloaded = false;
         World world = getWorld();
         BlockPos pos = getPos();
-        if (world != null && !world.isRemote && pos != null && world.isBlockLoaded(pos, false)) {
+        if (world != null && !world.isRemote && pos != null && ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) {
             this.needsRebuild = true;
             QuantumControllerRegistry.updateRegistration(world, this, registeredChunks, computeBaseRegisteredChunks(pos));
         }
@@ -469,7 +531,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         clearRuntimeState();
 
         for (BlockPos pos : positionsToDisconnect) {
-            if (!world.isBlockLoaded(pos, false)) continue;
+            if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) continue;
             MetaTileEntity mte = GTUtility.getMetaTileEntity(world, pos);
             if (mte instanceof IQuantumStorage<?> storage && storage.isQuantumOnline() &&
                     (selfPos == null || selfPos.equals(storage.getControllerPos()))) {
@@ -514,6 +576,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         var oldInstances = storageInstances;
         var oldPositions = storagePositions;
         Set<BlockPos> oldActiveProxies = new HashSet<>(typePosMap.get(PROXY));
+        boolean wasSuspended = this.topologySuspended;
         boolean hadItemHandlers = handler.hasItemHandlers();
         boolean hadFluidTanks = handler.hasFluidTanks();
 
@@ -522,6 +585,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         typePosMap.values().forEach(Set::clear);
         activeMemberChunks.clear();
         activeEnergyChunks.clear();
+        pendingUnloadChunks.clear();
         LongSet nextRegisteredChunks = computeBaseRegisteredChunks(selfPos);
 
         Queue<BlockPos> searchQueue = new ArrayDeque<>();
@@ -529,8 +593,10 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
         for (EnumFacing facing : EnumFacing.VALUES) {
             BlockPos neighborPos = selfPos.offset(facing);
-            if (world.isBlockLoaded(neighborPos, false)) {
+            if (ChunkUnloadChecks.isBlockActiveAndLoaded(world, neighborPos)) {
                 searchQueue.add(neighborPos);
+            } else if (isInRange(neighborPos)) {
+                recordIfPendingUnload(world, neighborPos);
             }
         }
 
@@ -544,7 +610,11 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         while (!searchQueue.isEmpty()) {
             BlockPos pos = searchQueue.remove().toImmutable();
             if (!checked.add(pos)) continue;
-            if (!isInRange(pos) || !world.isBlockLoaded(pos, false)) continue;
+            if (!isInRange(pos)) continue;
+            if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) {
+                recordIfPendingUnload(world, pos);
+                continue;
+            }
 
             IBlockState state = world.getBlockState(pos);
             if (state.getBlock().isAir(state, world, pos)) continue;
@@ -557,8 +627,9 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
             BlockPos existingOwner = storage.getControllerPos();
             if (existingOwner != null && !existingOwner.equals(selfPos)) {
-                if (!world.isBlockLoaded(existingOwner, false)) {
+                if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, existingOwner)) {
                     nextRegisteredChunks.add(QuantumControllerRegistry.chunkKey(existingOwner));
+                    recordIfPendingUnload(world, existingOwner);
                     continue;
                 }
                 if (GTUtility.getMetaTileEntity(world, existingOwner) instanceof IQuantumController owner &&
@@ -587,9 +658,12 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
             for (EnumFacing facing : EnumFacing.VALUES) {
                 BlockPos offsetPos = pos.offset(facing);
-                if (!checked.contains(offsetPos) && !selfPos.equals(offsetPos) && isInRange(offsetPos) &&
-                        world.isBlockLoaded(offsetPos, false)) {
-                    searchQueue.add(offsetPos);
+                if (!checked.contains(offsetPos) && !selfPos.equals(offsetPos) && isInRange(offsetPos)) {
+                    if (ChunkUnloadChecks.isBlockActiveAndLoaded(world, offsetPos)) {
+                        searchQueue.add(offsetPos);
+                    } else {
+                        recordIfPendingUnload(world, offsetPos);
+                    }
                 }
             }
         }
@@ -599,10 +673,13 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
         Set<BlockPos> deferredProxies = oldPositions.isEmpty() ? Collections.emptySet() : new HashSet<>();
         Set<BlockPos> retainedDeferred = collectDeferredMembers(world, selfPos, oldPositions, deferredProxies);
+        for (BlockPos deferredPos : retainedDeferred) {
+            recordIfPendingUnload(world, deferredPos);
+        }
         storagePositions.addAll(retainedDeferred);
 
         for (BlockPos pos : oldPositions) {
-            if (retainedDeferred.contains(pos) || !world.isBlockLoaded(pos, false)) continue;
+            if (retainedDeferred.contains(pos) || !ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) continue;
             MetaTileEntity mte = GTUtility.getMetaTileEntity(world, pos);
             if (mte instanceof IQuantumStorage<?> storage && storage.isQuantumOnline() &&
                     selfPos.equals(storage.getControllerPos())) {
@@ -628,21 +705,21 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             handler.invalidateCache();
         }
 
-        boolean capabilityChanged = powerDropped || !sameMembers ||
+        boolean capabilityChanged = wasSuspended || powerDropped || !sameMembers ||
                 hadItemHandlers != handler.hasItemHandlers() || hadFluidTanks != handler.hasFluidTanks();
         if (capabilityChanged) {
-            notifyCapabilityNeighbors(world, selfPos);
+            notifyCapabilityNeighbors(world, selfPos, this);
             for (BlockPos proxyPos : typePosMap.get(PROXY)) {
-                notifyCapabilityNeighbors(world, proxyPos);
+                notifyCapabilityNeighbors(world, proxyPos, this);
             }
             for (BlockPos oldProxyPos : oldActiveProxies) {
                 if (!typePosMap.get(PROXY).contains(oldProxyPos)) {
-                    notifyCapabilityNeighbors(world, oldProxyPos);
+                    notifyCapabilityNeighbors(world, oldProxyPos, this);
                 }
             }
             for (BlockPos deferredProxyPos : deferredProxies) {
                 if (!typePosMap.get(PROXY).contains(deferredProxyPos) && !oldActiveProxies.contains(deferredProxyPos)) {
-                    notifyCapabilityNeighbors(world, deferredProxyPos);
+                    notifyCapabilityNeighbors(world, deferredProxyPos, this);
                 }
             }
         }
@@ -659,7 +736,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         Queue<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> retained = new HashSet<>();
         for (BlockPos pos : remainingOld) {
-            if (!world.isBlockLoaded(pos, false) && retained.add(pos)) {
+            if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos) && retained.add(pos)) {
                 queue.add(pos);
             }
         }
@@ -670,7 +747,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
                 if (!remainingOld.contains(neighbor) || retained.contains(neighbor)) {
                     continue;
                 }
-                if (!world.isBlockLoaded(neighbor, false)) {
+                if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, neighbor)) {
                     retained.add(neighbor);
                     queue.add(neighbor);
                     continue;
@@ -689,13 +766,64 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         return retained;
     }
 
+    private void recordIfPendingUnload(World world, BlockPos pos) {
+        long key = QuantumControllerRegistry.chunkKey(pos);
+        Chunk chunk = ChunkUnloadChecks.getLoadedChunkWithoutUnqueue(world, key);
+        if (chunk != null && ChunkUnloadChecks.isChunkPendingUnload(world, world.getChunkProvider(), chunk)) {
+            pendingUnloadChunks.add(key);
+        }
+    }
+
+    private void pollPendingUnloadChunks(World world) {
+        IChunkProvider provider = world.getChunkProvider();
+        LongIterator it = pendingUnloadChunks.iterator();
+        while (it.hasNext()) {
+            Chunk chunk = ChunkUnloadChecks.getLoadedChunkWithoutUnqueue(world, it.nextLong());
+            if (chunk == null) {
+                it.remove();
+            } else if (!ChunkUnloadChecks.isChunkPendingUnload(world, provider, chunk)) {
+                this.needsRebuild = true;
+                return;
+            }
+        }
+    }
+
     @Override
     public void onHandlerUpdate() {
         World world = getWorld();
         if (world == null || world.isRemote || !isQuantumOnline()) return;
-        notifyCapabilityNeighbors(world, getPos());
+        notifyCapabilityNeighbors(world, getPos(), this);
         for (BlockPos pos : typePosMap.get(PROXY)) {
-            notifyCapabilityNeighbors(world, pos);
+            notifyCapabilityNeighbors(world, pos, this);
+        }
+    }
+
+    private void recordPendingNeighborNotification(@NotNull BlockPos sourcePos, @NotNull BlockPos neighborPos) {
+        if (pendingNeighborNotifications.size() < MAX_PENDING_NEIGHBOR_NOTIFICATIONS) {
+            pendingNeighborNotifications.add(new PendingNeighborNotification(sourcePos, neighborPos));
+        }
+    }
+
+    private void flushPendingNeighborNotifications(@NotNull World world) {
+        IChunkProvider provider = world.getChunkProvider();
+        Iterator<PendingNeighborNotification> it = pendingNeighborNotifications.iterator();
+        while (it.hasNext()) {
+            PendingNeighborNotification pending = it.next();
+            Chunk sourceChunk = ChunkUnloadChecks.getLoadedChunkWithoutUnqueue(
+                    world, QuantumControllerRegistry.chunkKey(pending.sourcePos));
+            Chunk neighborChunk = ChunkUnloadChecks.getLoadedChunkWithoutUnqueue(
+                    world, QuantumControllerRegistry.chunkKey(pending.neighborPos));
+            if (sourceChunk == null || !sourceChunk.isLoaded() ||
+                    neighborChunk == null || !neighborChunk.isLoaded()) {
+                it.remove();
+                continue;
+            }
+            if (!ChunkUnloadChecks.isChunkPendingUnload(world, provider, sourceChunk) &&
+                    !ChunkUnloadChecks.isChunkPendingUnload(world, provider, neighborChunk)) {
+                it.remove();
+                notifyNeighborBlock(world, pending.sourcePos,
+                        world.getBlockState(pending.sourcePos).getBlock(), pending.neighborPos);
+            }
         }
     }
 
@@ -954,6 +1082,29 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
         public boolean hasFluidTanks() {
             return backingFluidDelegate.getTanks() > 0;
+        }
+    }
+
+    private static final class PendingNeighborNotification {
+
+        private final BlockPos sourcePos;
+        private final BlockPos neighborPos;
+
+        private PendingNeighborNotification(@NotNull BlockPos sourcePos, @NotNull BlockPos neighborPos) {
+            this.sourcePos = sourcePos.toImmutable();
+            this.neighborPos = neighborPos.toImmutable();
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) return true;
+            if (!(obj instanceof PendingNeighborNotification other)) return false;
+            return Objects.equals(sourcePos, other.sourcePos) && Objects.equals(neighborPos, other.neighborPos);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(sourcePos, neighborPos);
         }
     }
 }

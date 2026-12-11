@@ -4,6 +4,7 @@ import gregtech.api.capability.IRecipeMapHolder;
 import gregtech.api.capability.impl.MultiblockRecipeLogic;
 import gregtech.api.metatileentity.ITieredMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.IColorChannelPart;
 import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
@@ -13,6 +14,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockWorldData;
 import gregtech.api.mui.factory.MetaTileEntityGuiFactory;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOrientedCubeRenderer;
@@ -26,10 +28,15 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -113,18 +120,81 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     }
 
     public MultiblockControllerBase getController() {
-        if (getWorld() != null && getWorld().isRemote) { // check this only clientside
-            if (controllerTile == null && controllerPos != null) {
-                this.controllerTile = (MultiblockControllerBase) GTUtility.getMetaTileEntity(getWorld(), controllerPos);
+        return resolveController(false);
+    }
+
+    @Nullable
+    protected MultiblockControllerBase getLoadedController() {
+        return resolveController(true);
+    }
+
+    @Nullable
+    private MultiblockControllerBase resolveController(boolean allowPendingUnload) {
+        World world = getWorld();
+        if (world == null) return null;
+        if (world.isRemote) {
+            if (controllerPos == null || !world.isValid(controllerPos)) {
+                controllerTile = null;
+                return null;
             }
+            IChunkProvider provider = world.getChunkProvider();
+            Chunk chunk = provider == null ? null :
+                    provider.getLoadedChunk(controllerPos.getX() >> 4, controllerPos.getZ() >> 4);
+            if (chunk == null || !chunk.isLoaded() || chunk.isEmpty()) {
+                controllerTile = null;
+                return null;
+            }
+            TileEntity te = chunk.getTileEntityMap().get(controllerPos);
+            if (controllerTile != null && (!controllerTile.isValid() || te != controllerTile.getHolder())) {
+                controllerTile = null;
+            }
+            if (controllerTile == null && te instanceof IGregTechTileEntity gtte &&
+                    gtte.getMetaTileEntity() instanceof MultiblockControllerBase controller &&
+                    controller.isValid()) {
+                controllerTile = controller;
+            }
+            return controllerTile;
         }
-        if (controllerTile != null && (controllerTile.getHolder() == null ||
-                !controllerTile.isValid() ||
-                !(getWorld().isRemote || controllerTile.getMultiblockParts().contains(this)))) {
-            // tile can become invalid for many reasons, and can also forgot to remove us once we aren't in structure
-            // anymore
-            // so check it here to prevent bugs with dangling controller reference and wrong texture
-            this.controllerTile = null;
+        if (controllerTile == null) return null;
+        if (!controllerTile.isValid() || !controllerTile.getMultiblockParts().contains(this)) {
+            controllerTile = null;
+            return null;
+        }
+        BlockPos cPos = controllerTile.getPos();
+        if (cPos == null || !world.isValid(cPos)) {
+            controllerTile = null;
+            return null;
+        }
+        if (world.getChunkProvider() instanceof ChunkProviderServer serverProvider) {
+            Chunk chunk = serverProvider.loadedChunks.get(ChunkPos.asLong(cPos.getX() >> 4, cPos.getZ() >> 4));
+            if (chunk == null || !chunk.isLoaded()) {
+                controllerTile = null;
+                return null;
+            }
+            if (ChunkUnloadChecks.isChunkPendingUnload(world, serverProvider, chunk)) {
+                if (!allowPendingUnload) {
+                    return null;
+                }
+                if (chunk.getTileEntityMap().get(cPos) != controllerTile.getHolder()) {
+                    controllerTile = null;
+                    return null;
+                }
+                return controllerTile;
+            }
+            if (world.getTileEntity(cPos) != controllerTile.getHolder()) {
+                controllerTile = null;
+                return null;
+            }
+            return controllerTile;
+        }
+        if (!world.isBlockLoaded(cPos, false)) {
+            controllerTile = null;
+            return null;
+        }
+        TileEntity activeTe = world.getTileEntity(cPos);
+        if (activeTe != null && activeTe != controllerTile.getHolder()) {
+            controllerTile = null;
+            return null;
         }
         return controllerTile;
     }
@@ -164,7 +234,7 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     protected void onReplaced(@Nullable MetaTileEntity replacement) {
         World world = getWorld();
         if (world != null && !world.isRemote) {
-            MultiblockControllerBase controller = getController();
+            MultiblockControllerBase controller = getLoadedController();
             if (controller != null) {
                 controller.invalidateStructure();
             }
@@ -175,6 +245,8 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
 
     private void setController(MultiblockControllerBase controller1) {
         this.controllerTile = controller1;
+        this.controllerPos = controller1 != null && controller1.getPos() != null ?
+                controller1.getPos().toImmutable() : null;
         World world = getWorld();
         if (world != null && !world.isRemote) {
             writeCustomData(SYNC_CONTROLLER, writer -> {
@@ -231,7 +303,7 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
         }
         // 仅输入部件染色变化影响颜色通道分组;延迟清缓存而不中断正在运行的配方
         if (getWorld() != null && !getWorld().isRemote && isImportPart()) {
-            MultiblockControllerBase controller = getController();
+            MultiblockControllerBase controller = getLoadedController();
             if (controller instanceof IRecipeMapHolder holder &&
                     holder.getRecipeMapWorkable() instanceof MultiblockRecipeLogic multiblockLogic) {
                 multiblockLogic.onHatchColorChanged();
@@ -272,7 +344,7 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     @Override
     public void writeInitialSyncData(PacketBuffer buf) {
         super.writeInitialSyncData(buf);
-        MultiblockControllerBase controller = getController();
+        MultiblockControllerBase controller = getLoadedController();
         buf.writeBoolean(controller != null);
         if (controller != null) {
             buf.writeBlockPos(controller.getPos());
@@ -306,7 +378,7 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     @Override
     public void onRemoval() {
         super.onRemoval();
-        MultiblockControllerBase controller = getController();
+        MultiblockControllerBase controller = getLoadedController();
         if (!getWorld().isRemote && controller != null) {
             controller.invalidateStructure();
         }
@@ -330,13 +402,18 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     }
 
     @Override
+    public boolean isAttachedIncludingPendingUnload() {
+        return getLoadedController() != null;
+    }
+
+    @Override
     public int getDefaultPaintingColor() {
         return !isAttachedToMultiBlock() && hatchTexture == null ? super.getDefaultPaintingColor() : 0xFFFFFF;
     }
 
     @Override
     public boolean getIsWeatherOrTerrainResistant() {
-        MultiblockControllerBase controllerBase = getController();
+        MultiblockControllerBase controllerBase = getLoadedController();
         if (controllerBase == null) return super.getIsWeatherOrTerrainResistant();
         return controllerBase.isMultiblockPartWeatherResistant(this);
     }

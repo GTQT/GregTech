@@ -4,6 +4,10 @@ public interface IMultiblockPart {
 
     boolean isAttachedToMultiBlock();
 
+    default boolean isAttachedIncludingPendingUnload() {
+        return isAttachedToMultiBlock();
+    }
+
     void addToMultiBlock(MultiblockControllerBase controllerBase);
 
     void removeFromMultiBlock(MultiblockControllerBase controllerBase);

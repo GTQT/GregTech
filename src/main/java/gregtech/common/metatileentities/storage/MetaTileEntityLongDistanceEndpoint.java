@@ -6,6 +6,7 @@ import gregtech.api.pipenet.longdist.ILDEndpoint;
 import gregtech.api.pipenet.longdist.LongDistanceNetwork;
 import gregtech.api.pipenet.longdist.LongDistancePipeType;
 import gregtech.api.util.GTLog;
+import gregtech.api.util.world.ChunkUnloadChecks;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
@@ -19,8 +20,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.world.World;
-import net.minecraft.world.chunk.Chunk;
-import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.fml.relauncher.Side;
@@ -318,16 +317,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     }
 
     public static boolean isTargetBlockLoaded(ILDEndpoint endpoint, @Nullable BlockPos pos) {
-        World targetWorld = endpoint.getWorld();
-        if (targetWorld == null || pos == null || !targetWorld.isBlockLoaded(pos, false)) {
-            return false;
-        }
-        IChunkProvider chunkProvider = targetWorld.getChunkProvider();
-        if (chunkProvider == null) {
-            return false;
-        }
-        Chunk chunk = chunkProvider.getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4);
-        return chunk != null && chunk.isLoaded();
+        return ChunkUnloadChecks.getActiveLoadedChunk(endpoint.getWorld(), pos) != null;
     }
 
     @NotNull
@@ -458,7 +448,7 @@ public abstract class MetaTileEntityLongDistanceEndpoint extends MetaTileEntity
     public void markAsDirty() {
         World world = getWorld();
         BlockPos pos = getPos();
-        if (world != null && !world.isRemote && pos != null && world.isBlockLoaded(pos, false)) {
+        if (world != null && !world.isRemote && pos != null && ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) {
             markDirty();
         }
     }

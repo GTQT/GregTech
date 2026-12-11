@@ -27,27 +27,37 @@ public class ItemHandlerProxy implements IItemHandler {
     @NotNull
     @Override
     public ItemStack getStackInSlot(int slot) {
-        return slot < insertHandler.getSlots() ? insertHandler.getStackInSlot(slot) :
-                extractHandler.getStackInSlot(slot - insertHandler.getSlots());
+        if (slot < 0) return ItemStack.EMPTY;
+        int insertSlots = insertHandler.getSlots();
+        if (slot < insertSlots) return insertHandler.getStackInSlot(slot);
+        int extractSlot = slot - insertSlots;
+        return extractSlot < extractHandler.getSlots() ? extractHandler.getStackInSlot(extractSlot) : ItemStack.EMPTY;
     }
 
     @NotNull
     @Override
     public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-        return slot < insertHandler.getSlots() ? insertHandler.insertItem(slot, stack, simulate) : stack;
+        return slot >= 0 && slot < insertHandler.getSlots() ? insertHandler.insertItem(slot, stack, simulate) : stack;
     }
 
     @NotNull
     @Override
     public ItemStack extractItem(int slot, int amount, boolean simulate) {
-        return slot >= insertHandler.getSlots() ?
-                extractHandler.extractItem(slot - insertHandler.getSlots(), amount, simulate) : ItemStack.EMPTY;
+        if (slot < 0) return ItemStack.EMPTY;
+        int insertSlots = insertHandler.getSlots();
+        if (slot < insertSlots) return ItemStack.EMPTY;
+        int extractSlot = slot - insertSlots;
+        return extractSlot < extractHandler.getSlots() ?
+                extractHandler.extractItem(extractSlot, amount, simulate) : ItemStack.EMPTY;
     }
 
     @Override
     public int getSlotLimit(int slot) {
-        return slot < insertHandler.getSlots() ? insertHandler.getSlotLimit(slot) :
-                extractHandler.getSlotLimit(slot - insertHandler.getSlots());
+        if (slot < 0) return 0;
+        int insertSlots = insertHandler.getSlots();
+        if (slot < insertSlots) return insertHandler.getSlotLimit(slot);
+        int extractSlot = slot - insertSlots;
+        return extractSlot < extractHandler.getSlots() ? extractHandler.getSlotLimit(extractSlot) : 0;
     }
 
     @Override

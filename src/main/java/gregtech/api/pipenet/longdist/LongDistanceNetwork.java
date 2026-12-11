@@ -3,6 +3,7 @@ package gregtech.api.pipenet.longdist;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.pipenet.WorldPipeNet;
 import gregtech.api.util.GTLog;
+import gregtech.api.util.world.ChunkUnloadChecks;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.nbt.NBTBase;
@@ -15,7 +16,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
-import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.storage.WorldSavedData;
 import net.minecraftforge.common.util.Constants;
 
@@ -772,22 +772,14 @@ public class LongDistanceNetwork {
         protected void setWorldAndInit(World world) {
             if (this.worldRef.get() != world) {
                 this.worldRef = new WeakReference<>(world);
-                bindLoadedEndpoints(pos -> world.isBlockLoaded(pos, false),
+                bindLoadedEndpoints(pos -> getLoadedChunk(world, pos) != null,
                         pos -> getExistingEndpoint(world, pos));
             }
         }
 
         @Nullable
         private static Chunk getLoadedChunk(@Nullable World world, @Nullable BlockPos pos) {
-            if (world == null || pos == null || !world.isBlockLoaded(pos, false)) {
-                return null;
-            }
-            IChunkProvider chunkProvider = world.getChunkProvider();
-            if (chunkProvider == null) {
-                return null;
-            }
-            Chunk chunk = chunkProvider.getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4);
-            return chunk != null && chunk.isLoaded() ? chunk : null;
+            return ChunkUnloadChecks.getActiveLoadedChunk(world, pos);
         }
 
         @Nullable
