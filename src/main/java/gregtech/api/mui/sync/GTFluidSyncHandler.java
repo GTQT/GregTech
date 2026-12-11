@@ -428,19 +428,21 @@ public class GTFluidSyncHandler extends SyncHandler {
                     FluidStack cellFluid = fluidHandlerItem.drain(Integer.MAX_VALUE, false);
                     if (!GTUtility.areFluidStacksEqual(cellFluid, currentFluid)) {
 
+                        FluidStack fill = null;
+                        boolean canSetFill = this.canFillSlot() && (GTUtility.isEmpty(cellFluid) || getCapacity() > 0);
                         // drain existing
-                        if (this.canDrainSlot()) {
+                        if (this.canDrainSlot() && canSetFill) {
                             int amt = data.shift ? Integer.MAX_VALUE : 1000;
                             this.tank.drain(amt, true);
                         }
 
                         // then fill
-                        if (this.canFillSlot()) {
-                            FluidStack fill;
-                            if (this.showAmountOnSlot.getAsBoolean() && !GTUtility.isEmpty(cellFluid)) {
-                                fill = GTUtility.copy(cellFluid);
-                            } else {
-                                fill = GTUtility.copy(1, cellFluid);
+                        if (canSetFill) {
+                            int capacity = getCapacity();
+                            if (!GTUtility.isEmpty(cellFluid)) {
+                                int fillAmount = this.showAmountOnSlot.getAsBoolean() ?
+                                        Math.min(cellFluid.amount, capacity) : 1;
+                                fill = GTUtility.copy(fillAmount, cellFluid);
                             }
                             if (fill == null) {
                                 if (this.canDrainSlot() && GTUtility.isEmpty(this.tank.getFluid())) {

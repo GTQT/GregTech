@@ -399,11 +399,18 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         }
 
         public void handleItemCraft(ItemStack craftedStack, EntityPlayer player) {
-            handleItemCraft(craftedStack, player, false);
+            handleItemCraft(craftedStack, player, false, false);
         }
 
         private void handleItemCraft(ItemStack craftedStack, EntityPlayer player, boolean toCursor) {
-            craftedStack.onCrafting(player.world, player, 1);
+            handleItemCraft(craftedStack, player, toCursor, true);
+        }
+
+        private void handleItemCraft(ItemStack craftedStack, EntityPlayer player, boolean toCursor,
+                                     boolean invokeOnCrafting) {
+            if (invokeOnCrafting) {
+                craftedStack.onCrafting(player.world, player, 1);
+            }
             if (toCursor) deliverResultToCursor(player, craftedStack);
 
             var inventoryCrafting = recipeLogic.getCraftingMatrix();

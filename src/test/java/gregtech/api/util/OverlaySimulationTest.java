@@ -1,6 +1,7 @@
 package gregtech.api.util;
 
 import gregtech.api.capability.impl.FluidTankList;
+import gregtech.api.capability.impl.LargeSlotItemStackHandler;
 import gregtech.api.modules.IModuleManager;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
@@ -76,5 +77,29 @@ class OverlaySimulationTest {
         assertEquals(0, overlay.insertFluid(fluid, 1));
         assertEquals(250, fluid.amount);
         assertEquals(250, tank.getFluidAmount());
+    }
+
+    @Test
+    void respectsLargeSlotOversizedLimitWhileHonoringNonStackablesAndStandardSlots() {
+        LargeSlotItemStackHandler hugeBus = new LargeSlotItemStackHandler(null, 1, null, false, () -> 256);
+        hugeBus.setStackInSlot(0, new ItemStack(Items.IRON_INGOT, 64));
+        OverlayedItemHandler hugeOverlay = new OverlayedItemHandler(hugeBus);
+        assertEquals(0, hugeOverlay.insertStackedItemStack(new ItemStack(Items.IRON_INGOT), 192));
+        assertEquals(1, hugeOverlay.insertStackedItemStack(new ItemStack(Items.IRON_INGOT), 1));
+        hugeOverlay.reset();
+        assertEquals(0, hugeOverlay.insertStackedItemStack(new ItemStack(Items.IRON_INGOT), 64));
+
+        LargeSlotItemStackHandler emptyHuge = new LargeSlotItemStackHandler(null, 1, null, false, () -> 256);
+        OverlayedItemHandler nonStackableOverlay = new OverlayedItemHandler(emptyHuge);
+        assertEquals(1, nonStackableOverlay.insertStackedItemStack(new ItemStack(Items.IRON_PICKAXE), 2));
+
+        ItemStackHandler capped64Slot = new ItemStackHandler(1) {
+            @Override
+            public int getSlotLimit(int slot) {
+                return 256;
+            }
+        };
+        OverlayedItemHandler stdOverlay = new OverlayedItemHandler(capped64Slot);
+        assertEquals(36, stdOverlay.insertStackedItemStack(new ItemStack(Items.IRON_INGOT), 100));
     }
 }

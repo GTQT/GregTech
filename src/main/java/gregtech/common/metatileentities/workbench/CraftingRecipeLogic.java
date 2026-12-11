@@ -777,6 +777,11 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         return consumeRecipe((storage, tx, realMatrix, result, chosenSlots, remainingItems) -> {
             if (batchLimitCheck != null && !batchLimitCheck.test(result)) return null;
             List<ItemStack> overflow = insertRemainingIntoStorage(storage, tx, chosenSlots, remainingItems);
+            if (!canAcceptShiftCraft(storage, tx, shiftSlots, overflowInventory, result, overflow)) return null;
+            EntityPlayer player = currentCraftingPlayer();
+            if (player != null) {
+                result.onCrafting(player.world, player, result.getCount());
+            }
             return stageShiftCraft(storage, tx, shiftSlots, overflowInventory, result, overflow) ?
                     Collections.emptyList() : null;
         }, null, overflowInventory);

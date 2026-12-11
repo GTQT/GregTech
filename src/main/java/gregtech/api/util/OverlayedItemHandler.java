@@ -60,8 +60,10 @@ public class OverlayedItemHandler {
                 if (!existing.isEmpty() && !ItemStackHashStrategy.comparingAllButCount().equals(existing, stack)) {
                     continue;
                 }
-                int space = Math.min(slot.getSlotLimit(), stack.getMaxStackSize()) - slot.getCount();
-                if (space <= 0 || !overlayedHandler.isItemValid(i, stack)) continue;
+                if (!overlayedHandler.isItemValid(i, stack)) continue;
+                int slotCapacity = resolveEffectiveSlotLimit(i, slot, stack);
+                int space = slotCapacity - slot.getCount();
+                if (space <= 0) continue;
                 int inserted = Math.min(space, amountToInsert);
                 if (existing.isEmpty()) slot.setItemStack(stack.copy());
                 slot.setCount(slot.getCount() + inserted);
@@ -72,30 +74,56 @@ public class OverlayedItemHandler {
         return amountToInsert;
     }
 
+    private int resolveEffectiveSlotLimit(int slotIndex, @NotNull OverlayedItemHandlerSlot slot,
+                                          @NotNull ItemStack stack) {
+        int rawLimit = Math.max(0, slot.getSlotLimit());
+        if (rawLimit <= 0) {
+            return 0;
+        }
+        if (stack.getMaxStackSize() <= 1) {
+            return Math.min(rawLimit, 1);
+        }
+        int origCount = slot.getOriginalCount();
+        if (origCount >= rawLimit) {
+            return rawLimit;
+        }
+        int probeCount = rawLimit - origCount;
+        ItemStack simRemaining = overlayedHandler.insertItem(slotIndex, GTUtility.copy(probeCount, stack), true);
+        int accepted = Math.max(0, probeCount - simRemaining.getCount());
+        return origCount + accepted;
+    }
+
     private static class OverlayedItemHandlerSlot {
 
         private ItemStack itemStack = ItemStack.EMPTY;
         private int count = 0;
-        private int slotLimit;
+        private final int originalCount;
+        private final int slotLimit;
 
         protected OverlayedItemHandlerSlot(@NotNull ItemStack stackToMirror, int slotLimit) {
             if (!stackToMirror.isEmpty()) {
                 this.itemStack = stackToMirror.copy();
                 this.count = stackToMirror.getCount();
-                this.slotLimit = Math.min(itemStack.getMaxStackSize(), slotLimit);
+                this.originalCount = this.count;
             } else {
-                this.slotLimit = slotLimit;
+                this.originalCount = 0;
             }
+            this.slotLimit = slotLimit;
         }
 
-        protected OverlayedItemHandlerSlot(@NotNull ItemStack itemStack, int slotLimit, int count) {
+        protected OverlayedItemHandlerSlot(@NotNull ItemStack itemStack, int slotLimit, int count, int originalCount) {
             this.itemStack = itemStack;
             this.count = count;
             this.slotLimit = slotLimit;
+            this.originalCount = originalCount;
         }
 
         public int getSlotLimit() {
             return slotLimit;
+        }
+
+        public int getOriginalCount() {
+            return originalCount;
         }
 
         public int getCount() {
@@ -115,7 +143,6 @@ public class OverlayedItemHandler {
         public void setItemStack(@NotNull ItemStack itemStack) {
             if (!ItemStackHashStrategy.comparingAllButCount().equals(this.itemStack, itemStack)) {
                 this.itemStack = itemStack;
-                this.slotLimit = Math.min(itemStack.getMaxStackSize(), slotLimit);
             }
         }
 
@@ -125,7 +152,7 @@ public class OverlayedItemHandler {
 
         @NotNull
         OverlayedItemHandlerSlot copy() {
-            return new OverlayedItemHandlerSlot(this.itemStack, this.slotLimit, this.count);
+            return new OverlayedItemHandlerSlot(this.itemStack, this.slotLimit, this.count, this.originalCount);
         }
     }
 }
