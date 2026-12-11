@@ -155,17 +155,34 @@ public class SimpleFluidFilterReader extends BaseFilterReader {
         @SuppressWarnings("DataFlowIssue")
         @Override
         public int fill(FluidStack resource, boolean doFill) {
-            // todo this class and filter readers really should not be handling show amount
-            // in a future pr
+            if (resource == null || resource.amount <= 0) {
+                return 0;
+            }
+            int capacity = getCapacity();
+            if (capacity <= 0) {
+                return 0;
+            }
             if (isEmpty() || !getFluid().isFluidEqual(resource)) {
-                setFluid(resource);
-                if (!shouldShowAmount()) setFluidAmount(1);
-                return resource.amount;
+                int accepted = shouldShowAmount() ? Math.min(resource.amount, capacity) : 1;
+                if (accepted <= 0) {
+                    return 0;
+                }
+                if (doFill) {
+                    FluidStack toStore = resource.copy();
+                    toStore.amount = accepted;
+                    setFluid(toStore);
+                }
+                return accepted;
             } else if (shouldShowAmount()) {
                 var fluid = getFluid();
-                int accepted = Math.min(resource.amount, getCapacity() - fluid.amount);
-                fluid.amount += accepted;
-                setFluid(fluid);
+                int accepted = Math.min(resource.amount, Math.max(0, capacity - fluid.amount));
+                if (accepted <= 0) {
+                    return 0;
+                }
+                if (doFill) {
+                    fluid.amount += accepted;
+                    setFluid(fluid);
+                }
                 return accepted;
             }
             return 0;

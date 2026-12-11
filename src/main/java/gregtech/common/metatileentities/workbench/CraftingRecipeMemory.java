@@ -190,10 +190,10 @@ public class CraftingRecipeMemory extends SyncHandler {
     }
 
     private void syncRecipesToClient() {
-        syncToClient(UPDATE_RECIPES, this::writeRecipes);
+        if (isValid()) syncToClient(UPDATE_RECIPES, this::writeRecipes);
     }
 
-    private boolean toggleRecipeLock(int index) {
+    boolean toggleRecipeLock(int index) {
         MemorizedRecipe recipe = getRecipeAtIndex(index);
         if (recipe == null) return false;
 

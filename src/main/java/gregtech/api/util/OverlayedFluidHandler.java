@@ -79,8 +79,7 @@ public class OverlayedFluidHandler {
             // if the tank uses distinct fluid fill (allowSameFluidFill disabled) and another distinct tank had
             // received the fluid, skip this tank
             if ((!distinctFillPerformed || overlayedTank.allowSameFluidFill) &&
-                    overlayedTank.isEmpty() &&
-                    overlayedTank.property.canFillFluidType(fluid)) {
+                    overlayedTank.isEmpty()) {
                 int inserted = overlayedTank.tryInsert(fluid, amountToInsert);
                 if (inserted > 0) {
                     totalInserted += inserted;
@@ -152,9 +151,13 @@ public class OverlayedFluidHandler {
          * @return Amount of fluid inserted into this tank
          */
         public int tryInsert(@NotNull FluidStack fluid, int amount) {
-            if (this.fluid == null) {
+            if (!property.canFill() || !property.canFillFluidType(fluid)) return 0;
+            if (isEmpty()) {
+                int inserted = Math.min(property.getCapacity(), amount);
+                if (inserted <= 0) return 0;
                 this.fluid = fluid.copy();
-                return this.fluid.amount = Math.min(this.property.getCapacity(), amount);
+                this.fluid.amount = inserted;
+                return inserted;
             } else {
                 int maxInsert = Math.min(this.property.getCapacity() - this.fluid.amount, amount);
                 if (maxInsert > 0) {

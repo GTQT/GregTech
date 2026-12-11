@@ -15,6 +15,8 @@ import gregtech.common.items.MetaItems;
 import net.minecraft.block.Block;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -104,6 +106,7 @@ public final class GTStringUtils {
      * @param fontRenderer An instance of the MC FontRenderer
      * @param maxLength    The maximum width of the String
      */
+    @SideOnly(Side.CLIENT)
     public static void drawCenteredStringWithCutoff(String stringToDraw, FontRenderer fontRenderer, int maxLength) {
         // Account for really long names
         if (fontRenderer.getStringWidth(stringToDraw) > maxLength) {

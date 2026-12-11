@@ -114,7 +114,8 @@ public final class GTFluidSlot extends Widget<GTFluidSlot> implements Interactab
     public @NotNull Result onMousePressed(int mouseButton) {
         var data = MouseData.create(mouseButton);
         if (this.syncHandler.isPhantom() ||
-                this.syncHandler.canFillSlot() || this.syncHandler.canDrainSlot()) {
+                this.syncHandler.canFillSlot() || this.syncHandler.canDrainSlot() ||
+                this.syncHandler.canLockFluid()) {
             this.syncHandler.handleClick(data);
 
             return Result.SUCCESS;
@@ -142,7 +143,7 @@ public final class GTFluidSlot extends Widget<GTFluidSlot> implements Interactab
     @Override
     public void setGhostIngredient(@NotNull FluidStack ingredient) {
         if (this.syncHandler.isPhantom()) {
-            this.syncHandler.setFluid(ingredient);
+            if (!this.syncHandler.canFillSlot()) return;
             this.syncHandler.syncToServer(GTFluidSyncHandler.UPDATE_TANK,
                     buffer -> GTFluidSyncHandler.writeFluidStack(buffer, ingredient));
         } else if (canAcceptGhostLock(ingredient)) {

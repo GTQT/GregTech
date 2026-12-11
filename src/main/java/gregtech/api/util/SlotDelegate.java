@@ -5,6 +5,8 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -83,6 +85,7 @@ public class SlotDelegate extends Slot {
 
     @Nullable
     @Override
+    @SideOnly(Side.CLIENT)
     public TextureAtlasSprite getBackgroundSprite() {
         return this.delegate.getBackgroundSprite();
     }

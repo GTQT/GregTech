@@ -361,6 +361,10 @@ public class AbstractWidgetGroup extends Widget implements IGhostIngredientTarge
         if (id == 1) {
             int widgetIndex = buffer.readVarInt();
             int widgetUpdateId = buffer.readVarInt();
+            if (widgetIndex < 0 || widgetIndex >= widgets.size()) {
+                GTLog.logger.error("Rejected group action for widget {} of {}", widgetIndex, widgets.size());
+                return;
+            }
             Widget widget = widgets.get(widgetIndex);
             widget.handleClientAction(widgetUpdateId, buffer);
         }
