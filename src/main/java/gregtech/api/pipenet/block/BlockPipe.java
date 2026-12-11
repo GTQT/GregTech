@@ -338,13 +338,14 @@ public abstract class BlockPipe<PipeType extends Enum<PipeType> & IPipeType<Node
             }
         }
 
-        if (itemStack.getItem() instanceof ItemBlockPipe) {
-            IBlockState blockStateAtSide = world.getBlockState(pos.offset(side));
+        BlockPos adjacentPos = pos.offset(side);
+        if (itemStack.getItem() instanceof ItemBlockPipe && world.isBlockLoaded(adjacentPos, false)) {
+            IBlockState blockStateAtSide = world.getBlockState(adjacentPos);
             if (blockStateAtSide.getBlock() instanceof BlockFrame) {
                 ItemBlockPipe<?, ?> itemBlockPipe = (ItemBlockPipe<?, ?>) itemStack.getItem();
                 if (itemBlockPipe.blockPipe.getItemPipeType(itemStack) == getItemPipeType(itemStack)) {
                     BlockFrame frameBlock = (BlockFrame) blockStateAtSide.getBlock();
-                    boolean wasPlaced = frameBlock.replaceWithFramedPipe(world, pos.offset(side), blockStateAtSide,
+                    boolean wasPlaced = frameBlock.replaceWithFramedPipe(world, adjacentPos, blockStateAtSide,
                             entityPlayer, itemStack, side);
                     if (wasPlaced) {
                         pipeTile.setConnection(side, true, false);
@@ -611,8 +612,11 @@ public abstract class BlockPipe<PipeType extends Enum<PipeType> & IPipeType<Node
     }
 
     public boolean canConnect(IPipeTile<PipeType, NodeDataType> selfTile, EnumFacing facing) {
-        if (selfTile.getPipeWorld().getBlockState(selfTile.getPipePos().offset(facing)).getBlock() == Blocks.AIR)
+        World world = selfTile.getPipeWorld();
+        BlockPos adjacentPos = selfTile.getPipePos().offset(facing);
+        if (!world.isBlockLoaded(adjacentPos, false) || world.getBlockState(adjacentPos).getBlock() == Blocks.AIR) {
             return false;
+        }
         Cover cover = selfTile.getCoverableImplementation().getCoverAtSide(facing);
         if (cover != null && !cover.canPipePassThrough()) {
             return false;

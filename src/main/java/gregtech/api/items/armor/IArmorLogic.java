@@ -71,6 +71,7 @@ public interface IArmorLogic {
     String getArmorTexture(ItemStack stack, Entity entity, EntityEquipmentSlot slot, String type);
 
     @Nullable
+    @SideOnly(Side.CLIENT)
     default ModelBiped getArmorModel(EntityLivingBase entityLiving, ItemStack itemStack, EntityEquipmentSlot armorSlot,
                                      ModelBiped defaultModel) {
         return null;

@@ -20,6 +20,7 @@ import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 
+import com.google.common.math.IntMath;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -130,7 +131,7 @@ public class ItemNetHandler implements IItemHandler {
         List<ItemRoutePath> routePathsCopy = new ArrayList<>(routePaths);
 
         if (global) {
-            stack = insertToHandlersEnhanced(routePathsCopy, stack, routePaths.size(), simulate);
+            stack = insertToHandlersEnhanced(routePathsCopy, stack, simulate);
         } else {
             stack = insertToHandlers(routePathsCopy, stack, simulate);
             if (!stack.isEmpty() && !routePathsCopy.isEmpty())
@@ -184,7 +185,7 @@ public class ItemNetHandler implements IItemHandler {
         return remainder;
     }
 
-    private ItemStack insertToHandlersEnhanced(List<ItemRoutePath> copy, ItemStack stack, int dest, boolean simulate) {
+    private ItemStack insertToHandlersEnhanced(List<ItemRoutePath> copy, ItemStack stack, boolean simulate) {
         List<EnhancedRoundRobinData> transferred = new ArrayList<>();
         IntList steps = new IntArrayList();
         int min = Integer.MAX_VALUE;
@@ -234,7 +235,6 @@ public class ItemNetHandler implements IItemHandler {
         outer:
         while (amount > 0 && !transferredCopy.isEmpty()) {
             Iterator<EnhancedRoundRobinData> iterator = transferredCopy.iterator();
-            int i = 0;
             while (iterator.hasNext()) {
                 EnhancedRoundRobinData data = iterator.next();
                 if (nextStep >= 0 && data.transferred >= nextStep)
@@ -243,7 +243,6 @@ public class ItemNetHandler implements IItemHandler {
                 int toInsert;
                 if (nextStep <= 0) {
                     if (amount <= m) {
-                        // break outer;
                         toInsert = 1;
                     } else {
                         toInsert = Math.min(c, amount);
@@ -251,19 +250,13 @@ public class ItemNetHandler implements IItemHandler {
                 } else {
                     toInsert = Math.min(amount, nextStep - data.transferred);
                 }
-                if (data.toTransfer + toInsert >= data.maxInsertable) {
-                    data.toTransfer = data.maxInsertable;
-                    iterator.remove();
-                } else {
-                    data.toTransfer += toInsert;
-                }
+                int accepted = Math.min(toInsert, data.maxInsertable - data.toTransfer);
+                data.toTransfer += accepted;
+                data.transferred = IntMath.saturatedAdd(data.transferred, accepted);
+                if (data.toTransfer == data.maxInsertable) iterator.remove();
 
-                data.transferred += toInsert;
-
-                if ((amount -= toInsert) == 0) {
-                    break outer;
-                }
-                i++;
+                amount -= accepted;
+                if (amount == 0 || transferredCopy.isEmpty()) break outer;
             }
 
             for (EnhancedRoundRobinData data : transferredCopy) {
@@ -302,9 +295,14 @@ public class ItemNetHandler implements IItemHandler {
     }
 
     public ItemStack insert(ItemRoutePath routePath, ItemStack stack, boolean simulate, boolean ignoreLimit) {
-        int allowed = ignoreLimit ? stack.getCount() :
-                checkTransferable(routePath.getProperties().getTransferRate(), stack.getCount(), simulate);
+        int pipeMax = checkTransferMax(routePath.getProperties().getTransferRate());
+        int pipeQuota = checkTransferable(routePath.getProperties().getTransferRate(), stack.getCount(), simulate);
+        int allowed = ignoreLimit ? stack.getCount() : pipeQuota;
         if (allowed == 0 || !routePath.matchesFilters(stack)) {
+            return stack;
+        }
+        if (!routePath.getTargetPipe().isValidTile() ||
+                !routePath.getTargetPipe().isNeighborLoaded(routePath.getTargetFacing())) {
             return stack;
         }
         Cover pipeCover = routePath.getTargetPipe().getCoverableImplementation()
@@ -323,15 +321,17 @@ public class ItemNetHandler implements IItemHandler {
             testHandler.setStackInSlot(0, ItemStack.EMPTY);
         }
         IItemHandler neighbourHandler = routePath.getHandler();
-        if (pipeCover instanceof CoverRoboticArm &&
-                ((CoverRoboticArm) pipeCover).getConveyorMode() == CoverConveyor.ConveyorMode.EXPORT) {
-            return insertOverRobotArm(neighbourHandler, (CoverRoboticArm) pipeCover, stack, simulate, allowed,
-                    ignoreLimit);
+        if (neighbourHandler == null) return stack;
+        int quotaAllowed = Math.min(allowed, pipeQuota);
+        if (pipeCover instanceof CoverRoboticArm arm &&
+                arm.getConveyorMode() == CoverConveyor.ConveyorMode.EXPORT) {
+            return insertOverRobotArm(neighbourHandler, arm, stack, simulate, allowed,
+                    quotaAllowed, pipeMax, ignoreLimit);
         }
-        if (tileCover instanceof CoverRoboticArm &&
-                ((CoverRoboticArm) tileCover).getConveyorMode() == CoverConveyor.ConveyorMode.IMPORT) {
-            return insertOverRobotArm(neighbourHandler, (CoverRoboticArm) tileCover, stack, simulate, allowed,
-                    ignoreLimit);
+        if (tileCover instanceof CoverRoboticArm arm &&
+                arm.getConveyorMode() == CoverConveyor.ConveyorMode.IMPORT) {
+            return insertOverRobotArm(neighbourHandler, arm, stack, simulate, allowed,
+                    quotaAllowed, pipeMax, ignoreLimit);
         }
 
         return insert(neighbourHandler, stack, simulate, allowed, ignoreLimit);
@@ -356,6 +356,7 @@ public class ItemNetHandler implements IItemHandler {
     }
 
     public Cover getCoverOnNeighbour(TileEntityItemPipe itemPipe, EnumFacing facing) {
+        if (!itemPipe.isNeighborLoaded(facing)) return null;
         TileEntity tile = itemPipe.getNeighbor(facing);
         if (tile != null) {
             CoverHolder coverHolder = tile.getCapability(GregtechTileCapabilities.CAPABILITY_COVER_HOLDER,
@@ -368,6 +369,11 @@ public class ItemNetHandler implements IItemHandler {
 
     public ItemStack insertOverRobotArm(IItemHandler handler, CoverRoboticArm arm, ItemStack stack, boolean simulate,
                                         int allowed, boolean ignoreLimit) {
+        return insertOverRobotArm(handler, arm, stack, simulate, allowed, allowed, allowed, ignoreLimit);
+    }
+
+    private ItemStack insertOverRobotArm(IItemHandler handler, CoverRoboticArm arm, ItemStack stack, boolean simulate,
+                                         int allowed, int quotaAllowed, int pipeMax, boolean ignoreLimit) {
         var matched = arm.getItemFilterContainer().match(stack);
         boolean isStackSpecific = false;
         int rate, count;
@@ -389,20 +395,62 @@ public class ItemNetHandler implements IItemHandler {
                 count = Math.min(allowed, Math.min(stack.getCount(), count));
                 return insert(handler, stack, simulate, count, ignoreLimit);
             case TRANSFER_EXACT:
-                int max = allowed + arm.getBuffer();
-                count = Math.min(max, Math.min(rate, stack.getCount()));
-                if (count < rate) {
-                    arm.buffer(allowed);
+                if (rate <= 0 || stack.getCount() < rate || quotaAllowed <= 0) return stack;
+                long pipeTime = pipe != null ? pipe.getWorldTime() : 0L;
+                long available = (long) quotaAllowed + effectiveExactBuffer(arm, pipeTime, pipeMax, rate);
+                if (available < rate) {
+                    if (simulate) {
+                        if (!ignoreLimit) {
+                            transfer(true, quotaAllowed);
+                        }
+                    } else {
+                        bufferExactQuota(arm, pipeTime, pipeMax, rate, quotaAllowed, ignoreLimit);
+                    }
                     return stack;
-                } else {
+                }
+                if (insert(handler, stack, true, rate, true).getCount() != stack.getCount() - rate) {
+                    return stack;
+                }
+                ItemStack remainder = insert(handler, stack, simulate, rate, ignoreLimit);
+                if (!simulate && remainder.getCount() == stack.getCount() - rate) {
                     arm.clearBuffer();
+                    arm.setExactWindowTick(pipeTime + 20L);
                 }
-                if (insert(handler, stack, true, count, ignoreLimit).getCount() != stack.getCount() - count) {
-                    return stack;
-                }
-                return insert(handler, stack, simulate, count, ignoreLimit);
+                return remainder;
         }
         return stack;
+    }
+
+    private long elapsedExactBuffer(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate) {
+        long windowTick = arm.getExactWindowTick();
+        if (windowTick < 0L || pipeMax <= 0 || pipeTime <= windowTick) {
+            return 0L;
+        }
+        long lastTransferWindowEnd = pipe != null ? pipe.getLastTransferWindowEnd() : -1L;
+        long effectiveStart = Math.max(windowTick, lastTransferWindowEnd);
+        if (pipeTime <= effectiveStart) {
+            return 0L;
+        }
+        long elapsedWindows = (pipeTime - effectiveStart) / 20L;
+        return elapsedWindows <= 0L ? 0L : Math.min(rate, elapsedWindows * (long) pipeMax);
+    }
+
+    private long effectiveExactBuffer(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate) {
+        return Math.min(rate, (long) arm.getBuffer() + elapsedExactBuffer(arm, pipeTime, pipeMax, rate));
+    }
+
+    private void bufferExactQuota(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate, int quotaAllowed,
+                                  boolean ignoreLimit) {
+        long elapsed = elapsedExactBuffer(arm, pipeTime, pipeMax, rate);
+        int maxGain = Math.max(0, rate - arm.getBuffer());
+        int gained = (int) Math.min(maxGain, elapsed + quotaAllowed);
+        if (gained > 0) {
+            arm.buffer(gained);
+        }
+        if (!ignoreLimit) {
+            transfer(false, quotaAllowed);
+        }
+        arm.setExactWindowTick(pipeTime + 20L);
     }
 
     public static int countStack(IItemHandler handler, ItemStack stack, CoverRoboticArm arm, boolean isStackSpecific) {
@@ -413,14 +461,18 @@ public class ItemNetHandler implements IItemHandler {
             if (slot.isEmpty()) continue;
             if (isStackSpecific ? ItemStackHashStrategy.comparingAllButCount().equals(stack, slot) :
                     arm.getItemFilterContainer().test(slot)) {
-                count += slot.getCount();
+                count = IntMath.saturatedAdd(count, slot.getCount());
             }
         }
         return count;
     }
 
+    private static int checkTransferMax(float rate) {
+        return (int) ((rate * 64) + 0.5);
+    }
+
     private int checkTransferable(float rate, int amount, boolean simulate) {
-        int max = (int) ((rate * 64) + 0.5);
+        int max = checkTransferMax(rate);
         if (simulate)
             return Math.max(0, Math.min(max - simulatedTransfers, amount));
         else
@@ -429,7 +481,7 @@ public class ItemNetHandler implements IItemHandler {
 
     private void transfer(boolean simulate, int amount) {
         if (simulate)
-            simulatedTransfers += amount;
+            simulatedTransfers = IntMath.saturatedAdd(simulatedTransfers, amount);
         else
             pipe.addTransferredItems(amount);
     }
@@ -458,9 +510,9 @@ public class ItemNetHandler implements IItemHandler {
 
     private void transferTo(ItemRoutePath routePath, boolean simulate, int amount) {
         if (simulate)
-            simulatedTransfersGlobalRoundRobin.merge(routePath.toFacingPos(), amount, Integer::sum);
+            simulatedTransfersGlobalRoundRobin.merge(routePath.toFacingPos(), amount, IntMath::saturatedAdd);
         else
-            pipe.getTransferred().merge(routePath.toFacingPos(), amount, Integer::sum);
+            pipe.getTransferred().merge(routePath.toFacingPos(), amount, IntMath::saturatedAdd);
     }
 
     private boolean contains(ItemRoutePath routePath, boolean simulate) {
@@ -483,7 +535,7 @@ public class ItemNetHandler implements IItemHandler {
 
     private void decrementBy(int amount) {
         for (Object2IntMap.Entry<FacingPos> entry : pipe.getTransferred().object2IntEntrySet()) {
-            entry.setValue(entry.getIntValue() - amount);
+            entry.setValue(Math.max(0, entry.getIntValue() - amount));
         }
     }
 

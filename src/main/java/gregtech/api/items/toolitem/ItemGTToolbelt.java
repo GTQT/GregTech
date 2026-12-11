@@ -11,6 +11,7 @@ import gregtech.api.mui.GTGuis;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.properties.PropertyKey;
 import gregtech.api.unification.material.properties.ToolProperty;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.LocalizationUtils;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.client.utils.TooltipHelper;
@@ -458,6 +459,10 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
                                        @NotNull EnumHand hand, @NotNull ItemStack stack) {
         // Should never happen, but just in case.
         if (hand != EnumHand.MAIN_HAND) return;
+        if (buf.readableBytes() != Integer.BYTES) {
+            GTLog.logger.error("Invalid toolbelt selection length {} from {}", buf.readableBytes(), playerServer.getName());
+            return;
+        }
         if (stack.getItem() instanceof ItemGTToolbelt toolbelt) {
             playerServer.getServerWorld().playSound(null, playerServer.posX, playerServer.posY, playerServer.posZ,
                     GTSoundEvents.CLICK, SoundCategory.PLAYERS, 2F, 1F);

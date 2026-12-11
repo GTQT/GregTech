@@ -214,7 +214,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
             if (isConnected(side) == connected) {
                 return;
             }
-            TileEntity tile = getNeighbor(side);
+            TileEntity tile = isNeighborLoaded(side) ? getNeighbor(side) : null;
             // block connections if Pipe Types do not match
             if (connected && tile instanceof IPipeTile<?, ?>pipeTile &&
                     pipeTile.getPipeType().getClass() != this.getPipeType().getClass()) {
@@ -310,7 +310,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
         float selfThickness = getPipeType().getThickness();
         for (EnumFacing facing : EnumFacing.values()) {
             if (isConnected(facing)) {
-                if (world.getTileEntity(pos.offset(facing)) instanceof IPipeTile<?, ?>pipeTile &&
+                if (isNeighborLoaded(facing) && getNeighbor(facing) instanceof IPipeTile<?, ?> pipeTile &&
                         pipeTile.isConnected(facing.getOpposite()) &&
                         pipeTile.getPipeType().getThickness() < selfThickness) {
                     connections |= 1 << (facing.getIndex() + 6);
@@ -321,6 +321,11 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
             }
         }
         return connections;
+    }
+
+    public boolean isNeighborLoaded(@NotNull EnumFacing side) {
+        World pipeWorld = getPipeWorld();
+        return pipeWorld != null && pipeWorld.isBlockLoaded(getPipePos().offset(side), false);
     }
 
     public <T> T getCapabilityInternal(Capability<T> capability, @Nullable EnumFacing facing) {

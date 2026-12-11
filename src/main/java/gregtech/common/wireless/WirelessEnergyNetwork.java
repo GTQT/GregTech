@@ -1,8 +1,11 @@
 package gregtech.common.wireless;
 
+import gregtech.api.util.GTLog;
+
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraftforge.common.util.Constants;
 
 import java.math.BigInteger;
 import java.util.Collection;
@@ -18,10 +21,12 @@ public class WirelessEnergyNetwork {
 
     public static final int DEFAULT_CHANNEL_ID = 0;
     private static final String NBT_CHANNELS = "channels";
+    private static final String NBT_REJECTED_CHANNELS = "rejectedChannels";
 
     private final UUID networkId;
     private String networkName;
     private final Map<Integer, WirelessEnergyChannel> channels = new LinkedHashMap<>();
+    private NBTTagList rejectedChannels = new NBTTagList();
     private int nextChannelId = 1;
 
     public WirelessEnergyNetwork(UUID networkId, String networkName) {
@@ -43,6 +48,9 @@ public class WirelessEnergyNetwork {
     }
 
     public WirelessEnergyChannel createChannel(String name) {
+        if (nextChannelId == Integer.MAX_VALUE) {
+            throw new IllegalStateException("Wireless channel IDs exhausted in network " + networkId);
+        }
         int id = nextChannelId++;
         WirelessEnergyChannel channel = new WirelessEnergyChannel(id, normalizeChannelName(name, id));
         channels.put(id, channel);
@@ -57,9 +65,8 @@ public class WirelessEnergyNetwork {
     }
 
     /**
-     * Deletes a channel only when another channel remains. Its balance is
-     * divided evenly across the remaining channels; any remainder is assigned
-     * in stable channel-id order.
+     * Deletes a channel when at least one other channel remains and divides its balance evenly
+     * across the remaining channels. Any remainder is assigned in stable channel order.
      */
     public boolean deleteChannel(int channelId) {
         if (channels.size() <= 1 || !channels.containsKey(channelId)) return false;
@@ -87,6 +94,7 @@ public class WirelessEnergyNetwork {
         NBTTagList channelList = new NBTTagList();
         channels.values().forEach(channel -> channelList.appendTag(channel.writeToNBT()));
         tag.setTag(NBT_CHANNELS, channelList);
+        if (!rejectedChannels.isEmpty()) tag.setTag(NBT_REJECTED_CHANNELS, rejectedChannels.copy());
         return tag;
     }
 
@@ -94,19 +102,30 @@ public class WirelessEnergyNetwork {
         UUID id = UUID.fromString(tag.getString("id"));
         WirelessEnergyNetwork network = new WirelessEnergyNetwork(id, tag.getString("name"));
         network.channels.clear();
+        network.rejectedChannels = tag.getTagList(NBT_REJECTED_CHANNELS, Constants.NBT.TAG_COMPOUND).copy();
 
         if (tag.hasKey(NBT_CHANNELS)) {
-            NBTTagList channelList = tag.getTagList(NBT_CHANNELS, 10);
-            for (NBTBase entry : channelList) {
-                WirelessEnergyChannel channel = WirelessEnergyChannel.readFromNBT((NBTTagCompound) entry);
-                network.channels.put(channel.getChannelId(), channel);
-                network.nextChannelId = Math.max(network.nextChannelId, channel.getChannelId() + 1);
+            NBTBase rawChannels = tag.getTag(NBT_CHANNELS);
+            if (rawChannels instanceof NBTTagList channelList &&
+                    (channelList.isEmpty() || channelList.getTagType() == Constants.NBT.TAG_COMPOUND)) {
+                for (NBTBase entry : channelList) {
+                    network.loadChannel((NBTTagCompound) entry);
+                }
+            } else {
+                GTLog.logger.error("Invalid wireless energy channel list in network {}", id);
+                NBTTagCompound rejected = new NBTTagCompound();
+                rejected.setTag(NBT_CHANNELS, rawChannels.copy());
+                network.rejectedChannels.appendTag(rejected);
             }
             network.nextChannelId = Math.max(network.nextChannelId, tag.getInteger("nextChannelId"));
         } else {
             // Version 1 stored its account directly on the team network.
             WirelessEnergyChannel legacy = new WirelessEnergyChannel(DEFAULT_CHANNEL_ID, "Main");
-            if (tag.hasKey("stored")) legacy.insert(new BigInteger(tag.getByteArray("stored")));
+            if (tag.hasKey("stored")) {
+                BigInteger balance = new BigInteger(tag.getByteArray("stored"));
+                if (balance.signum() < 0) throw new IllegalArgumentException("Negative legacy wireless balance");
+                legacy.insert(balance);
+            }
             network.channels.put(DEFAULT_CHANNEL_ID, legacy);
         }
 
@@ -114,6 +133,24 @@ public class WirelessEnergyNetwork {
             network.channels.put(DEFAULT_CHANNEL_ID, new WirelessEnergyChannel(DEFAULT_CHANNEL_ID, "Main"));
         }
         return network;
+    }
+
+    private void loadChannel(NBTTagCompound tag) {
+        int channelId = tag.getInteger("id");
+        try {
+            if (!tag.hasKey("id", Constants.NBT.TAG_INT) || channelId < DEFAULT_CHANNEL_ID) {
+                throw new IllegalArgumentException("Invalid channel id");
+            }
+            int nextAvailableId = channelId == Integer.MAX_VALUE ? channelId : channelId + 1;
+            nextChannelId = Math.max(nextChannelId, nextAvailableId);
+            WirelessEnergyChannel channel = WirelessEnergyChannel.readFromNBT(tag);
+            if (channels.putIfAbsent(channelId, channel) != null) {
+                throw new IllegalArgumentException("Duplicate channel id");
+            }
+        } catch (IllegalArgumentException e) {
+            rejectedChannels.appendTag(tag.copy());
+            GTLog.logger.error("Preserved unreadable wireless energy channel {} in network {}", channelId, networkId, e);
+        }
     }
 
     private static String normalizeChannelName(String name, int id) {
@@ -133,12 +170,26 @@ public class WirelessEnergyNetwork {
     public UUID getNetworkId() { return networkId; }
     public String getNetworkName() { return networkName; }
     public void setNetworkName(String networkName) { this.networkName = networkName; }
-    public BigInteger getStored() { return getDefaultChannel().getStored(); }
-    public BigInteger getInputPerSecond() { return getDefaultChannel().getInputPerSecond(); }
-    public BigInteger getOutputPerSecond() { return getDefaultChannel().getOutputPerSecond(); }
+    public BigInteger getStored() {
+        WirelessEnergyChannel channel = getDefaultChannel();
+        return channel == null ? BigInteger.ZERO : channel.getStored();
+    }
+
+    public BigInteger getInputPerSecond() {
+        WirelessEnergyChannel channel = getDefaultChannel();
+        return channel == null ? BigInteger.ZERO : channel.getInputPerSecond();
+    }
+
+    public BigInteger getOutputPerSecond() {
+        WirelessEnergyChannel channel = getDefaultChannel();
+        return channel == null ? BigInteger.ZERO : channel.getOutputPerSecond();
+    }
+
     public void setStored(BigInteger stored) {
-        BigInteger current = getDefaultChannel().getStored();
-        if (stored.compareTo(current) >= 0) getDefaultChannel().insert(stored.subtract(current));
-        else getDefaultChannel().extractUpTo(current.subtract(stored));
+        WirelessEnergyChannel channel = channels.computeIfAbsent(DEFAULT_CHANNEL_ID,
+                id -> new WirelessEnergyChannel(id, "Main"));
+        BigInteger current = channel.getStored();
+        if (stored.compareTo(current) >= 0) channel.insert(stored.subtract(current));
+        else channel.extractUpTo(current.subtract(stored));
     }
 }

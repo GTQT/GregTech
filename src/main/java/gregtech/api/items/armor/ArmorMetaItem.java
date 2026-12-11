@@ -146,6 +146,7 @@ public class ArmorMetaItem<T extends ArmorMetaItem<?>.ArmorMetaValueItem> extend
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderHelmetOverlay(@NotNull ItemStack stack, @NotNull EntityPlayer player,
                                     @NotNull ScaledResolution resolution, float partialTicks) {
         IArmorLogic armorLogic = getArmorLogic(stack);

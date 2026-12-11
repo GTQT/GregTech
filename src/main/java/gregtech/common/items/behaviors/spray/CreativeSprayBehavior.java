@@ -9,6 +9,7 @@ import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.drawable.DynamicColorRectangle;
 import gregtech.api.mui.factory.MetaItemGuiFactory;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
 import gregtech.common.items.MetaItems;
@@ -253,10 +254,25 @@ public class CreativeSprayBehavior extends AbstractSprayBehavior implements Item
     @Override
     public void handleMouseEventServer(@NotNull PacketBuffer buf, @NotNull EntityPlayerMP playerServer,
                                        @NotNull EnumHand hand, @NotNull ItemStack sprayCan) {
-        switch (buf.readByte()) {
-            case 0 -> MetaItemGuiFactory.open(playerServer, EnumHand.MAIN_HAND);
-            case 1 -> setColor(sprayCan, buf.readInt());
-            case 2 -> setColor(sprayCan, EnumDyeColor.values()[buf.readByte()]);
+        int action = buf.isReadable() ? buf.readUnsignedByte() : -1;
+        if (!validPayload(action, buf)) {
+            GTLog.logger.error("Invalid spray action {} ({} bytes) from {} in {}", action, buf.readableBytes(),
+                    playerServer.getName(), hand);
+            return;
         }
+        switch (action) {
+            case 0 -> MetaItemGuiFactory.open(playerServer, hand);
+            case 1 -> setColor(sprayCan, buf.readInt());
+            case 2 -> setColorOrdinal(sprayCan, buf.readUnsignedByte());
+        }
+    }
+
+    static boolean validPayload(int action, PacketBuffer buf) {
+        return switch (action) {
+            case 0 -> !buf.isReadable();
+            case 1 -> buf.readableBytes() == Integer.BYTES;
+            case 2 -> buf.readableBytes() == 1 && buf.getUnsignedByte(buf.readerIndex()) < 16;
+            default -> false;
+        };
     }
 }

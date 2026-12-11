@@ -44,7 +44,7 @@ public class CommandWirelessAdd extends CommandBase {
     @Override
     public void execute(@NotNull MinecraftServer server, @NotNull ICommandSender sender,
                         @NotNull String[] args) throws CommandException {
-        if (args.length < 1) {
+        if (args.length < 1 || args.length > 2) {
             throw new CommandException("Usage: " + getUsage(sender));
         }
 
@@ -53,16 +53,7 @@ public class CommandWirelessAdd extends CommandBase {
             throw new CommandException("Wireless energy service is not available.");
         }
 
-        BigInteger amount;
-        try {
-            amount = new BigInteger(args[0]);
-        } catch (NumberFormatException e) {
-            throw new CommandException("Invalid amount: " + args[0]);
-        }
-
-        if (amount.signum() <= 0) {
-            throw new CommandException("Amount must be positive.");
-        }
+        BigInteger amount = WirelessAmount.parse(args[0], false);
 
         UUID targetUuid;
         String targetName;

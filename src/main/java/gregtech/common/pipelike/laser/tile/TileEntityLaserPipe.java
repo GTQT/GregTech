@@ -141,7 +141,7 @@ public class TileEntityLaserPipe extends TileEntityPipeBase<LaserPipeType, Laser
             if (connections != 0) return;
 
             // check the same for the targeted pipe
-            TileEntity tile = getWorld().getTileEntity(getPos().offset(side));
+            TileEntity tile = isNeighborLoaded(side) ? getNeighbor(side) : null;
             if (tile instanceof IPipeTile<?, ?>pipeTile &&
                     pipeTile.getPipeType().getClass() == this.getPipeType().getClass()) {
                 connections = pipeTile.getConnections();

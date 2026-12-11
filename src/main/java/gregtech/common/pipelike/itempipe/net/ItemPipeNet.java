@@ -4,6 +4,7 @@ import gregtech.api.pipenet.Node;
 import gregtech.api.pipenet.PipeNet;
 import gregtech.api.pipenet.WorldPipeNet;
 import gregtech.api.unification.material.properties.ItemPipeProperties;
+import gregtech.api.util.FacingPos;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
@@ -17,22 +18,24 @@ import java.util.Map;
 
 public class ItemPipeNet extends PipeNet<ItemPipeProperties> {
 
-    private final Map<BlockPos, List<ItemRoutePath>> NET_DATA = new HashMap<>();
+    private final Map<FacingPos, List<ItemRoutePath>> NET_DATA = new HashMap<>();
 
     public ItemPipeNet(WorldPipeNet<ItemPipeProperties, ? extends PipeNet<ItemPipeProperties>> world) {
         super(world);
     }
 
     public List<ItemRoutePath> getNetData(BlockPos pipePos, EnumFacing facing) {
-        List<ItemRoutePath> data = NET_DATA.get(pipePos);
+        FacingPos source = new FacingPos(pipePos, facing);
+        List<ItemRoutePath> data = NET_DATA.get(source);
         if (data == null) {
-            data = ItemNetWalker.createNetData(getWorldData(), pipePos, facing);
-            if (data == null) {
+            ItemNetWalker walker = ItemNetWalker.findRoutes(getWorldData(), pipePos, facing);
+            if (walker == null || walker.isFailed()) {
                 // walker failed, don't cache so it tries again on next insertion
                 return Collections.emptyList();
             }
+            data = walker.inventories;
             data.sort(Comparator.comparingInt(inv -> inv.getProperties().getPriority()));
-            NET_DATA.put(pipePos, data);
+            if (!walker.hasUnloadedNeighbor()) NET_DATA.put(source, data);
         }
         return data;
     }
