@@ -5,6 +5,7 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.util.FileUtility;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.random.XoShiRo256PlusPlusRandom;
+import gregtech.api.worldgen.VeinSelection;
 import gregtech.api.worldgen.config.BedrockFluidDepositDefinition;
 import gregtech.core.network.packets.PacketFluidVeinList;
 
@@ -64,14 +65,15 @@ public class BedrockFluidVeinHandler {
         if (worldEntry == null) {
             BedrockFluidDepositDefinition definition = null;
 
-            int query = world.getChunk(getVeinCoord(chunkX), getVeinCoord(chunkZ)).getRandomWithSeed(90210).nextInt();
+            int query = VeinSelection.query(world.getSeed(), coords.x, coords.z);
 
             Biome biome = world.getBiomeForCoordsBody(new BlockPos(chunkX << 4, 64, chunkZ << 4));
             int totalWeight = getTotalWeight(world.provider, biome);
             if (totalWeight > 0) {
                 int weight = Math.abs(query % totalWeight);
                 for (Map.Entry<BedrockFluidDepositDefinition, Integer> entry : veinList.entrySet()) {
-                    int veinWeight = entry.getValue() + entry.getKey().getBiomeWeightModifier().apply(biome);
+                    int veinWeight = VeinSelection.effectiveWeight(entry.getValue(),
+                            entry.getKey().getBiomeWeightModifier().apply(biome));
                     if (veinWeight > 0 && entry.getKey().getDimensionFilter().test(world.provider)) {
                         weight -= veinWeight;
                         if (weight < 0) {
@@ -98,6 +100,7 @@ public class BedrockFluidVeinHandler {
 
             worldEntry = new FluidVeinWorldEntry(definition, maximumYield, MAXIMUM_VEIN_OPERATIONS);
             veinCache.put(coords, worldEntry);
+            BedrockFluidVeinSaveData.setDirty();
         }
         return worldEntry;
     }
@@ -125,8 +128,8 @@ public class BedrockFluidVeinHandler {
         int totalWeight = 0;
         for (Map.Entry<BedrockFluidDepositDefinition, Integer> entry : veinList.entrySet()) {
             if (entry.getKey().getDimensionFilter().test(provider)) {
-                totalWeight += entry.getKey().getBiomeWeightModifier().apply(biome);
-                totalWeight += entry.getKey().getWeight();
+                totalWeight = Math.addExact(totalWeight, VeinSelection.effectiveWeight(entry.getValue(),
+                        entry.getKey().getBiomeWeightModifier().apply(biome)));
             }
         }
 
@@ -145,15 +148,16 @@ public class BedrockFluidVeinHandler {
      */
     public static void addFluidDeposit(BedrockFluidDepositDefinition definition) {
         veinList.put(definition, definition.getWeight());
+        totalWeightMap.clear();
     }
 
     public static void recalculateChances(boolean mutePackets) {
         totalWeightMap.clear();
-        if (FMLCommonHandler.instance().getEffectiveSide() == Side.SERVER && !mutePackets) {
+        if (!mutePackets && FMLCommonHandler.instance().getEffectiveSide() == Side.SERVER) {
             HashMap<FluidVeinWorldEntry, Integer> packetMap = new HashMap<>();
             for (Map.Entry<ChunkPosDimension, FluidVeinWorldEntry> entry : BedrockFluidVeinHandler.veinCache
                     .entrySet()) {
-                if (entry.getKey() != null && entry.getValue() != null)
+                if (entry.getKey() != null && entry.getValue() != null && entry.getValue().getDefinition() != null)
                     packetMap.put(entry.getValue(), entry.getValue().getDefinition().getWeight());
             }
             GregTechAPI.networkHandler.sendToAll(new PacketFluidVeinList(packetMap));
@@ -232,6 +236,7 @@ public class BedrockFluidVeinHandler {
 
         if (ignoreVeinStats) {
             info.decreaseOperations(amount);
+            BedrockFluidVeinSaveData.setDirty();
             return;
         }
 
@@ -241,7 +246,7 @@ public class BedrockFluidVeinHandler {
         if (definition == null || definition.getDepletionChance() == 0)
             return;
 
-        if (definition.getDepletionChance() == 100 || GTValues.RNG.nextInt(100) <= definition.getDepletionChance()) {
+        if (definition.getDepletionChance() == 100 || GTValues.RNG.nextInt(100) < definition.getDepletionChance()) {
             info.decreaseOperations(definition.getDepletionAmount());
             BedrockFluidVeinSaveData.setDirty();
         }

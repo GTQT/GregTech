@@ -72,6 +72,7 @@ import gregtech.core.network.packets.PacketClipboard;
 import gregtech.core.network.packets.PacketClipboardNBTUpdate;
 import gregtech.core.network.packets.PacketClipboardUIWidgetUpdate;
 import gregtech.core.network.packets.PacketFluidVeinList;
+import gregtech.core.network.packets.PacketItemMouseEvent;
 import gregtech.core.network.packets.PacketKeysPressed;
 import gregtech.core.network.packets.PacketMultiblockMover;
 import gregtech.core.network.packets.PacketNotifyCapeChange;
@@ -283,6 +284,7 @@ public class CoreModule implements IGregTechModule {
         GregTechAPI.networkHandler.registerPacket(PacketMultiblockMover.Client.class);
         GregTechAPI.networkHandler.registerPacket(PacketStructureBuildRequest.class);
         GregTechAPI.networkHandler.registerPacket(PacketStructureBuildResponse.class);
+        GregTechAPI.networkHandler.registerPacket(PacketItemMouseEvent.class);
     }
 
     @Override
@@ -408,6 +410,8 @@ public class CoreModule implements IGregTechModule {
 
     @Override
     public void serverStopped(FMLServerStoppedEvent event) {
+        BedrockFluidVeinSaveData.clearWorld();
+        BedrockOreVeinSaveData.clearWorld();
         VirtualEnderRegistry.clearMaps();
         CapesRegistry.clearMaps();
         MoverSessionManager.INSTANCE.clearAll();

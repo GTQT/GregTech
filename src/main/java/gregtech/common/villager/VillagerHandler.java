@@ -3,6 +3,7 @@ package gregtech.common.villager;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.ore.OrePrefix;
+import gregtech.api.util.GTLog;
 import gregtech.common.items.MetaItems;
 
 import net.minecraft.entity.IMerchant;
@@ -18,6 +19,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.registry.VillagerRegistry;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -250,6 +252,19 @@ public class VillagerHandler {
             return this;
         }
 
+        @Nullable
+        static MerchantRecipe createRecipe(ItemStack currency, ItemStack goods, int price) {
+            long quantity = Math.abs((long) price);
+            if (currency.isEmpty() || goods.isEmpty() || quantity == 0 || quantity > currency.getMaxStackSize()) {
+                GTLog.logger.error("Invalid villager trade of {} for {} at price {}", goods, currency, price);
+                return null;
+            }
+            ItemStack payment = currency.copy();
+            payment.setCount((int) quantity);
+            ItemStack tradedGoods = goods.copy();
+            return price < 0 ? new MerchantRecipe(tradedGoods, payment) : new MerchantRecipe(payment, tradedGoods);
+        }
+
         @Override
         public void addMerchantRecipe(@NotNull IMerchant merchant, @NotNull MerchantRecipeList recipeList,
                                       @NotNull Random random) {
@@ -257,22 +272,8 @@ public class VillagerHandler {
                 return; // 未正确初始化的交易不添加
             }
 
-            int price = priceInfo.getPrice(random);
-            ItemStack priceStack = currencyStack.copy();
-
-            if (price < 0) {
-                // 负数价格表示玩家获得货币，村民获得物品
-                priceStack.setCount(-price);
-                ItemStack goodsCopy = goodsStack.copy();
-                goodsCopy.setCount(1);
-                recipeList.add(new MerchantRecipe(goodsCopy, priceStack));
-            } else {
-                // 正数价格表示玩家支付货币获得物品
-                priceStack.setCount(price);
-                ItemStack goodsCopy = goodsStack.copy();
-                goodsCopy.setCount(1);
-                recipeList.add(new MerchantRecipe(priceStack, goodsCopy));
-            }
+            MerchantRecipe recipe = createRecipe(currencyStack, goodsStack, priceInfo.getPrice(random));
+            if (recipe != null) recipeList.add(recipe);
         }
     }
 }

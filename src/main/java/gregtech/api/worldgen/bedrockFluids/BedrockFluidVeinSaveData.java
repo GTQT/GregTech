@@ -59,6 +59,14 @@ public class BedrockFluidVeinSaveData extends WorldSavedData {
         return nbt;
     }
 
+    /** Called after the server has saved the world, including between integrated-server sessions. */
+    public static void clearWorld() {
+        INSTANCE = null;
+        BedrockFluidVeinHandler.veinCache.clear();
+        BedrockFluidVeinHandler.recalculateChances(true);
+        BedrockFluidVeinHandler.saveDataVersion = BedrockFluidVeinHandler.MAX_FLUID_SAVE_DATA_VERSION;
+    }
+
     public static void setDirty() {
         if (FMLCommonHandler.instance().getEffectiveSide() == Side.SERVER && INSTANCE != null) {
             INSTANCE.markDirty();
