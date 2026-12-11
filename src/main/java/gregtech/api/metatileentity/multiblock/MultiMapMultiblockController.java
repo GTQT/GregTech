@@ -7,6 +7,7 @@ import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIFactory;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.recipes.RecipeMap;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -77,23 +78,46 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
         return recipeMapIndex;
     }
 
+    static boolean isValidRecipeMapIndex(int index, int mapCount) {
+        return mapCount > 0 && index >= 0 && index < mapCount;
+    }
+
+    static boolean canSwitchRecipeMapIndex(int index, int currentIndex, int mapCount, boolean workableActive) {
+        return isValidRecipeMapIndex(index, mapCount) && index != currentIndex && !workableActive;
+    }
+
+    static int clampRecipeMapIndex(int index, int mapCount) {
+        return isValidRecipeMapIndex(index, mapCount) ? index : 0;
+    }
+
     @Override
     public void setRecipeMapIndex(int index) {
-        int previousIndex = this.recipeMapIndex;
+        int mapCount = ArrayUtils.getLength(getAvailableRecipeMaps());
+        if (!isValidRecipeMapIndex(index, mapCount)) {
+            GTLog.logger.error("Rejected out-of-bounds RecipeMap index {} (available: {}) at {}",
+                    index, mapCount, getPos());
+            return;
+        }
+        boolean workableActive = this.recipeMapWorkable != null && this.recipeMapWorkable.isActive();
+        if (!canSwitchRecipeMapIndex(index, this.recipeMapIndex, mapCount, workableActive)) {
+            return;
+        }
         this.recipeMapIndex = index;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             writeCustomData(GregtechDataCodes.RECIPE_MAP_INDEX, buf -> buf.writeByte(index));
-            recipeMapWorkable.forceRecipeRecheck();
-            markDirty();
-            if (previousIndex != index) {
-                notifyStructureConfigChanged();
+            if (this.recipeMapWorkable != null) {
+                this.recipeMapWorkable.forceRecipeRecheck();
             }
+            markDirty();
+            notifyStructureConfigChanged();
         }
     }
 
     @Override
     public RecipeMap<?> getCurrentRecipeMap() {
-        return getAvailableRecipeMaps()[recipeMapIndex];
+        RecipeMap<?>[] maps = getAvailableRecipeMaps();
+        if (ArrayUtils.isEmpty(maps)) return null;
+        return maps[clampRecipeMapIndex(recipeMapIndex, maps.length)];
     }
 
     @NotNull
@@ -115,7 +139,9 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
                     RecipeMap<?>[] recipeMaps = getAvailableRecipeMaps();
                     if (ArrayUtils.getLength(recipeMaps) <= 1) return null;
 
-                    IntSyncValue activeMapIndex = new IntSyncValue(this::getRecipeMapIndex, this::setRecipeMapIndex);
+                    IntSyncValue activeMapIndex = syncManager.isClient() ?
+                            new IntSyncValue(this::getRecipeMapIndex) :
+                            new IntSyncValue(this::getRecipeMapIndex, this::setRecipeMapIndex);
 
                     return new CycleButtonWidget()
                             .overlay(GTGuiTextures.BUTTON_MULTI_MAP)
@@ -124,7 +150,8 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
                             .value(activeMapIndex)
                             .length(recipeMaps.length)
                             .tooltipBuilder(t -> {
-                                RecipeMap<?> map = recipeMaps[activeMapIndex.getIntValue()];
+                                RecipeMap<?> map = recipeMaps[clampRecipeMapIndex(activeMapIndex.getIntValue(),
+                                        recipeMaps.length)];
                                 t.addLine(IKey.lang("gregtech.multiblock.multiple_recipemaps.value", IKey.lang(map.getTranslationKey())));
                             });
                 });
@@ -166,7 +193,15 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        recipeMapIndex = data.getInteger("RecipeMapIndex");
+        int loadedIndex = data.getInteger("RecipeMapIndex");
+        int mapCount = ArrayUtils.getLength(getAvailableRecipeMaps());
+        if (!isValidRecipeMapIndex(loadedIndex, mapCount)) {
+            GTLog.logger.error("Invalid persisted RecipeMapIndex {} (available: {}) at {}; resetting to 0",
+                    loadedIndex, mapCount, getPos());
+            recipeMapIndex = 0;
+        } else {
+            recipeMapIndex = loadedIndex;
+        }
     }
 
     @Override
@@ -178,14 +213,15 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
     @Override
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        recipeMapIndex = buf.readByte();
+        recipeMapIndex = clampRecipeMapIndex(buf.readUnsignedByte(), ArrayUtils.getLength(getAvailableRecipeMaps()));
     }
 
     @Override
     public void receiveCustomData(int dataId, PacketBuffer buf) {
         super.receiveCustomData(dataId, buf);
         if (dataId == GregtechDataCodes.RECIPE_MAP_INDEX) {
-            recipeMapIndex = buf.readByte();
+            recipeMapIndex = clampRecipeMapIndex(buf.readUnsignedByte(),
+                    ArrayUtils.getLength(getAvailableRecipeMaps()));
             scheduleRenderUpdate();
         }
     }
