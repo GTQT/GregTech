@@ -90,6 +90,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase implements IFastRenderMetaTileEntity {
 
@@ -377,11 +378,25 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
             iterator.remove();
             dirty = true;
         }
+        retainUnloadedCovers(netCovers, checkCovers, pos -> world.isBlockLoaded(pos, false));
         if (checkCovers.size() != netCovers.size() || !netCovers.containsAll(checkCovers)) {
             netCovers = checkCovers;
             dirty = true;
         }
         return dirty;
+    }
+
+    static void retainUnloadedCovers(@Nullable Set<FacingPos> existingCovers, Set<FacingPos> rebuiltCovers,
+                                     Predicate<BlockPos> isBlockLoaded) {
+        if (existingCovers == null) return;
+        for (FacingPos existing : existingCovers) {
+            if (rebuiltCovers.contains(existing)) continue;
+            BlockPos coverPos = existing.getPos();
+            BlockPos sourceCablePos = coverPos.offset(existing.getFacing());
+            if (!isBlockLoaded.test(coverPos) || !isBlockLoaded.test(sourceCablePos)) {
+                rebuiltCovers.add(existing);
+            }
+        }
     }
 
     private void writeCovers(PacketBuffer buf) {

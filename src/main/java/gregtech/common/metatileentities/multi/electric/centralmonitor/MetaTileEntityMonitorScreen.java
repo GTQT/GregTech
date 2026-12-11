@@ -66,10 +66,12 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
 
@@ -123,7 +125,7 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         if (last_cover != null && this.mode != CoverDigitalInterface.MODE.PROXY) {
             last_cover.unSubProxyMode(this.mode);
         }
-        if (cover != null && mode != CoverDigitalInterface.MODE.PROXY) {
+        if (now_cover != null && mode != CoverDigitalInterface.MODE.PROXY) {
             now_cover.subProxyMode(mode);
         }
         this.coverPos = cover;
@@ -168,6 +170,18 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
             }
         }
         return null;
+    }
+
+    static List<CoverDigitalInterface> collectLoadedCovers(Collection<FacingPos> coverPositions,
+                                                             Function<FacingPos, CoverDigitalInterface> resolver) {
+        List<CoverDigitalInterface> covers = new ArrayList<>();
+        for (FacingPos coverPos : coverPositions) {
+            CoverDigitalInterface cover = resolver.apply(coverPos);
+            if (cover != null) {
+                covers.add(cover);
+            }
+        }
+        return covers;
     }
 
     public IGregTechTileEntity getHolderFromPos(BlockPos pos) {
@@ -586,9 +600,8 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
                     () -> this.mode == CoverDigitalInterface.MODE.PROXY, (isPressed) -> {
                 if (isPressed) setMode(CoverDigitalInterface.MODE.PROXY);
             }).setTooltipText("metaitem.cover.digital.mode.proxy");
-            List<CoverDigitalInterface> covers = new ArrayList<>();
-            ((MetaTileEntityCentralMonitor) controller).getAllCovers()
-                    .forEach(coverPos -> covers.add(getCoverFromPosSide(coverPos)));
+            List<CoverDigitalInterface> covers = collectLoadedCovers(
+                    ((MetaTileEntityCentralMonitor) controller).getAllCovers(), this::getCoverFromPosSide);
             WidgetPluginConfig pluginWidget = new WidgetPluginConfig();
             WidgetPluginConfig mainGroup = new WidgetPluginConfig().setSize(width, height);
             mainGroup.widget(new LabelWidget(15, 55, "monitor.gui.title.scale", 0xFFFFFFFF))

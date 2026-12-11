@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
 
     private final long baseEuOutput;
-    private long excessVoltage;
+    private long excessEnergy;
 
     public LargeTurbineWorkableHandler(FuelMultiblockController metaTileEntity, int tier) {
         super(metaTileEntity);
@@ -114,16 +114,47 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
         return (int) Math.ceil((voltage - excess) / (Math.abs((double) recipeEUt) * efficiency));
     }
 
+    static int parallelForCycle(long recipeEUt, int recipeDuration, double efficiency, long turbineMaxVoltage,
+                                long excessEnergy) {
+        if (recipeEUt == 0 || !(efficiency > 0) || !Double.isFinite(efficiency) || turbineMaxVoltage <= 0) {
+            return 0;
+        }
+        int duration = Math.max(1, recipeDuration);
+        double totalNeeded = (double) turbineMaxVoltage * duration - excessEnergy;
+        if (totalNeeded <= 0) {
+            return 0;
+        }
+        return (int) Math.ceil(totalNeeded / (Math.abs((double) recipeEUt) * efficiency * duration));
+    }
+
+    static int redemptionTicks(int recipeDuration, long turbineMaxVoltage, long excessEnergy) {
+        if (turbineMaxVoltage <= 0 || excessEnergy < turbineMaxVoltage) {
+            return 0;
+        }
+        int baseDuration = Math.max(1, recipeDuration);
+        long affordableTicks = excessEnergy / turbineMaxVoltage;
+        return (int) Math.max(1L, Math.min(baseDuration, affordableTicks));
+    }
+
+    static long accumulateExcessEnergy(long excessEnergy, long recipeEUt, int recipeDuration, double efficiency,
+                                       int parallel, long turbineMaxVoltage) {
+        int duration = Math.max(1, recipeDuration);
+        double produced = parallel * Math.abs((double) recipeEUt) * efficiency * duration;
+        double consumed = (double) turbineMaxVoltage * duration;
+        return Math.max(0L, (long) (excessEnergy + produced - consumed));
+    }
+
     static boolean hasFuel(int available, int perRecipe, int parallel) {
         return perRecipe > 0 && parallel > 0 && available >= (long) perRecipe * parallel;
     }
 
-    static boolean canDoRecipeWithParallel(long recipeEUt, double efficiency, long turbineMaxVoltage,
-                                           long excessVoltage, IntSupplier availableFuelSupplier, int fuelPerRecipe) {
-        if (turbineMaxVoltage > 0 && excessVoltage >= turbineMaxVoltage) {
+    static boolean canDoRecipeWithParallel(long recipeEUt, int recipeDuration, double efficiency,
+                                           long turbineMaxVoltage, long excessEnergy,
+                                           IntSupplier availableFuelSupplier, int fuelPerRecipe) {
+        if (turbineMaxVoltage > 0 && excessEnergy >= turbineMaxVoltage) {
             return true;
         }
-        int parallel = parallelToReachVoltage(recipeEUt, efficiency, turbineMaxVoltage, excessVoltage);
+        int parallel = parallelForCycle(recipeEUt, recipeDuration, efficiency, turbineMaxVoltage, excessEnergy);
         return parallel > 0 && hasFuel(availableFuelSupplier.getAsInt(), fuelPerRecipe, parallel);
     }
 
@@ -131,8 +162,8 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
                                             double totalHolderEfficiencyCoefficient, long turbineMaxVoltage,
                                             @NotNull IMultipleTankHandler inputTank) {
         FluidStack recipeFluidStack = recipe.getFluidInputs().get(0).getInputFluidStack();
-        return canDoRecipeWithParallel(recipe.getEUt(), totalHolderEfficiencyCoefficient, turbineMaxVoltage,
-                excessVoltage, () -> {
+        return canDoRecipeWithParallel(recipe.getEUt(), recipe.getDuration(), totalHolderEfficiencyCoefficient,
+                turbineMaxVoltage, excessEnergy, () -> {
                     FluidStack inputFluid = inputTank.drain(
                             new FluidStack(recipeFluidStack.getFluid(), Integer.MAX_VALUE),
                             false);
@@ -198,13 +229,16 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
         FluidStack recipeFluidStack = recipe.getFluidInputs().get(0).getInputFluidStack();
         if (turbineMaxVoltage <= 0) return false;
         int parallel = 0;
+        int duration;
         long nextExcess;
 
-        if (excessVoltage >= turbineMaxVoltage) {
-            nextExcess = excessVoltage - turbineMaxVoltage;
+        if (excessEnergy >= turbineMaxVoltage) {
+            duration = redemptionTicks(recipe.getDuration(), turbineMaxVoltage, excessEnergy);
+            nextExcess = Math.max(0L, excessEnergy - (long) duration * turbineMaxVoltage);
         } else {
             double holderEfficiency = rotorHolder.getTotalEfficiency() / 100.0;
-            parallel = parallelToReachVoltage(recipe.getEUt(), holderEfficiency, turbineMaxVoltage, excessVoltage);
+            duration = Math.max(1, recipe.getDuration());
+            parallel = parallelForCycle(recipe.getEUt(), duration, holderEfficiency, turbineMaxVoltage, excessEnergy);
 
             if (parallel <= 0) return false;
 
@@ -217,12 +251,13 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
                 return false;
             }
 
-            double producedVoltage = parallel * Math.abs((double) recipe.getEUt()) * holderEfficiency;
-            nextExcess = Math.max(0, (long) (excessVoltage + producedVoltage - turbineMaxVoltage));
+            nextExcess = accumulateExcessEnergy(excessEnergy, recipe.getEUt(), duration, holderEfficiency, parallel,
+                    turbineMaxVoltage);
         }
 
         RecipeBuilder<?> recipeBuilder = getRecipeMap().recipeBuilder().EUt(0);
         recipeBuilder.append(recipe, parallel, false)
+                .duration(duration)
                 .EUt(turbineMaxVoltage);
         applyParallelBonus(recipeBuilder);
         Recipe builtRecipe = recipeBuilder.build().getResult();
@@ -230,7 +265,7 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
         if (builtRecipe != null) {
             builtRecipe = setupAndConsumeRecipeInputs(builtRecipe, getInputInventory());
             if (builtRecipe != null) {
-                this.excessVoltage = nextExcess;
+                this.excessEnergy = nextExcess;
                 setupRecipe(builtRecipe);
                 return true;
             }
@@ -241,7 +276,7 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
     @Override
     public void invalidate() {
         super.invalidate();
-        excessVoltage = 0;
+        excessEnergy = 0;
     }
 
     public void updateTanks() {
