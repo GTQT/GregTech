@@ -13,6 +13,8 @@ import gregtech.integration.jei.utils.render.ItemStackTextRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mezz.jei.api.IGuiHelper;
 import mezz.jei.api.gui.IDrawable;
@@ -25,6 +27,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.ArrayList;
 import java.util.List;
 
+@SideOnly(Side.CLIENT)
 public class GTOreCategory extends BasicRecipeCategory<GTOreInfo, GTOreInfo> {
 
     public static final String UID = String.format("%s.ore_spawn_location", GTValues.MODID);

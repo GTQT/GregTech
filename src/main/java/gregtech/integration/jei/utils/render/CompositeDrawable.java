@@ -1,6 +1,8 @@
 package gregtech.integration.jei.utils.render;
 
 import net.minecraft.client.Minecraft;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mezz.jei.api.gui.IDrawable;
 import org.jetbrains.annotations.NotNull;
@@ -8,6 +10,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.LinkedList;
 import java.util.List;
 
+@SideOnly(Side.CLIENT)
 public class CompositeDrawable implements IDrawable {
 
     private final int width;
@@ -67,6 +70,7 @@ public class CompositeDrawable implements IDrawable {
     }
 
     @FunctionalInterface
+    @SideOnly(Side.CLIENT)
     public interface RenderNode {
 
         void draw(@NotNull Minecraft minecraft, int xOffset, int yOffset);

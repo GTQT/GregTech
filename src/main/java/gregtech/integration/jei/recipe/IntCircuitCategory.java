@@ -17,6 +17,8 @@ import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import com.google.common.base.Suppliers;
 import com.google.common.collect.Iterators;
@@ -39,6 +41,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 @MethodsReturnNonnullByDefault
+@SideOnly(Side.CLIENT)
 public class IntCircuitCategory implements IRecipeCategory<IntCircuitRecipeWrapper> {
 
     public static final String UID = GTValues.MODID + "." + MetaItems.INTEGRATED_CIRCUIT.unlocalizedName;

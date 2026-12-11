@@ -8,6 +8,8 @@ import gregtech.api.gui.ingredient.IIngredientSlot;
 import gregtech.api.gui.ingredient.IRecipeTransferHandlerWidget;
 
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import mezz.jei.api.gui.IAdvancedGuiHandler;
@@ -24,6 +26,7 @@ import java.util.*;
 import java.util.List;
 import java.util.function.Predicate;
 
+@SideOnly(Side.CLIENT)
 public class ModularUIGuiHandler implements IAdvancedGuiHandler<ModularUIGui>, IGhostIngredientHandler<ModularUIGui>,
                                  IRecipeTransferHandler<ModularUIContainer> {
 

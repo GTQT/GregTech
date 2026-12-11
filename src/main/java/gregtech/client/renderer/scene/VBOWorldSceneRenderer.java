@@ -205,31 +205,28 @@ public class VBOWorldSceneRenderer extends ImmediateWorldSceneRenderer {
         GlStateManager.enableAlpha();
 
         var oldRenderLayer = MinecraftForgeClient.getRenderLayer();
-        for (var layer : BlockRenderLayer.values()) {
-
-            ForgeHooksClient.setRenderLayer(layer);
-
-            int pass = layer == BlockRenderLayer.TRANSLUCENT ? 1 : 0;
-            setDefaultPassRenderState(pass);
-
-            OptiFineHelper.preRenderChunkLayer(layer);
-
-            GlStateManager.pushMatrix();
-            {
-                int i = layer.ordinal();
-                var vbo = vbos[i];
-                vbo.bindBuffer();
-                enableClientStates();
-                setupArrayPointers();
-                vbo.drawArrays(GL11.GL_QUADS);
-                disableClientStates();
-                vbo.unbindBuffer();
+        try {
+            for (var layer : BlockRenderLayer.values()) {
+                ForgeHooksClient.setRenderLayer(layer);
+                setDefaultPassRenderState(layer == BlockRenderLayer.TRANSLUCENT ? 1 : 0);
+                OptiFineHelper.preRenderChunkLayer(layer);
+                GlStateManager.pushMatrix();
+                var vbo = vbos[layer.ordinal()];
+                try {
+                    vbo.bindBuffer();
+                    enableClientStates();
+                    setupArrayPointers();
+                    vbo.drawArrays(GL11.GL_QUADS);
+                } finally {
+                    disableClientStates();
+                    vbo.unbindBuffer();
+                    GlStateManager.popMatrix();
+                    OptiFineHelper.postRenderChunkLayer(layer);
+                }
             }
-            GlStateManager.popMatrix();
-
-            OptiFineHelper.postRenderChunkLayer(layer);
+        } finally {
+            ForgeHooksClient.setRenderLayer(oldRenderLayer);
         }
-        ForgeHooksClient.setRenderLayer(oldRenderLayer);
 
         renderTileEntities(); // Handle TileEntities
 

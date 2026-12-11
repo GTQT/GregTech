@@ -15,6 +15,7 @@ import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
 
 import codechicken.lib.vec.Vector3;
 import org.jetbrains.annotations.NotNull;
@@ -147,17 +148,16 @@ public class GTLaserBeamParticle extends GTParticle {
 
     @Override
     public void onUpdate() {
-        if (mte == null || mte.isValid() &&
-                mte.getWorld().isBlockLoaded(mte.getPos(), false) &&
-                mte.getWorld().getTileEntity(mte.getPos()) == mte.getHolder()) {
+        World world = mte == null ? null : mte.getWorld();
+        if (mte == null || world != null && mte.isValid() &&
+                world.isBlockLoaded(mte.getPos(), false) &&
+                world.getTileEntity(mte.getPos()) == mte.getHolder()) {
             this.activeTime++;
         } else setExpired();
     }
 
     @Override
     public void renderParticle(@NotNull BufferBuilder buffer, @NotNull EffectRenderContext context) {
-        GlStateManager.translate(posX - context.cameraX(), posY - context.cameraY(), posZ - context.cameraZ());
-
         Vector3 cameraDirection = null;
         if (!doubleVertical) {
             Vec3d positionEyes = context.renderViewEntity().getPositionEyes(context.partialTicks());
@@ -182,13 +182,16 @@ public class GTLaserBeamParticle extends GTParticle {
                 renderEngine.loadTexture(head, headTexture);
             }
         }
-        float offset = -emit * (Minecraft.getMinecraft().player.ticksExisted + context.partialTicks());
-        LaserBeamRenderer.renderRawBeam(bodyTexture == null ? -1 :
-                bodyTexture.getGlTextureId(),
-                headTexture == null ? -1 :
-                        headTexture.getGlTextureId(),
-                direction, cameraDirection, beamHeight, headWidth, this.getAlpha(context.partialTicks()), offset);
-        GlStateManager.translate(context.cameraX() - posX, context.cameraY() - posY, context.cameraZ() - posZ);
+        float offset = -emit * (context.renderViewEntity().ticksExisted + context.partialTicks());
+        GlStateManager.pushMatrix();
+        try {
+            GlStateManager.translate(posX - context.cameraX(), posY - context.cameraY(), posZ - context.cameraZ());
+            LaserBeamRenderer.renderRawBeam(bodyTexture == null ? -1 : bodyTexture.getGlTextureId(),
+                    headTexture == null ? -1 : headTexture.getGlTextureId(), direction, cameraDirection,
+                    beamHeight, headWidth, this.getAlpha(context.partialTicks()), offset);
+        } finally {
+            GlStateManager.popMatrix();
+        }
     }
 
     @Nullable

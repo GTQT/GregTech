@@ -3,11 +3,14 @@ package gregtech.integration.jei.utils;
 import gregtech.api.gui.resources.IGuiTexture;
 
 import net.minecraft.client.Minecraft;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
+@SideOnly(Side.CLIENT)
 public class JeiButton {
 
     private IGuiTexture[] textures = {};
@@ -70,6 +73,7 @@ public class JeiButton {
     }
 
     @FunctionalInterface
+    @SideOnly(Side.CLIENT)
     public interface ClickAction {
 
         boolean click(Minecraft minecraft, int mouseX, int mouseY, int mouseButton);

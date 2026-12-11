@@ -159,7 +159,8 @@ public class StorageDrawersTransactionalStorage
             if (!reflector.isVirtualSlotInsertEnabled()) {
                 return stack.copy();
             }
-            return insertVirtualSlot(stack, transaction);
+            OverlayState state = overlay != null ? overlay : buildOverlay();
+            return insertVirtualSlot(state, stack, transaction);
         }
 
         OverlayState state = overlay != null ? overlay : buildOverlay();
@@ -167,12 +168,19 @@ public class StorageDrawersTransactionalStorage
         if (idx >= state.slots.length) {
             return stack.copy();
         }
+        SlotEntry destination = state.slots[idx];
+        if (idx > 0 && destination.orderedSlot > 0 && destination.isEnabled() && isEntryEmpty(destination)) {
+            SlotEntry previous = state.slots[idx - 1];
+            if ((!previous.isEnabled() || !isEntryEmpty(previous)) && reflector.isVirtualSlotInsertEnabled()) {
+                return insertVirtualSlot(state, stack, transaction);
+            }
+        }
         return insertIntoEntry(state, idx, stack, transaction);
     }
 
     @NotNull
-    private ItemStack insertVirtualSlot(@NotNull ItemStack stack, @NotNull TransactionContext transaction) {
-        OverlayState state = overlay != null ? overlay : buildOverlay();
+    private ItemStack insertVirtualSlot(@NotNull OverlayState state, @NotNull ItemStack stack,
+                                        @NotNull TransactionContext transaction) {
         ItemStack remaining = stack;
 
         // Match Storage Drawers priority: populated drawers first, then empty drawers.
@@ -608,11 +616,11 @@ public class StorageDrawersTransactionalStorage
                 boolean smallest = (enabled && !empty) && reflector.isSmallestUnit(drawer);
                 int memberIndex = pool.members.size();
                 pool.members.add(new FractionalMember(orderedSlot, drawer, enabled, empty, proto, convRate, smallest));
-                entries[i] = new SlotEntry(pool, memberIndex, null);
+                entries[i] = new SlotEntry(orderedSlot, pool, memberIndex, null);
             } else {
                 StandardDrawerState std = buildStandardState(drawer, orderedSlot);
                 standardDrawers.add(std);
-                entries[i] = new SlotEntry(null, -1, std);
+                entries[i] = new SlotEntry(orderedSlot, null, -1, std);
             }
         }
 
@@ -706,7 +714,9 @@ public class StorageDrawersTransactionalStorage
 
     private static final class SlotEntry {
 
-        static final SlotEntry DISABLED = new SlotEntry(null, -1, null);
+        static final SlotEntry DISABLED = new SlotEntry(-1, null, -1, null);
+
+        final int orderedSlot;
 
         @Nullable
         final FractionalPoolState pool;
@@ -714,10 +724,16 @@ public class StorageDrawersTransactionalStorage
         @Nullable
         final StandardDrawerState standard;
 
-        SlotEntry(@Nullable FractionalPoolState pool, int memberIndex, @Nullable StandardDrawerState standard) {
+        SlotEntry(int orderedSlot, @Nullable FractionalPoolState pool, int memberIndex,
+                  @Nullable StandardDrawerState standard) {
+            this.orderedSlot = orderedSlot;
             this.pool = pool;
             this.memberIndex = memberIndex;
             this.standard = standard;
+        }
+
+        boolean isEnabled() {
+            return pool != null ? pool.members.get(memberIndex).enabled : standard != null && standard.enabled;
         }
     }
 

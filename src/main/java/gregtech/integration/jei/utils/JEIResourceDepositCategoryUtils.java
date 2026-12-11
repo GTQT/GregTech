@@ -11,6 +11,8 @@ import net.minecraft.world.DimensionType;
 import net.minecraft.world.WorldProvider;
 import net.minecraft.world.biome.Biome;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -31,6 +33,7 @@ import java.util.function.Predicate;
  * Common util methods shared between {@link gregtech.integration.jei.basic.GTOreCategory}
  * and {@link gregtech.integration.jei.basic.GTFluidVeinCategory}
  */
+@SideOnly(Side.CLIENT)
 public class JEIResourceDepositCategoryUtils {
 
     /**

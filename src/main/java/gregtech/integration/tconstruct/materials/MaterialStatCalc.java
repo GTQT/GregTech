@@ -43,7 +43,7 @@ final class MaterialStatCalc {
     static ArrowShaftMaterialStats calcShaftStats(ToolProperty toolProp) {
         float attack = toolProp.getToolAttackDamage();
         float modifier = Math.max(0.5f, Math.min(3.0f, 0.8f + attack * 0.04f));
-        int bonusAmmo = Math.min(10, (int) (attack / 5f));
+        int bonusAmmo = Math.max(0, Math.min(10, (int) (attack / 5f)));
         return new ArrowShaftMaterialStats(modifier, bonusAmmo);
     }
 

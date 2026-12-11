@@ -32,65 +32,23 @@ public class LaserBeamRenderer {
      */
     public static void renderRawBeam(int texture, int headTexture, Vector3 direction, Vector3 cameraDirection,
                                      double beamHeight, double headWidth, float alpha, double offset) {
-        // TODO trick here. should be more strict in the future.
-        if (direction.x == direction.z && direction.x == 0) {
-            direction = direction.copy().add(0.001, 0, 0.001);
-        }
+        double length = direction.mag();
+        if (!(length > 0) || !Double.isFinite(length)) return;
         if (texture != -1) {
             GlStateManager.bindTexture(texture);
         }
 
-        double distance = direction.mag();
-        double start = Math.min(headWidth, distance * headWidth);
-        distance -= start;
-
-        float degree = (float) Math.toDegrees(new Vector3(direction.x, 0, -direction.z).angle(new Vector3(1, 0, 0)));
-        if (direction.z > 0) {
-            degree = -degree;
-        }
+        double start = Math.min(headWidth, length * headWidth);
+        double distance = length - start;
 
         GlStateManager.pushMatrix();
-        GlStateManager.rotate(degree, 0.0F, 1.0F, 0.0F);
-        GlStateManager.rotate(90 - (float) Math.toDegrees(direction.copy().angle(new Vector3(0, 1, 0))), 0, 0, 1);
-        Tessellator tessellator = Tessellator.getInstance();
-        BufferBuilder bufferbuilder = tessellator.getBuffer();
-        if (cameraDirection != null) {
-            // Linear algebra drives me crazy
-            Vector3 v1 = cameraDirection.copy().project(direction).subtract(cameraDirection);
-            Vector3 v2 = new Vector3(0, 1, 0).crossProduct(direction);
-            float rowX = (float) Math.toDegrees(v1.copy().angle(v2));
-            if (v1.add(v2).y < 0) rowX = -rowX;
-            GlStateManager.rotate(rowX, 1.0F, 0.0F, 0.0F);
-            GlStateManager.glNormal3f(0.0F, 0.0F, 1);
-            bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
-            bufferbuilder.pos(distance, -beamHeight, 0).tex(offset + distance, 0).color(1.0f, 1.0f, 1.0f, alpha)
-                    .endVertex();
-            bufferbuilder.pos(start, -beamHeight, 0).tex(offset, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-            bufferbuilder.pos(start, beamHeight, 0).tex(offset, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-            bufferbuilder.pos(distance, beamHeight, 0).tex(offset + distance, 1).color(1.0f, 1.0f, 1.0f, alpha)
-                    .endVertex();
-            tessellator.draw();
-            if (headTexture != -1) { // head
-                GlStateManager.bindTexture(headTexture);
-                GlStateManager.glNormal3f(0.0F, 0.0F, 1);
-                bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
-                bufferbuilder.pos(start, -beamHeight, 0).tex(1, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-                bufferbuilder.pos(0, -beamHeight, 0).tex(0, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-                bufferbuilder.pos(0, beamHeight, 0).tex(0, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-                bufferbuilder.pos(start, beamHeight, 0).tex(1, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-                tessellator.draw();
-                GlStateManager.glNormal3f(0.0F, 0.0F, 1);
-                bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
-                bufferbuilder.pos(distance + start, -beamHeight, 0).tex(0, 0).color(1.0f, 1.0f, 1.0f, alpha)
-                        .endVertex();
-                bufferbuilder.pos(distance, -beamHeight, 0).tex(1, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-                bufferbuilder.pos(distance, beamHeight, 0).tex(1, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-                bufferbuilder.pos(distance + start, beamHeight, 0).tex(0, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-                tessellator.draw();
-            }
-        } else {
-            for (int i = 0; i < 2; ++i) {
-                GlStateManager.rotate(90.0F, 1.0F, 0.0F, 0.0F);
+        try {
+            GlStateManager.rotate(beamYaw(direction.x, direction.z), 0, 1, 0);
+            GlStateManager.rotate(beamPitch(direction.x, direction.y, direction.z), 0, 0, 1);
+            Tessellator tessellator = Tessellator.getInstance();
+            BufferBuilder bufferbuilder = tessellator.getBuffer();
+            if (cameraDirection != null) {
+                GlStateManager.rotate(cameraRoll(direction, cameraDirection, length), 1, 0, 0);
                 GlStateManager.glNormal3f(0.0F, 0.0F, 1);
                 bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
                 bufferbuilder.pos(distance, -beamHeight, 0).tex(offset + distance, 0).color(1.0f, 1.0f, 1.0f, alpha)
@@ -100,12 +58,8 @@ public class LaserBeamRenderer {
                 bufferbuilder.pos(distance, beamHeight, 0).tex(offset + distance, 1).color(1.0f, 1.0f, 1.0f, alpha)
                         .endVertex();
                 tessellator.draw();
-            }
-
-            if (headTexture != -1) { // head
-                GlStateManager.bindTexture(headTexture);
-                for (int i = 0; i < 2; ++i) {
-                    GlStateManager.rotate(90.0F, 1.0F, 0.0F, 0.0F);
+                if (headTexture != -1) { // head
+                    GlStateManager.bindTexture(headTexture);
                     GlStateManager.glNormal3f(0.0F, 0.0F, 1);
                     bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
                     bufferbuilder.pos(start, -beamHeight, 0).tex(1, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
@@ -113,21 +67,77 @@ public class LaserBeamRenderer {
                     bufferbuilder.pos(0, beamHeight, 0).tex(0, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
                     bufferbuilder.pos(start, beamHeight, 0).tex(1, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
                     tessellator.draw();
-                }
-                for (int i = 0; i < 2; ++i) { // tail
-                    GlStateManager.rotate(90.0F, 1.0F, 0.0F, 0.0F);
                     GlStateManager.glNormal3f(0.0F, 0.0F, 1);
                     bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
                     bufferbuilder.pos(distance + start, -beamHeight, 0).tex(0, 0).color(1.0f, 1.0f, 1.0f, alpha)
                             .endVertex();
                     bufferbuilder.pos(distance, -beamHeight, 0).tex(1, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
                     bufferbuilder.pos(distance, beamHeight, 0).tex(1, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
-                    bufferbuilder.pos(distance + start, beamHeight, 0).tex(0, 1).color(1.0f, 1.0f, 1.0f, alpha)
+                    bufferbuilder.pos(distance + start, beamHeight, 0).tex(0, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
+                    tessellator.draw();
+                }
+            } else {
+                for (int i = 0; i < 2; ++i) {
+                    GlStateManager.rotate(90.0F, 1.0F, 0.0F, 0.0F);
+                    GlStateManager.glNormal3f(0.0F, 0.0F, 1);
+                    bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
+                    bufferbuilder.pos(distance, -beamHeight, 0).tex(offset + distance, 0).color(1.0f, 1.0f, 1.0f, alpha)
+                            .endVertex();
+                    bufferbuilder.pos(start, -beamHeight, 0).tex(offset, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
+                    bufferbuilder.pos(start, beamHeight, 0).tex(offset, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
+                    bufferbuilder.pos(distance, beamHeight, 0).tex(offset + distance, 1).color(1.0f, 1.0f, 1.0f, alpha)
                             .endVertex();
                     tessellator.draw();
                 }
+
+                if (headTexture != -1) { // head
+                    GlStateManager.bindTexture(headTexture);
+                    for (int i = 0; i < 2; ++i) {
+                        GlStateManager.rotate(90.0F, 1.0F, 0.0F, 0.0F);
+                        GlStateManager.glNormal3f(0.0F, 0.0F, 1);
+                        bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
+                        bufferbuilder.pos(start, -beamHeight, 0).tex(1, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
+                        bufferbuilder.pos(0, -beamHeight, 0).tex(0, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
+                        bufferbuilder.pos(0, beamHeight, 0).tex(0, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
+                        bufferbuilder.pos(start, beamHeight, 0).tex(1, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
+                        tessellator.draw();
+                    }
+                    for (int i = 0; i < 2; ++i) { // tail
+                        GlStateManager.rotate(90.0F, 1.0F, 0.0F, 0.0F);
+                        GlStateManager.glNormal3f(0.0F, 0.0F, 1);
+                        bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
+                        bufferbuilder.pos(distance + start, -beamHeight, 0).tex(0, 0).color(1.0f, 1.0f, 1.0f, alpha)
+                                .endVertex();
+                        bufferbuilder.pos(distance, -beamHeight, 0).tex(1, 0).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
+                        bufferbuilder.pos(distance, beamHeight, 0).tex(1, 1).color(1.0f, 1.0f, 1.0f, alpha).endVertex();
+                        bufferbuilder.pos(distance + start, beamHeight, 0).tex(0, 1).color(1.0f, 1.0f, 1.0f, alpha)
+                                .endVertex();
+                        tessellator.draw();
+                    }
+                }
             }
+        } finally {
+            GlStateManager.popMatrix();
         }
-        GlStateManager.popMatrix();
+    }
+
+    static float beamYaw(double x, double z) {
+        return x == 0 && z == 0 ? 0 : (float) Math.toDegrees(Math.atan2(-z, x));
+    }
+
+    static float beamPitch(double x, double y, double z) {
+        return (float) Math.toDegrees(Math.atan2(y, Math.hypot(x, z)));
+    }
+
+    static float cameraRoll(Vector3 direction, Vector3 camera, double length) {
+        double horizontal = Math.hypot(direction.x, direction.z);
+        double normalX = horizontal == 0 ? 0 : -direction.z / horizontal;
+        double normalZ = horizontal == 0 ? 1 : direction.x / horizontal;
+        double sine = (direction.x * normalZ * camera.y +
+                direction.y * (normalX * camera.z - normalZ * camera.x) -
+                direction.z * normalX * camera.y) / length;
+        double cosine = -normalX * camera.x - normalZ * camera.z;
+        if (sine == 0 && cosine == 0) return 0;
+        return (float) Math.toDegrees(Math.atan2(sine, cosine));
     }
 }

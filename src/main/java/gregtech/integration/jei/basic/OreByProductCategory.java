@@ -13,6 +13,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import com.google.common.collect.ImmutableList;
 import mezz.jei.api.IGuiHelper;
@@ -29,6 +31,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
+@SideOnly(Side.CLIENT)
 public class OreByProductCategory extends BasicRecipeCategory<OreByProduct, OreByProduct> {
 
     public static final String UID = String.format("%s.ore_by_product", GTValues.MODID);

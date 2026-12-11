@@ -171,6 +171,7 @@ public class BlockLamp extends Block {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(@NotNull ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag advanced) {
         IBlockState state = getStateFromMeta(stack.getMetadata());

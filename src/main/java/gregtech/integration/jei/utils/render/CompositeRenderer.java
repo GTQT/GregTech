@@ -3,6 +3,8 @@ package gregtech.integration.jei.utils.render;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.util.ITooltipFlag;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mcp.MethodsReturnNonnullByDefault;
 import mezz.jei.api.ingredients.IIngredientRenderer;
@@ -12,6 +14,7 @@ import java.util.LinkedList;
 import java.util.List;
 
 @MethodsReturnNonnullByDefault
+@SideOnly(Side.CLIENT)
 public class CompositeRenderer<T> implements IIngredientRenderer<T> {
 
     private final TooltipSupplier<T> tooltipSupplier;
@@ -80,18 +83,21 @@ public class CompositeRenderer<T> implements IIngredientRenderer<T> {
     }
 
     @FunctionalInterface
+    @SideOnly(Side.CLIENT)
     public interface RenderNode<T> {
 
         void render(Minecraft minecraft, int xPosition, int yPosition, @Nullable T ingredient);
     }
 
     @FunctionalInterface
+    @SideOnly(Side.CLIENT)
     public interface TooltipSupplier<T> {
 
         List<String> getTooltip(Minecraft minecraft, T ingredient, ITooltipFlag tooltipFlag);
     }
 
     @FunctionalInterface
+    @SideOnly(Side.CLIENT)
     public interface FontRendererSupplier<T> {
 
         FontRenderer getFontRenderer(Minecraft minecraft, T ingredient);

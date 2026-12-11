@@ -8,6 +8,8 @@ import gregtech.api.util.GTLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.resources.I18n;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mezz.jei.api.IGuiHelper;
 import mezz.jei.api.IJeiHelpers;
@@ -24,6 +26,7 @@ import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
 
+@SideOnly(Side.CLIENT)
 public class MultiblockInfoCategory implements IRecipeCategory<MultiblockInfoRecipeWrapper> {
 
     public static final String UID = String.format("%s.multiblock_info", GTValues.MODID);
@@ -52,6 +55,7 @@ public class MultiblockInfoCategory implements IRecipeCategory<MultiblockInfoRec
         }
 
         @Override
+        @SideOnly(Side.CLIENT)
         public void draw(Minecraft minecraft, int xOffset, int yOffset) {}
     };
     private final IDrawable icon;

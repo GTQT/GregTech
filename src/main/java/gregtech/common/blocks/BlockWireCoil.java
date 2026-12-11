@@ -130,6 +130,7 @@ public class BlockWireCoil extends VariantActiveBlock<BlockWireCoil.CoilType> {
         });
     }
 
+    @SideOnly(Side.CLIENT)
     public void onColorRegister(BlockColors blockColors, ItemColors itemColors) {
         Int2IntMap colorMap = new Int2IntArrayMap();
         Item item = Item.getItemFromBlock(this);

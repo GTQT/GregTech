@@ -134,6 +134,7 @@ public final class ToolMaterialRegistrar {
         ModelLoaderRegistry.registerLoader(new ICustomModelLoader() {
 
             @Override
+            @SideOnly(Side.CLIENT)
             public void onResourceManagerReload(IResourceManager resourceManager) {}
 
             @Override

@@ -105,6 +105,7 @@ public final class PreviewCameraController {
         rotationYaw = MathHelper.clamp(rotationYaw + deltaY, -89.9F, 89.9F);
     }
 
+    @SideOnly(Side.CLIENT)
     void applyDefaultFraming(@NotNull StructurePreviewRenderer renderer, @NotNull EnumFacing frontFacing,
                              int layerIndex) {
         if (!(renderer.world instanceof TrackedDummyWorld world)) {
@@ -119,6 +120,7 @@ public final class PreviewCameraController {
         resetCenter(world, renderer, layerIndex);
     }
 
+    @SideOnly(Side.CLIENT)
     void resetCenter(@NotNull TrackedDummyWorld world, @NotNull StructurePreviewRenderer renderer, int layerIndex) {
         Vector3f size = world.getSize();
         Vector3f minPos = world.getMinPos();
@@ -129,6 +131,7 @@ public final class PreviewCameraController {
         renderer.setCameraLookAt(center, zoom, Math.toRadians(rotationPitch), Math.toRadians(rotationYaw));
     }
 
+    @SideOnly(Side.CLIENT)
     public void applyCamera(@Nullable StructurePreviewRenderer renderer, int layerIndex) {
         if (renderer == null) {
             return;
@@ -142,6 +145,7 @@ public final class PreviewCameraController {
         renderer.setCameraLookAt(center, zoom, Math.toRadians(rotationPitch), Math.toRadians(rotationYaw));
     }
 
+    @SideOnly(Side.CLIENT)
     public void panTo(@Nullable StructurePreviewRenderer renderer, float worldX, float worldZ) {
         if (renderer == null || center == null) {
             return;
@@ -152,6 +156,7 @@ public final class PreviewCameraController {
         renderer.markFBODirty();
     }
 
+    @SideOnly(Side.CLIENT)
     public boolean updateDrag(@Nullable CameraDragMode mode, int mouseX, int mouseY, int viewHeight,
                               @Nullable StructurePreviewRenderer renderer, int layerIndex) {
         if (mode == null) {
@@ -197,6 +202,7 @@ public final class PreviewCameraController {
         dragStarted = false;
     }
 
+    @SideOnly(Side.CLIENT)
     private void pan(@NotNull StructurePreviewRenderer renderer, double deltaX, double deltaY, int viewHeight,
                      int layerIndex) {
         if (center == null || (deltaX == 0.0D && deltaY == 0.0D)) {

@@ -143,36 +143,37 @@ public class RenderUtil {
      * @param shouldRenderMask should mask be rendered too
      */
     public static void useStencil(Runnable mask, Runnable renderInMask, boolean shouldRenderMask) {
-        GL11.glStencilMask(0xFF);
-        GL11.glClearStencil(0);
-        GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);
-        GL11.glEnable(GL11.GL_STENCIL_TEST);
+        GL11.glPushAttrib(GL11.GL_STENCIL_BUFFER_BIT);
+        try {
+            GL11.glStencilMask(0xFF);
+            GL11.glClearStencil(0);
+            GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);
+            GL11.glEnable(GL11.GL_STENCIL_TEST);
+            GL11.glStencilFunc(GL11.GL_ALWAYS, 1, 0xFF);
+            GL11.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_REPLACE);
 
-        GL11.glStencilFunc(GL11.GL_ALWAYS, 1, 0xFF);
-        GL11.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_REPLACE);
+            if (shouldRenderMask) {
+                mask.run();
+            } else {
+                GL11.glPushAttrib(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+                try {
+                    GL11.glColorMask(false, false, false, false);
+                    GL11.glDepthMask(false);
+                    mask.run();
+                } finally {
+                    GL11.glPopAttrib();
+                }
+            }
 
-        if (!shouldRenderMask) {
-            GL11.glColorMask(false, false, false, false);
-            GL11.glDepthMask(false);
+            GL11.glStencilMask(0x00);
+            GL11.glStencilFunc(GL11.GL_EQUAL, 1, 0xFF);
+            GL11.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
+            renderInMask.run();
+        } finally {
+            GL11.glStencilMask(0xFF);
+            GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);
+            GL11.glPopAttrib();
         }
-
-        mask.run();
-
-        if (!shouldRenderMask) {
-            GL11.glColorMask(true, true, true, true);
-            GL11.glDepthMask(true);
-        }
-
-        GL11.glStencilMask(0x00);
-        GL11.glStencilFunc(GL11.GL_EQUAL, 1, 0xFF);
-        GL11.glStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
-
-        renderInMask.run();
-
-        GL11.glDisable(GL11.GL_STENCIL_TEST);
-        GL11.glClearStencil(0);
-        GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);
-        GL11.glStencilFunc(GL11.GL_ALWAYS, 0, 0xFF);
     }
 
     public static void useLightMap(float x, float y, Runnable codeBlock) {
@@ -181,14 +182,14 @@ public class RenderUtil {
         RenderHelper.disableStandardItemLighting();
         float lastBrightnessX = OpenGlHelper.lastBrightnessX;
         float lastBrightnessY = OpenGlHelper.lastBrightnessY;
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, x, y);
-        if (codeBlock != null) {
-            codeBlock.run();
+        try {
+            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, x, y);
+            if (codeBlock != null) codeBlock.run();
+        } finally {
+            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lastBrightnessX, lastBrightnessY);
+            RenderHelper.enableStandardItemLighting();
+            GL11.glPopAttrib();
         }
-        /* restore the lightmap */
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lastBrightnessX, lastBrightnessY);
-        RenderHelper.enableStandardItemLighting();
-        GL11.glPopAttrib();
     }
 
     public static void moveToFace(double x, double y, double z, EnumFacing face) {

@@ -76,7 +76,8 @@ public class MultiblockPreviewRenderer {
             long time = System.currentTimeMillis();
             Entity entity = mc.getRenderViewEntity();
             if (entity == null) entity = mc.player;
-            if (!vboBuilt || time > mbpEndTime
+            if (!vboBuilt || time > mbpEndTime || mc.world == null || entity == null ||
+                    !mc.world.isBlockLoaded(mbpPos, false)
                     || !(mc.world.getTileEntity(mbpPos) instanceof IGregTechTileEntity)
                     || entity.getDistanceSq(mbpPos) > 1024) {
                 resetMultiblockRender();
@@ -91,26 +92,28 @@ public class MultiblockPreviewRenderer {
             Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
             GlStateManager.color(1F, 1F, 1F, 1F);
             GlStateManager.pushMatrix();
-            GlStateManager.translate(-tx, -ty, -tz);
+            try {
+                GlStateManager.translate(-tx, -ty, -tz);
 
-            // Disable lightmap texture unit so block brightness is not affected by
-            // per-vertex lightmap UVs (consistent with WorldSceneRenderer approach).
-            mc.entityRenderer.disableLightmap();
+                // Disable lightmap texture unit so block brightness is not affected by
+                // per-vertex lightmap UVs (consistent with WorldSceneRenderer approach).
+                mc.entityRenderer.disableLightmap();
 
-            // Render VBOs for each layer (fully opaque, no blending)
-            renderVBOs();
+                // Render VBOs for each layer (fully opaque, no blending)
+                renderVBOs();
 
-            // Render comparison overlay (colored outlines for missing/wrong blocks)
-            if (compareMode && (!missingPositions.isEmpty() || !wrongPositions.isEmpty())) {
-                GlStateManager.enableBlend();
-                PreviewRenderUtils.renderComparisonOverlay(missingPositions, wrongPositions);
+                // Render comparison overlay (colored outlines for missing/wrong blocks)
+                if (compareMode && (!missingPositions.isEmpty() || !wrongPositions.isEmpty())) {
+                    GlStateManager.enableBlend();
+                    PreviewRenderUtils.renderComparisonOverlay(missingPositions, wrongPositions);
+                }
+            } finally {
                 GlStateManager.disableBlend();
+                GlStateManager.enableLighting();
+                mc.entityRenderer.enableLightmap();
+                GlStateManager.popMatrix();
+                GlStateManager.color(1F, 1F, 1F, 1F);
             }
-
-            GlStateManager.enableLighting();
-            mc.entityRenderer.enableLightmap();
-            GlStateManager.popMatrix();
-            GlStateManager.color(1F, 1F, 1F, 1F);
 
         }
     }

@@ -118,6 +118,7 @@ public final class BlockHighlightRenderer {
     }
 
     public static int getMachineColor(World world, BlockPos pos) {
+        if (!world.isBlockLoaded(pos, false)) return 0x808080;
         TileEntity te = world.getTileEntity(pos);
         if (!(te instanceof MetaTileEntityHolder holder)) return 0x808080;
         MetaTileEntity mte = holder.getMetaTileEntity();
@@ -130,6 +131,7 @@ public final class BlockHighlightRenderer {
     }
 
     public static int getCableColor(World world, BlockPos pos) {
+        if (!world.isBlockLoaded(pos, false)) return 0x808080;
         TileEntity te = world.getTileEntity(pos);
         if (te instanceof TileEntityCable cable) {
             long voltage = cable.getMaxVoltage();

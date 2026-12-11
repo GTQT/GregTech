@@ -70,9 +70,9 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
-import net.minecraftforge.fml.common.ObfuscationReflectionHelper;
 import net.minecraftforge.fml.common.event.FMLLoadCompleteEvent;
 import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mezz.jei.Internal;
 import mezz.jei.api.ICollapsibleGroupRegistry;
@@ -485,18 +485,24 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
         registry.addRecipeCatalyst(MetaTileEntities.MODERATOR_PORT.getStackForm(), ModeratorCategory.UID);
     }
 
+    @SideOnly(Side.CLIENT)
     private void setupInputHandler() {
         try {
-            Field inputHandlerField = Internal.class.getDeclaredField("inputHandler");
-            inputHandlerField.setAccessible(true);
-            InputHandler inputHandler = (InputHandler) inputHandlerField.get(null);
-            List<IShowsRecipeFocuses> showsRecipeFocuses = ObfuscationReflectionHelper
-                    .getPrivateValue(InputHandler.class, inputHandler, "showsRecipeFocuses");
+            InputHandler inputHandler = Internal.getInputHandler();
+            Field focusSourcesField = InputHandler.class.getDeclaredField("showsRecipeFocuses");
+            focusSourcesField.setAccessible(true);
+            if (inputHandler == null || !(focusSourcesField.get(inputHandler) instanceof List<?> sources)) {
+                getLogger().error("JEI's recipe focus source list was unavailable");
+                return;
+            }
 
-            showsRecipeFocuses.add(new MultiblockInfoRecipeFocusShower());
-
-        } catch (NoSuchFieldException | IllegalArgumentException | IllegalAccessException | SecurityException e) {
-            getLogger().error("Could not reflect JEI Internal inputHandler", e);
+            @SuppressWarnings("unchecked")
+            List<IShowsRecipeFocuses> focusSources = (List<IShowsRecipeFocuses>) sources;
+            if (focusSources.stream().noneMatch(MultiblockInfoRecipeFocusShower.class::isInstance)) {
+                focusSources.add(new MultiblockInfoRecipeFocusShower());
+            }
+        } catch (NoSuchFieldException | IllegalAccessException | SecurityException | UnsupportedOperationException e) {
+            getLogger().error("Could not register GregTech's multiblock recipe focus with JEI", e);
         }
     }
 
