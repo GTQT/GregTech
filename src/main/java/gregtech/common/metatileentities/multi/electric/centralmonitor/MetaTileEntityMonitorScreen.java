@@ -154,15 +154,12 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
 
     public CoverDigitalInterface getCoverFromPosSide(FacingPos posFacing) {
         if (posFacing == null) return null;
+        TileEntity tile = getLoadedTile(posFacing.getPos());
         CoverHolder coverHolder = null;
-        IGregTechTileEntity holder = getHolderFromPos(posFacing.getPos());
-        if (holder == null) {
-            TileEntity te = this.getWorld() == null ? null : this.getWorld().getTileEntity(posFacing.getPos());
-            if (te instanceof IPipeTile<?, ?> pipeTile) {
-                coverHolder = pipeTile.getCoverableImplementation();
-            }
-        } else {
+        if (tile instanceof IGregTechTileEntity holder && holder.isValid()) {
             coverHolder = holder.getMetaTileEntity();
+        } else if (tile instanceof IPipeTile<?, ?> pipeTile) {
+            coverHolder = pipeTile.getCoverableImplementation();
         }
         if (coverHolder != null) {
             Cover cover = coverHolder.getCoverAtSide(posFacing.getFacing());
@@ -174,11 +171,17 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
     }
 
     public IGregTechTileEntity getHolderFromPos(BlockPos pos) {
-        TileEntity te = this.getWorld() == null || pos == null ? null : this.getWorld().getTileEntity(pos);
+        TileEntity te = getLoadedTile(pos);
         if (te instanceof IGregTechTileEntity && ((IGregTechTileEntity) te).isValid()) {
             return (IGregTechTileEntity) te;
         }
         return null;
+    }
+
+    @Nullable
+    private TileEntity getLoadedTile(@Nullable BlockPos pos) {
+        World world = getWorld();
+        return world != null && pos != null && world.isBlockLoaded(pos, false) ? world.getTileEntity(pos) : null;
     }
 
     public void updateCoverValid(Set<FacingPos> covers) {
@@ -779,7 +782,7 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
             if (rayTraceResult != null && rayTraceResult.typeOfHit == RayTraceResult.Type.BLOCK && controller != null &&
                     rayTraceResult.sideHit == controller.getFrontFacing()) {
                 int i, j;
-                TileEntity tileEntity = this.getWorld().getTileEntity(rayTraceResult.getBlockPos());
+                TileEntity tileEntity = getLoadedTile(rayTraceResult.getBlockPos());
                 if (tileEntity instanceof IGregTechTileEntity &&
                         ((IGregTechTileEntity) tileEntity).getMetaTileEntity() instanceof MetaTileEntityMonitorScreen screenHit) {
                     if (controller == screenHit.getController()) {

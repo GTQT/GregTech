@@ -5,10 +5,14 @@ import gregtech.api.metatileentity.NeighborCacheTileEntityBase;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.gen.ChunkProviderServer;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
 /*
@@ -53,6 +57,20 @@ public interface NeighborCacheExtension {
     WeakReference<TileEntity> getNeighborRef(EnumFacing facing);
 
     /**
+     * Gets an already-loaded chunk without unqueueing server chunks from unload.
+     */
+    static @Nullable Chunk getLoadedChunk(World world, int chunkX, int chunkZ) {
+        IChunkProvider chunkProvider = world.getChunkProvider();
+        if (chunkProvider == null) {
+            return null;
+        }
+        if (chunkProvider instanceof ChunkProviderServer serverProvider) {
+            return serverProvider.loadedChunks.get(ChunkPos.asLong(chunkX, chunkZ));
+        }
+        return chunkProvider.getLoadedChunk(chunkX, chunkZ);
+    }
+
+    /**
      * Checks if the adjacent chunk in the given direction is unloaded
      * Helper method from brachy
      */
@@ -67,7 +85,7 @@ public interface NeighborCacheExtension {
             return false;
         }
 
-        IChunkProvider chunkProvider = world.getChunkProvider();
-        return chunkProvider.getLoadedChunk(nearbyChunkX, nearbyChunkZ) == null;
+        Chunk nearbyChunk = getLoadedChunk(world, nearbyChunkX, nearbyChunkZ);
+        return nearbyChunk == null || !nearbyChunk.isLoaded();
     }
 }

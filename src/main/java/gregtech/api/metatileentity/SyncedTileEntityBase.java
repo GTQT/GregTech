@@ -13,6 +13,7 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.network.play.server.SPacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.Constants;
 
@@ -31,7 +32,8 @@ public abstract class SyncedTileEntityBase extends BlockStateTileEntity implemen
 
     public @Nullable TileEntity getNeighbor(EnumFacing facing) {
         if (world == null || pos == null) return null;
-        return world.getTileEntity(pos.offset(facing));
+        BlockPos neighborPos = pos.offset(facing);
+        return world.isBlockLoaded(neighborPos, false) ? world.getTileEntity(neighborPos) : null;
     }
 
     @Override

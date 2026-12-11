@@ -605,8 +605,9 @@ public class FissionReactor {
         double heatRemoved = 0;
         coolantMass = 0;
         for (CoolantChannel channel : coolantChannels) {
-            FluidStack tryFluidDrain = channel.getInputHandler().getFluidTank()
-                    .drain(1_024_000, false);
+            var inputTank = channel.getInputHandler().getFluidTank();
+            var outputTank = channel.getOutputHandler().getFluidTank();
+            FluidStack tryFluidDrain = inputTank.drain(1_024_000, false);
             if (tryFluidDrain != null) {
                 int drained = tryFluidDrain.amount;
 
@@ -614,37 +615,26 @@ public class FissionReactor {
                 int coolantTemp = CoolantRegistry.originalFluid(prop).getTemperature();
 
                 double cooledTemperature = prop.getHotCoolant().getTemperature();
-                if (cooledTemperature > this.temperature) {
-                    continue;
-                }
+                if (cooledTemperature > this.temperature || cooledTemperature <= coolantTemp) continue;
 
                 double heatRemovedPerLiter = prop.getSpecificHeatCapacity() /
-                        ConfigHolder.nuclear.fissionCoolantDivisor *
-                        (cooledTemperature - coolantTemp);
-                // Explained by:
-                // https://physics.stackexchange.com/questions/153434/heat-transfer-between-the-bulk-of-the-fluid-inside-the-pipe-and-the-pipe-externa
-                double heatFluxPerAreaAndTemp = 1 /
-                        (1 / prop.getCoolingFactor() + coolantWallThickness / thermalConductivity);
-                double idealHeatFlux = heatFluxPerAreaAndTemp * channel.getWeight() * reactorDepth *
-                        (temperature - cooledTemperature);
-
+                        ConfigHolder.nuclear.fissionCoolantDivisor * (cooledTemperature - coolantTemp);
+                double idealHeatFlux = coolantHeatFlux(prop.getCoolingFactor(), channel.getWeight(),
+                        this.temperature - cooledTemperature);
                 double idealFluidUsed = idealHeatFlux / heatRemovedPerLiter;
-                // Balance turbine output without increasing the core's raw heat generation or warm-up rate.
                 double idealOutputFluidUsed = idealFluidUsed * ConfigHolder.nuclear.fissionPowerMultiplier;
-                double cappedFluidUsed = Math.min(drained, idealOutputFluidUsed);
+                double requestedFlow = coolantFlowRequest(idealOutputFluidUsed, drained, channel.partialCoolant);
+                int wholeFlow = (int) requestedFlow;
+                channel.partialCoolant = requestedFlow - wholeFlow;
 
-                int remainingSpace = channel.getOutputHandler().getFluidTank().getCapacity() -
-                        channel.getOutputHandler().getFluidTank().getFluidAmount();
-                int actualFlowRate = Math.min(remainingSpace,
-                        (int) (cappedFluidUsed + channel.partialCoolant));
-                // Should occasionally decrease when coolant is actually consumed.
-                channel.partialCoolant += cappedFluidUsed - actualFlowRate;
-
-                FluidStack HPCoolant = new FluidStack(
-                        prop.getHotCoolant(), actualFlowRate);
-
-                channel.getInputHandler().getFluidTank().drain(actualFlowRate, true);
-                channel.getOutputHandler().getFluidTank().fill(HPCoolant, true);
+                FluidStack hotCoolant = new FluidStack(prop.getHotCoolant(), wholeFlow);
+                int remainingSpace = outputTank.getCapacity() - outputTank.getFluidAmount();
+                int actualFlowRate = wholeFlow == 0 ? 0 : outputTank.fill(hotCoolant, false);
+                if (actualFlowRate > 0) {
+                    inputTank.drain(actualFlowRate, true);
+                    hotCoolant.amount = actualFlowRate;
+                    outputTank.fill(hotCoolant, true);
+                }
                 if (prop.accumulatesHydrogen() &&
                         this.temperature > zircaloyHydrogenReactionTemperature) {
                     double boilingPoint = coolantBoilingPoint(prop);
@@ -678,23 +668,9 @@ public class FissionReactor {
             int coolantTemp = CoolantRegistry.originalFluid(prop).getTemperature();
 
             double cooledTemperature = prop.getHotCoolant().getTemperature();
-            if (cooledTemperature > hypotheticalTemperature) {
-                continue;
-            }
-
-            double heatRemovedPerLiter = prop.getSpecificHeatCapacity() /
-                    ConfigHolder.nuclear.fissionCoolantDivisor *
-                    (cooledTemperature - coolantTemp);
-            // Explained by:
-            // https://physics.stackexchange.com/questions/153434/heat-transfer-between-the-bulk-of-the-fluid-inside-the-pipe-and-the-pipe-externa
-            double heatFluxPerAreaAndTemp = 1 /
-                    (1 / prop.getCoolingFactor() + coolantWallThickness / thermalConductivity);
-            double idealHeatFlux = heatFluxPerAreaAndTemp * channel.getWeight() * reactorDepth *
-                    (hypotheticalTemperature - cooledTemperature);
-
-            double idealFluidUsed = idealHeatFlux / heatRemovedPerLiter;
-
-            heatRemoved += idealFluidUsed * heatRemovedPerLiter;
+            if (cooledTemperature > hypotheticalTemperature || cooledTemperature <= coolantTemp) continue;
+            heatRemoved += coolantHeatFlux(prop.getCoolingFactor(), channel.getWeight(),
+                    hypotheticalTemperature - cooledTemperature);
         }
         double timeConstant = specificHeatCapacity *
                 (1 / convectiveHeatTransferCoefficient + wallThickness / thermalConductivity) / this.surfaceArea;
@@ -705,6 +681,16 @@ public class FissionReactor {
          */
         return ((hypotheticalTemperature - envTemperature) * (timeConstant * (this.coolantMass +
                 this.structuralMass + this.fuelMass)) + heatRemoved) / 1e6;
+    }
+
+    private double coolantHeatFlux(double coolingFactor, double channelWeight, double temperatureDifference) {
+        double transferCoefficient = 1 / (1 / coolingFactor + coolantWallThickness / thermalConductivity);
+        return transferCoefficient * channelWeight * reactorDepth * temperatureDifference;
+    }
+
+    static double coolantFlowRequest(double demand, int available, double partialCoolant) {
+        if (!(demand > 0) || available <= 0) return 0;
+        return Math.min(available, demand + partialCoolant);
     }
 
     /**
@@ -763,9 +749,8 @@ public class FissionReactor {
             // Since the power defect is a change in the reactivity rho (1 - 1 / kEff), we have to do this thing.
             // (1 - 1 / k) = rho(k) => rho^-1(rho) = 1 / (1 - rho)
             // rho^-1(rho(k) - defect) is thus 1 / (1 - (1 - 1/k - defect)) = 1 / (1/k + defect)
-            this.kEff = 1 / ((1 / this.k) + powerDefectCoefficient * (this.power / this.maxPower) +
+            this.kEff = effectiveK(this.k, this.power, this.maxPower, powerDefectCoefficient,
                     neutronPoisonAmount * crossSectionRatio / surfaceArea + controlRodFactor);
-            this.kEff = Math.max(0, this.kEff);
 
             double inverseReactorPeriod = (this.kEff - 1) / weightedGenerationTime;
 
@@ -780,6 +765,13 @@ public class FissionReactor {
             this.neutronFlux *= 0.5;
             this.power *= 0.5;
         }
+    }
+
+    static double effectiveK(double baseK, double power, double maxPower,
+                             double powerDefectCoefficient, double otherDefects) {
+        if (baseK <= 0) return 0;
+        double powerDefect = maxPower > 0 ? powerDefectCoefficient * (power / maxPower) : 0;
+        return Math.max(0, 1 / (1 / baseK + powerDefect + otherDefects));
     }
 
     public boolean checkForMeltdown() {

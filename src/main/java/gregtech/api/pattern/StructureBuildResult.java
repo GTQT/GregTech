@@ -416,7 +416,8 @@ public final class StructureBuildResult {
         }
 
         @NotNull
-        public Builder merge(@NotNull StructureBuildResult result) {            attemptedTraversals += result.attemptedTraversals;
+        public Builder merge(@NotNull StructureBuildResult result) {
+            attemptedTraversals += result.attemptedTraversals;
             inactivePieces += result.inactivePieces;
             invalidPieceRequests += result.invalidPieceRequests;
             placementBudget += result.placementBudget;
@@ -469,7 +470,7 @@ public final class StructureBuildResult {
                 ItemAmount current = target.get(i);
                 if (ItemStack.areItemsEqual(current.stack, stack) &&
                         ItemStack.areItemStackTagsEqual(current.stack, stack)) {
-                    target.set(i, new ItemAmount(current.stack, current.count + count));
+                    target.set(i, new ItemAmount(current.stack, Math.addExact(current.count, count)));
                     return;
                 }
             }

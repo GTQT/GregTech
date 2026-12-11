@@ -17,20 +17,22 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
+import com.google.common.math.LongMath;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 
 public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
 
-    private final int BASE_EU_OUTPUT;
+    private final long baseEuOutput;
     private long excessVoltage;
 
     public LargeTurbineWorkableHandler(FuelMultiblockController metaTileEntity, int tier) {
         super(metaTileEntity);
-        this.BASE_EU_OUTPUT = (int) GTValues.V[tier] * 2;
+        this.baseEuOutput = LongMath.saturatedMultiply(GTValues.V[tier], 2);
     }
 
     @Override
@@ -64,7 +66,7 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
     public long getMaxVoltage() {
         IRotorHolder rotorHolder = ((MetaTileEntityLargeTurbine) metaTileEntity).getRotorHolder();
         if (rotorHolder != null && rotorHolder.hasRotor())
-            return (long) BASE_EU_OUTPUT * rotorHolder.getTotalPower() / 100;
+            return scaleRotorPower(baseEuOutput, rotorHolder.getTotalPower());
         return 0;
     }
 
@@ -90,36 +92,52 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
         if (rotorHolder != null && rotorHolder.hasRotor()) {
             int maxSpeed = rotorHolder.getMaxRotorHolderSpeed();
             int currentSpeed = rotorHolder.getRotorSpeed();
-            if (currentSpeed >= maxSpeed)
-                return production;
-            if (maxSpeed == 0) return production;
-            return (long) (production * Math.pow(1.0 * currentSpeed / maxSpeed, 2));
+            return productionAtSpeed(production, currentSpeed, maxSpeed);
         }
         return 0;
     }
 
-    private int getParallel(@NotNull Recipe recipe, double totalHolderEfficiencyCoefficient, long turbineMaxVoltage) {
-        long recipeEUt = Math.abs(recipe.getEUt());
-        if (recipeEUt == 0) return 0;
+    static long scaleRotorPower(long baseOutput, int percent) {
+        if (baseOutput <= 0 || percent <= 0) return 0;
+        long whole = LongMath.saturatedMultiply(baseOutput / 100, percent);
+        return LongMath.saturatedAdd(whole, baseOutput % 100 * percent / 100);
+    }
 
-        long numerator = turbineMaxVoltage - this.excessVoltage;
-        if (numerator <= 0) return 0;
+    static long productionAtSpeed(long production, int speed, int maxSpeed) {
+        if (maxSpeed <= 0 || speed >= maxSpeed) return production;
+        double ratio = Math.max(0, speed) / (double) maxSpeed;
+        return (long) (production * ratio * ratio);
+    }
 
-        return (int) Math.ceil(numerator / (recipeEUt * totalHolderEfficiencyCoefficient));
+    static int parallelToReachVoltage(long recipeEUt, double efficiency, long voltage, long excess) {
+        if (recipeEUt == 0 || !(efficiency > 0) || !Double.isFinite(efficiency) || voltage <= excess) return 0;
+        return (int) Math.ceil((voltage - excess) / (Math.abs((double) recipeEUt) * efficiency));
+    }
+
+    static boolean hasFuel(int available, int perRecipe, int parallel) {
+        return perRecipe > 0 && parallel > 0 && available >= (long) perRecipe * parallel;
+    }
+
+    static boolean canDoRecipeWithParallel(long recipeEUt, double efficiency, long turbineMaxVoltage,
+                                           long excessVoltage, IntSupplier availableFuelSupplier, int fuelPerRecipe) {
+        if (turbineMaxVoltage > 0 && excessVoltage >= turbineMaxVoltage) {
+            return true;
+        }
+        int parallel = parallelToReachVoltage(recipeEUt, efficiency, turbineMaxVoltage, excessVoltage);
+        return parallel > 0 && hasFuel(availableFuelSupplier.getAsInt(), fuelPerRecipe, parallel);
     }
 
     private boolean canDoRecipeWithParallel(@NotNull Recipe recipe,
                                             double totalHolderEfficiencyCoefficient, long turbineMaxVoltage,
                                             @NotNull IMultipleTankHandler inputTank) {
-        int parallel = getParallel(recipe, totalHolderEfficiencyCoefficient, turbineMaxVoltage);
-
-        if (parallel <= 0) return false;
-
         FluidStack recipeFluidStack = recipe.getFluidInputs().get(0).getInputFluidStack();
-        FluidStack inputFluid = inputTank.drain(
-                new FluidStack(recipeFluidStack.getFluid(), Integer.MAX_VALUE),
-                false);
-        return inputFluid != null && inputFluid.amount >= recipeFluidStack.amount * parallel;
+        return canDoRecipeWithParallel(recipe.getEUt(), totalHolderEfficiencyCoefficient, turbineMaxVoltage,
+                excessVoltage, () -> {
+                    FluidStack inputFluid = inputTank.drain(
+                            new FluidStack(recipeFluidStack.getFluid(), Integer.MAX_VALUE),
+                            false);
+                    return inputFluid == null ? 0 : inputFluid.amount;
+                }, recipeFluidStack.amount);
     }
 
     private boolean canDoRecipeWithParallel(Recipe recipe) {
@@ -163,7 +181,8 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
 
         return map.find(items, fluids, recipe -> {
             // 修改 2: 使用绝对值比较电压
-            if (Math.abs(recipe.getEUt()) > maxVoltage) return false;
+            long recipeEUt = recipe.getEUt();
+            if (recipeEUt == Long.MIN_VALUE || Math.abs(recipeEUt) > maxVoltage) return false;
             return recipe.matches(false, inputs, fluidInputs) && this.canDoRecipeWithParallel(
                     recipe, totalHolderEfficiencyCoefficient, turbineMaxVoltage, fluidInputs);
         });
@@ -177,26 +196,29 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
 
         long turbineMaxVoltage = getMaxVoltage();
         FluidStack recipeFluidStack = recipe.getFluidInputs().get(0).getInputFluidStack();
+        if (turbineMaxVoltage <= 0) return false;
         int parallel = 0;
+        long nextExcess;
 
-        if (this.excessVoltage >= turbineMaxVoltage) {
-            this.excessVoltage -= turbineMaxVoltage;
+        if (excessVoltage >= turbineMaxVoltage) {
+            nextExcess = excessVoltage - turbineMaxVoltage;
         } else {
             double holderEfficiency = rotorHolder.getTotalEfficiency() / 100.0;
-            parallel = getParallel(recipe, holderEfficiency, turbineMaxVoltage);
+            parallel = parallelToReachVoltage(recipe.getEUt(), holderEfficiency, turbineMaxVoltage, excessVoltage);
 
             if (parallel <= 0) return false;
 
             // 确保刷新流体状态
             metaTileEntity.refreshAllBeforeConsumption();
 
-            FluidStack inputFluid = getInputFluidStack();
-            if (inputFluid == null || inputFluid.amount < recipeFluidStack.amount * parallel) {
+            FluidStack inputFluid = getInputTank().drain(
+                    new FluidStack(recipeFluidStack.getFluid(), Integer.MAX_VALUE), false);
+            if (inputFluid == null || !hasFuel(inputFluid.amount, recipeFluidStack.amount, parallel)) {
                 return false;
             }
 
-            double producedVoltage = (long) parallel * Math.abs(recipe.getEUt()) * holderEfficiency;
-            this.excessVoltage += (long) (producedVoltage - turbineMaxVoltage);
+            double producedVoltage = parallel * Math.abs((double) recipe.getEUt()) * holderEfficiency;
+            nextExcess = Math.max(0, (long) (excessVoltage + producedVoltage - turbineMaxVoltage));
         }
 
         RecipeBuilder<?> recipeBuilder = getRecipeMap().recipeBuilder().EUt(0);
@@ -208,6 +230,7 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
         if (builtRecipe != null) {
             builtRecipe = setupAndConsumeRecipeInputs(builtRecipe, getInputInventory());
             if (builtRecipe != null) {
+                this.excessVoltage = nextExcess;
                 setupRecipe(builtRecipe);
                 return true;
             }

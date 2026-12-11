@@ -207,6 +207,7 @@ public class MetaTileEntityLargeMiner extends MultiblockWithDisplayBase
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public String[] getDescription() {
         return new String[] { I18n.format("gregtech.machine.miner.multi.description") };
     }
@@ -299,7 +300,7 @@ public class MetaTileEntityLargeMiner extends MultiblockWithDisplayBase
     protected void configureErrorText(MultiblockUIBuilder builder) {
         super.configureErrorText(builder);
         builder.addCustom((list, syncer) -> {
-            if (isStructureFormed() && syncer.syncBoolean(() -> !drainFluid(false))) {
+            if (syncer.syncBoolean(() -> isStructureFormed() && !drainFluid(false))) {
                 list.add(KeyUtil.lang(TextFormatting.RED, "gregtech.machine.miner.multi.needsfluid"));
             }
         });
@@ -313,7 +314,7 @@ public class MetaTileEntityLargeMiner extends MultiblockWithDisplayBase
         }
         builder.addLowPowerLine(lowPower)
                 .addCustom((list, syncer) -> {
-                    if (isStructureFormed() && syncer.syncBoolean(isInventoryFull)) {
+                    if (syncer.syncBoolean(() -> isStructureFormed() && isInventoryFull)) {
                         list.add(KeyUtil.lang(TextFormatting.YELLOW, "gregtech.machine.miner.invfull"));
                     }
                 });

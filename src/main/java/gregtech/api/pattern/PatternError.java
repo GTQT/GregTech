@@ -50,6 +50,11 @@ public class PatternError {
         this.snapshotWorld = worldState.getWorld();
         this.snapshotPos = worldState.pos == null ? null : worldState.pos.toImmutable();
         this.snapshotPreviewEntry = worldState.getPreviewEntry();
+        if (snapshotWorld != null && snapshotPos != null && !snapshotWorld.isBlockLoaded(snapshotPos, false)) {
+            this.snapshotBlockState = null;
+            this.snapshotTileEntity = null;
+            return;
+        }
         if (worldState.getCachedBlockState() != null) {
             this.snapshotBlockState = worldState.getCachedBlockState();
         } else if (worldState.getBlockAccess() != null && this.snapshotPos != null) {

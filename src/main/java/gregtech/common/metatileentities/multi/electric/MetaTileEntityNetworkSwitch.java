@@ -169,7 +169,7 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
     protected void configureWarningText(MultiblockUIBuilder builder) {
         super.configureWarningText(builder);
         builder.addCustom((list, syncer) -> {
-            if (isStructureFormed() && syncer.syncBoolean(computationHandler.hasNonBridgingConnections())) {
+            if (syncer.syncBoolean(() -> isStructureFormed() && computationHandler.hasNonBridgingConnections())) {
                 list.add(KeyUtil.lang(TextFormatting.YELLOW, "gregtech.multiblock.computation.non_bridging.detailed"));
             }
         });

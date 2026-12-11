@@ -134,7 +134,6 @@ class FissionReloadPersistenceAndControlTest {
         assertTrue(syncedStates.isEmpty());
         controller.setLockingState(LockingState.MISSING_FUEL, syncedStates::add);
         assertEquals(Collections.singletonList(LockingState.MISSING_FUEL), syncedStates);
-
         controller.applyClientInitialSync(2.0, false);
         assertEquals(LockingState.MISSING_FUEL, controller.getLockingState());
         controller.applyClientInitialSync(-1.0, true);
@@ -143,7 +142,6 @@ class FissionReloadPersistenceAndControlTest {
         assertEquals(LockingState.LOCKED, controller.getLockingState());
         controller.applyClientInitialSync(0.5, false);
         assertEquals(LockingState.UNLOCKED, controller.getLockingState());
-
         controller.applyClientLockingState(LockingState.SHOULD_LOCK);
         controller.applyClientInitialSync(0.4, false);
         assertEquals(LockingState.UNLOCKED, controller.getLockingState());
@@ -155,6 +153,21 @@ class FissionReloadPersistenceAndControlTest {
         assertEquals(0.33, controller.getControlRodInsertion(), 1e-9);
         controller.clearReactor();
         assertNull(controller.getFissionReactor());
+    }
+
+    @Test
+    void loadingUnlockedSaveCancelsPendingLockAndWritesExplicitState() {
+        var controller = new FissionLockStateController();
+        controller.readFromNBT(saveTag(true, 0.7, transientTag(510, 0, 0, 0.7, true)));
+        assertTrue(controller.isLockedOrPendingLock());
+        controller.readFromNBT(saveTag(false, 0.2, null));
+        assertFalse(controller.isLockedOrPendingLock());
+        assertFalse(controller.hasPendingTransientData());
+        NBTTagCompound saved = new NBTTagCompound();
+        controller.writeToNBT(saved);
+        assertTrue(saved.hasKey("locked"));
+        assertFalse(saved.getBoolean("locked"));
+        assertEquals(0.2, saved.getDouble("controlRodInsertion"), 1e-9);
     }
 
     private static NBTTagCompound transientTag(double temp, double depletion, double hydrogen,

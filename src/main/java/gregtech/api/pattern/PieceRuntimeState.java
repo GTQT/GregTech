@@ -157,7 +157,7 @@ public final class PieceRuntimeState {
 
     private static boolean probeCacheEntry(@NotNull World world, long posLong, @NotNull BlockInfo cached) {
         BlockPos pos = BlockPos.fromLong(posLong);
-        if (world.getBlockState(pos) != cached.getBlockState()) {
+        if (!world.isBlockLoaded(pos, false) || world.getBlockState(pos) != cached.getBlockState()) {
             return false;
         }
         TileEntity cachedTileEntity = cached.getTileEntity();
@@ -330,6 +330,10 @@ public final class PieceRuntimeState {
                 throw new IllegalArgumentException("Live fixed-structure check requires a World");
             }
             worldState.update(world, cell.worldPos, session, cell.previewEntry);
+            if (!world.isBlockLoaded(cell.worldPos, false)) {
+                worldState.setError(new PatternStringError("gregtech.multiblock.pattern.error.unloaded"));
+                return false;
+            }
         }
         if (!checkElement(cell.element, session, operation)) {
             return false;

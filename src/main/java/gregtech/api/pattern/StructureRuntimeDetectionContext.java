@@ -113,6 +113,12 @@ public final class StructureRuntimeDetectionContext<T extends MultiblockControll
         IStructureElement<Object> typedElement =
                 (IStructureElement<Object>) element.compile();
         worldState.update(world, immutablePos, session);
+        if (!world.isBlockLoaded(immutablePos, false)) {
+            worldState.setError(new PatternStringError("gregtech.multiblock.pattern.error.unloaded"));
+            error = worldState.getError();
+            failurePos = immutablePos;
+            return false;
+        }
         evaluationContext.update(
                 controller, session, worldState,
                 StructureEvaluationContext.Operation.MATCH_WORLD);
@@ -158,6 +164,11 @@ public final class StructureRuntimeDetectionContext<T extends MultiblockControll
         this.expected = expected;
         this.actual = actual;
         return false;
+    }
+
+    public boolean failAgainstWorld(@NotNull BlockPos pos, @NotNull String expected) {
+        String actual = world.isBlockLoaded(pos, false) ? String.valueOf(world.getBlockState(pos)) : "unloaded";
+        return fail(pos, expected, actual);
     }
 
     @Nullable

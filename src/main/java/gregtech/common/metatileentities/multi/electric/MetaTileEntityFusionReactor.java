@@ -70,6 +70,7 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widgets.ProgressWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.google.common.collect.Lists;
+import com.google.common.math.LongMath;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
@@ -238,14 +239,16 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
     }
 
     private long calculateEnergyStorageFactor(int energyInputAmount) {
-        return energyInputAmount * type.getEnergyMultiplier() * 10000000L;
+        return LongMath.saturatedMultiply(10_000_000L * energyInputAmount, type.getEnergyMultiplier());
     }
 
     @Override
     protected void updateFormedValid() {
-        if (this.inputEnergyContainers.getEnergyStored() > 0) {
-            long energyAdded = this.energyContainer.addEnergy(this.inputEnergyContainers.getEnergyStored());
-            if (energyAdded > 0) this.inputEnergyContainers.removeEnergy(energyAdded);
+        long demand = Math.min(this.energyContainer.getEnergyCanBeInserted(),
+                this.inputEnergyContainers.getEnergyStored());
+        if (demand > 0) {
+            long transferred = -this.inputEnergyContainers.removeEnergy(demand);
+            if (transferred > 0) this.energyContainer.addEnergy(transferred);
         }
         super.updateFormedValid();
         if (recipeMapWorkable.isWorking() && fusionRingColor == NO_COLOR) {
@@ -281,6 +284,7 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
@@ -512,10 +516,8 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
             // Don't drain heat when there is not enough energy and there is still some recipe progress, as that makes
             // it doubly hard to complete the recipe
             // (Will have to recover heat and recipe progress)
-            if (heat > 0) {
-                if (!isActive || !workingEnabled || (hasNotEnoughEnergy && progressTime == 0)) {
-                    heat = heat <= 10000 ? 0 : (heat - 10000);
-                }
+            if (heat > 0 && (!isActive || !workingEnabled || (hasNotEnoughEnergy && progressTime == 0))) {
+                heat = Math.max(0, heat - 10_000);
             }
         }
 
@@ -525,15 +527,14 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
                 return false;
 
             // if the reactor is not able to hold enough energy for it, do not run the recipe
-            if (recipe.getProperty(FusionEUToStartProperty.getInstance(), 0L) > energyContainer.getEnergyCapacity()) {
+            long requiredHeat = recipe.getProperty(FusionEUToStartProperty.getInstance(), 0L);
+            if (requiredHeat > energyContainer.getEnergyCapacity()) {
                 setWhyFailed("聚变反应堆热容量大于能源仓最大容量，永远无法达到预定热量");
                 return false;
             }
 
-            long heatDiff = recipe.getProperty(FusionEUToStartProperty.getInstance(), 0L) - heat;
-            // if the stored heat is >= required energy, recipe is okay to run
-            if (heatDiff <= 0)
-                return true;
+            if (heat >= requiredHeat) return true;
+            long heatDiff = requiredHeat - heat;
 
             // if the remaining energy needed is more than stored, do not run
             if (energyContainer.getEnergyStored() < heatDiff) {
@@ -541,11 +542,8 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
                 return false;
             }
 
-            // remove the energy needed
-            energyContainer.removeEnergy(heatDiff);
-            // increase the stored heat
-            heat += heatDiff;
-            return true;
+            heat -= energyContainer.removeEnergy(heatDiff);
+            return heat >= requiredHeat;
         }
 
         @Override
@@ -572,7 +570,7 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
         @Override
         public void deserializeNBT(@NotNull NBTTagCompound compound) {
             super.deserializeNBT(compound);
-            heat = compound.getLong("Heat");
+            heat = Math.max(0L, compound.getLong("Heat"));
         }
     }
 }
