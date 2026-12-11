@@ -31,6 +31,7 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.vec.Cuboid6;
+import com.google.common.math.IntMath;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -136,9 +137,10 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
         averageVoltageCounter.increment(getWorld(), voltage);
         averageAmperageCounter.increment(getWorld(), amps);
 
-        int dif = (int) (averageAmperageCounter.getLast(getWorld()) - getMaxAmperage());
-        if (dif > 0) {
-            applyHeat(dif * 40);
+        long excessAmperage = averageAmperageCounter.getLast(getWorld()) - getMaxAmperage();
+        if (excessAmperage > 0) {
+            int heat = (int) Math.min(Integer.MAX_VALUE / 40L, excessAmperage) * 40;
+            applyHeat(heat);
             return true;
         }
 
@@ -146,14 +148,14 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
     }
 
     public void applyHeat(int amount) {
-        heatQueue += amount;
+        heatQueue = IntMath.saturatedAdd(heatQueue, amount);
         scheduleTemperatureTick();
     }
 
     private boolean update() {
         if (heatQueue > 0) {
             // if received heat from overvolting or overamping, add heat
-            setTemperature(temperature + heatQueue);
+            setTemperature(IntMath.saturatedAdd(temperature, heatQueue));
         }
 
         if (temperature >= meltTemp) {

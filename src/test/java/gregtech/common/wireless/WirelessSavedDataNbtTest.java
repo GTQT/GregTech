@@ -65,6 +65,10 @@ class WirelessSavedDataNbtTest {
 
         assertEquals(1, data.getAllNetworks().size());
         assertEquals(BigInteger.valueOf(999L), data.getNetwork(validNetId).getStored());
+        NBTTagList preserved = data.writeToNBT(new NBTTagCompound()).getTagList("rejectedNetworks", 10);
+        assertEquals(2, preserved.tagCount());
+        assertEquals(badUuidNet, preserved.getCompoundTagAt(0));
+        assertEquals(badBigIntNet, preserved.getCompoundTagAt(1));
     }
 
     @Test

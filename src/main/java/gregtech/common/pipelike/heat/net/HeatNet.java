@@ -225,14 +225,15 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
         List<HeatRoutePath> data = NET_DATA.get(pipePos);
         if (data != null) return data;
 
-        data = HeatNetWalker.createNetData(getWorldData(), pipePos);
-        if (data == null) {
+        HeatNetWalker walker = HeatNetWalker.findRoutes(getWorldData(), pipePos);
+        if (walker == null || walker.isFailed()) {
             // walker 失败（源方块已经不是热导管）。这条路径在 HeatNetWalker 里是提前返回的，
             // 重试很便宜；反过来把失败结果缓存下来反而会把一次瞬时失败永久钉死。
             return Collections.emptyList();
         }
+        data = walker.routes;
         data.sort(Comparator.comparingInt(HeatRoutePath::getDistance));
-        NET_DATA.put(pipePos, data);
+        if (!walker.hasUnloadedNeighbor()) NET_DATA.put(pipePos.toImmutable(), data);
         return data;
     }
 

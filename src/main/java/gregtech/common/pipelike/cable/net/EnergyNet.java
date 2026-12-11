@@ -11,6 +11,9 @@ import net.minecraft.world.World;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 
+import com.google.common.math.LongMath;
+
+import java.math.BigInteger;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -35,13 +38,14 @@ public class EnergyNet extends PipeNet<WireProperties> {
     public List<EnergyRoutePath> getNetData(BlockPos pipePos) {
         List<EnergyRoutePath> data = NET_DATA.get(pipePos);
         if (data == null) {
-            data = EnergyNetWalker.createNetData(getWorldData(), pipePos);
-            if (data == null) {
+            EnergyNetWalker walker = EnergyNetWalker.findRoutes(getWorldData(), pipePos);
+            if (walker == null || walker.isFailed()) {
                 // walker failed, don't cache so it tries again on next insertion
                 return Collections.emptyList();
             }
+            data = walker.routes;
             data.sort(Comparator.comparingInt(EnergyRoutePath::getDistance));
-            NET_DATA.put(pipePos, data);
+            if (!walker.hasUnloadedNeighbor()) NET_DATA.put(pipePos.toImmutable(), data);
         }
         return data;
     }
@@ -66,11 +70,17 @@ public class EnergyNet extends PipeNet<WireProperties> {
         // 统计窗口还没走完，沿用上一次的值
         if (elapsed < 20L) return;
 
-        lastEnergyFluxInputPerSec = energyFluxInput * 20L / elapsed;
-        lastEnergyFluxOutputPerSec = energyFluxOutput * 20L / elapsed;
+        lastEnergyFluxInputPerSec = scaleFluxPerSecond(energyFluxInput, elapsed);
+        lastEnergyFluxOutputPerSec = scaleFluxPerSecond(energyFluxOutput, elapsed);
         energyFluxInput = 0L;
         energyFluxOutput = 0L;
         lastTime = now;
+    }
+
+    static long scaleFluxPerSecond(long energy, long elapsed) {
+        if (energy <= Long.MAX_VALUE / 20L) return energy * 20L / elapsed;
+        return BigInteger.valueOf(energy).multiply(BigInteger.valueOf(20L))
+                .divide(BigInteger.valueOf(elapsed)).longValueExact();
     }
 
     /** 源侧实际付出的功率（EU/s）。 */
@@ -91,8 +101,8 @@ public class EnergyNet extends PipeNet<WireProperties> {
     }
 
     public void addEnergyFluxPerSec(long input, long output) {
-        energyFluxInput += input;
-        energyFluxOutput += output;
+        energyFluxInput = LongMath.saturatedAdd(energyFluxInput, input);
+        energyFluxOutput = LongMath.saturatedAdd(energyFluxOutput, output);
     }
 
     /** 兼容旧调用：不分输入输出时按"无损耗"记账。 */

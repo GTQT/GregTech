@@ -19,15 +19,20 @@ import java.util.List;
 public class EnergyNetWalker extends PipeNetWalker<TileEntityCable> {
 
     public static List<EnergyRoutePath> createNetData(World world, BlockPos sourcePipe) {
-        if (!(world.getTileEntity(sourcePipe) instanceof TileEntityCable)) {
+        EnergyNetWalker walker = findRoutes(world, sourcePipe);
+        return walker == null || walker.isFailed() ? null : walker.routes;
+    }
+
+    static EnergyNetWalker findRoutes(World world, BlockPos sourcePipe) {
+        if (!world.isBlockLoaded(sourcePipe, false) || !(world.getTileEntity(sourcePipe) instanceof TileEntityCable)) {
             return null;
         }
         EnergyNetWalker walker = new EnergyNetWalker(world, sourcePipe, 1, new ArrayList<>());
         walker.traversePipeNet();
-        return walker.isFailed() ? null : walker.routes;
+        return walker;
     }
 
-    private final List<EnergyRoutePath> routes;
+    final List<EnergyRoutePath> routes;
     private TileEntityCable[] pipes = {};
     private int loss;
 

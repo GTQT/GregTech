@@ -24,7 +24,8 @@ public class LaserNetWalker extends PipeNetWalker<TileEntityLaserPipe> {
         walker.facingToHandler = faceToSourceHandler;
         walker.axis = faceToSourceHandler.getAxis();
         walker.traversePipeNet();
-        return walker.isFailed() ? FAILED_MARKER : walker.routePath;
+        return walker.isFailed() || walker.routePath == null && walker.hasUnloadedNeighbor() ?
+                FAILED_MARKER : walker.routePath;
     }
 
     private static final EnumFacing[] X_AXIS_FACINGS = { EnumFacing.WEST, EnumFacing.EAST };

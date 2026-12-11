@@ -19,15 +19,21 @@ import java.util.List;
 public class HeatNetWalker extends PipeNetWalker<TileEntityHeatConductor> {
 
     public static List<HeatRoutePath> createNetData(World world, BlockPos sourcePipe) {
-        if (!(world.getTileEntity(sourcePipe) instanceof TileEntityHeatConductor)) {
+        HeatNetWalker walker = findRoutes(world, sourcePipe);
+        return walker == null || walker.isFailed() ? null : walker.routes;
+    }
+
+    static HeatNetWalker findRoutes(World world, BlockPos sourcePipe) {
+        if (!world.isBlockLoaded(sourcePipe, false) ||
+                !(world.getTileEntity(sourcePipe) instanceof TileEntityHeatConductor)) {
             return null;
         }
         HeatNetWalker walker = new HeatNetWalker(world, sourcePipe, 1, new ArrayList<>());
         walker.traversePipeNet();
-        return walker.isFailed() ? null : walker.routes;
+        return walker;
     }
 
-    private final List<HeatRoutePath> routes;
+    final List<HeatRoutePath> routes;
     private TileEntityHeatConductor[] conductors = {};
     private float totalLoss = 1.0f;
     /** 整条路径上最差的那根管子的传导率：串联管路的吞吐由瓶颈决定。 */

@@ -27,18 +27,23 @@ import java.util.function.Predicate;
 public class ItemNetWalker extends PipeNetWalker<TileEntityItemPipe> {
 
     public static List<ItemRoutePath> createNetData(World world, BlockPos sourcePipe, EnumFacing faceToSourceHandler) {
-        if (!(world.getTileEntity(sourcePipe) instanceof TileEntityItemPipe)) {
+        ItemNetWalker walker = findRoutes(world, sourcePipe, faceToSourceHandler);
+        return walker == null || walker.isFailed() ? null : walker.inventories;
+    }
+
+    static ItemNetWalker findRoutes(World world, BlockPos sourcePipe, EnumFacing faceToSourceHandler) {
+        if (!world.isBlockLoaded(sourcePipe, false) || !(world.getTileEntity(sourcePipe) instanceof TileEntityItemPipe)) {
             return null;
         }
         ItemNetWalker walker = new ItemNetWalker(world, sourcePipe, 1, new ArrayList<>(), null);
         walker.sourcePipe = sourcePipe;
         walker.facingToHandler = faceToSourceHandler;
         walker.traversePipeNet();
-        return walker.isFailed() ? null : walker.inventories;
+        return walker;
     }
 
     private ItemPipeProperties minProperties;
-    private final List<ItemRoutePath> inventories;
+    final List<ItemRoutePath> inventories;
     private final List<Predicate<ItemStack>> filters = new ArrayList<>();
     private final EnumMap<EnumFacing, List<Predicate<ItemStack>>> nextFilters = new EnumMap<>(EnumFacing.class);
     private BlockPos sourcePipe;

@@ -92,7 +92,7 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
                 }
 
                 if (shouldDistribute) {
-                    distributeFluid(index, tank, fluid);
+                    distributeFluid(tank, fluid);
                     lastReceivedFrom = 0;
                 }
             }
@@ -105,20 +105,20 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
         return true;
     }
 
-    private void distributeFluid(int channel, FluidTank tank, FluidStack fluid) {
+    private void distributeFluid(FluidTank tank, FluidStack fluid) {
         // Tank, From, Amount to receive
         List<FluidTransaction> tanks = new ArrayList<>();
-        int amount = fluid.amount;
-
-        FluidStack maxFluid = fluid.copy();
-        double availableCapacity = 0;
+        int budget = Math.min(getCapacityPerTank() / 2, fluid.amount);
+        if (budget <= 0) return;
+        long availableCapacity = 0;
 
         for (byte i = 0, j = (byte) GTValues.RNG.nextInt(6); i < 6; i++) {
             // Get a list of tanks accepting fluids, and what side they're on
             byte side = (byte) ((i + j) % 6);
             EnumFacing facing = EnumFacing.VALUES[side];
 
-            if (!isConnected(facing) || (lastReceivedFrom & (1 << side)) != 0) {
+            if (!isConnected(facing) || isFaceBlocked(facing) || (lastReceivedFrom & (1 << side)) != 0 ||
+                    !isNeighborLoaded(facing)) {
                 continue;
             }
 
@@ -145,52 +145,25 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
                 }
             }
 
-            FluidStack drainable = pipeTank.drain(maxFluid, false);
+            FluidStack drainable = pipeTank.drain(new FluidStack(fluid, budget), false);
             if (drainable == null || drainable.amount <= 0) {
                 continue;
             }
 
-            int filled = Math.min(fluidHandler.fill(maxFluid, false), drainable.amount);
+            int offered = Math.min(budget, drainable.amount);
+            int filled = Math.min(fluidHandler.fill(new FluidStack(fluid, offered), false), offered);
 
             if (filled > 0) {
                 tanks.add(new FluidTransaction(fluidHandler, pipeTank, filled));
                 availableCapacity += filled;
             }
-            maxFluid.amount = amount; // Because some mods do actually modify input fluid stack
         }
 
-        if (availableCapacity <= 0)
-            return;
-
-        // How much of this fluid is available for distribution?
-        final double maxAmount = Math.min(getCapacityPerTank() / 2, fluid.amount);
-
-        // Now distribute
+        int remaining = budget;
         for (FluidTransaction transaction : tanks) {
-            if (availableCapacity > maxAmount) {
-                transaction.amount = (int) Math.floor(transaction.amount * maxAmount / availableCapacity); // Distribute
-                                                                                                           // fluids
-                                                                                                           // based on
-                                                                                                           // percentage
-                                                                                                           // available
-                                                                                                           // space at
-                                                                                                           // destination
-            }
-            if (transaction.amount == 0) {
-                if (tank.getFluidAmount() <= 0) break; // If there is no more stored fluid, stop transferring to prevent
-                                                       // dupes
-                transaction.amount = 1; // If the percent is not enough to give at least 1L, try to give 1L
-            } else if (transaction.amount < 0) {
-                continue;
-            }
-
-            FluidStack toInsert = fluid.copy();
-            toInsert.amount = transaction.amount;
-
-            int inserted = transaction.target.fill(toInsert, true);
-            if (inserted > 0) {
-                transaction.pipeTank.drain(inserted, true);
-            }
+            int share = FluidPipeTransfer.share(transaction.amount, availableCapacity, budget, remaining);
+            remaining -= FluidPipeTransfer.move(transaction.pipeTank, transaction.target, tank, fluid, share, pos);
+            if (remaining <= 0) break;
         }
     }
 
@@ -333,7 +306,10 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
     }
 
     private IFluidHandler getFluidHandlerAt(EnumFacing facing, EnumFacing oppositeSide) {
-        TileEntity tile = world.getTileEntity(pos.offset(facing));
+        if (!isNeighborLoaded(facing)) {
+            return null;
+        }
+        TileEntity tile = getNeighbor(facing);
         if (tile == null) {
             return null;
         }
@@ -456,7 +432,7 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
 
         public final IFluidHandler target;
         public final IFluidHandler pipeTank;
-        public int amount;
+        public final int amount;
 
         private FluidTransaction(IFluidHandler target, IFluidHandler pipeTank, int amount) {
             this.target = target;

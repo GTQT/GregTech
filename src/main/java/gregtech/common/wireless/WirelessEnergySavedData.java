@@ -26,12 +26,14 @@ public class WirelessEnergySavedData extends WorldSavedData {
 
     public static final String DATA_NAME = "GregTech_WirelessEnergyNetworks";
     private static final String NBT_NETWORKS = "networks";
+    private static final String NBT_REJECTED_NETWORKS = "rejectedNetworks";
     private static final String NBT_MIGRATED = "migrated";
     private static final String NBT_OVERRIDES = "overrides";
 
     private static WirelessEnergySavedData instance;
 
     private final Map<UUID, WirelessEnergyNetwork> networks = new HashMap<>();
+    private NBTTagList rejectedNetworks = new NBTTagList();
     private boolean migrated = false;
 
     public WirelessEnergySavedData() {
@@ -95,15 +97,20 @@ public class WirelessEnergySavedData extends WorldSavedData {
     public void readFromNBT(NBTTagCompound nbt) {
         networks.clear();
         migrated = nbt.getBoolean(NBT_MIGRATED);
+        rejectedNetworks = nbt.getTagList(NBT_REJECTED_NETWORKS, 10).copy();
 
         NBTTagList list = nbt.getTagList(NBT_NETWORKS, 10);
         for (NBTBase tag : list) {
             NBTTagCompound networkTag = (NBTTagCompound) tag;
             try {
                 WirelessEnergyNetwork network = WirelessEnergyNetwork.readFromNBT(networkTag);
-                networks.put(network.getNetworkId(), network);
+                if (networks.putIfAbsent(network.getNetworkId(), network) != null) {
+                    throw new IllegalArgumentException("Duplicate wireless network id " + network.getNetworkId());
+                }
             } catch (IllegalArgumentException e) {
-                GTLog.logger.error("WirelessEnergySavedData: Malformed network entry NBT: {}", networkTag, e);
+                rejectedNetworks.appendTag(networkTag.copy());
+                GTLog.logger.error("WirelessEnergySavedData: Preserved unreadable network {}",
+                        networkTag.getString("id"), e);
             }
         }
 
@@ -132,6 +139,7 @@ public class WirelessEnergySavedData extends WorldSavedData {
             list.appendTag(network.writeToNBT());
         }
         nbt.setTag(NBT_NETWORKS, list);
+        if (!rejectedNetworks.isEmpty()) nbt.setTag(NBT_REJECTED_NETWORKS, rejectedNetworks.copy());
 
         // Save team resolver overrides
         NBTTagList overrideList = new NBTTagList();
