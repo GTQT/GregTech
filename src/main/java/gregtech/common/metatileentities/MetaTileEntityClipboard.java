@@ -60,6 +60,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import static codechicken.lib.raytracer.RayTracer.*;
@@ -91,6 +92,7 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
     public FakeModularGui guiCache;
     public FakeModularUIContainerClipboard guiContainerCache;
     private boolean didSetFacing = false;
+    private @Nullable NBTTagCompound lastSyncedClipboardNBT;
 
     public MetaTileEntityClipboard(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -137,6 +139,9 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
         if (guiContainerCache == null) {
             createFakeGui();
             scheduleRenderUpdate();
+        }
+        if (getWorld() != null && !getWorld().isRemote) {
+            syncClipboardIfNbtChanged();
         }
         if (getWorld().isRemote) updateClientGui();
         if (guiContainerCache != null)
@@ -233,8 +238,13 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
             ui = builder.build(ui.holder, ui.entityPlayer);
             FakeModularUIContainerClipboard fakeModularUIContainer = new FakeModularUIContainerClipboard(ui, this);
             this.guiContainerCache = fakeModularUIContainer;
-            if (getWorld().isRemote) createClientGui(ui, fakeModularUIContainer);
-            this.writeCustomData(CREATE_FAKE_UI);
+            if (getWorld() != null) {
+                if (getWorld().isRemote) {
+                    createClientGui(ui, fakeModularUIContainer);
+                } else {
+                    this.writeCustomData(CREATE_FAKE_UI);
+                }
+            }
         } catch (Exception e) {
             GTLog.logger.error(e);
         }
@@ -259,6 +269,7 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
 
     public void initializeClipboard(ItemStack stack) {
         ((InaccessibleItemStackHandler) this.itemInventory).setStackInSlot(0, stack.copy());
+        this.lastSyncedClipboardNBT = copyNbt(stack.getTagCompound());
         writeCustomData(INIT_CLIPBOARD_NBT, buf -> {
             buf.writeCompoundTag(stack.getTagCompound());
         });
@@ -424,6 +435,7 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
             ItemStack clipboard = this.getClipboard();
             clipboard.setTagCompound((NBTTagCompound) clipboardNBT);
             this.setClipboard(clipboard);
+            this.lastSyncedClipboardNBT = copyNbt(this.getClipboard().getTagCompound());
         }
     }
 
@@ -448,9 +460,29 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
         }
     }
 
+    public static boolean hasClipboardNbtChanged(@Nullable NBTTagCompound previous,
+                                                 @Nullable NBTTagCompound current) {
+        return !Objects.equals(previous, current);
+    }
+
+    public static @Nullable NBTTagCompound copyNbt(@Nullable NBTTagCompound tag) {
+        return tag == null ? null : tag.copy();
+    }
+
+    private boolean syncClipboardIfNbtChanged() {
+        NBTTagCompound current = this.getClipboard().getTagCompound();
+        if (!hasClipboardNbtChanged(this.lastSyncedClipboardNBT, current)) {
+            return false;
+        }
+        this.markDirty();
+        syncClipboardNBTToWatchers();
+        return true;
+    }
+
     private void syncClipboardNBTToWatchers() {
+        NBTTagCompound tag = this.getClipboard().getTagCompound();
+        this.lastSyncedClipboardNBT = copyNbt(tag);
         if (this.getWorld() != null && !this.getWorld().isRemote) {
-            NBTTagCompound tag = this.getClipboard().getTagCompound();
             this.writeCustomData(INIT_CLIPBOARD_NBT, buf -> buf.writeCompoundTag(tag));
         }
     }

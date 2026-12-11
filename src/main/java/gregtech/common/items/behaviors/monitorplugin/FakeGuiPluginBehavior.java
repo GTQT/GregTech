@@ -41,6 +41,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.RayTraceResult;
+import net.minecraft.world.World;
 import net.minecraftforge.fml.common.ObfuscationReflectionHelper;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -251,12 +252,30 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
         }
     }
 
+    static boolean canExecuteFakeGuiAction(boolean hasWorld, boolean spectator, boolean screenModifiable,
+                                           boolean hasTarget, boolean targetModifiable) {
+        return hasWorld && !spectator && screenModifiable && hasTarget && targetModifiable;
+    }
+
     @Override
     public void readPluginAction(EntityPlayerMP player, int id, PacketBuffer buf) {
         if (id == GregtechDataCodes.ACTION_PLUGIN_CONFIG) {
             createFakeGui();
         }
         if (id == GregtechDataCodes.ACTION_FAKE_GUI) {
+            World world = this.screen == null ? null : this.screen.getWorld();
+            MetaTileEntity mte = getRealMTE();
+            boolean allowed = world != null && player != null && mte != null &&
+                    canExecuteFakeGuiAction(true, player.isSpectator(),
+                            world.isBlockModifiable(player, this.screen.getPos()),
+                            true, world.isBlockModifiable(player, mte.getPos()));
+            if (!allowed) {
+                GTLog.logger.error("Rejected protected fake GUI action from {} at screen {} target {}",
+                        player == null ? "<null>" : player.getName(),
+                        this.screen == null ? null : this.screen.getPos(),
+                        mte == null ? null : mte.getPos());
+                return;
+            }
             if (this.fakeModularUIContainer != null) {
                 fakeModularUIContainer.handleClientAction(buf);
             }

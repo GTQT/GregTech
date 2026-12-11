@@ -157,4 +157,20 @@ class InboundPacketSafetyTest {
         assertFalse(ServerPacketTarget.canModifyBlock(false, false));
         assertFalse(ServerPacketTarget.canModifyBlock(true, false));
     }
+
+    @Test
+    void clipboardSnapshotDetectsInPlaceRightClickUiMutations() {
+        NBTTagCompound live = new NBTTagCompound();
+        live.setShort("PageIndex", (short) 0);
+        NBTTagCompound page0 = new NBTTagCompound();
+        page0.setString("Title", "Initial");
+        live.setTag("Page0", page0);
+
+        NBTTagCompound snapshot = MetaTileEntityClipboard.copyNbt(live);
+        assertFalse(MetaTileEntityClipboard.hasClipboardNbtChanged(snapshot, live));
+        assertTrue(MetaTileEntityClipboard.hasClipboardNbtChanged(null, live));
+
+        live.getCompoundTag("Page0").setString("Title", "Edited in UI");
+        assertTrue(MetaTileEntityClipboard.hasClipboardNbtChanged(snapshot, live));
+    }
 }
