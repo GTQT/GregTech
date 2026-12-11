@@ -51,9 +51,11 @@ public class PacketBlockParticle implements IPacket, IClientExecutor {
     @Override
     public void executeClient(NetHandlerPlayClient handler) {
         World world = Minecraft.getMinecraft().world;
+        if (world == null || !world.isBlockLoaded(blockPos, false)) return;
         IBlockState blockState = world.getBlockState(blockPos);
+        if (!(blockState.getBlock() instanceof ICustomParticleBlock block)) return;
         ParticleManager particleManager = Minecraft.getMinecraft().effectRenderer;
-        ((ICustomParticleBlock) blockState.getBlock()).handleCustomParticle(world, blockPos, particleManager, entityPos,
+        block.handleCustomParticle(world, blockPos, particleManager, entityPos,
                 particlesAmount);
     }
 }

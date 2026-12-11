@@ -5,19 +5,19 @@
   "minVersion": "0.8",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
-    "BasicRecipeTransferHandlerServerMixin",
+    "BasicRecipeTransferHandlerServerMixin"
+  ],
+  "client": [
     "DragManagerAccessor",
     "GhostDragAccessor",
+    "GuiIngredientAccessor",
     "IngredientGridMixin",
     "ItemStackHelperMixin",
     "ItemStackRendererMixin",
     "JEITooltipMixin",
     "ModRegistryMixin",
+    "MultiblockRecipeLayoutMixin",
     "StackHelperMixin"
-  ],
-  "client": [
-    "GuiIngredientAccessor",
-    "MultiblockRecipeLayoutMixin"
   ],
   "server": []
 }

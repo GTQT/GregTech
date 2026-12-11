@@ -1,5 +1,8 @@
 package gregtech.common.wireless;
 
+import gregtech.api.util.GTLog;
+
+import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
@@ -13,6 +16,7 @@ import java.util.Map;
 public final class WirelessEnergyChannel {
 
     private static final int STATS_WINDOW_TICKS = 20;
+    private static final String NBT_REJECTED_STATS = "rejectedStatistics";
 
     private final int channelId;
     private String name;
@@ -22,6 +26,7 @@ public final class WirelessEnergyChannel {
     private BigInteger inputPerSecond = BigInteger.ZERO;
     private BigInteger outputPerSecond = BigInteger.ZERO;
     private int windowTickCounter;
+    private NBTTagCompound rejectedStatistics;
     private boolean wirelessChargingEnabled;
     private int wirelessChargingSlots;
     private final Map<String, WirelessEndpointRecord> endpoints = new LinkedHashMap<>();
@@ -97,6 +102,7 @@ public final class WirelessEnergyChannel {
         tag.setByteArray("stored", stored.toByteArray());
         tag.setByteArray("inputPerSec", inputPerSecond.toByteArray());
         tag.setByteArray("outputPerSec", outputPerSecond.toByteArray());
+        if (rejectedStatistics != null) tag.setTag(NBT_REJECTED_STATS, rejectedStatistics.copy());
         tag.setBoolean("wirelessCharging", wirelessChargingEnabled);
         tag.setInteger("wirelessSlots", wirelessChargingSlots);
         NBTTagList endpointList = new NBTTagList();
@@ -107,9 +113,16 @@ public final class WirelessEnergyChannel {
 
     public static WirelessEnergyChannel readFromNBT(NBTTagCompound tag) {
         WirelessEnergyChannel channel = new WirelessEnergyChannel(tag.getInteger("id"), tag.getString("name"));
-        if (tag.hasKey("stored")) channel.stored = new BigInteger(tag.getByteArray("stored"));
-        if (tag.hasKey("inputPerSec")) channel.inputPerSecond = new BigInteger(tag.getByteArray("inputPerSec"));
-        if (tag.hasKey("outputPerSec")) channel.outputPerSecond = new BigInteger(tag.getByteArray("outputPerSec"));
+        if (tag.hasKey("stored")) {
+            channel.stored = new BigInteger(tag.getByteArray("stored"));
+            if (channel.stored.signum() < 0) {
+                throw new IllegalArgumentException("Negative wireless energy balance in channel " + channel.channelId);
+            }
+        }
+        NBTBase rejected = tag.getTag(NBT_REJECTED_STATS);
+        if (rejected instanceof NBTTagCompound oldRejected) channel.rejectedStatistics = oldRejected.copy();
+        channel.inputPerSecond = channel.readRate(tag, "inputPerSec");
+        channel.outputPerSecond = channel.readRate(tag, "outputPerSec");
         channel.wirelessChargingEnabled = tag.getBoolean("wirelessCharging");
         channel.wirelessChargingSlots = tag.getInteger("wirelessSlots");
         NBTTagList endpointList = tag.getTagList("endpoints", 10);
@@ -118,6 +131,19 @@ public final class WirelessEnergyChannel {
             channel.endpoints.put(endpoint.writeToNBT().getString("key"), endpoint);
         }
         return channel;
+    }
+
+    private BigInteger readRate(NBTTagCompound tag, String field) {
+        if (!tag.hasKey(field)) return BigInteger.ZERO;
+        byte[] encoded = tag.getByteArray(field);
+        if (encoded.length != 0) {
+            BigInteger rate = new BigInteger(encoded);
+            if (rate.signum() >= 0) return rate;
+        }
+        if (rejectedStatistics == null) rejectedStatistics = new NBTTagCompound();
+        rejectedStatistics.setTag(field, tag.getTag(field).copy());
+        GTLog.logger.error("Preserved invalid wireless energy statistic {} for channel {}", field, channelId);
+        return BigInteger.ZERO;
     }
 
     public int getChannelId() { return channelId; }

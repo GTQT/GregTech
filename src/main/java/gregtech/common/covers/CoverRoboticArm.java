@@ -8,6 +8,7 @@ import gregtech.client.renderer.texture.Textures;
 import gregtech.common.covers.filter.SmartItemFilter;
 import gregtech.common.pipelike.itempipe.net.ItemNetHandler;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
@@ -30,6 +31,7 @@ import com.cleanroommc.modularui.value.sync.StringSyncValue;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Iterator;
 import java.util.Map;
@@ -38,6 +40,7 @@ public class CoverRoboticArm extends CoverConveyor {
 
     protected TransferMode transferMode;
     protected int itemsTransferBuffered;
+    protected long exactWindowTick = -1L;
 
     public CoverRoboticArm(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
                            @NotNull EnumFacing attachedSide, int tier, int itemsPerSecond) {
@@ -58,6 +61,12 @@ public class CoverRoboticArm extends CoverConveyor {
 
     @Override
     protected int doTransferItems(IItemHandler itemHandler, IItemHandler myItemHandler, int maxTransferAmount) {
+        if (conveyorMode == ConveyorMode.EXPORT && myItemHandler instanceof ItemNetHandler) {
+            return 0;
+        }
+        if (conveyorMode == ConveyorMode.IMPORT && itemHandler instanceof ItemNetHandler) {
+            return 0;
+        }
         if (conveyorMode == ConveyorMode.EXPORT && itemHandler instanceof ItemNetHandler &&
                 transferMode == TransferMode.KEEP_EXACT) {
             return 0;
@@ -85,13 +94,8 @@ public class CoverRoboticArm extends CoverConveyor {
             // if smart item filter and whitelist
             if (itemFilterContainer.getFilter() instanceof SmartItemFilter &&
                     !itemFilterContainer.isBlacklistFilter()) {
-                if (itemFilterContainer.getTransferSize() > 1 && itemToMoveAmount * 2 <= itemAmount) {
-                    // get the max we can extract from the item filter variable
-                    int maxMultiplier = Math.floorDiv(maxTransferAmount, itemToMoveAmount);
-
-                    // multiply up to the total count of all the items
-                    itemToMoveAmount *= Math.min(itemFilterContainer.getTransferSize(), maxMultiplier);
-                }
+                itemToMoveAmount = smartFilterAmount(itemToMoveAmount, itemAmount, maxTransferAmount,
+                        itemFilterContainer.getTransferSize());
             }
 
             if (itemAmount >= itemToMoveAmount) {
@@ -101,8 +105,8 @@ public class CoverRoboticArm extends CoverConveyor {
             }
         }
 
-        int itemsTransferred = 0;
-        int maxTotalTransferAmount = maxTransferAmount + itemsTransferBuffered;
+        long itemsTransferred = 0;
+        long maxTotalTransferAmount = (long) maxTransferAmount + itemsTransferBuffered;
         boolean notEnoughTransferRate = false;
         for (TypeItemInfo itemInfo : sourceItemAmount.values()) {
             if (maxTotalTransferAmount >= itemInfo.totalCount) {
@@ -115,12 +119,12 @@ public class CoverRoboticArm extends CoverConveyor {
         }
         // if we didn't transfer anything because of too small transfer rate, buffer it
         if (itemsTransferred == 0 && notEnoughTransferRate) {
-            itemsTransferBuffered += maxTransferAmount;
+            buffer(maxTransferAmount);
         } else {
             // otherwise, if transfer succeed, empty transfer buffer value
             itemsTransferBuffered = 0;
         }
-        return Math.min(itemsTransferred, maxTransferAmount);
+        return (int) Math.min(itemsTransferred, maxTransferAmount);
     }
 
     protected int doKeepExact(IItemHandler itemHandler, IItemHandler myItemHandler, int maxTransferAmount,
@@ -137,13 +141,8 @@ public class CoverRoboticArm extends CoverConveyor {
 
             // only run multiplier for smart item
             if (itemFilterContainer.getFilter() instanceof SmartItemFilter) {
-                if (itemFilterContainer.getTransferSize() > 1 && itemToKeepAmount * 2 <= sourceInfo.totalCount) {
-                    // get the max we can keep from the item filter variable
-                    int maxMultiplier = Math.floorDiv(sourceInfo.totalCount, itemToKeepAmount);
-
-                    // multiply up to the total count of all the items
-                    itemToKeepAmount *= Math.min(itemFilterContainer.getTransferSize(), maxMultiplier);
-                }
+                itemToKeepAmount = smartFilterAmount(itemToKeepAmount, sourceInfo.totalCount, sourceInfo.totalCount,
+                        itemFilterContainer.getTransferSize());
             }
 
             int itemAmount = 0;
@@ -168,12 +167,47 @@ public class CoverRoboticArm extends CoverConveyor {
         return doTransferItemsByGroup(itemHandler, myItemHandler, sourceItemAmounts, maxTransferAmount);
     }
 
+    static int smartFilterAmount(int recipeAmount, int availableItems, int throughput, int configuredMultiplier) {
+        if (recipeAmount <= 0 || configuredMultiplier <= 1 || recipeAmount > availableItems / 2) {
+            return recipeAmount;
+        }
+        int limit = Math.min(availableItems, throughput) / recipeAmount;
+        return recipeAmount * Math.max(1, Math.min(configuredMultiplier, limit));
+    }
+
     public int getBuffer() {
         return itemsTransferBuffered;
     }
 
+    public long getExactWindowTick() {
+        return exactWindowTick;
+    }
+
+    public void setExactWindowTick(long exactWindowTick) {
+        this.exactWindowTick = exactWindowTick;
+    }
+
+    @Override
+    public void onAttachment(@NotNull CoverableView coverableView, @NotNull EnumFacing side,
+                             @Nullable EntityPlayer player, @NotNull ItemStack itemStack) {
+        super.onAttachment(coverableView, side, player, itemStack);
+        initExactWindowTick(coverableView);
+    }
+
+    @Override
+    public void update() {
+        initExactWindowTick(getCoverableView());
+        super.update();
+    }
+
+    private void initExactWindowTick(@Nullable CoverableView view) {
+        if (exactWindowTick < 0L && view != null && view.getWorld() != null && !view.getWorld().isRemote) {
+            exactWindowTick = view.getWorld().getTotalWorldTime();
+        }
+    }
+
     public void buffer(int amount) {
-        itemsTransferBuffered += amount;
+        itemsTransferBuffered = (int) Math.min(Integer.MAX_VALUE, (long) itemsTransferBuffered + amount);
     }
 
     public void clearBuffer() {
@@ -183,6 +217,9 @@ public class CoverRoboticArm extends CoverConveyor {
     public void setTransferMode(TransferMode transferMode) {
         if (this.transferMode != transferMode) {
             this.transferMode = transferMode;
+            this.itemsTransferBuffered = 0;
+            this.exactWindowTick = -1L;
+            initExactWindowTick(getCoverableView());
             this.getCoverableView().markDirty();
             this.itemFilterContainer.setMaxTransferSize(transferMode.maxStackSize);
             writeCustomData(GregtechDataCodes.UPDATE_TRANSFER_MODE,

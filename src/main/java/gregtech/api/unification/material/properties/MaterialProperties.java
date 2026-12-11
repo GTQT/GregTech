@@ -46,8 +46,8 @@ public class MaterialProperties {
         if (value == null) return;
         if (hasProperty(key))
             return;
-        propertyMap.put(key, value);
-        propertyMap.remove(PropertyKey.EMPTY);
+        propertyMap.put(key, key.cast(value));
+        if (!PropertyKey.EMPTY.equals(key)) propertyMap.remove(PropertyKey.EMPTY);
     }
 
     public void removeProperty(PropertyKey<?> key) {
@@ -56,8 +56,7 @@ public class MaterialProperties {
 
     public <T extends IMaterialProperty> void ensureSet(PropertyKey<T> key, boolean verify) {
         if (!hasProperty(key)) {
-            propertyMap.put(key, key.constructDefault());
-            propertyMap.remove(PropertyKey.EMPTY);
+            setProperty(key, key.constructDefault());
             if (verify) verify();
         }
     }

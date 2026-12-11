@@ -1,10 +1,15 @@
 package gregtech.common.mui.widget.workbench;
 
+import net.minecraft.inventory.Slot;
 import net.minecraft.network.PacketBuffer;
 
+import com.cleanroommc.modularui.screen.ModularContainer;
+import com.cleanroommc.modularui.value.sync.ItemSlotSH;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
+import java.util.function.IntConsumer;
 
 /**
  * 库存虚拟滚动视图的同步器。
@@ -29,8 +34,11 @@ public class InventoryViewSyncHandler extends SyncHandler {
     private final InventoryViewHandler viewHandler;
     private final int columns;
     private final int viewportSize;
+    @Nullable
+    private final IntConsumer clientBackingResizer;
 
     // ==================== 服务端变化检测缓存 ====================
+    private int lastSyncedBackingSlots = -1;
     /** 上一次同步的总行数 */
     private int lastSyncedTotalRows = -1;
     private int lastSyncedScrollRow = -1;
@@ -43,9 +51,15 @@ public class InventoryViewSyncHandler extends SyncHandler {
     private int clientScrollRow = 0;
 
     public InventoryViewSyncHandler(InventoryViewHandler viewHandler, int viewportSize, int columns) {
+        this(viewHandler, viewportSize, columns, null);
+    }
+
+    public InventoryViewSyncHandler(InventoryViewHandler viewHandler, int viewportSize, int columns,
+                                    @Nullable IntConsumer clientBackingResizer) {
         this.viewHandler = viewHandler;
         this.viewportSize = viewportSize;
         this.columns = columns;
+        this.clientBackingResizer = clientBackingResizer;
     }
 
     @Override
@@ -54,22 +68,53 @@ public class InventoryViewSyncHandler extends SyncHandler {
         boolean structureChanged = init
                 ? viewHandler.forceRebuild()
                 : viewHandler.refreshFilterIfChanged();
+        int backingSlots = viewHandler.getBackingSlotCount();
         int totalFiltered = viewHandler.getTotalFilteredSlots();
         int totalRows = (totalFiltered + columns - 1) / columns;
         int scrollRow = viewHandler.getScrollRow();
         int[] slotMapping = viewHandler.copySlotMapping();
-        if (init || structureChanged || totalRows != lastSyncedTotalRows || scrollRow != lastSyncedScrollRow ||
-                !Arrays.equals(slotMapping, lastSyncedSlotMapping)) {
+        boolean backingSizeChanged = backingSlots != lastSyncedBackingSlots;
+        boolean mappingChanged = !Arrays.equals(slotMapping, lastSyncedSlotMapping);
+        if (init || structureChanged || backingSizeChanged || totalRows != lastSyncedTotalRows ||
+                scrollRow != lastSyncedScrollRow || mappingChanged) {
+            lastSyncedBackingSlots = backingSlots;
             lastSyncedTotalRows = totalRows;
             lastSyncedScrollRow = scrollRow;
             lastSyncedSlotMapping = slotMapping;
-            syncToClient(SYNC_VIEW, buf -> {
-                buf.writeVarInt(totalRows);
-                buf.writeVarInt(scrollRow);
-                for (int slot : slotMapping) {
-                    buf.writeVarInt(slot);
+            syncToClient(SYNC_VIEW, buf -> writeSyncView(buf, backingSlots, totalRows, scrollRow, slotMapping));
+            if (structureChanged || backingSizeChanged || mappingChanged) {
+                forceSyncViewportSlots();
+            }
+        }
+    }
+
+    void writeSyncView(PacketBuffer buf, int backingSlots, int totalRows, int scrollRow, int[] slotMapping) {
+        buf.writeVarInt(backingSlots);
+        buf.writeVarInt(totalRows);
+        buf.writeVarInt(scrollRow);
+        for (int slot : slotMapping) {
+            buf.writeVarInt(slot);
+        }
+    }
+
+    private void forceSyncViewportSlots() {
+        if (!isValid() || getSyncManager().isClient()) {
+            return;
+        }
+        ModularContainer container = getSyncManager().getContainer();
+        if (container == null) {
+            return;
+        }
+        for (Slot slot : container.inventorySlots) {
+            if (slot instanceof InventoryViewSlot viewSlot
+                    && viewSlot.getItemHandler() == this.viewHandler
+                    && viewSlot.isInitialized()
+                    && this.viewHandler.getBackingSlot(viewSlot.getSlotIndex()) >= 0) {
+                ItemSlotSH slotSync = viewSlot.getSyncHandler();
+                if (slotSync.isValid()) {
+                    slotSync.forceSyncItem();
                 }
-            });
+            }
         }
     }
 
@@ -84,6 +129,10 @@ public class InventoryViewSyncHandler extends SyncHandler {
     @Override
     public void readOnClient(int id, PacketBuffer buf) {
         if (id == SYNC_VIEW) {
+            int backingSlots = buf.readVarInt();
+            if (clientBackingResizer != null) {
+                clientBackingResizer.accept(backingSlots);
+            }
             clientTotalRows = buf.readVarInt();
             clientScrollRow = buf.readVarInt();
             int[] slotMapping = new int[viewportSize];

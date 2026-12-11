@@ -14,6 +14,8 @@ import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -29,6 +31,8 @@ public class MetaTileEntityTESR extends TileEntitySpecialRenderer<MetaTileEntity
     public void render(@NotNull MetaTileEntityHolder te, double x, double y, double z, float partialTicks,
                        int destroyStage,
                        float alpha) {
+        World world = te.getWorld();
+        if (world == null || te.isInvalid() || !world.isBlockLoaded(te.getPos(), false)) return;
         Tessellator tessellator = Tessellator.getInstance();
         BufferBuilder buffer = tessellator.getBuffer();
         this.bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
@@ -50,7 +54,7 @@ public class MetaTileEntityTESR extends TileEntitySpecialRenderer<MetaTileEntity
             CCRenderState renderState = CCRenderState.instance();
             renderState.reset();
             renderState.bind(buffer);
-            renderState.setBrightness(te.getWorld(), te.getPos());
+            renderState.setBrightness(world, te.getPos());
             fastRender.renderMetaTileEntityFast(renderState,
                     new Matrix4().translate(x, y, z), partialTicks);
         }
@@ -61,7 +65,8 @@ public class MetaTileEntityTESR extends TileEntitySpecialRenderer<MetaTileEntity
                     CCRenderState renderState = CCRenderState.instance();
                     renderState.reset();
                     renderState.bind(buffer);
-                    renderState.setBrightness(te.getWorld(), te.getPos().offset(side));
+                    BlockPos neighbor = te.getPos().offset(side);
+                    renderState.setBrightness(world, world.isBlockLoaded(neighbor, false) ? neighbor : te.getPos());
                     fastRender.renderMetaTileEntityFast(renderState, new Matrix4().translate(x, y, z), partialTicks);
                 }
             }
@@ -90,12 +95,14 @@ public class MetaTileEntityTESR extends TileEntitySpecialRenderer<MetaTileEntity
     @Override
     public void renderTileEntityFast(MetaTileEntityHolder te, double x, double y, double z, float partialTicks,
                                      int destroyStage, float alpha, @NotNull BufferBuilder buffer) {
+        World world = te.getWorld();
+        if (world == null || te.isInvalid() || !world.isBlockLoaded(te.getPos(), false)) return;
         MetaTileEntity metaTileEntity = te.getMetaTileEntity();
         if (metaTileEntity instanceof IFastRenderMetaTileEntity) {
             CCRenderState renderState = CCRenderState.instance();
             renderState.reset();
             renderState.bind(buffer);
-            renderState.setBrightness(te.getWorld(), te.getPos());
+            renderState.setBrightness(world, te.getPos());
             ((IFastRenderMetaTileEntity) metaTileEntity).renderMetaTileEntityFast(renderState,
                     new Matrix4().translate(x, y, z), partialTicks);
             ((IFastRenderMetaTileEntity) metaTileEntity).renderMetaTileEntity(x, y, z, partialTicks);
@@ -107,7 +114,8 @@ public class MetaTileEntityTESR extends TileEntitySpecialRenderer<MetaTileEntity
                     CCRenderState renderState = CCRenderState.instance();
                     renderState.reset();
                     renderState.bind(buffer);
-                    renderState.setBrightness(te.getWorld(), te.getPos().offset(side));
+                    BlockPos neighbor = te.getPos().offset(side);
+                    renderState.setBrightness(world, world.isBlockLoaded(neighbor, false) ? neighbor : te.getPos());
                     fastRender.renderMetaTileEntityFast(renderState, new Matrix4().translate(x, y, z), partialTicks);
                     fastRender.renderMetaTileEntity(x, y, z, partialTicks);
                 }

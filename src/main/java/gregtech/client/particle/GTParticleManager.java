@@ -126,18 +126,18 @@ public class GTParticleManager {
 
         GlStateManager.disableLighting();
 
-        if (!depthDisabledParticles.isEmpty()) {
-            GlStateManager.depthMask(false);
-
-            renderGlParticlesInLayer(depthDisabledParticles, instance);
-
+        try {
+            if (!depthDisabledParticles.isEmpty()) {
+                GlStateManager.depthMask(false);
+                renderGlParticlesInLayer(depthDisabledParticles, instance);
+                GlStateManager.depthMask(true);
+            }
+            renderGlParticlesInLayer(depthEnabledParticles, instance);
+        } finally {
             GlStateManager.depthMask(true);
+            GlStateManager.disableBlend();
+            GlStateManager.alphaFunc(GL11.GL_GREATER, 0.1F);
         }
-
-        renderGlParticlesInLayer(depthEnabledParticles, instance);
-
-        GlStateManager.disableBlend();
-        GlStateManager.alphaFunc(GL11.GL_GREATER, 0.1F);
     }
 
     private static void renderGlParticlesInLayer(@NotNull Map<@Nullable IRenderSetup, ArrayDeque<GTParticle>> renderQueue,
@@ -190,7 +190,8 @@ public class GTParticleManager {
 
     public static void renderWorld(RenderWorldLastEvent event) {
         Entity entity = Minecraft.getMinecraft().getRenderViewEntity();
-        INSTANCE.renderParticles(entity == null ? Minecraft.getMinecraft().player : entity, event.getPartialTicks());
+        if (entity == null) entity = Minecraft.getMinecraft().player;
+        if (entity != null) INSTANCE.renderParticles(entity, event.getPartialTicks());
     }
 
     public static void debugOverlay(RenderGameOverlayEvent.Text event) {

@@ -76,6 +76,10 @@ public abstract class SnapshotParticipant<T> {
      */
     protected void rollbackFinalCommit() {}
 
+    protected int countOpaqueFinalWrites() {
+        return 0;
+    }
+
     /**
      * Called once for every snapshot created by {@link #createSnapshot()} when it is no longer needed
      * (after rollback restoration, nested commit discard, or outer commit completion).
@@ -153,5 +157,9 @@ public abstract class SnapshotParticipant<T> {
 
     void invokeRollbackFinalCommit() {
         rollbackFinalCommit();
+    }
+
+    int invokeCountOpaqueFinalWrites() {
+        return Math.max(0, countOpaqueFinalWrites());
     }
 }

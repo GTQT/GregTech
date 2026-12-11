@@ -2,6 +2,8 @@ package gregtech.common.pipelike.cable.tile;
 
 import net.minecraft.world.World;
 
+import com.google.common.math.LongMath;
+
 import java.util.Arrays;
 
 public class AveragingPerTickCounter {
@@ -25,33 +27,29 @@ public class AveragingPerTickCounter {
      */
     public AveragingPerTickCounter(long defaultValue, int length) {
         this.defaultValue = defaultValue;
+        if (length <= 0) throw new IllegalArgumentException("Counter length must be positive");
         this.values = new long[length];
         Arrays.fill(values, defaultValue);
     }
 
     private void checkValueState(World world) {
-        if (world == null) return;
-        long currentWorldTime = world.getTotalWorldTime();
-        if (currentWorldTime != lastUpdatedWorldTime) {
-            long dif = currentWorldTime - lastUpdatedWorldTime;
-            if (dif >= values.length || dif < 0) {
-                Arrays.fill(values, defaultValue);
-                currentIndex = 0;
-            } else {
-                currentIndex += dif;
-                if (currentIndex > values.length - 1)
-                    currentIndex -= values.length;
-                int index;
-                for (int i = 0, n = values.length; i < dif; i++) {
-                    index = i + currentIndex;
-                    if (index >= n)
-                        index -= n;
-                    values[index] = defaultValue;
-                }
+        if (world != null) advanceTo(world.getTotalWorldTime());
+    }
+
+    void advanceTo(long currentWorldTime) {
+        if (currentWorldTime == lastUpdatedWorldTime) return;
+        long elapsed = currentWorldTime - lastUpdatedWorldTime;
+        if (elapsed >= values.length || elapsed < 0) {
+            Arrays.fill(values, defaultValue);
+            currentIndex = 0;
+        } else {
+            for (int tick = 0; tick < elapsed; tick++) {
+                currentIndex = (currentIndex + 1) % values.length;
+                values[currentIndex] = defaultValue;
             }
-            this.lastUpdatedWorldTime = currentWorldTime;
-            dirty = true;
         }
+        lastUpdatedWorldTime = currentWorldTime;
+        dirty = true;
     }
 
     /**
@@ -70,7 +68,9 @@ public class AveragingPerTickCounter {
         if (!dirty)
             return lastAverage;
         dirty = false;
-        return lastAverage = Arrays.stream(values).sum() / (double) (values.length);
+        double sum = 0.0;
+        for (long value : values) sum += value;
+        return lastAverage = sum / values.length;
     }
 
     /**
@@ -78,7 +78,8 @@ public class AveragingPerTickCounter {
      */
     public void increment(World world, long value) {
         checkValueState(world);
-        values[currentIndex] += value;
+        values[currentIndex] = LongMath.saturatedAdd(values[currentIndex], value);
+        dirty = true;
     }
 
     /**
@@ -87,5 +88,6 @@ public class AveragingPerTickCounter {
     public void set(World world, long value) {
         checkValueState(world);
         values[currentIndex] = value;
+        dirty = true;
     }
 }

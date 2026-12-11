@@ -11,6 +11,7 @@ import gregtech.api.util.GTUtility;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.energy.CapabilityEnergy;
 import net.minecraftforge.energy.IEnergyStorage;
@@ -76,10 +77,20 @@ public class ConverterTrait extends MTETrait {
         return null;
     }
 
+    private void markEnergyDirty() {
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
+            metaTileEntity.markDirty();
+        }
+    }
+
     private long extractInternal(long amount) {
         if (amount <= 0) return 0;
         long change = Math.min(storedEU, amount);
-        storedEU -= change;
+        if (change > 0) {
+            storedEU -= change;
+            markEnergyDirty();
+        }
         return change;
     }
 
@@ -158,12 +169,18 @@ public class ConverterTrait extends MTETrait {
             long maxAmps = Math.min(Math.min(amperage, amps - usedAmps), space / voltage);
             storedEU += voltage * maxAmps;
             usedAmps += maxAmps;
+            markEnergyDirty();
             return maxAmps;
         }
 
         @Override
         public boolean inputsEnergy(EnumFacing side) {
             return !feToEu && side != metaTileEntity.getFrontFacing();
+        }
+
+        @Override
+        public boolean outputsEnergy(EnumFacing side) {
+            return feToEu && side == metaTileEntity.getFrontFacing();
         }
 
         @Override
@@ -175,19 +192,17 @@ public class ConverterTrait extends MTETrait {
         @Override
         public long addEnergy(long energyToAdd) {
             if (energyToAdd <= 0) return 0;
-            long original = energyToAdd;
-
-            // add energy to internal buffer
             long change = Math.min(baseCapacity - storedEU, energyToAdd);
-            storedEU += change;
-            energyToAdd -= change;
-
-            return original - energyToAdd;
+            if (change > 0) {
+                storedEU += change;
+                markEnergyDirty();
+            }
+            return change;
         }
 
         @Override
         public long removeEnergy(long energyToRemove) {
-            return extractInternal(energyToRemove);
+            return -extractInternal(energyToRemove);
         }
 
         @Override
@@ -230,7 +245,10 @@ public class ConverterTrait extends MTETrait {
             if (!feToEu || maxReceive <= 0) return 0;
             int received = Math.min(getMaxEnergyStored() - getEnergyStored(), maxReceive);
             received -= received % FeCompat.ratio(true); // avoid rounding issues
-            if (!simulate) storedEU += FeCompat.toEu(received, FeCompat.ratio(true));
+            if (!simulate && received > 0) {
+                storedEU += FeCompat.toEu(received, FeCompat.ratio(true));
+                markEnergyDirty();
+            }
             return received;
         }
 

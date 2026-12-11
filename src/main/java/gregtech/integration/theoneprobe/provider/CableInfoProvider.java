@@ -7,6 +7,7 @@ import gregtech.common.pipelike.cable.tile.TileEntityCable;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 
@@ -27,7 +28,8 @@ public class CableInfoProvider implements IProbeInfoProvider {
     @Override
     public void addProbeInfo(ProbeMode probeMode, IProbeInfo probeInfo, EntityPlayer player,
                              World world, IBlockState blockState, IProbeHitData hitData) {
-        if (world.getTileEntity(hitData.getPos()) instanceof TileEntityCable cable) {
+        BlockPos pos = hitData.getPos();
+        if (world.isBlockLoaded(pos, false) && world.getTileEntity(pos) instanceof TileEntityCable cable) {
             double avgVoltage = cable.getAverageVoltage();
             double avgAmperage = cable.getAverageAmperage();
             long ratedVoltage = cable.getMaxVoltage();
@@ -38,8 +40,8 @@ public class CableInfoProvider implements IProbeInfoProvider {
 
             // Compute current power: voltage (capped at rated) × average amperage
             double operatingVoltage = Math.min(avgVoltage, ratedVoltage);
-            double currentPower = operatingVoltage * avgAmperage;
-            double maxRatedPower = (double) ratedVoltage * ratedAmperage;
+            long currentPower = CablePowerDisplay.toWholeWatts(operatingVoltage, avgAmperage);
+            long maxRatedPower = CablePowerDisplay.toWholeWatts(ratedVoltage, ratedAmperage);
 
             String amperageStr = TextFormattingUtil.formatNumbers(avgAmperage);
             String ratedAmperageStr = TextFormattingUtil.formatNumbers(ratedAmperage);
@@ -47,13 +49,13 @@ public class CableInfoProvider implements IProbeInfoProvider {
             String tierStr = GTValues.VNF[GTUtility.getTierByVoltage(peakVoltage)];
             String ratedTierStr = GTValues.VNF[GTUtility.getTierByVoltage(ratedVoltage)];
 
-            probeInfo.progress((int) currentPower, (int) maxRatedPower, probeInfo.defaultProgressStyle()
+            probeInfo.progress(currentPower, maxRatedPower, probeInfo.defaultProgressStyle()
                     .numberFormat(player.isSneaking() || currentPower < 10000 ?
                             NumberFormat.COMMAS :
                             NumberFormat.COMPACT)
                     .suffix(" / " + (player.isSneaking() || maxRatedPower < 10000 ?
-                            ElementProgress.format((long) maxRatedPower, NumberFormat.COMMAS, " W") :
-                            ElementProgress.format((long) maxRatedPower, NumberFormat.COMPACT, "W")))
+                            ElementProgress.format(maxRatedPower, NumberFormat.COMMAS, " W") :
+                            ElementProgress.format(maxRatedPower, NumberFormat.COMPACT, "W")))
                     .filledColor(0xFFEEE600)
                     .alternateFilledColor(0xFFEEE600)
                     .borderColor(0xFF555555));

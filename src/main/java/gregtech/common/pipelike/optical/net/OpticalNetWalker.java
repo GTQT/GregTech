@@ -30,6 +30,7 @@ public class OpticalNetWalker extends PipeNetWalker<TileEntityOpticalPipe> {
     @Nullable
     public static OpticalRoutePath createNetData(World world, BlockPos sourcePipe, EnumFacing faceToSourceHandler,
                                                  OpticalRoutePath.Kind kind) {
+        if (!world.isBlockLoaded(sourcePipe, false)) return FAILED_MARKER;
         TileEntity tile = world.getTileEntity(sourcePipe);
         if (!(tile instanceof TileEntityOpticalPipe opticalPipe)) return FAILED_MARKER;
         int maxDistance = opticalPipe.getOpticalProperties().getDecayDistance();
@@ -37,7 +38,8 @@ public class OpticalNetWalker extends PipeNetWalker<TileEntityOpticalPipe> {
         walker.sourcePipe = sourcePipe;
         walker.facingToHandler = faceToSourceHandler;
         walker.traversePipeNet();
-        return walker.isFailed() ? FAILED_MARKER : walker.routePath;
+        return walker.isFailed() || walker.routePath == null && walker.hasUnloadedNeighbor() ?
+                FAILED_MARKER : walker.routePath;
     }
 
     private OpticalRoutePath routePath;
@@ -100,6 +102,11 @@ public class OpticalNetWalker extends PipeNetWalker<TileEntityOpticalPipe> {
     /** Whether a signal that has travelled {@code distance} blocks from its source is still usable. */
     private boolean isSignalAliveAt(int distance) {
         return distance <= maxDistance;
+    }
+
+    @Override
+    protected boolean failOnUnloadedNeighbor() {
+        return false;
     }
 
     @Override

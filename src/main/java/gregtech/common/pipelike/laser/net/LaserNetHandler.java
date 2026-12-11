@@ -91,6 +91,30 @@ public class LaserNetHandler implements ILaserContainer {
     }
 
     @Override
+    public long insertEnergy(long maxInsert) {
+        if (maxInsert <= 0L) return 0L;
+        ILaserContainer handler = getInnerContainer();
+        if (handler == null) return 0L;
+        long transferred = handler.insertEnergy(maxInsert);
+        if (transferred > 0L) {
+            setPipesActive();
+        }
+        return transferred;
+    }
+
+    @Override
+    public long extractEnergy(long maxExtract) {
+        if (maxExtract <= 0L) return 0L;
+        ILaserContainer handler = getInnerContainer();
+        if (handler == null) return 0L;
+        long transferred = handler.extractEnergy(maxExtract);
+        if (transferred > 0L) {
+            setPipesActive();
+        }
+        return transferred;
+    }
+
+    @Override
     public long getEnergyStored() {
         ILaserContainer handler = getInnerContainer();
         if (handler == null) return 0;

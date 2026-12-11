@@ -15,6 +15,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.BlockFluidBase;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import com.google.common.collect.BiMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
@@ -104,6 +106,7 @@ public class GTFluidRegistration {
     }
 
     @ApiStatus.Internal
+    @SideOnly(Side.CLIENT)
     public void registerSprites(@NotNull TextureMap textureMap) {
         for (ResourceLocation spriteLocation : fluidSprites) {
             textureMap.registerSprite(spriteLocation);

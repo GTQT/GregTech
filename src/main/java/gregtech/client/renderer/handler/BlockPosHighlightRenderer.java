@@ -3,11 +3,11 @@ package gregtech.client.renderer.handler;
 import gregtech.client.utils.RenderBufferHelper;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import net.minecraft.entity.Entity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.fml.relauncher.Side;
@@ -24,14 +24,14 @@ public class BlockPosHighlightRenderer {
     private static long start;
 
     public static void renderBlockBoxHighLight(BlockPos blockpos, long durTimeMillis) {
-        posHighLight = blockpos;
-        duration = durTimeMillis;
-        offset = 1500;
-        start = System.currentTimeMillis();
+        renderBlockBoxHighLight(blockpos, durTimeMillis, 1500);
     }
 
     public static void renderBlockBoxHighLight(BlockPos blockpos, long durTimeMillis, long offsetTimeMillis) {
-        posHighLight = blockpos;
+        if (durTimeMillis <= 0 || offsetTimeMillis <= 0) {
+            throw new IllegalArgumentException("Highlight duration and blink period must be positive");
+        }
+        posHighLight = blockpos.toImmutable();
         duration = durTimeMillis;
         offset = offsetTimeMillis;
         start = System.currentTimeMillis();
@@ -45,39 +45,46 @@ public class BlockPosHighlightRenderer {
                 duration = 0;
                 return;
             }
-            if (time % offset >= offset / 2) {
+            if ((time - start) % offset >= offset / 2) {
                 return;
             }
-            EntityPlayerSP p = Minecraft.getMinecraft().player;
+            Minecraft mc = Minecraft.getMinecraft();
+            Entity p = mc.getRenderViewEntity();
+            if (p == null || mc.world == null || !mc.world.isBlockLoaded(posHighLight, false)) {
+                posHighLight = null;
+                return;
+            }
             double doubleX = p.lastTickPosX + (p.posX - p.lastTickPosX) * evt.getPartialTicks();
             double doubleY = p.lastTickPosY + (p.posY - p.lastTickPosY) * evt.getPartialTicks();
             double doubleZ = p.lastTickPosZ + (p.posZ - p.lastTickPosZ) * evt.getPartialTicks();
 
             GlStateManager.pushMatrix();
-            GlStateManager.color(1.0f, 0, 0);
-            GlStateManager.translate(-doubleX, -doubleY, -doubleZ);
+            try {
+                GlStateManager.color(1.0f, 0, 0);
+                GlStateManager.translate(-doubleX, -doubleY, -doubleZ);
 
-            GlStateManager.disableDepth();
-            GlStateManager.disableTexture2D();
-            GlStateManager.enableBlend();
-            GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                GlStateManager.disableDepth();
+                GlStateManager.disableTexture2D();
+                GlStateManager.enableBlend();
+                GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
 
-            Tessellator tessellator = Tessellator.getInstance();
-            BufferBuilder buffer = tessellator.getBuffer();
+                Tessellator tessellator = Tessellator.getInstance();
+                BufferBuilder buffer = tessellator.getBuffer();
 
-            buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+                buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
 
-            RenderBufferHelper.renderCubeFace(buffer, posHighLight.getX(), posHighLight.getY(), posHighLight.getZ(),
-                    posHighLight.getX() + 1, posHighLight.getY() + 1, posHighLight.getZ() + 1, 1.0f, 0.0f, 0.0f, 0.8f);
+                RenderBufferHelper.renderCubeFace(buffer, posHighLight.getX(), posHighLight.getY(), posHighLight.getZ(),
+                        posHighLight.getX() + 1, posHighLight.getY() + 1, posHighLight.getZ() + 1, 1.0f, 0.0f, 0.0f, 0.8f);
 
-            tessellator.draw();
-
-            GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            GlStateManager.disableBlend();
-            GlStateManager.enableTexture2D();
-            GlStateManager.enableDepth();
-            GlStateManager.color(1, 1, 1);
-            GlStateManager.popMatrix();
+                tessellator.draw();
+            } finally {
+                GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                GlStateManager.disableBlend();
+                GlStateManager.enableTexture2D();
+                GlStateManager.enableDepth();
+                GlStateManager.color(1, 1, 1);
+                GlStateManager.popMatrix();
+            }
         }
     }
 }

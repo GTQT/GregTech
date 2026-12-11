@@ -5,6 +5,8 @@ import gregtech.api.gui.GuiTextures;
 import gregtech.common.metatileentities.MetaTileEntities;
 
 import net.minecraft.client.Minecraft;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mezz.jei.api.IGuiHelper;
 import mezz.jei.api.gui.IDrawable;
@@ -15,6 +17,7 @@ import mezz.jei.api.recipe.IRecipeWrapper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+@SideOnly(Side.CLIENT)
 public class ModeratorCategory extends BasicRecipeCategory<ModeratorInfo, ModeratorInfo> {
 
     public static final String UID = GTValues.MODID + ".moderator";

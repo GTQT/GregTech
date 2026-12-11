@@ -59,7 +59,6 @@ import gregtech.common.pipelike.cable.tile.TileEntityCable;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -81,7 +80,6 @@ import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL11;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -92,8 +90,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
-import static gregtech.api.util.RelativeDirection.*;
+import java.util.function.Predicate;
 
 public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase implements IFastRenderMetaTileEntity {
 
@@ -241,13 +238,11 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
             IStructureElement<?> topElement =
                     vertical == 0 ? controllerElement : frameElement;
             if (!context.match(topPos, topElement)) {
-                return context.fail(
+                return context.failAgainstWorld(
                         topPos,
                         vertical == 0
                                 ? "central monitor controller"
-                                : "steel frame or input energy hatch",
-                        String.valueOf(
-                                context.getWorld().getBlockState(topPos)));
+                                : "steel frame or input energy hatch");
             }
 
             for (int column = 1;
@@ -259,11 +254,9 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
                         RelativeDirection.BACK,
                         RelativeDirection.RIGHT);
                 if (!context.match(screenPos, MONITOR_SCREEN_ELEMENT)) {
-                    return context.fail(
+                    return context.failAgainstWorld(
                             screenPos,
-                            "central monitor screen",
-                            String.valueOf(
-                                    context.getWorld().getBlockState(screenPos)));
+                            "central monitor screen");
                 }
             }
 
@@ -273,11 +266,9 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
                     RelativeDirection.BACK,
                     RelativeDirection.RIGHT);
             if (!context.match(endPos, frameElement)) {
-                return context.fail(
+                return context.failAgainstWorld(
                         endPos,
-                        "steel frame or input energy hatch",
-                        String.valueOf(
-                                context.getWorld().getBlockState(endPos)));
+                        "steel frame or input energy hatch");
             }
         }
         return true;
@@ -286,8 +277,8 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     private static boolean isMonitorScreen(
             @NotNull World world,
             @NotNull BlockPos pos) {
-        MetaTileEntity metaTileEntity =
-                GTUtility.getMetaTileEntity(world, pos);
+        if (!world.isBlockLoaded(pos, false)) return false;
+        MetaTileEntity metaTileEntity = GTUtility.getMetaTileEntity(world, pos);
         return metaTileEntity != null
                 && metaTileEntity.metaTileEntityId.equals(
                 MetaTileEntities.MONITOR_SCREEN.metaTileEntityId);
@@ -319,6 +310,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
         EnergyNet energyNet = getEnergyNet();
         if (energyNet == null) {
             activeNodes.clear();
+            lastUpdate = -1;
             return;
         }
         if (energyNet.getLastUpdate() == lastUpdate) {
@@ -347,13 +339,16 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
         Set<FacingPos> checkCovers = new HashSet<>();
         World world = this.getWorld();
         for (BlockPos pos : activeNodes) {
+            if (!world.isBlockLoaded(pos, false)) continue;
             TileEntity tileEntityCable = world.getTileEntity(pos);
             if (!(tileEntityCable instanceof TileEntityPipeBase)) {
                 continue;
             }
             for (EnumFacing facing : EnumFacing.VALUES) {
                 if (((IPipeTile<?, ?>) tileEntityCable).isConnected(facing)) {
-                    TileEntity tileEntity = world.getTileEntity(pos.offset(facing));
+                    BlockPos adjacent = pos.offset(facing);
+                    if (!world.isBlockLoaded(adjacent, false)) continue;
+                    TileEntity tileEntity = world.getTileEntity(adjacent);
                     if (tileEntity instanceof IGregTechTileEntity) {
                         MetaTileEntity metaTileEntity = ((IGregTechTileEntity) tileEntity).getMetaTileEntity();
                         if (metaTileEntity != null) {
@@ -369,6 +364,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
         Iterator<FacingPos> iterator = remoteCovers.iterator();
         while (iterator.hasNext()) {
             FacingPos blockPosFace = iterator.next();
+            if (!world.isBlockLoaded(blockPosFace.getPos(), false)) continue;
             TileEntity tileEntity = world.getTileEntity(blockPosFace.getPos());
             if (tileEntity instanceof IGregTechTileEntity) {
                 MetaTileEntity metaTileEntity = ((IGregTechTileEntity) tileEntity).getMetaTileEntity();
@@ -382,11 +378,25 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
             iterator.remove();
             dirty = true;
         }
+        retainUnloadedCovers(netCovers, checkCovers, pos -> world.isBlockLoaded(pos, false));
         if (checkCovers.size() != netCovers.size() || !netCovers.containsAll(checkCovers)) {
             netCovers = checkCovers;
             dirty = true;
         }
         return dirty;
+    }
+
+    static void retainUnloadedCovers(@Nullable Set<FacingPos> existingCovers, Set<FacingPos> rebuiltCovers,
+                                     Predicate<BlockPos> isBlockLoaded) {
+        if (existingCovers == null) return;
+        for (FacingPos existing : existingCovers) {
+            if (rebuiltCovers.contains(existing)) continue;
+            BlockPos coverPos = existing.getPos();
+            BlockPos sourceCablePos = coverPos.offset(existing.getFacing());
+            if (!isBlockLoaded.test(coverPos) || !isBlockLoaded.test(sourceCablePos)) {
+                rebuiltCovers.add(existing);
+            }
+        }
     }
 
     private void writeCovers(PacketBuffer buf) {
@@ -485,7 +495,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     @Override
     protected void configureWarningText(MultiblockUIBuilder builder) {
         builder.addCustom((list, syncer) -> {
-            if (isStructureFormed() && syncer.syncBoolean(() -> !drainEnergy(true))) {
+            if (syncer.syncBoolean(() -> isStructureFormed() && !drainEnergy(true))) {
                 list.add(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.central_monitor.low_power"));
             }
         });
@@ -596,7 +606,8 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
             slice.append('B');
             end.append('A');
         }
-        return DeclarativePatternBuilder.start(UP, BACK, RIGHT)
+        return DeclarativePatternBuilder.start(
+                RelativeDirection.UP, RelativeDirection.BACK, RelativeDirection.RIGHT)
                 .piece("top")
                 .aisle(start.toString())
                 .repeatablePiece("body", MIN_WIDTH, MAX_WIDTH)
@@ -708,6 +719,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public String[] getDescription() {
         return new String[] { I18n.format("gregtech.multiblock.central_monitor.tooltip.1") };
     }
@@ -775,73 +787,68 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     @Override
     @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(double x, double y, double z, float partialTicks) {
-        if (!this.isStructureFormed()) return;
+        World world = getWorld();
+        if (world == null || !isStructureFormed() || screens == null) return;
         RenderUtil.useStencil(() -> {
             GlStateManager.pushMatrix();
-            RenderUtil.moveToFace(x, y, z, this.frontFacing);
-            RenderUtil.rotateToFace(this.frontFacing, this.upwardsFacing);
-            // rotateToFace maps the structure's RIGHT direction to local -X.
-            // Anchor the mask at the far edge so width changes keep it on the screen wall.
-            RenderUtil.renderRect(-0.5f - width, -0.5f - (height - 2),
-                    width, height, 0.001f, 0xFF000000);
-            GlStateManager.popMatrix();
-        }, () -> {
-            if (isActive) {
-                GlStateManager.pushMatrix();
-                /* hack the lightmap */
-                GL11.glPushAttrib(GL11.GL_LIGHTING_BIT);
-                net.minecraft.client.renderer.RenderHelper.disableStandardItemLighting();
-                float lastBrightnessX = OpenGlHelper.lastBrightnessX;
-                float lastBrightnessY = OpenGlHelper.lastBrightnessY;
-                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240.0F, 240.0F);
-                EntityPlayer player = Minecraft.getMinecraft().player;
-                RayTraceResult rayTraceResult = player == null ? null : player
-                        .rayTrace(Minecraft.getMinecraft().playerController.getBlockReachDistance(), partialTicks);
-                int size = 0;
-                for (int w = 0; w < width; w++) {
-                    for (int h = 0; h < height; h++) {
-                        MetaTileEntityMonitorScreen screen = screens[w][h];
-                        if (screen != null) {
-                            size++;
-                            if (screen.isActive()) {
-                                BlockPos pos = screen.getPos();
-                                BlockPos pos2 = this.getPos();
-                                GlStateManager.pushMatrix();
-                                RenderUtil.moveToFace(x + pos.getX() - pos2.getX(), y + pos.getY() - pos2.getY(),
-                                        z + pos.getZ() - pos2.getZ(), this.frontFacing);
-                                RenderUtil.rotateToFace(this.frontFacing, this.upwardsFacing);
-                                screen.renderScreen(partialTicks, rayTraceResult);
-                                GlStateManager.popMatrix();
-                            }
-                        }
-                    }
-                }
-
-                if (size != parts.size()) {
-                    clearScreens();
-                    for (BlockPos pos : parts) {
-                        TileEntity tileEntity = getWorld().getTileEntity(pos);
-                        if (tileEntity instanceof IGregTechTileEntity && ((IGregTechTileEntity) tileEntity)
-                                .getMetaTileEntity() instanceof MetaTileEntityMonitorScreen screen) {
-                            screen.addToMultiBlock(this);
-                            int sx = screen.getX(), sy = screen.getY();
-                            if (sx < 0 || sx >= width || sy < 0 || sy >= height) {
-                                parts.clear();
-                                clearScreens();
-                                break;
-                            }
-                            screens[sx][sy] = screen;
-                        }
-                    }
-                }
-
-                /* restore the lightmap */
-                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lastBrightnessX, lastBrightnessY);
-                net.minecraft.client.renderer.RenderHelper.enableStandardItemLighting();
-                GL11.glPopAttrib();
+            try {
+                RenderUtil.moveToFace(x, y, z, frontFacing);
+                RenderUtil.rotateToFace(frontFacing, upwardsFacing);
+                // Anchor the mask at the far edge because local -X points toward structure RIGHT.
+                RenderUtil.renderRect(-0.5f - width, -0.5f - (height - 2), width, height, 0.001f, 0xFF000000);
+            } finally {
                 GlStateManager.popMatrix();
             }
+        }, () -> {
+            if (isActive) RenderUtil.useLightMap(240, 240, () -> renderScreens(world, x, y, z, partialTicks));
         }, true);
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void renderScreens(World world, double x, double y, double z, float partialTicks) {
+        Minecraft mc = Minecraft.getMinecraft();
+        EntityPlayer player = mc.player;
+        RayTraceResult lookedAt = player == null || mc.playerController == null ? null :
+                player.rayTrace(mc.playerController.getBlockReachDistance(), partialTicks);
+        BlockPos origin = getPos();
+        for (int column = 0; column < width; column++) {
+            for (int row = 0; row < height; row++) {
+                MetaTileEntityMonitorScreen screen = screens[column][row];
+                if (screen == null) continue;
+                if (!screen.isValid() || !world.isBlockLoaded(screen.getPos(), false)) {
+                    screen.removeFromMultiBlock(this);
+                    screens[column][row] = null;
+                    continue;
+                }
+                if (!screen.isActive()) continue;
+                BlockPos pos = screen.getPos();
+                GlStateManager.pushMatrix();
+                try {
+                    RenderUtil.moveToFace(x + pos.getX() - origin.getX(), y + pos.getY() - origin.getY(),
+                            z + pos.getZ() - origin.getZ(), frontFacing);
+                    RenderUtil.rotateToFace(frontFacing, upwardsFacing);
+                    screen.renderScreen(partialTicks, lookedAt);
+                } finally {
+                    GlStateManager.popMatrix();
+                }
+            }
+        }
+
+        for (BlockPos pos : parts) {
+            if (!world.isBlockLoaded(pos, false)) continue;
+            if (world.getTileEntity(pos) instanceof IGregTechTileEntity holder &&
+                    holder.getMetaTileEntity() instanceof MetaTileEntityMonitorScreen screen) {
+                int column = screen.getX();
+                int row = screen.getY();
+                if (column < 0 || column >= width || row < 0 || row >= height) continue;
+                if (screens[column][row] == screen) continue;
+                if (screens[column][row] != null) {
+                    screens[column][row].removeFromMultiBlock(this);
+                }
+                screen.addToMultiBlock(this);
+                screens[column][row] = screen;
+            }
+        }
     }
 
     @Override
@@ -898,7 +905,8 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
                 });
             } else {
                 parts.forEach(partPos -> {
-                    TileEntity tileEntity = this.getWorld().getTileEntity(partPos);
+                    if (!getWorld().isBlockLoaded(partPos, false)) return;
+                    TileEntity tileEntity = getWorld().getTileEntity(partPos);
                     if (tileEntity instanceof IGregTechTileEntity && ((IGregTechTileEntity) tileEntity)
                             .getMetaTileEntity() instanceof MetaTileEntityMonitorScreen part) {
                         int x = part.getX();
@@ -914,6 +922,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
         tooltip.add(I18n.format("gregtech.multiblock.central_monitor.tooltip.1"));
@@ -923,6 +932,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
     }

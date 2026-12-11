@@ -139,6 +139,7 @@ public final class CustomCoilBlock extends VariantActiveBlock<CustomCoilStats> {
         });
     }
 
+    @SideOnly(Side.CLIENT)
     public void onColorRegister(BlockColors blockColors, ItemColors itemColors) {
         Int2IntMap colorMap = new Int2IntArrayMap();
         Item item = Item.getItemFromBlock(this);

@@ -4,7 +4,6 @@ import gregtech.api.GTValues;
 import gregtech.api.capability.impl.ItemHandlerDelegate;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
-import gregtech.api.pipenet.longdist.ILDEndpoint;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.metatileentities.storage.MetaTileEntityLongDistanceEndpoint;
@@ -13,7 +12,6 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -29,7 +27,11 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.function.Function;
+
 public class MetaTileEntityLDItemEndpoint extends MetaTileEntityLongDistanceEndpoint {
+
+    private final LinkedItemHandler[] linkedHandlers = new LinkedItemHandler[EnumFacing.VALUES.length];
 
     private static final ItemStackHandler DEFAULT_INVENTORY = new ItemStackHandler(1) {
 
@@ -58,15 +60,22 @@ public class MetaTileEntityLDItemEndpoint extends MetaTileEntityLongDistanceEndp
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
         if (capability != null && capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
-            World world = getWorld();
-            IItemHandler handler = resolveLinkedCapability(
-                    world != null && !world.isRemote, side, getFrontFacing(), isInput(),
-                    CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, this::getLink,
-                    MetaTileEntityLongDistanceEndpoint::isTargetBlockLoaded,
-                    ILDEndpoint::getNeighbor, ItemHandlerWrapper::new, DEFAULT_INVENTORY);
+            IItemHandler handler = isEndpointOnline() && side != null && side == getFrontFacing() && isInput()
+                    ? getLinkedHandler(side)
+                    : DEFAULT_INVENTORY;
             return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(handler);
         }
         return super.getCapability(capability, side);
+    }
+
+    private LinkedItemHandler getLinkedHandler(EnumFacing side) {
+        int index = side.getIndex();
+        LinkedItemHandler handler = this.linkedHandlers[index];
+        if (handler == null) {
+            handler = new LinkedItemHandler(side);
+            this.linkedHandlers[index] = handler;
+        }
+        return handler;
     }
 
     @Override
@@ -100,6 +109,52 @@ public class MetaTileEntityLDItemEndpoint extends MetaTileEntityLongDistanceEndp
         @Override
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
             return ItemStack.EMPTY;
+        }
+    }
+
+    private final class LinkedItemHandler extends ItemHandlerWrapper {
+
+        private final EnumFacing side;
+
+        private LinkedItemHandler(EnumFacing side) {
+            super(DEFAULT_INVENTORY);
+            this.side = side;
+        }
+
+        private <R> R access(Function<IItemHandler, R> operation) {
+            return withLinkedHandler(this.side, CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
+                    DEFAULT_INVENTORY, operation);
+        }
+
+        private boolean hasSlot(IItemHandler handler, int slot) {
+            return handler != DEFAULT_INVENTORY && slot >= 0 && slot < handler.getSlots();
+        }
+
+        @Override
+        public int getSlots() {
+            return access(handler -> handler == DEFAULT_INVENTORY ? 0 : handler.getSlots());
+        }
+
+        @NotNull
+        @Override
+        public ItemStack getStackInSlot(int slot) {
+            return access(handler -> hasSlot(handler, slot) ? handler.getStackInSlot(slot) : ItemStack.EMPTY);
+        }
+
+        @NotNull
+        @Override
+        public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+            return access(handler -> hasSlot(handler, slot) ? handler.insertItem(slot, stack, simulate) : stack);
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return access(handler -> hasSlot(handler, slot) ? handler.getSlotLimit(slot) : 0);
+        }
+
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            return access(handler -> hasSlot(handler, slot) && handler.isItemValid(slot, stack));
         }
     }
 }

@@ -2,6 +2,8 @@ package gregtech.api.metatileentity.interfaces;
 
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -16,7 +18,10 @@ public interface INeighborCache extends IHasWorldObjectAndCoords {
      * @return the neighboring tile entity at the side
      */
     default @Nullable TileEntity getNeighbor(@NotNull EnumFacing facing) {
-        return world().getTileEntity(pos().offset(facing));
+        World world = world();
+        if (world == null) return null;
+        BlockPos neighborPos = pos().offset(facing);
+        return world.isBlockLoaded(neighborPos, false) ? world.getTileEntity(neighborPos) : null;
     }
 
     /**

@@ -5,7 +5,6 @@ import gregtech.api.util.Position;
 import gregtech.api.util.PositionedRect;
 import gregtech.api.util.Size;
 
-import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -13,6 +12,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.ARBFramebufferObject;
@@ -28,6 +29,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /** JEI scene: cached static color/depth, live overlays, and independent CPU picking. */
+@SideOnly(Side.CLIENT)
 public final class StructurePreviewRenderer extends FBOWorldSceneRenderer {
     private PreviewPickIndex pickIndex = new PreviewPickIndex(new HashMap<>());
     private RayTraceResult hit;
@@ -122,6 +124,7 @@ public final class StructurePreviewRenderer extends FBOWorldSceneRenderer {
 
     @Override
     protected boolean ensureFBO() {
+        if (!OpenGlHelper.isFramebufferEnabled()) return false;
         int previous = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
         try {
             return super.ensureFBO();
@@ -133,6 +136,7 @@ public final class StructurePreviewRenderer extends FBOWorldSceneRenderer {
 
     @Override
     public void render(float x, float y, float width, float height, float mouseX, float mouseY) {
+        if (width <= 0 || height <= 0) return;
         pick(mouseX, mouseY, x, y, width, height);
         long started = System.nanoTime();
         boolean canBlit = GLContext.getCapabilities().OpenGL30 || GLContext.getCapabilities().GL_ARB_framebuffer_object ||
@@ -155,12 +159,13 @@ public final class StructurePreviewRenderer extends FBOWorldSceneRenderer {
             staticPass = false;
             afterRender = overlay;
         }
-        int previous = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
-        if (composite == null) composite = new Framebuffer(getResolutionWidth(), getResolutionHeight(), true);
+        int previousRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int previousDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         Framebuffer background = fbo;
-        GL11.glPushAttrib(GL11.GL_SCISSOR_BIT);
+        GL11.glPushAttrib(GL11.GL_SCISSOR_BIT | GL11.GL_VIEWPORT_BIT);
         GL11.glDisable(GL11.GL_SCISSOR_TEST);
         try {
+            if (composite == null) composite = new Framebuffer(getResolutionWidth(), getResolutionHeight(), true);
             OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, background.framebufferObject);
             OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, composite.framebufferObject);
             int w = getResolutionWidth(), h = getResolutionHeight();
@@ -175,24 +180,26 @@ public final class StructurePreviewRenderer extends FBOWorldSceneRenderer {
             composite.bindFramebuffer(false);
             overlayPass = true;
             setupCamera(new PositionedRect(new Position(0, 0), new Size(w, h)));
+            boolean clipping = isClipEnabled();
             try {
-                if (isClipEnabled()) enableYClipPlanes(getClipMinY(), getClipMaxY());
+                if (clipping) enableYClipPlanes(getClipMinY(), getClipMaxY());
                 renderTileEntities();
                 if (overlay != null) overlay.accept(this);
             } finally {
-                if (isClipEnabled()) disableYClipPlanes();
+                if (clipping) disableYClipPlanes();
                 resetCamera();
-                overlayPass = false;
             }
-            OpenGlHelper.glBindFramebuffer(GL30.GL_FRAMEBUFFER, previous);
-            fbo = composite;
+        } finally {
+            overlayPass = false;
+            OpenGlHelper.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousRead);
+            OpenGlHelper.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousDraw);
+            GL11.glPopAttrib();
+        }
+        fbo = composite;
+        try {
             drawFBOQuad(x, y, width, height);
         } finally {
             fbo = background;
-            overlayPass = false;
-            OpenGlHelper.glBindFramebuffer(GL30.GL_FRAMEBUFFER, previous);
-            GL11.glPopAttrib();
-            GlStateManager.color(1, 1, 1, 1);
         }
         drawNanos += System.nanoTime() - started;
         samples++;

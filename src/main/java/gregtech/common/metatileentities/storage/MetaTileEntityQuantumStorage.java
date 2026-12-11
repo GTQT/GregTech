@@ -7,8 +7,8 @@ import gregtech.api.capability.IQuantumStorage;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
-import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.client.gui.QuantumStorageClientHelper;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
@@ -81,6 +81,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     private WeakReference<IQuantumController> controller = new WeakReference<>(null);
     /** synced, server and client */
     private BlockPos controllerPos;
+    private boolean unloaded;
 
     public MetaTileEntityQuantumStorage(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -136,12 +137,28 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     }
 
     @Override
-    public void setConnected(IQuantumController controller) {
-        if (getWorld().isRemote) return;
+    public boolean isQuantumOnline() {
+        return !unloaded && (getHolder() == null ||
+                (isValid() && !ChunkUnloadChecks.isUnloadQueued(getWorld(), getPos())));
+    }
 
-        if (!controller.getPos().equals(controllerPos)) {
-            this.controller = new WeakReference<>(controller);
-            this.controllerPos = controller.getPos();
+    protected final boolean isUnloaded() {
+        return unloaded;
+    }
+
+    @Nullable
+    protected final IQuantumController getCachedController() {
+        return controller.get();
+    }
+
+    @Override
+    public void setConnected(IQuantumController controller) {
+        if (getWorld() == null || getWorld().isRemote) return;
+
+        this.controller = new WeakReference<>(controller);
+        BlockPos pos = controller.getPos();
+        if (!pos.equals(controllerPos)) {
+            this.controllerPos = pos.toImmutable();
             writeCustomData(GregtechDataCodes.UPDATE_CONTROLLER_POS, buf -> buf.writeBlockPos(controllerPos));
             markDirty();
         }
@@ -149,34 +166,20 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
 
     @Override
     public void setDisconnected() {
-        if (getWorld().isRemote) return;
+        if (getWorld() == null || getWorld().isRemote) return;
 
         controller.clear();
-        controllerPos = null;
-        writeCustomData(GregtechDataCodes.REMOVE_CONTROLLER, buf -> {});
-        markDirty();
+        if (controllerPos != null) {
+            controllerPos = null;
+            writeCustomData(GregtechDataCodes.REMOVE_CONTROLLER, buf -> {});
+            markDirty();
+        }
     }
 
-    // use this to make sure controller is properly initialized
     @Override
     public final IQuantumController getQuantumController() {
-        if (isConnected()) {
-            if (controller.get() != null) return controller.get();
-            World world = getWorld();
-            if (world == null || !world.isBlockLoaded(controllerPos, false)) {
-                return null;
-            }
-            MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
-            if (mte instanceof IQuantumController quantumController) {
-                controller = new WeakReference<>(quantumController);
-                return quantumController;
-            } else if (!world.isRemote) {
-                // controller is no longer there for some reason, need to disconnect
-                setDisconnected();
-                tryFindNetwork();
-            }
-        }
-        return null;
+        return QuantumControllerRegistry.resolveController(this, controller.get(),
+                resolved -> controller = resolved == null ? new WeakReference<>(null) : new WeakReference<>(resolved));
     }
 
     @Override
@@ -185,11 +188,64 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     }
 
     @Override
+    public void onLoad() {
+        this.unloaded = false;
+        super.onLoad();
+        QuantumControllerRegistry.markDirtyAround(getWorld(), getPos());
+    }
+
+    @Override
+    public void onChunkUnloading() {
+        this.unloaded = true;
+        IQuantumController owner = this.controller.get();
+        this.controller.clear();
+        QuantumControllerRegistry.notifyMemberUnloading(this, owner);
+    }
+
+    @Override
+    public void onUnload() {
+        super.onUnload();
+        onChunkUnloading();
+    }
+
+    @Override
     public void onRemoval() {
-        if (!getWorld().isRemote && isConnected()) {
-            IQuantumController controller = getQuantumController();
-            if (controller != null) controller.rebuildNetwork();
+        super.onRemoval();
+        handleMemberDetached();
+    }
+
+    @Override
+    protected void onReplaced(@Nullable MetaTileEntity replacement) {
+        super.onReplaced(replacement);
+        handleMemberDetached();
+    }
+
+    @Override
+    public void invalidate() {
+        if (!this.unloaded) {
+            handleMemberDetached();
+        } else {
+            this.controller.clear();
         }
+        super.invalidate();
+    }
+
+    @Override
+    public void validate() {
+        super.validate();
+        this.unloaded = false;
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (world != null && !world.isRemote && pos != null && ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) {
+            QuantumControllerRegistry.markDirtyAround(world, pos);
+        }
+    }
+
+    protected void handleMemberDetached() {
+        this.unloaded = true;
+        IQuantumController owner = this.controller.get();
+        this.controller.clear();
+        QuantumControllerRegistry.notifyMemberDetached(this, owner);
     }
 
     @Override

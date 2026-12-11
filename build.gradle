@@ -17,12 +17,15 @@ import com.gtnewhorizons.retrofuturagradle.util.Distribution
 import com.modrinth.minotaur.dependencies.ModDependency
 import com.modrinth.minotaur.dependencies.VersionDependency
 import de.undercouch.gradle.tasks.download.DownloadExtension
+import groovy.xml.XmlSlurper
 import org.apache.commons.io.FileUtils
 import org.gradle.api.internal.artifacts.configurations.DefaultUnlockedConfiguration
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.gradle.internal.logging.text.StyledTextOutputFactory
 import org.jetbrains.gradle.ext.Gradle
+
+import java.nio.file.Files
 
 import static org.gradle.internal.logging.text.StyledTextOutput.Style
 
@@ -540,6 +543,84 @@ if (getFile('dependencies.gradle').exists()) {
     apply from: 'dependencies.gradle'
 } else if (getFile('dependencies.gradle.kts').exists()) {
     apply from: 'dependencies.gradle.kts'
+}
+
+
+// Dedicated server integration tests
+
+sourceSets {
+    gametest {
+        compileClasspath += main.output + main.compileClasspath
+    }
+}
+
+configurations.gametestAnnotationProcessor.extendsFrom(configurations.testAnnotationProcessor)
+
+def gameTestJar = tasks.register('gameTestJar', Jar) {
+    archiveFileName = 'gregtech-gametest.jar'
+    destinationDirectory = layout.buildDirectory.dir('gametest')
+    from sourceSets.gametest.output
+}
+
+def report = layout.buildDirectory.file('test-results/gametest/TEST-gametest.xml')
+
+tasks.register('runGameTest', RunMinecraftTask, Distribution.DEDICATED_SERVER).configure {
+    group = 'verification'
+    description = 'Runs GregTech server integration tests and writes a JUnit XML report.'
+    timeout = java.time.Duration.ofMinutes(10)
+
+    def server = tasks.named('runServer', RunMinecraftTask).get()
+    setup(project)
+    dependsOn { server.taskDependencies.getDependencies(server) }
+    dependsOn gameTestJar
+    classpath server.classpath
+    mainClass = server.mainClass
+    javaLauncher = server.javaLauncher
+    extraJvmArgs.addAll(server.extraJvmArgs)
+    systemProperty 'gt.gametest', 'true'
+    systemProperty 'gt.gametest.report', report.get().asFile.absolutePath
+
+    doFirst {
+        Files.deleteIfExists(report.get().asFile.toPath())
+        workingDir = Files.createTempDirectory(temporaryDir.toPath(), 'server-').toFile()
+        file("${workingDir}/eula.txt").text = 'eula=true\n'
+        file("${workingDir}/server.properties").text = '''allow-nether=false
+generate-structures=false
+generator-settings=3;minecraft:air;1;
+level-name=gametest
+level-seed=1
+level-type=FLAT
+online-mode=false
+server-ip=127.0.0.1
+server-port=0
+spawn-animals=false
+spawn-monsters=false
+view-distance=3
+'''
+        copy {
+            from gameTestJar
+            into new File(workingDir, 'mods')
+        }
+    }
+
+    doLast {
+        File result = report.get().asFile
+        if (!result.isFile()) {
+            throw new GradleException('The GameTest server exited before writing its result.')
+        }
+        def suite = new XmlSlurper().parse(result)
+        if (suite.@tests.text().toInteger() == 0 || suite.@failures.text().toInteger() != 0 ||
+                suite.@errors.text().toInteger() != 0) {
+            throw new GradleException("GameTests failed. Read ${result}.")
+        }
+        File log = new File(workingDir, 'logs/latest.log')
+        if (log.readLines('UTF-8').any {
+            it.contains('was loaded too early') || it.contains('MixinApplyError') ||
+                    it.contains('InvalidMixinException') || it.contains('Mixin apply for mod gregtech failed')
+        }) {
+            throw new GradleException("GameTest server encountered Mixin loading errors. Read ${log}.")
+        }
+    }
 }
 
 

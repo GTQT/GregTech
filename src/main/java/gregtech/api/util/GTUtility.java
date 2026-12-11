@@ -234,17 +234,13 @@ public class GTUtility {
      *         or {@code -1} if there's no entry matching the condition
      */
     public static int nearestLesserOrEqual(@NotNull long[] array, long value) {
-        int low = 0, high = array.length - 1;
-        while (true) {
-            int median = (low + high) / 2;
-            if (array[median] <= value) {
-                if (low == high) return low;
-                low = median + 1;
-            } else {
-                if (low == high) return low - 1;
-                high = median - 1;
-            }
+        int low = 0, high = array.length;
+        while (low < high) {
+            int middle = low + ((high - low) >>> 1);
+            if (array[middle] <= value) low = middle + 1;
+            else high = middle;
         }
+        return low - 1;
     }
 
     /**
@@ -254,17 +250,13 @@ public class GTUtility {
      *         or {@code -1} if there's no entry matching the condition
      */
     public static int nearestLesser(@NotNull long[] array, long value) {
-        int low = 0, high = array.length - 1;
-        while (true) {
-            int median = (low + high) / 2;
-            if (array[median] < value) {
-                if (low == high) return low;
-                low = median + 1;
-            } else {
-                if (low == high) return low - 1;
-                high = median - 1;
-            }
+        int low = 0, high = array.length;
+        while (low < high) {
+            int middle = low + ((high - low) >>> 1);
+            if (array[middle] < value) low = middle + 1;
+            else high = middle;
         }
+        return low - 1;
     }
 
     /**
@@ -316,24 +308,31 @@ public class GTUtility {
     }
 
     public static <T> int getRandomItem(Random random, List<? extends Entry<Integer, T>> randomList, int size) {
-        if (randomList.isEmpty())
-            return -1;
-        int[] baseOffsets = new int[size];
-        int currentIndex = 0;
+        if (size < 0 || size > randomList.size()) throw new IllegalArgumentException("Invalid pool size: " + size);
+        if (size == 0) return -1;
+        long total = 0;
         for (int i = 0; i < size; i++) {
-            Entry<Integer, T> entry = randomList.get(i);
-            if (entry.getKey() <= 0) {
-                throw new IllegalArgumentException("Invalid weight: " + entry.getKey());
-            }
-            currentIndex += entry.getKey();
-            baseOffsets[i] = currentIndex;
+            int weight = randomList.get(i).getKey();
+            if (weight <= 0) throw new IllegalArgumentException("Invalid weight: " + weight);
+            total += weight;
         }
-        int randomValue = random.nextInt(currentIndex);
+        // Keep the seeded sequence unchanged for existing world-generation tables.
+        long ticket = total <= Integer.MAX_VALUE ? random.nextInt((int) total) : nextWeight(random, total);
         for (int i = 0; i < size; i++) {
-            if (randomValue < baseOffsets[i])
-                return i;
+            ticket -= randomList.get(i).getKey();
+            if (ticket < 0) return i;
         }
-        throw new IllegalArgumentException("Invalid weight");
+        throw new IllegalStateException("Weight table changed during selection");
+    }
+
+    private static long nextWeight(Random random, long bound) {
+        long bits;
+        long result;
+        do {
+            bits = random.nextLong() >>> 1;
+            result = bits % bound;
+        } while (bits - result + (bound - 1) < 0);
+        return result;
     }
 
     public static <T> int getRandomItem(List<? extends Entry<Integer, T>> randomList, int size) {

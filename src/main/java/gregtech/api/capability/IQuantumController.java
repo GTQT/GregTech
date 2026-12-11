@@ -3,6 +3,8 @@ package gregtech.api.capability;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.common.capabilities.ICapabilityProvider;
 
+import org.jetbrains.annotations.NotNull;
+
 // ICapabilityProvider is needed because getCapability is called in the quantum proxy against this interface
 public interface IQuantumController extends ICapabilityProvider {
 
@@ -31,4 +33,22 @@ public interface IQuantumController extends ICapabilityProvider {
     long getTypeEnergy(IQuantumStorage<?> storage);
 
     void onHandlerUpdate();
+
+    default boolean isQuantumOnline() {
+        return true;
+    }
+
+    default boolean isActiveMember(@NotNull BlockPos pos) {
+        return true;
+    }
+
+    default void markTopologyDirty() {
+        rebuildNetwork();
+    }
+
+    default void onMemberChunkUnloading(@NotNull BlockPos pos, @NotNull IQuantumStorage<?> member) {}
+
+    default void onMemberRemoved(@NotNull BlockPos pos, @NotNull IQuantumStorage<?> member) {
+        rebuildNetwork();
+    }
 }

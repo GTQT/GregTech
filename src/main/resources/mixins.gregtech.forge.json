@@ -6,11 +6,12 @@
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "ForgeHooksMixin",
-    "GuiIngameForgeMixin",
-    "ModelLoaderRegistryMixin",
     "OreIngredientMixin",
     "SpecialArmorPropertiesMixin"
   ],
-  "client": [],
+  "client": [
+    "GuiIngameForgeMixin",
+    "ModelLoaderRegistryMixin"
+  ],
   "server": []
 }

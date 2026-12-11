@@ -40,4 +40,9 @@ public class ItemHandlerDelegate implements IItemHandler {
     public int getSlotLimit(int slot) {
         return delegate.getSlotLimit(slot);
     }
+
+    @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        return delegate.isItemValid(slot, stack);
+    }
 }

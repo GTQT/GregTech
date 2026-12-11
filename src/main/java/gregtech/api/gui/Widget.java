@@ -241,6 +241,13 @@ public abstract class Widget {
     }
 
     /**
+     * Broadcasts this widget's authoritative current state to all viewers (used after shared-container actions).
+     */
+    public void forceSyncState() {
+        detectAndSendChanges();
+    }
+
+    /**
      * Writes data to be sent to client's {@link #readUpdateInfo}
      */
     protected void writeUpdateInfo(int id, Consumer<PacketBuffer> packetBufferWriter) {

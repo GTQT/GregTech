@@ -30,9 +30,12 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.fml.common.network.ByteBufUtils;
 
+import io.netty.handler.codec.DecoderException;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -141,7 +144,7 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
         buf.writeVarInt(cellOverrides.size());
         for (Map.Entry<BlockPos, ItemStack> entry : cellOverrides.entrySet()) {
             buf.writeBlockPos(entry.getKey());
-            ByteBufUtils.writeItemStack(buf, entry.getValue());
+            buf.writeItemStack(entry.getValue());
         }
         buf.writeBoolean(useNetworkStock);
     }
@@ -174,7 +177,7 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
                 malformed = true;
                 return;
             }
-            String key = ByteBufUtils.readUTF8String(buf);
+            String key = readUtf8String(buf);
             int value = buf.readVarInt();
             if (!key.isEmpty() && key.length() <= MAX_CHANNEL_KEY_LENGTH) {
                 readChannels.put(key, value);
@@ -195,7 +198,12 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
                 return;
             }
             BlockPos cellPos = buf.readBlockPos();
-            ItemStack stack = ByteBufUtils.readItemStack(buf);
+            ItemStack stack;
+            try {
+                stack = buf.readItemStack();
+            } catch (IOException ex) {
+                throw new DecoderException("Invalid override item stack", ex);
+            }
             if (cellPos != null && StructureCellOverrides.isUsable(stack)) {
                 readOverrides.put(cellPos, StructureCellOverrides.normalize(stack));
             }
@@ -206,6 +214,23 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
             return;
         }
         useNetworkStock = buf.readBoolean();
+    }
+
+    private static String readUtf8String(PacketBuffer buf) {
+        int byteLength = 0;
+        for (int i = 0; i < 2; i++) {
+            int next = buf.readUnsignedByte();
+            byteLength |= (next & 0x7F) << (i * 7);
+            if ((next & 0x80) == 0) {
+                if (byteLength > buf.readableBytes()) {
+                    throw new DecoderException("Channel key length exceeds remaining buffer bytes");
+                }
+                String value = buf.toString(buf.readerIndex(), byteLength, StandardCharsets.UTF_8);
+                buf.skipBytes(byteLength);
+                return value;
+            }
+        }
+        throw new DecoderException("Channel key length prefix exceeds 2 bytes");
     }
 
     @Override

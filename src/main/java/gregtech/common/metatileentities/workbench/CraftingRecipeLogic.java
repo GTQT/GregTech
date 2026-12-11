@@ -1,5 +1,6 @@
 package gregtech.common.metatileentities.workbench;
 
+import gregtech.api.block.machines.MachineItemBlock;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
 import gregtech.api.capability.impl.ItemHandlerList;
@@ -12,11 +13,13 @@ import gregtech.api.transfer.item.TransactionalItemStorage;
 import gregtech.api.transfer.transaction.Transaction;
 import gregtech.api.transfer.transaction.TransactionContext;
 import gregtech.api.util.DummyContainer;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
 import gregtech.common.ConfigHolder;
 import gregtech.common.crafting.FluidReplaceRecipe;
+import gregtech.common.crafting.GTFluidCraftingIngredient;
 import gregtech.common.crafting.ShapedOreEnergyTransferRecipe;
 import gregtech.common.mui.widget.workbench.CraftingInputSlot;
 
@@ -35,7 +38,7 @@ import net.minecraft.util.NonNullList;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.crafting.IShapedRecipe;
-import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.items.IItemHandler;
@@ -71,6 +74,8 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 
 public class CraftingRecipeLogic extends RecipeSyncHandler {
 
@@ -92,11 +97,20 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                           @NotNull List<ItemStack> remainingOverflow);
     }
 
+    @FunctionalInterface
+    private interface CraftPlacement {
+
+        @Nullable List<ItemStack> stage(TransactionalItemStorage storage, TransactionContext tx,
+                                        InventoryCrafting realMatrix, ItemStack result,
+                                        int[] chosenSlots, NonNullList<ItemStack> remainingItems);
+    }
+
     public static final class ShiftTransferSlot {
 
         private final IItemHandler handler;
         private final int slotIndex;
         private final int slotStackLimit;
+        private final ToIntFunction<ItemStack> itemStackLimit;
         private final Predicate<ItemStack> validator;
         private final Consumer<ItemStack> slotWriter;
 
@@ -105,11 +119,25 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                                  int slotStackLimit,
                                  @NotNull Predicate<ItemStack> validator,
                                  @NotNull Consumer<ItemStack> slotWriter) {
+            this(handler, slotIndex, slotStackLimit, stack -> slotStackLimit, validator, slotWriter);
+        }
+
+        public ShiftTransferSlot(@NotNull IItemHandler handler,
+                                 int slotIndex,
+                                 int slotStackLimit,
+                                 @NotNull ToIntFunction<ItemStack> itemStackLimit,
+                                 @NotNull Predicate<ItemStack> validator,
+                                 @NotNull Consumer<ItemStack> slotWriter) {
             this.handler = handler;
             this.slotIndex = slotIndex;
             this.slotStackLimit = slotStackLimit;
+            this.itemStackLimit = itemStackLimit;
             this.validator = validator;
             this.slotWriter = slotWriter;
+        }
+
+        public int getItemStackLimit(@NotNull ItemStack stack) {
+            return Math.max(0, this.itemStackLimit.applyAsInt(stack));
         }
 
         @NotNull
@@ -118,11 +146,46 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             List<ShiftTransferSlot> list = new ArrayList<>(slots);
             for (int i = 0; i < slots; i++) {
                 int idx = i;
+                Consumer<ItemStack> writer = ItemHandlerList.isSlotModifiable(handler, idx) ?
+                        stack -> handler.setStackInSlot(idx, stack) :
+                        stack -> writeNonModifiableShiftSlot(handler, idx, stack);
                 list.add(new ShiftTransferSlot(handler, idx, handler.getSlotLimit(idx),
-                        stack -> handler.isItemValid(idx, stack),
-                        stack -> handler.setStackInSlot(idx, stack)));
+                        stack -> handler.isItemValid(idx, stack), writer));
             }
             return list;
+        }
+
+        private static void writeNonModifiableShiftSlot(@NotNull IItemHandler handler, int slot,
+                                                        @NotNull ItemStack target) {
+            if (target.isEmpty()) {
+                return;
+            }
+            ItemStack current = handler.getStackInSlot(slot);
+            ItemStack toInsert;
+            if (current.isEmpty()) {
+                toInsert = target.copy();
+            } else if (ItemHandlerHelper.canItemStacksStack(current, target)) {
+                int delta = target.getCount() - current.getCount();
+                if (delta <= 0) {
+                    return;
+                }
+                toInsert = GTUtility.copy(delta, target);
+            } else {
+                GTLog.logger.error(
+                        "Refused cross-item shift-transfer write on non-modifiable handler {} at slot {}: current={}, target={}",
+                        handler.getClass().getName(), slot, current, target);
+                return;
+            }
+            while (!toInsert.isEmpty()) {
+                int before = toInsert.getCount();
+                toInsert = handler.insertItem(slot, toInsert, false);
+                if (toInsert.getCount() >= before) {
+                    GTLog.logger.error(
+                            "Non-modifiable shift-transfer handler {} at slot {} refused {}x {}",
+                            handler.getClass().getName(), slot, toInsert.getCount(), toInsert);
+                    break;
+                }
+            }
         }
     }
 
@@ -150,6 +213,8 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     private CraftingRecipeMemory recipeMemory;
     /** 合成链执行中临时禁止自动记忆 */
     private boolean suppressAutoMemorize = false;
+    /** 当前整轮合成链事务会话（包含前置步骤、最终合成及输出槽位落盘） */
+    private @Nullable CraftingRoundSession activeRound;
 
     public CraftingRecipeLogic(World world, IItemHandlerModifiable handlers, IItemHandlerModifiable craftingMatrix) {
         this.world = world;
@@ -196,13 +261,20 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
      */
     public int countItemInInventory(ItemStack target) {
         if (target.isEmpty()) return 0;
+        if (snapshotDirty || activeRound != null) {
+            refreshStackMap();
+        }
         IntSet slots = stackLookupMap.get(target);
         if (slots == null) return 0;
+        int slotsLimit = activeRound != null ? activeRound.storage.getSlots() : availableHandlers.getSlots();
         int count = 0;
         for (int slot : slots) {
-            ItemStack stack = availableHandlers.getStackInSlot(slot);
-            if (!stack.isEmpty()) {
-                count += stack.getCount();
+            if (slot >= 0 && slot < slotsLimit) {
+                ItemStack stack = activeRound != null ?
+                        activeRound.storage.getStackInSlot(slot) : availableHandlers.getStackInSlot(slot);
+                if (!stack.isEmpty() && this.strategy.equals(stack, target)) {
+                    count += stack.getCount();
+                }
             }
         }
         return count;
@@ -248,11 +320,17 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     }
 
     public @NotNull ItemStack performRecipeWithResult(@Nullable Predicate<ItemStack> resultAcceptance) {
+        return performRecipeWithResult(resultAcceptance, currentPlayerInventory());
+    }
+
+    public @NotNull ItemStack performRecipeWithResult(@Nullable Predicate<ItemStack> resultAcceptance,
+                                                      @Nullable IItemHandler overflowInventory) {
         if (!isRecipeValid()) return ItemStack.EMPTY;
         // Chain crafting temporarily swaps the crafting matrix, so recompute inputs right before consuming.
         snapshotDirty = true;
         updateInputSlots();
-        return attemptMatchRecipe() ? consumeRecipeItemsWithResult(resultAcceptance) : ItemStack.EMPTY;
+        return attemptMatchRecipe() ?
+                consumeRecipeItemsWithResult(resultAcceptance, overflowInventory) : ItemStack.EMPTY;
     }
 
     /**
@@ -262,11 +340,17 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
      * @return 是否成功
      */
     public boolean executeChainStep(CraftingChainSolver.ChainStep step) {
+        return executeChainStep(step, currentPlayerInventory());
+    }
+
+    public boolean executeChainStep(CraftingChainSolver.ChainStep step, @Nullable IItemHandler overflowInventory) {
         // 保存当前合成网格
         ItemStack[] savedGrid = new ItemStack[9];
         for (int i = 0; i < 9; i++) {
             savedGrid[i] = craftingMatrix.getStackInSlot(i).copy();
         }
+        IRecipe savedRecipe = getCachedRecipe();
+        boolean previousSuppress = this.suppressAutoMemorize;
 
         boolean success = false;
         try {
@@ -293,26 +377,139 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             updateInputSlots();
             if (!attemptMatchRecipe()) return false;
 
-            EntityPlayer player = currentCraftingPlayer();
-            IItemHandler playerInv = player != null ? new PlayerMainInvWrapper(player.inventory) : null;
-            ItemStack actualResult = consumeRecipeItemsWithAcceptance((storage, tx, res, remainingOverflow) ->
-                    canAcceptAllInHandler(playerInv, tx, remainingOverflow) &&
-                            insertIntoStorage(storage, tx, -1, res.copy()).isEmpty(),
-                    null, playerInv);
+            ItemStack actualResult = consumeChainRecipe(overflowInventory);
             if (actualResult.isEmpty()) return false;
             success = true;
         } finally {
-            // 恢复原来的合成网格
-            for (int i = 0; i < 9; i++) {
-                craftingMatrix.setInventorySlotContents(i, savedGrid[i]);
+            try {
+                // 恢复原来的合成网格
+                for (int i = 0; i < 9; i++) {
+                    craftingMatrix.setInventorySlotContents(i, savedGrid[i]);
+                }
+                if (savedRecipe != null && savedRecipe.matches(craftingMatrix, world)) {
+                    this.craftingResultInventory.setInventorySlotContents(0,
+                            savedRecipe.getCraftingResult(craftingMatrix));
+                    this.cachedRecipeData.setRecipe(savedRecipe);
+                    this.replaceAttemptMap.clear();
+                } else {
+                    updateCurrentRecipe();
+                }
+            } finally {
+                suppressAutoMemorize = previousSuppress;
+                // 恢复后强制刷新
+                snapshotDirty = true;
             }
-            suppressAutoMemorize = false;
-            updateCurrentRecipe();
-            // 恢复后强制刷新
-            snapshotDirty = true;
         }
 
         return success;
+    }
+
+    private boolean executeChainStepsInRound(@NotNull List<CraftingChainSolver.ChainStep> chainSteps,
+                                             @Nullable IItemHandler overflowInventory) {
+        for (CraftingChainSolver.ChainStep step : chainSteps) {
+            for (int t = 0; t < step.count; t++) {
+                if (!executeChainStep(step, overflowInventory)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public @NotNull ItemStack executeChainCraftRound(@NotNull List<CraftingChainSolver.ChainStep> chainSteps,
+                                                     @Nullable IItemHandler overflowInventory,
+                                                     @Nullable Predicate<ItemStack> resultAcceptance) {
+        EntityPlayer player = currentCraftingPlayer();
+        IItemHandler effectiveOverflow = overflowInventory != null ? overflowInventory : currentPlayerInventory();
+        try (CraftingRoundSession session = new CraftingRoundSession()) {
+            this.activeRound = session;
+            try {
+                if (!executeChainStepsInRound(chainSteps, effectiveOverflow)) {
+                    return ItemStack.EMPTY;
+                }
+                ItemStack crafted = performRecipeWithResult(resultAcceptance, effectiveOverflow);
+                if (crafted.isEmpty()) {
+                    return ItemStack.EMPTY;
+                }
+                return session.tryCommit(effectiveOverflow, player) ? crafted : ItemStack.EMPTY;
+            } finally {
+                this.activeRound = null;
+                this.snapshotDirty = true;
+            }
+        }
+    }
+
+    public @NotNull ItemStack executeShiftChainRound(@NotNull List<CraftingChainSolver.ChainStep> chainSteps,
+                                                     @NotNull List<ShiftTransferSlot> shiftSlots,
+                                                     @Nullable IItemHandler overflowInventory,
+                                                     @Nullable Predicate<ItemStack> batchLimitCheck) {
+        EntityPlayer player = currentCraftingPlayer();
+        IItemHandler effectiveOverflow = overflowInventory != null ? overflowInventory : currentPlayerInventory();
+        try (CraftingRoundSession session = new CraftingRoundSession()) {
+            this.activeRound = session;
+            try {
+                if (!executeChainStepsInRound(chainSteps, effectiveOverflow)) {
+                    return ItemStack.EMPTY;
+                }
+                ItemStack crafted = performShiftCraftStep(shiftSlots, effectiveOverflow, batchLimitCheck);
+                if (crafted.isEmpty()) {
+                    return ItemStack.EMPTY;
+                }
+                return session.tryCommit(effectiveOverflow, player) ? crafted : ItemStack.EMPTY;
+            } finally {
+                this.activeRound = null;
+                this.snapshotDirty = true;
+            }
+        }
+    }
+
+    public int performShiftCraftChainBatch(
+            @NotNull List<CraftingChainSolver.ChainStep> firstRoundSteps,
+            @NotNull List<ShiftTransferSlot> shiftSlots,
+            @Nullable IItemHandler overflowInventory,
+            @Nullable Supplier<@Nullable List<CraftingChainSolver.ChainStep>> nextRoundStepsSupplier,
+            @Nullable Consumer<ItemStack> onCrafted) {
+        int totalCrafted = 0;
+        int maxOutputAmount = -1;
+        for (int round = 0; round < MAX_SHIFT_CRAFT; round++) {
+            List<CraftingChainSolver.ChainStep> roundSteps;
+            if (round == 0) {
+                roundSteps = firstRoundSteps;
+            } else {
+                if (maxOutputAmount >= 0) {
+                    ItemStack preview = this.craftingResultInventory.getStackInSlot(0);
+                    if (!preview.isEmpty() && totalCrafted + preview.getCount() > maxOutputAmount) {
+                        break;
+                    }
+                }
+                if (nextRoundStepsSupplier == null) {
+                    roundSteps = Collections.emptyList();
+                } else {
+                    roundSteps = nextRoundStepsSupplier.get();
+                    if (roundSteps == null) {
+                        break;
+                    }
+                }
+            }
+            int currentTotal = totalCrafted;
+            int amountLimit = maxOutputAmount;
+            ItemStack result = executeShiftChainRound(roundSteps, shiftSlots, overflowInventory,
+                    res -> amountLimit < 0 || currentTotal + res.getCount() <= amountLimit);
+            if (result.isEmpty()) {
+                break;
+            }
+            if (maxOutputAmount < 0) {
+                maxOutputAmount = result.getMaxStackSize();
+            }
+            totalCrafted += result.getCount();
+            if (onCrafted != null) {
+                onCrafted.accept(result);
+            }
+            if (totalCrafted >= maxOutputAmount) {
+                break;
+            }
+        }
+        return totalCrafted;
     }
 
     public boolean isRecipeValid() {
@@ -338,17 +535,126 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     }
 
     protected @NotNull ItemStack consumeRecipeItemsWithResult(@Nullable Predicate<ItemStack> resultAcceptance) {
-        EntityPlayer player = currentCraftingPlayer();
-        IItemHandler playerInv = player != null ? new PlayerMainInvWrapper(player.inventory) : null;
-        return consumeRecipeItemsWithAcceptance((storage, tx, res, remainingOverflow) ->
-                (resultAcceptance == null || resultAcceptance.test(res)) &&
-                        canAcceptAllInHandler(playerInv, tx, remainingOverflow),
-                null, playerInv);
+        return consumeRecipeItemsWithResult(resultAcceptance, currentPlayerInventory());
+    }
+
+    protected @NotNull ItemStack consumeRecipeItemsWithResult(@Nullable Predicate<ItemStack> resultAcceptance,
+                                                              @Nullable IItemHandler overflowInventory) {
+        return consumeRecipe((storage, tx, realMatrix, result, chosenSlots, remainingItems) -> {
+            if (resultAcceptance != null && !resultAcceptance.test(result)) return null;
+            List<ItemStack> overflow = insertRemainingIntoStorage(storage, tx, chosenSlots, remainingItems);
+            return stageOverflow(resolveExternalStorage(overflowInventory), tx, overflow) ?
+                    Collections.emptyList() : null;
+        }, null, overflowInventory);
+    }
+
+    @NotNull ItemStack consumeChainRecipe(@Nullable IItemHandler overflowInventory) {
+        IRecipe activeRecipe = getCachedRecipe();
+        return consumeRecipe((storage, tx, realMatrix, result, chosenSlots, remainingItems) -> {
+            TransactionalItemStorage overflowStorage = resolveExternalStorage(overflowInventory);
+            // Always return reusable tools/containers into workbench storage first so neither preferReturns nor the
+            // fallback can evict a reusable tool/tank into player inventory outside availableHandlers.
+            int limit = Math.min(9, remainingItems.size());
+            NonNullList<ItemStack> deferredReturns = NonNullList.withSize(9, ItemStack.EMPTY);
+            boolean hasDeferredReturns = false;
+            for (int i = 0; i < limit; i++) {
+                ItemStack leftover = remainingItems.get(i);
+                if (leftover.isEmpty()) continue;
+                if (isReusableChainReturn(activeRecipe, realMatrix.getStackInSlot(i), leftover)) {
+                    if (!insertIntoStorage(storage, tx, chosenSlots[i], leftover.copy()).isEmpty()) {
+                        return null;
+                    }
+                } else {
+                    deferredReturns.set(i, leftover);
+                    hasDeferredReturns = true;
+                }
+            }
+            if (hasDeferredReturns) {
+                try (Transaction preferReturns = tx.openNested()) {
+                    List<ItemStack> overflow = insertRemainingIntoStorage(
+                            storage, preferReturns, chosenSlots, deferredReturns);
+                    if (insertIntoStorage(storage, preferReturns, -1, result.copy()).isEmpty() &&
+                            stageOverflow(overflowStorage, preferReturns, overflow)) {
+                        preferReturns.commit();
+                        return Collections.emptyList();
+                    }
+                }
+            }
+            // If a non-reusable container would have taken the intermediate's last slot, try the player's inventory.
+            if (!insertIntoStorage(storage, tx, -1, result.copy()).isEmpty()) return null;
+            if (!hasDeferredReturns) {
+                return Collections.emptyList();
+            }
+            List<ItemStack> overflow = insertRemainingIntoStorage(storage, tx, chosenSlots, deferredReturns);
+            return stageOverflow(overflowStorage, tx, overflow) ? Collections.emptyList() : null;
+        }, null, overflowInventory);
+    }
+
+    static boolean isReusableChainReturn(@Nullable IRecipe recipe,
+                                         @NotNull ItemStack input,
+                                         @NotNull ItemStack leftover) {
+        if (input.isEmpty() || leftover.isEmpty()) {
+            return false;
+        }
+        if (recipe != null) {
+            GTFluidCraftingIngredient fluidIng = CraftingChainSolver.findReusableFluidIngredient(recipe, input);
+            if (fluidIng != null) {
+                return (input.getItem() instanceof MachineItemBlock &&
+                        leftover.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)) ||
+                        fluidIng.apply(leftover) ||
+                        FluidUtil.getFluidContained(GTUtility.copy(1, leftover)) != null;
+            }
+            Boolean direct = CraftingChainSolver.directReusableClassification(recipe, input);
+            if (direct != null) {
+                return direct;
+            }
+        }
+        return CraftingChainSolver.isReusableLeftover(input, leftover);
+    }
+
+    @Nullable
+    private TransactionalItemStorage resolveExternalStorage(@Nullable IItemHandler handler) {
+        if (handler == null) {
+            return null;
+        }
+        return this.activeRound != null ?
+                this.activeRound.storageFor(handler) : TransactionalItemStorage.of(handler);
     }
 
     public @NotNull ItemStack consumeRecipeItemsWithAcceptance(@Nullable CraftAcceptance acceptance,
                                                                @Nullable Consumer<ItemStack> beforeOverflowDelivery,
                                                                @Nullable IItemHandler overflowInventory) {
+        return consumeRecipe((storage, tx, realMatrix, result, chosenSlots, remainingItems) -> {
+            List<ItemStack> overflow = insertRemainingIntoStorage(storage, tx, chosenSlots, remainingItems);
+            return acceptance == null || acceptance.canAccept(storage, tx, result, overflow) ? overflow : null;
+        }, beforeOverflowDelivery, overflowInventory);
+    }
+
+    private @NotNull ItemStack consumeRecipe(CraftPlacement placement,
+                                             @Nullable Consumer<ItemStack> beforeOverflowDelivery,
+                                             @Nullable IItemHandler overflowInventory) {
+        if (this.activeRound != null) {
+            return consumeRecipeInRound(this.activeRound, placement, beforeOverflowDelivery);
+        }
+        EntityPlayer player = currentCraftingPlayer();
+        try (CraftingRoundSession session = new CraftingRoundSession()) {
+            this.activeRound = session;
+            try {
+                ItemStack actualResult = consumeRecipeInRound(session, placement, beforeOverflowDelivery);
+                if (actualResult.isEmpty()) {
+                    return ItemStack.EMPTY;
+                }
+                return session.tryCommit(overflowInventory, player) ? actualResult : ItemStack.EMPTY;
+            } finally {
+                this.activeRound = null;
+                this.snapshotDirty = true;
+            }
+        }
+    }
+
+    private @NotNull ItemStack consumeRecipeInRound(@NotNull CraftingRoundSession session,
+                                                    @NotNull CraftPlacement placement,
+                                                    @Nullable Consumer<ItemStack> beforeOverflowDelivery) {
         IRecipe recipe = getCachedRecipe();
         if (recipe == null) return ItemStack.EMPTY;
         refreshStackMap();
@@ -356,50 +662,109 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         int[] chosenSlots = new int[9];
         Arrays.fill(chosenSlots, -1);
         InventoryCrafting realMatrix = new InventoryCrafting(new DummyContainer(), 3, 3);
-        EntityPlayer player = currentCraftingPlayer();
-        TransactionalItemStorage storage = TransactionalItemStorage.of(availableHandlers);
+        TransactionalItemStorage storage = session.storage;
 
-        ItemStack actualResult;
-        List<ItemStack> remainingOverflow;
-        try (Transaction tx = Transaction.openOuter()) {
-            if (!simulateRecipePlan(storage, tx, recipe, realMatrix, chosenSlots, null) ||
+        try (Transaction stepTx = session.outerTx.openNested()) {
+            if (!simulateRecipePlan(storage, stepTx, recipe, realMatrix, chosenSlots, null) ||
                     !hasAnyChosenSlot(chosenSlots) || !recipe.matches(realMatrix, this.world)) {
                 return ItemStack.EMPTY;
             }
 
-            actualResult = recipe.getCraftingResult(realMatrix);
+            ItemStack actualResult = recipe.getCraftingResult(realMatrix);
             if (actualResult.isEmpty()) {
                 return ItemStack.EMPTY;
             }
 
-            NonNullList<ItemStack> remainingItems = recipe.getRemainingItems(realMatrix);
-            remainingOverflow = insertRemainingIntoStorage(storage, tx, chosenSlots, remainingItems);
-
-            if (acceptance != null && !acceptance.canAccept(storage, tx, actualResult, remainingOverflow)) {
+            List<ItemStack> remainingOverflow = placement.stage(storage, stepTx, realMatrix, actualResult, chosenSlots,
+                    recipe.getRemainingItems(realMatrix));
+            if (remainingOverflow == null) {
                 return ItemStack.EMPTY;
             }
 
-            if (!tx.tryCommit()) {
-                for (ItemStack overflow : storage.drainRollbackOverflow()) {
-                    ItemStack rem = GTTransferUtils.insertItem(availableHandlers, overflow, false);
-                    if (!rem.isEmpty()) {
-                        deliverOverflow(overflowInventory, player, rem);
-                    }
+            stepTx.commit();
+            if (beforeOverflowDelivery != null || !remainingOverflow.isEmpty()) {
+                session.postCommitActions.add(
+                        new PendingPostCommit(beforeOverflowDelivery, actualResult.copy(), remainingOverflow));
+            }
+            this.snapshotDirty = true;
+            return actualResult;
+        }
+    }
+
+    private void drainStorageRollbackOverflow(@NotNull TransactionalItemStorage targetStorage,
+                                              @Nullable IItemHandler overflowInventory,
+                                              @Nullable EntityPlayer player) {
+        for (ItemStack overflow : targetStorage.drainRollbackOverflow()) {
+            ItemStack rem = GTTransferUtils.insertItem(this.availableHandlers, overflow, false);
+            if (!rem.isEmpty()) {
+                deliverOverflow(overflowInventory, player, rem);
+            }
+        }
+    }
+
+    private static final class PendingPostCommit {
+
+        final @Nullable Consumer<ItemStack> beforeOverflowDelivery;
+        final ItemStack craftedResultCopy;
+        final List<ItemStack> remainingOverflow;
+
+        PendingPostCommit(@Nullable Consumer<ItemStack> beforeOverflowDelivery,
+                          @NotNull ItemStack craftedResultCopy,
+                          @NotNull List<ItemStack> remainingOverflow) {
+            this.beforeOverflowDelivery = beforeOverflowDelivery;
+            this.craftedResultCopy = craftedResultCopy;
+            this.remainingOverflow = remainingOverflow;
+        }
+    }
+
+    private final class CraftingRoundSession implements AutoCloseable {
+
+        final Transaction outerTx;
+        final TransactionalItemStorage storage;
+        final Map<IItemHandler, TransactionalItemStorage> externalStorages = new IdentityHashMap<>(2);
+        final List<PendingPostCommit> postCommitActions = new ArrayList<>(2);
+
+        CraftingRoundSession() {
+            this.outerTx = Transaction.openOuter();
+            this.storage = TransactionalItemStorage.of(CraftingRecipeLogic.this.availableHandlers);
+        }
+
+        @Nullable
+        TransactionalItemStorage storageFor(@Nullable IItemHandler handler) {
+            if (handler == null) {
+                return null;
+            }
+            if (handler == CraftingRecipeLogic.this.availableHandlers) {
+                return this.storage;
+            }
+            return this.externalStorages.computeIfAbsent(handler, TransactionalItemStorage::of);
+        }
+
+        boolean tryCommit(@Nullable IItemHandler overflowInventory, @Nullable EntityPlayer player) {
+            if (!this.outerTx.tryCommit()) {
+                drainStorageRollbackOverflow(this.storage, overflowInventory, player);
+                for (TransactionalItemStorage ext : this.externalStorages.values()) {
+                    drainStorageRollbackOverflow(ext, overflowInventory, player);
                 }
-                snapshotDirty = true;
-                return ItemStack.EMPTY;
+                CraftingRecipeLogic.this.snapshotDirty = true;
+                return false;
             }
+            for (PendingPostCommit pending : this.postCommitActions) {
+                if (pending.beforeOverflowDelivery != null) {
+                    pending.beforeOverflowDelivery.accept(pending.craftedResultCopy);
+                }
+                for (ItemStack leftover : pending.remainingOverflow) {
+                    deliverOverflow(overflowInventory, player, leftover);
+                }
+            }
+            CraftingRecipeLogic.this.snapshotDirty = true;
+            return true;
         }
 
-        if (beforeOverflowDelivery != null) {
-            beforeOverflowDelivery.accept(actualResult.copy());
+        @Override
+        public void close() {
+            this.outerTx.close();
         }
-        for (ItemStack leftover : remainingOverflow) {
-            deliverOverflow(overflowInventory, player, leftover);
-        }
-
-        snapshotDirty = true;
-        return actualResult;
     }
 
     public @NotNull ItemStack performShiftCraftStep(@NotNull List<ShiftTransferSlot> shiftSlots,
@@ -409,19 +774,17 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         snapshotDirty = true;
         updateInputSlots();
         if (!attemptMatchRecipe()) return ItemStack.EMPTY;
-        EntityPlayer player = currentCraftingPlayer();
-        return consumeRecipeItemsWithAcceptance(
-                (storage, tx, res, remainingOverflow) ->
-                        (batchLimitCheck == null || batchLimitCheck.test(res)) &&
-                                canAcceptShiftCraft(storage, tx, shiftSlots, overflowInventory, res, remainingOverflow),
-                crafted -> {
-                    ItemStack toTransfer = crafted.copy();
-                    transferToShiftSlots(shiftSlots, toTransfer);
-                    if (!toTransfer.isEmpty()) {
-                        deliverOverflow(overflowInventory, player, toTransfer);
-                    }
-                },
-                overflowInventory);
+        return consumeRecipe((storage, tx, realMatrix, result, chosenSlots, remainingItems) -> {
+            if (batchLimitCheck != null && !batchLimitCheck.test(result)) return null;
+            List<ItemStack> overflow = insertRemainingIntoStorage(storage, tx, chosenSlots, remainingItems);
+            if (!canAcceptShiftCraft(storage, tx, shiftSlots, overflowInventory, result, overflow)) return null;
+            EntityPlayer player = currentCraftingPlayer();
+            if (player != null) {
+                result.onCrafting(player.world, player, result.getCount());
+            }
+            return stageShiftCraft(storage, tx, shiftSlots, overflowInventory, result, overflow) ?
+                    Collections.emptyList() : null;
+        }, null, overflowInventory);
     }
 
     public int performShiftCraftBatch(@NotNull List<ShiftTransferSlot> shiftSlots,
@@ -431,8 +794,16 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         int totalCrafted = 0;
         int maxOutputAmount = -1;
         for (int round = 0; round < MAX_SHIFT_CRAFT; round++) {
-            if (round > 0 && beforeNextRound != null && !beforeNextRound.getAsBoolean()) {
-                break;
+            if (round > 0) {
+                if (maxOutputAmount >= 0) {
+                    ItemStack preview = this.craftingResultInventory.getStackInSlot(0);
+                    if (!preview.isEmpty() && totalCrafted + preview.getCount() > maxOutputAmount) {
+                        break;
+                    }
+                }
+                if (beforeNextRound != null && !beforeNextRound.getAsBoolean()) {
+                    break;
+                }
             }
             int currentTotal = totalCrafted;
             int amountLimit = maxOutputAmount;
@@ -461,71 +832,134 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                                        @Nullable IItemHandler overflowInventory,
                                        @NotNull ItemStack craftedResult,
                                        @NotNull List<ItemStack> remainingOverflow) {
-        TransactionalItemStorage overflowStorage = overflowInventory != null ?
-                TransactionalItemStorage.of(overflowInventory) : null;
-        Map<IItemHandler, TransactionalItemStorage> extraStorages = null;
         try (Transaction probe = tx.openNested()) {
-            ItemStack pendingResult = craftedResult.copy();
-            for (int pass = 0; pass < 2 && !pendingResult.isEmpty(); pass++) {
-                boolean emptyPass = (pass == 1);
-                for (ShiftTransferSlot slot : shiftSlots) {
-                    if (!slot.validator.test(pendingResult)) {
-                        continue;
-                    }
-                    TransactionalItemStorage slotStorage;
-                    int slotIdx;
-                    int offset = resolveHandlerOffset(this.availableHandlers, slot.handler);
-                    if (offset >= 0) {
-                        slotStorage = storage;
-                        slotIdx = offset + slot.slotIndex;
-                    } else if (slot.handler == overflowInventory && overflowStorage != null) {
-                        slotStorage = overflowStorage;
-                        slotIdx = slot.slotIndex;
-                    } else {
-                        if (extraStorages == null) {
-                            extraStorages = new IdentityHashMap<>(2);
-                        }
-                        slotStorage = extraStorages.computeIfAbsent(slot.handler, TransactionalItemStorage::of);
-                        slotIdx = slot.slotIndex;
-                    }
-                    ItemStack existing = slotStorage.getStackInSlot(slotIdx);
-                    if (emptyPass != existing.isEmpty()) {
-                        continue;
-                    }
-                    if (!emptyPass && !ItemHandlerHelper.canItemStacksStack(pendingResult, existing)) {
-                        continue;
-                    }
-                    int maxSize = Math.min(slot.slotStackLimit, pendingResult.getMaxStackSize());
-                    int room = maxSize - existing.getCount();
-                    if (room <= 0) {
-                        continue;
-                    }
-                    int tryCount = Math.min(room, pendingResult.getCount());
-                    ItemStack rem = slotStorage.insert(slotIdx, GTUtility.copy(tryCount, pendingResult), probe);
-                    int inserted = tryCount - rem.getCount();
-                    if (inserted > 0) {
-                        pendingResult.shrink(inserted);
-                        if (pendingResult.isEmpty()) {
-                            break;
-                        }
-                    }
-                }
-            }
-            if (!pendingResult.isEmpty()) {
-                return false;
-            }
-            if (!remainingOverflow.isEmpty()) {
-                if (overflowStorage == null) {
-                    return false;
-                }
-                for (ItemStack overflow : remainingOverflow) {
-                    if (!insertIntoStorage(overflowStorage, probe, -1, overflow.copy()).isEmpty()) {
-                        return false;
-                    }
-                }
-            }
-            return true;
+            return stageShiftCraft(storage, probe, shiftSlots, overflowInventory, craftedResult, remainingOverflow);
         }
+    }
+
+    public boolean canAcceptFinalShiftOutput(@NotNull List<ShiftTransferSlot> shiftSlots,
+                                             @Nullable IItemHandler overflowInventory,
+                                             @NotNull ItemStack finalOutput) {
+        if (finalOutput.isEmpty()) {
+            return false;
+        }
+        IRecipe recipe = getCachedRecipe();
+        refreshStackMap();
+        TransactionalItemStorage storage = TransactionalItemStorage.of(this.availableHandlers);
+        EntityPlayer player = currentCraftingPlayer();
+        try (Transaction probe = Transaction.openOuter()) {
+            if (recipe != null) {
+                InventoryCrafting tempMatrix = null;
+                NonNullList<ItemStack> remainingItems = null;
+                compactedIndexes.clear();
+                int next = 0;
+                for (int i = 0; i < 9; i++) {
+                    ItemStack matrixStack = craftingMatrix.getStackInSlot(i);
+                    if (matrixStack.isEmpty()) {
+                        continue;
+                    }
+                    compactedIndexes.put(i, next++);
+                    Boolean direct = CraftingChainSolver.directReusableClassification(recipe, matrixStack);
+                    boolean leavesItemInSlot;
+                    if (direct != null) {
+                        leavesItemInSlot = direct;
+                    } else {
+                        if (remainingItems == null) {
+                            tempMatrix = new InventoryCrafting(new DummyContainer(), 3, 3);
+                            for (int s = 0; s < 9; s++) {
+                                ItemStack slotStack = craftingMatrix.getStackInSlot(s);
+                                tempMatrix.setInventorySlotContents(s,
+                                        slotStack.isEmpty() ? ItemStack.EMPTY : slotStack.copy());
+                            }
+                            remainingItems = CraftingChainSolver.remainingItemsWithoutPlayer(recipe, tempMatrix);
+                        }
+                        leavesItemInSlot = i < remainingItems.size() && !remainingItems.get(i).isEmpty();
+                    }
+                    if (leavesItemInSlot) {
+                        continue;
+                    }
+                    ItemStack chosen = pickFromStorage(storage, probe, recipe, i, matrixStack, player, null, true);
+                    if (chosen.isEmpty()) {
+                        ItemStack sub = findSubstitute(i, matrixStack, storage, probe, player);
+                        if (!sub.isEmpty()) {
+                            pickFromStorage(storage, probe, recipe, i, sub, player, null, true);
+                        }
+                    }
+                }
+            }
+            return stageShiftCraft(storage, probe, shiftSlots, overflowInventory, finalOutput,
+                    Collections.emptyList());
+        }
+    }
+
+    private boolean stageShiftCraft(TransactionalItemStorage storage, TransactionContext tx,
+                                    List<ShiftTransferSlot> shiftSlots, @Nullable IItemHandler overflowInventory,
+                                    ItemStack craftedResult, List<ItemStack> remainingOverflow) {
+        TransactionalItemStorage overflowStorage = resolveExternalStorage(overflowInventory);
+        Map<IItemHandler, TransactionalItemStorage> extraStorages = null;
+        ItemStack pendingResult = craftedResult.copy();
+        for (int pass = 0; pass < 2 && !pendingResult.isEmpty(); pass++) {
+            boolean emptyPass = (pass == 1);
+            for (ShiftTransferSlot slot : shiftSlots) {
+                if (!slot.validator.test(pendingResult)) {
+                    continue;
+                }
+                TransactionalItemStorage slotStorage;
+                int slotIdx;
+                int offset = resolveHandlerOffset(this.availableHandlers, slot.handler);
+                if (offset >= 0) {
+                    slotStorage = storage;
+                    slotIdx = offset + slot.slotIndex;
+                } else if (slot.handler == overflowInventory && overflowStorage != null) {
+                    slotStorage = overflowStorage;
+                    slotIdx = slot.slotIndex;
+                } else if (this.activeRound != null) {
+                    slotStorage = this.activeRound.storageFor(slot.handler);
+                    slotIdx = slot.slotIndex;
+                } else {
+                    if (extraStorages == null) {
+                        extraStorages = new IdentityHashMap<>(2);
+                    }
+                    slotStorage = extraStorages.computeIfAbsent(slot.handler, TransactionalItemStorage::of);
+                    slotIdx = slot.slotIndex;
+                }
+                ItemStack existing = slotStorage.getStackInSlot(slotIdx);
+                if (emptyPass != existing.isEmpty()) {
+                    continue;
+                }
+                if (!emptyPass && !ItemHandlerHelper.canItemStacksStack(pendingResult, existing)) {
+                    continue;
+                }
+                int maxSize = slot.getItemStackLimit(pendingResult);
+                int room = maxSize - existing.getCount();
+                if (room <= 0) {
+                    continue;
+                }
+                int tryCount = Math.min(room, pendingResult.getCount());
+                ItemStack rem = slotStorage.insert(slotIdx, GTUtility.copy(tryCount, pendingResult), tx);
+                int inserted = tryCount - rem.getCount();
+                if (inserted > 0) {
+                    pendingResult.shrink(inserted);
+                    if (pendingResult.isEmpty()) {
+                        break;
+                    }
+                }
+            }
+        }
+        return pendingResult.isEmpty() && stageOverflow(overflowStorage, tx, remainingOverflow);
+    }
+
+    private static boolean stageOverflow(@Nullable TransactionalItemStorage storage, TransactionContext tx,
+                                         List<ItemStack> overflow) {
+        for (ItemStack stack : overflow) {
+            if (storage == null || !insertIntoStorage(storage, tx, -1, stack.copy()).isEmpty()) return false;
+        }
+        return true;
+    }
+
+    private @Nullable IItemHandler currentPlayerInventory() {
+        EntityPlayer player = currentCraftingPlayer();
+        return player == null ? null : new PlayerMainInvWrapper(player.inventory);
     }
 
     public static boolean transferToShiftSlots(@NotNull List<ShiftTransferSlot> shiftSlots,
@@ -543,7 +977,7 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                 if (emptyPass != toStack.isEmpty()) {
                     continue;
                 }
-                int maxSize = Math.min(toSlot.slotStackLimit, fromStack.getMaxStackSize());
+                int maxSize = Math.min(toSlot.getItemStackLimit(fromStack), fromStack.getMaxStackSize());
                 if (!emptyPass) {
                     if (!ItemHandlerHelper.canItemStacksStack(fromStack, toStack)) {
                         continue;
@@ -552,12 +986,15 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                     if (room <= 0) {
                         continue;
                     }
-                    int move = Math.min(room, fromStack.getCount());
+                    int move = capShiftTransferMove(toSlot, fromStack, Math.min(room, fromStack.getCount()));
+                    if (move <= 0) {
+                        continue;
+                    }
                     fromStack.shrink(move);
                     toStack.grow(move);
                     toSlot.slotWriter.accept(toStack);
                 } else {
-                    int move = Math.min(maxSize, fromStack.getCount());
+                    int move = capShiftTransferMove(toSlot, fromStack, Math.min(maxSize, fromStack.getCount()));
                     if (move <= 0) {
                         continue;
                     }
@@ -570,6 +1007,14 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             }
         }
         return fromStack.isEmpty();
+    }
+
+    private static int capShiftTransferMove(@NotNull ShiftTransferSlot toSlot, @NotNull ItemStack fromStack, int move) {
+        if (move <= 0 || ItemHandlerList.hasReadOnlyItemValidity(toSlot.handler, toSlot.slotIndex)) {
+            return move;
+        }
+        ItemStack remainder = toSlot.handler.insertItem(toSlot.slotIndex, GTUtility.copy(move, fromStack), true);
+        return Math.max(0, move - remainder.getCount());
     }
 
     public static int resolveHandlerOffset(@NotNull IItemHandler root, @NotNull IItemHandler target) {
@@ -796,10 +1241,9 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         } else if (recipe.getIngredients().stream().noneMatch(ing -> ing != Ingredient.EMPTY && ing.apply(candidate))) {
             return false;
         }
-        if (recipe instanceof FluidReplaceRecipe) {
+        if (recipe instanceof FluidReplaceRecipe fluidReplace) {
             IFluidHandlerItem cap = candidate.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-            FluidStack fluid = cap != null ? cap.drain(Integer.MAX_VALUE, false) : null;
-            if (fluid != null && fluid.amount != 1000) return false;
+            if (cap != null && !fluidReplace.canReplaceContainer(candidate)) return false;
         }
         return !(candidate.getItem().hasContainerItem(candidate) && candidate.getItem() instanceof IGTTool) ||
                 hasSufficientToolDurability(candidate, uses);
@@ -1003,6 +1447,12 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         Int2BooleanMap map = new Int2BooleanArrayMap();
         IRecipe recipe = getCachedRecipe();
         if (recipe == null) return map;
+        if (this.activeRound != null) {
+            try (Transaction probe = this.activeRound.outerTx.openNested()) {
+                simulateRecipePlan(this.activeRound.storage, probe, recipe, null, null, map);
+            }
+            return map;
+        }
         TransactionalItemStorage storage = TransactionalItemStorage.of(availableHandlers);
         try (Transaction tx = Transaction.openOuter()) {
             simulateRecipePlan(storage, tx, recipe, null, null, map);
@@ -1014,6 +1464,23 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
      * Searches available handlers and adds the stack and slots the stack lookup map. 使用增量变化检测：通过快照比较判断库存是否变化，未变化时跳过重建。
      */
     public void refreshStackMap() {
+        if (this.activeRound != null) {
+            TransactionalItemStorage liveStorage = this.activeRound.storage;
+            int liveSlots = liveStorage.getSlots();
+            stackLookupMap.clear();
+            for (int i = 0; i < liveSlots; i++) {
+                ItemStack curStack = liveStorage.getStackInSlot(i);
+                if (curStack.isEmpty()) continue;
+                IntSet slotSet = stackLookupMap.get(curStack);
+                if (slotSet == null) {
+                    stackLookupMap.put(GTUtility.copy(1, curStack), slotSet = new IntArraySet());
+                }
+                slotSet.add(i);
+            }
+            this.snapshotDirty = true;
+            return;
+        }
+
         int slots = this.availableHandlers.getSlots();
 
         // 检查库存是否发生了变化

@@ -240,6 +240,14 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
             super(delegate);
         }
 
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            if (getFilterMode() == ItemFilterMode.FILTER_EXTRACT) {
+                return allowFlow && super.isItemValid(slot, stack);
+            }
+            return itemFilterContainer.test(stack) && super.isItemValid(slot, stack);
+        }
+
         @NotNull
         @Override
         public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {

@@ -343,7 +343,7 @@ public final class PreviewRenderUtils {
             BlockPos worldPos = entry.getKey();
             IBlockState expected = entry.getValue();
 
-            if (expected.getBlock() == Blocks.AIR) continue;
+            if (expected.getBlock() == Blocks.AIR || !world.isBlockLoaded(worldPos, false)) continue;
 
             IBlockState actual = world.getBlockState(worldPos);
             if (actual.getBlock() == Blocks.AIR || actual.getMaterial().isReplaceable()) {

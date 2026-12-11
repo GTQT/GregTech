@@ -3,13 +3,17 @@ package gregtech.core.network.packets;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.network.IPacket;
 import gregtech.api.network.IServerExecutor;
+import gregtech.api.util.GTLog;
 import gregtech.common.metatileentities.MetaTileEntityClipboard;
 import gregtech.core.network.NetworkUtils;
 
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
+
+import java.io.IOException;
 
 public class PacketClipboardNBTUpdate implements IPacket, IServerExecutor {
 
@@ -44,16 +48,35 @@ public class PacketClipboardNBTUpdate implements IPacket, IServerExecutor {
         this.id = buf.readVarInt();
     }
 
-    // TODO This could still be cleaned up
     @Override
     public void executeServer(NetHandlerPlayServer handler) {
-        TileEntity te = NetworkUtils.getTileEntityServer(dimension, pos);
-        if (te instanceof IGregTechTileEntity &&
-                ((IGregTechTileEntity) te).getMetaTileEntity() instanceof MetaTileEntityClipboard) {
+        if (id != 1) {
+            GTLog.logger.error("Unknown clipboard action {} from {}", id, handler.player.getName());
+            return;
+        }
+        TileEntity te = ServerPacketTarget.interaction(handler.player, dimension, pos);
+        if (te instanceof IGregTechTileEntity holder &&
+                holder.getMetaTileEntity() instanceof MetaTileEntityClipboard clipboard) {
+            if (!ServerPacketTarget.canModifyBlock(handler.player.isSpectator(),
+                    handler.player.getServerWorld().isBlockModifiable(handler.player, pos))) {
+                GTLog.logger.error("Rejected protected clipboard NBT update from {} at {} in dimension {}",
+                        handler.player.getName(), pos, dimension);
+                return;
+            }
+            NBTTagCompound data;
             try {
-                ((MetaTileEntityClipboard) ((IGregTechTileEntity) te).getMetaTileEntity())
-                        .setClipboardNBT(updateData.readCompoundTag());
-            } catch (Exception ignored) {}
+                // The 1.12 NBT reader throws plain RuntimeException on its depth and byte limits.
+                data = updateData.readCompoundTag();
+            } catch (IOException | RuntimeException ex) {
+                GTLog.logger.error("Invalid clipboard NBT from {} at {} in dimension {}",
+                        handler.player.getName(), pos, dimension, ex);
+                return;
+            }
+            if (updateData.isReadable()) {
+                GTLog.logger.error("Unexpected trailing clipboard data from {} at {}", handler.player.getName(), pos);
+                return;
+            }
+            clipboard.setClipboardNBT(data);
         }
     }
 }

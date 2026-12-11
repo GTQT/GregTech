@@ -1,6 +1,7 @@
 package gregtech.common.metatileentities.storage;
 
 import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.cover.CoverRayTracer;
@@ -159,7 +160,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     public void update() {
         super.update();
         EnumFacing currentOutputFacing = getOutputFacing();
-        if (!getWorld().isRemote) {
+        if (!getWorld().isRemote && isQuantumOnline()) {
             if (this.coolDown > 0) {
                 this.coolDown--;
             }
@@ -295,39 +296,66 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
     @Override
     protected IItemHandlerModifiable createImportItemHandler() {
-        return new GTItemStackHandler(this, 1) {
+        return new GuardedChestStackHandler() {
 
             @NotNull
             @Override
             public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-                if (!isItemValid(slot, stack)) return stack;
+                if (!isQuantumOnline() || !isItemValid(slot, stack)) return stack;
                 return GTTransferUtils.insertItem(getCombinedInventory(), stack, simulate);
             }
 
             @Override
             public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+                if (!isQuantumOnline()) return false;
                 NBTTagCompound compound = stack.getTagCompound();
                 ItemStack outStack = getExportItems().getStackInSlot(0);
-                boolean outStackMatch = true;
-                if (!outStack.isEmpty()) {
-                    outStackMatch = areItemStackIdentical(stack, outStack);
-                }
+                boolean outStackMatch = outStack.isEmpty() || areItemStackIdentical(stack, outStack);
                 if (compound == null) return true;
                 return outStackMatch && !(compound.hasKey(NBT_ITEMSTACK, NBT.TAG_COMPOUND) ||
-                        compound.hasKey("Fluid", NBT.TAG_COMPOUND)); // prevents inserting items with NBT to the Quantum
-                // Chest
+                        compound.hasKey("Fluid", NBT.TAG_COMPOUND));
             }
         };
     }
 
     @Override
     protected IItemHandlerModifiable createExportItemHandler() {
-        return new GTItemStackHandler(this, 1);
+        return new GuardedChestStackHandler();
+    }
+
+    private class GuardedChestStackHandler extends GTItemStackHandler implements ISlotModifiableHandler {
+
+        GuardedChestStackHandler() {
+            super(MetaTileEntityQuantumChest.this, 1);
+        }
+
+        ItemStack extractStoredUnchecked(int slot, int amount, boolean simulate) {
+            return super.extractItem(slot, amount, simulate);
+        }
+
+        void setStoredUnchecked(int slot, @NotNull ItemStack stack) {
+            validateSlotIndex(slot);
+            this.stacks.set(slot, stack);
+        }
+
+        @Override public @NotNull ItemStack getStackInSlot(int slot) { return isQuantumOnline() ? super.getStackInSlot(slot) : ItemStack.EMPTY; }
+        @Override public void setStackInSlot(int slot, @NotNull ItemStack stack) { if (isQuantumOnline()) super.setStackInSlot(slot, stack); }
+        @Override public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) { return isQuantumOnline() ? super.insertItem(slot, stack, simulate) : stack; }
+        @Override public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) { return isQuantumOnline() ? super.extractItem(slot, amount, simulate) : ItemStack.EMPTY; }
+        @Override public boolean isSlotModifiable(int slot) { return slot == 0 && isQuantumOnline(); }
     }
 
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound data) {
         NBTTagCompound tagCompound = super.writeToNBT(data);
+        if (!isQuantumOnline()) {
+            if (importItems instanceof GTItemStackHandler handler) {
+                tagCompound.setTag("ImportInventory", handler.serializeNBT().getTagList("Items", NBT.TAG_COMPOUND));
+            }
+            if (exportItems instanceof GTItemStackHandler handler) {
+                tagCompound.setTag("ExportInventory", handler.serializeNBT().getTagList("Items", NBT.TAG_COMPOUND));
+            }
+        }
         if (!virtualItemStack.isEmpty() && itemsStoredInside > 0L) {
             tagCompound.setTag(NBT_ITEMSTACK, virtualItemStack.writeToNBT(new NBTTagCompound()));
             tagCompound.setLong(NBT_ITEMCOUNT, itemsStoredInside);
@@ -374,7 +402,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
             itemStack.setTag(NBT_ITEMSTACK, this.virtualItemStack.writeToNBT(new NBTTagCompound()));
             itemStack.setLong(NBT_ITEMCOUNT, itemsStoredInside);
         }
-        ItemStack partialStack = exportItems.extractItem(0, 64, false);
+        ItemStack partialStack = exportItems instanceof GuardedChestStackHandler guarded ?
+                guarded.extractStoredUnchecked(0, 64, false) :
+                exportItems.extractItem(0, 64, false);
         if (!partialStack.isEmpty()) {
             itemStack.setTag(NBT_PARTIALSTACK, partialStack.writeToNBT(new NBTTagCompound()));
         }
@@ -385,7 +415,11 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
         this.virtualItemStack = ItemStack.EMPTY;
         this.itemsStoredInside = 0;
-        exportItems.setStackInSlot(0, ItemStack.EMPTY);
+        if (exportItems instanceof GuardedChestStackHandler guarded) {
+            guarded.setStoredUnchecked(0, ItemStack.EMPTY);
+        } else {
+            exportItems.setStackInSlot(0, ItemStack.EMPTY);
+        }
     }
 
     @Override
@@ -460,6 +494,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
             }
             return null;
         } else if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
+            if (!isQuantumOnline()) return null;
 
             // for TOP
             if (side == null) return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(combinedInventory);
@@ -664,7 +699,17 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         return 0;
     }
 
-    protected class QuantumChestItemHandler extends SyncHandler implements IItemHandler {
+    protected class QuantumChestItemHandler extends SyncHandler implements IItemHandler, ISlotModifiableHandler {
+
+        @Override
+        public boolean isSlotModifiable(int slot) {
+            return false;
+        }
+
+        @Override
+        public boolean isSlotInsertReversible(int slot) {
+            return slot == 0 && isQuantumOnline() && !MetaTileEntityQuantumChest.this.isVoiding();
+        }
 
         @Override
         public int getSlots() {
@@ -674,6 +719,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         @NotNull
         @Override
         public ItemStack getStackInSlot(int slot) {
+            if (!isQuantumOnline()) {
+                return ItemStack.EMPTY;
+            }
             ItemStack itemStack = MetaTileEntityQuantumChest.this.virtualItemStack;
             long itemsStored = MetaTileEntityQuantumChest.this.itemsStoredInside;
 
@@ -692,8 +740,11 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         @NotNull
         @Override
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
+            if (!isQuantumOnline()) {
+                return ItemStack.EMPTY;
+            }
             int extractedAmount = (int) Math.min(amount, itemsStoredInside);
-            if (virtualItemStack.isEmpty() || extractedAmount == 0) {
+            if (virtualItemStack.isEmpty() || extractedAmount <= 0) {
                 return ItemStack.EMPTY;
             }
 
@@ -706,6 +757,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                     MetaTileEntityQuantumChest.this.virtualItemStack = ItemStack.EMPTY;
                 }
                 updateClient();
+                if (getWorld() != null && !getWorld().isRemote) {
+                    markDirty();
+                }
             }
             return extractedStack;
         }
@@ -713,6 +767,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         @NotNull
         @Override
         public ItemStack insertItem(int slot, @NotNull ItemStack insertedStack, boolean simulate) {
+            if (!isQuantumOnline()) {
+                return insertedStack;
+            }
             if (insertedStack.isEmpty()) {
                 return ItemStack.EMPTY;
             }
@@ -760,6 +817,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                         MetaTileEntityQuantumChest.this.itemsStoredInside += actualVirtualizedAmount;
                     }
                     updateClient();
+                    if (getWorld() != null && !getWorld().isRemote) {
+                        markDirty();
+                    }
                 }
             }
 

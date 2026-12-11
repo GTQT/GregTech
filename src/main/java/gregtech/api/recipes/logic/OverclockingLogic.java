@@ -39,26 +39,28 @@ public final class OverclockingLogic {
     public static void standardOC(@NotNull OCParams params, @NotNull OCResult result, long maxVoltage,
                                   double durationFactor, double voltageFactor) {
         double duration = params.duration();
-        double eut = params.eut();
+        long eut = params.eut();
+        double preciseEUt = eut;
         int ocAmount = params.ocAmount();
-
+        long wholeFactor = (long) voltageFactor;
+        boolean integralScaling = voltageFactor == wholeFactor && wholeFactor > 0 && eut >= 0;
         while (ocAmount-- > 0) {
-            double potentialEUt = eut * voltageFactor;
-            if (potentialEUt > maxVoltage) {
-                break;
-            }
-
             double potentialDuration = duration * durationFactor;
-            if (potentialDuration < 1) {
-                break;
-            }
+            if (potentialDuration < 1) break;
 
-            // only update EUt if duration is also valid
-            eut = potentialEUt;
+            if (integralScaling) {
+                if (eut > maxVoltage / wholeFactor) break;
+                eut *= wholeFactor;
+            } else {
+                double potentialEUt = preciseEUt * voltageFactor;
+                if (potentialEUt >= 0x1.0p63 || potentialEUt > maxVoltage) break;
+                preciseEUt = potentialEUt;
+                eut = (long) preciseEUt;
+            }
             duration = potentialDuration;
         }
 
-        result.init((long) eut, (int) duration);
+        result.init(eut, (int) duration);
     }
 
     /**
@@ -96,6 +98,7 @@ public final class OverclockingLogic {
                 if (potentialEUt > maxVoltage || potentialEUt < 1) {
                     break;
                 }
+                duration = 1;
             } else {
                 duration = potentialDuration;
             }
@@ -149,6 +152,7 @@ public final class OverclockingLogic {
                     parallel /= durationFactor;
                     parallelIterAmount++;
                     shouldParallel = true;
+                    duration = 1;
                 } else {
                     duration = potentialDuration;
                 }
@@ -224,6 +228,7 @@ public final class OverclockingLogic {
 
                     parallelIterAmount++;
                     shouldParallel = true;
+                    duration = 1;
                 } else {
                     duration = potentialDuration;
                 }
@@ -260,32 +265,19 @@ public final class OverclockingLogic {
                                                int providedTemp, int requiredTemp) {
         int perfectOCAmount = calculateAmountCoilEUtDiscount(providedTemp, requiredTemp) / 2;
         double duration = params.duration();
-        double eut = params.eut();
+        long eut = params.eut();
         int ocAmount = params.ocAmount();
 
         while (ocAmount-- > 0) {
             boolean perfect = perfectOCAmount-- > 0;
+            double potentialDuration = duration * (perfect ? PERFECT_DURATION_FACTOR : STD_DURATION_FACTOR);
+            if (potentialDuration < 1 || eut > maxVoltage / (long) STD_VOLTAGE_FACTOR) break;
 
-            double potentialEUt = eut * STD_VOLTAGE_FACTOR;
-            if (potentialEUt > maxVoltage) {
-                break;
-            }
-            eut = potentialEUt;
-
-            double potentialDuration;
-            if (perfect) {
-                potentialDuration = duration * PERFECT_DURATION_FACTOR;
-            } else {
-                potentialDuration = duration * STD_DURATION_FACTOR;
-            }
-
-            if (potentialDuration < 1) {
-                break;
-            }
+            eut *= (long) STD_VOLTAGE_FACTOR;
             duration = potentialDuration;
         }
 
-        result.init((long) eut, (int) duration);
+        result.init(eut, (int) duration);
     }
 
     /**
@@ -294,7 +286,7 @@ public final class OverclockingLogic {
      * @return the amount of EU/t discounts to apply
      */
     private static int calculateAmountCoilEUtDiscount(int providedTemp, int requiredTemp) {
-        return Math.max(0, (providedTemp - requiredTemp) / COIL_EUT_DISCOUNT_TEMPERATURE);
+        return (int) Math.max(0, ((long) providedTemp - requiredTemp) / COIL_EUT_DISCOUNT_TEMPERATURE);
     }
 
     /**

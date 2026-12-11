@@ -45,6 +45,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 
 public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements Interactable,
@@ -193,6 +195,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             var currentRecipe = createCurrentRecipe();
             if (currentRecipe == null) return Collections.emptyMap();
 
+            recipeLogic.refreshStackMap();
             var result = chainSolver.solve(
                     currentRecipe, allRecipes,
                     recipeLogic.getAvailableHandlers(),
@@ -218,39 +221,33 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                 try {
                     var data = MouseData.readPacket(buf);
 
+                    var availableHandlers = workbench.getAvailableHandlers();
+                    if (recipeLogic.getAvailableHandlers() != availableHandlers) {
+                        recipeLogic.updateInventory(availableHandlers);
+                    }
                     if (recipeLogic.isRecipeValid()) {
-                        ItemStack outputStack = getOutputStack();
-                        boolean hasSpace;
-                        if (data.shift) {
-                            hasSpace = quickTransfer(outputStack.copy(), true);
-                        } else {
-                            hasSpace = this.slot.canTakeStack(player);
-                        }
-                        if (hasSpace) {
+                        if (data.shift || this.slot.canTakeStack(player)) {
                             var chainResult = solveChainResult();
                             if (chainResult == null || !chainResult.canExecute) {
                                 return;
                             }
 
                             var chainSteps = solveChainDependencies(chainResult);
-                            if (!executeChainSteps(chainSteps)) {
-                                return;
-                            }
-
+                            IItemHandler playerHandler = resolvePlayerInventoryHandler(player);
                             if (data.shift) {
                                 List<CraftingRecipeLogic.ShiftTransferSlot> shiftSlots = buildShiftTransferSlots();
-                                IItemHandler playerHandler = resolvePlayerInventoryHandler(player);
-                                recipeLogic.performShiftCraftBatch(shiftSlots, playerHandler, () -> {
+                                recipeLogic.performShiftCraftChainBatch(chainSteps, shiftSlots, playerHandler, () -> {
                                     var loopChainResult = solveChainResult();
-                                    return loopChainResult != null && loopChainResult.canExecute &&
-                                            executeChainSteps(solveChainDependencies(loopChainResult));
+                                    if (loopChainResult == null || !loopChainResult.canExecute) {
+                                        return null;
+                                    }
+                                    return solveChainDependencies(loopChainResult);
                                 }, crafted -> handleItemCraft(crafted, player));
                             } else {
-                                ItemStack craftedResult = recipeLogic.performRecipeWithResult(
-                                        res -> canTakeResultOnCursor(player, res));
+                                ItemStack craftedResult = recipeLogic.executeChainCraftRound(
+                                        chainSteps, playerHandler, res -> canTakeResultOnCursor(player, res));
                                 if (!craftedResult.isEmpty()) {
-                                    handleItemCraft(craftedResult, player);
-                                    deliverResultToCursor(player, craftedResult);
+                                    handleItemCraft(craftedResult, player, true);
                                 }
                             }
                         }
@@ -269,6 +266,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         private CraftingChainSolver.ChainResult solveChainResult() {
             var currentRecipe = createCurrentRecipe();
             if (currentRecipe == null) return null;
+            recipeLogic.refreshStackMap();
             return chainSolver.solve(
                     currentRecipe, this.slot.recipeMemory.getAllRecipes(),
                     recipeLogic.getAvailableHandlers(),
@@ -282,19 +280,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             // Exclude the last step (the target recipe itself), keep only dependency steps.
             return result.steps.subList(0, result.steps.size() - 1);
         }
-        /**
-         * 执行已求解的合成链前置步骤。
-         */
-        private boolean executeChainSteps(List<CraftingChainSolver.ChainStep> chainSteps) {
-            for (var step : chainSteps) {
-                for (int t = 0; t < step.count; t++) {
-                    if (!recipeLogic.executeChainStep(step)) {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
+
         /**
          * 根据当前合成网格内容创建一个虚拟 MemorizedRecipe。
          */
@@ -309,29 +295,8 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         }
 
         private List<CraftingRecipeLogic.ShiftTransferSlot> buildShiftTransferSlots() {
-            List<CraftingRecipeLogic.ShiftTransferSlot> targets = new ArrayList<>(this.shiftClickSlots.size());
-            for (ModularSlot toSlot : this.shiftClickSlots) {
-                if (!toSlot.isEnabled()) {
-                    continue;
-                }
-                IItemHandler handler = toSlot.getItemHandler();
-                int slotIndex = toSlot.getSlotIndex();
-                if (handler instanceof InventoryViewHandler viewHandler) {
-                    int backingSlot = viewHandler.getBackingSlot(slotIndex);
-                    if (backingSlot < 0) {
-                        continue;
-                    }
-                    handler = this.workbench.getConnectedInventory();
-                    slotIndex = backingSlot;
-                }
-                if (handler == null || slotIndex < 0) {
-                    continue;
-                }
-                targets.add(new CraftingRecipeLogic.ShiftTransferSlot(
-                        handler, slotIndex, toSlot.getSlotStackLimit(),
-                        toSlot::isItemValid, toSlot::putStack));
-            }
-            return targets;
+            return CraftingOutputSlot.buildShiftTransferSlots(this.shiftClickSlots,
+                    this.workbench.getConnectedInventory());
         }
 
         @Nullable
@@ -358,7 +323,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
 
         private boolean insertStack(ItemStack fromStack, ModularSlot toSlot, boolean simulate) {
             ItemStack toStack = toSlot.getStack().copy();
-            int maxSize = Math.min(toSlot.getSlotStackLimit(), fromStack.getMaxStackSize());
+            int maxSize = Math.min(toSlot.getItemStackLimit(fromStack), fromStack.getMaxStackSize());
             if (ItemHandlerHelper.canItemStacksStack(fromStack, toStack)) {
                 int room = maxSize - toStack.getCount();
                 if (room <= 0) return false;
@@ -386,7 +351,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             ItemStack target = simulate ? fromStack.copy() : fromStack;
             List<ModularSlot> emptySlots = new ArrayList<>();
             for (ModularSlot toSlot : this.shiftClickSlots) {
-                if (toSlot.isEnabled() && toSlot.isItemValid(target)) {
+                if (toSlot.isEnabled() && !toSlot.isPhantom() && toSlot.isItemValid(target)) {
                     if (toSlot.getStack().isEmpty()) {
                         emptySlots.add(toSlot);
                         continue;
@@ -434,7 +399,19 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         }
 
         public void handleItemCraft(ItemStack craftedStack, EntityPlayer player) {
-            craftedStack.onCrafting(player.world, player, 1);
+            handleItemCraft(craftedStack, player, false, false);
+        }
+
+        private void handleItemCraft(ItemStack craftedStack, EntityPlayer player, boolean toCursor) {
+            handleItemCraft(craftedStack, player, toCursor, true);
+        }
+
+        private void handleItemCraft(ItemStack craftedStack, EntityPlayer player, boolean toCursor,
+                                     boolean invokeOnCrafting) {
+            if (invokeOnCrafting) {
+                craftedStack.onCrafting(player.world, player, 1);
+            }
+            if (toCursor) deliverResultToCursor(player, craftedStack);
 
             var inventoryCrafting = recipeLogic.getCraftingMatrix();
 
@@ -450,6 +427,57 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                 this.slot.notifyRecipePerformed(resultStack);
             }
         }
+    }
+
+    public static List<CraftingRecipeLogic.ShiftTransferSlot> buildShiftTransferSlots(
+            @NotNull List<ModularSlot> shiftClickSlots,
+            @Nullable IItemHandler connected) {
+        List<CraftingRecipeLogic.ShiftTransferSlot> targets = new ArrayList<>(shiftClickSlots.size());
+        for (ModularSlot toSlot : shiftClickSlots) {
+            if (!toSlot.isEnabled() || toSlot.isPhantom()) {
+                continue;
+            }
+            IItemHandler handler = toSlot.getItemHandler();
+            int slotIndex = toSlot.getSlotIndex();
+            if (handler instanceof InventoryViewHandler viewHandler) {
+                int backingSlot = viewHandler.getBackingSlot(slotIndex);
+                if (backingSlot < 0 || connected == null || backingSlot >= connected.getSlots()) {
+                    continue;
+                }
+                targets.add(new CraftingRecipeLogic.ShiftTransferSlot(
+                        connected,
+                        backingSlot,
+                        connected.getSlotLimit(backingSlot),
+                        stack -> connected.getSlotLimit(backingSlot),
+                        stack -> toSlot.isCanPut() && !stack.isEmpty() &&
+                                toSlot.getFilter().test(stack) &&
+                                backingSlot < connected.getSlots() &&
+                                connected.isItemValid(backingSlot, stack),
+                        toSlot::putStack));
+                continue;
+            }
+            if (handler == null || slotIndex < 0 || slotIndex >= handler.getSlots()) {
+                continue;
+            }
+            // Avoid Forge SlotItemHandler.getItemStackLimit / isItemValid destructive setStackInSlot(EMPTY) probes on
+            // plain ModularSlot while still honoring custom ModularSlot subclasses that override those hooks.
+            boolean plainModularSlot = toSlot.getClass() == ModularSlot.class;
+            ToIntFunction<ItemStack> limitFunc = plainModularSlot ?
+                    stack -> toSlot.isIgnoreMaxStackSize() ?
+                            toSlot.getSlotStackLimit() :
+                            Math.min(toSlot.getSlotStackLimit(), stack.getMaxStackSize()) :
+                    toSlot::getItemStackLimit;
+            Predicate<ItemStack> validator = plainModularSlot ?
+                    stack -> toSlot.isCanPut() && !stack.isEmpty() &&
+                            toSlot.getFilter().test(stack) &&
+                            slotIndex < handler.getSlots() &&
+                            handler.isItemValid(slotIndex, stack) :
+                    toSlot::isItemValid;
+            targets.add(new CraftingRecipeLogic.ShiftTransferSlot(
+                    handler, slotIndex, toSlot.getSlotStackLimit(), limitFunc,
+                    validator, toSlot::putStack));
+        }
+        return targets;
     }
 
     protected static class CraftingOutputMS extends ModularSlot {

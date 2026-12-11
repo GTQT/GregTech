@@ -31,6 +31,14 @@ public class LockableItemStackHandler extends NotifiableItemStackHandler impleme
         }
     }
 
+    @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        if (this.locked && !this.lockedItemStack.isItemEqual(stack)) {
+            return false;
+        }
+        return super.isItemValid(slot, stack);
+    }
+
     @NotNull
     @Override
     public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {

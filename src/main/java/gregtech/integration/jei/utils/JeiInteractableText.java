@@ -2,10 +2,13 @@ package gregtech.integration.jei.utils;
 
 
 import net.minecraft.client.Minecraft;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import java.util.List;
 import java.util.function.BiConsumer;
 
+@SideOnly(Side.CLIENT)
 public class JeiInteractableText {
 
     private final int x;
@@ -101,6 +104,7 @@ public class JeiInteractableText {
     }
 
     @FunctionalInterface
+    @SideOnly(Side.CLIENT)
     public interface TextClickAction {
 
         boolean click(Minecraft minecraft, JeiInteractableText text, int mouseX, int mouseY, int mouseButton);

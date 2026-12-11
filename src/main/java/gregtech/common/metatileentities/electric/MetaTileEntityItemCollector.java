@@ -27,6 +27,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -60,6 +61,7 @@ import static gregtech.api.capability.GregtechDataCodes.UPDATE_AUTO_OUTPUT_ITEMS
 
 public class MetaTileEntityItemCollector extends TieredMetaTileEntity {
 
+    public static final int MIN_ITEM_SUCKING_RANGE = 1;
     private static final int[] INVENTORY_SIZES = { 4, 9, 16, 25, 25 };
     private static final double MOTION_MULTIPLIER = 0.04;
     private static final int BASE_EU_CONSUMPTION = 6;
@@ -209,6 +211,7 @@ public class MetaTileEntityItemCollector extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
@@ -240,10 +243,17 @@ public class MetaTileEntityItemCollector extends TieredMetaTileEntity {
         return data;
     }
 
+    static int clampSuckingRange(int range, int maxRange) {
+        return MathHelper.clamp(range, MIN_ITEM_SUCKING_RANGE, Math.max(MIN_ITEM_SUCKING_RANGE, maxRange));
+    }
+
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.itemSuckingRange = data.getInteger("CollectRange");
+        int loadedRange = data.hasKey("CollectRange", Constants.NBT.TAG_ANY_NUMERIC) ?
+                data.getInteger("CollectRange") : maxItemSuckingRange;
+        this.itemSuckingRange = clampSuckingRange(loadedRange, maxItemSuckingRange);
+        this.areaBoundingBox = null;
         this.itemFilter.deserializeNBT(data.getCompoundTag("Filter"));
         if (data.hasKey("AutoOutput")) {
             this.autoOutput = data.getBoolean("AutoOutput");
@@ -255,9 +265,15 @@ public class MetaTileEntityItemCollector extends TieredMetaTileEntity {
     }
 
     protected void setItemSuckingRange(int itemSuckingRange) {
-        this.itemSuckingRange = itemSuckingRange;
+        int clamped = clampSuckingRange(itemSuckingRange, maxItemSuckingRange);
+        if (this.itemSuckingRange == clamped) {
+            return;
+        }
+        this.itemSuckingRange = clamped;
         this.areaBoundingBox = null;
-        markDirty();
+        if (getWorld() != null && !getWorld().isRemote) {
+            markDirty();
+        }
     }
 
     protected void setAutoOutput(boolean autoOutput) {

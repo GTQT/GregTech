@@ -1,6 +1,7 @@
 package gregtech.common.mui.widget;
 
 import gregtech.api.mui.sync.GTFluidSyncHandler;
+import gregtech.api.util.GTUtility;
 import gregtech.client.utils.RenderUtil;
 
 import net.minecraft.item.ItemStack;
@@ -16,7 +17,6 @@ import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.drawable.text.TextRenderer;
 import com.cleanroommc.modularui.integration.recipeviewer.RecipeViewerGhostIngredientSlot;
 import com.cleanroommc.modularui.integration.recipeviewer.RecipeViewerIngredientProvider;
-import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.utils.Alignment;
@@ -114,7 +114,8 @@ public final class GTFluidSlot extends Widget<GTFluidSlot> implements Interactab
     public @NotNull Result onMousePressed(int mouseButton) {
         var data = MouseData.create(mouseButton);
         if (this.syncHandler.isPhantom() ||
-                this.syncHandler.canFillSlot() || this.syncHandler.canDrainSlot()) {
+                this.syncHandler.canFillSlot() || this.syncHandler.canDrainSlot() ||
+                this.syncHandler.canLockFluid()) {
             this.syncHandler.handleClick(data);
 
             return Result.SUCCESS;
@@ -142,27 +143,38 @@ public final class GTFluidSlot extends Widget<GTFluidSlot> implements Interactab
     @Override
     public void setGhostIngredient(@NotNull FluidStack ingredient) {
         if (this.syncHandler.isPhantom()) {
-            this.syncHandler.setFluid(ingredient);
+            if (!this.syncHandler.canFillSlot()) return;
             this.syncHandler.syncToServer(GTFluidSyncHandler.UPDATE_TANK,
-                    buffer -> NetworkUtils.writeFluidStack(buffer, ingredient));
-        } else {
-            this.syncHandler.lockFluid(ingredient);
+                    buffer -> GTFluidSyncHandler.writeFluidStack(buffer, ingredient));
+        } else if (canAcceptGhostLock(ingredient)) {
+            this.syncHandler.syncToServer(GTFluidSyncHandler.LOCK_FLUID,
+                    buffer -> GTFluidSyncHandler.writeFluidStack(buffer, ingredient));
         }
     }
 
     @Override
     public @Nullable FluidStack castGhostIngredientIfValid(@NotNull Object ingredient) {
-        if (!(syncHandler.canLockFluid() || syncHandler.isPhantom())) return null;
+        if (!syncHandler.isPhantom() && !syncHandler.canLockFluid()) return null;
 
-        if (ingredient instanceof FluidStack stack) {
-            return stack;
+        FluidStack stack = null;
+        if (ingredient instanceof FluidStack fluidStack) {
+            stack = fluidStack;
+        } else if (ingredient instanceof ItemStack itemStack) {
+            stack = FluidUtil.getFluidContained(itemStack);
         }
+        return GTUtility.isEmpty(stack) ? null : stack;
+    }
 
-        if (ingredient instanceof ItemStack stack) {
-            return FluidUtil.getFluidContained(stack);
+    private boolean canAcceptGhostLock(@Nullable FluidStack ingredient) {
+        if (!this.syncHandler.canLockFluid() || GTUtility.isEmpty(ingredient)) {
+            return false;
         }
-
-        return null;
+        FluidStack lockedFluid = this.syncHandler.getLockedFluid();
+        if (!GTUtility.isEmpty(lockedFluid) && !lockedFluid.isFluidEqual(ingredient)) {
+            return false;
+        }
+        FluidStack tankFluid = this.syncHandler.getFluid();
+        return GTUtility.isEmpty(tankFluid) || tankFluid.isFluidEqual(ingredient);
     }
 
     @Override

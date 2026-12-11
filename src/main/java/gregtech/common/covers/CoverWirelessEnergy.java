@@ -6,6 +6,7 @@ import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.cover.CoverBase;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverableView;
+import gregtech.api.util.GTLog;
 import gregtech.api.wireless.TransferContext;
 import gregtech.api.wireless.TransferResult;
 import gregtech.api.wireless.WirelessEnergyService;
@@ -21,6 +22,7 @@ import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ITickable;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
@@ -71,7 +73,8 @@ public final class CoverWirelessEnergy extends CoverBase implements ITickable {
                 getAttachedSide());
         WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
         if (container == null || service == null) return;
-        int effectiveChannel = service.getView(owner, channelId).isEmpty() ? 0 : channelId;
+        int effectiveChannel = service.getView(owner, channelId).isEmpty() ?
+                WirelessChannelUi.channelIdAt(owner, 0) : channelId;
         service.updateEndpoint(owner, effectiveChannel, "cover:" + getPos().toLong() + ':' + getAttachedSide(),
                 input ? "cover_input" : "cover_output", getWorld().provider.getDimension(), getPos().toLong(), true,
                 false, getWorld().getTotalWorldTime());
@@ -85,11 +88,29 @@ public final class CoverWirelessEnergy extends CoverBase implements ITickable {
             long accepted = container.acceptEnergyFromNetwork(getAttachedSide(), voltage, available / voltage);
             if (accepted > 0) service.extract(owner, effectiveChannel, saturatingMultiply(voltage, accepted),
                     TransferContext.HATCH);
-        } else if (!input && container.outputsEnergy(getAttachedSide())) {
-            long transferable = Math.min(container.getEnergyStored(), maxTransfer);
-            if (transferable > 0) {
-                TransferResult result = service.insert(owner, effectiveChannel, transferable, TransferContext.HATCH);
-                if (result.isSuccess()) container.removeEnergy(result.getAmountLong());
+        } else if (!input) {
+            pushEnergy(container, getAttachedSide(), maxTransfer, service, owner, effectiveChannel, getPos());
+        }
+    }
+
+    static void pushEnergy(IEnergyContainer container, EnumFacing side, long maxTransfer, WirelessEnergyService service,
+                           UUID owner, int channel, BlockPos pos) {
+        if (!container.outputsEnergy(side)) return;
+        long transferable = Math.min(container.getEnergyStored(), maxTransfer);
+        if (transferable <= 0L) return;
+        if (!service.getChannels(owner).isEmpty() && service.getView(owner, channel).isEmpty()) return;
+
+        long extracted = container.extractEnergy(transferable);
+        if (extracted <= 0L) return;
+
+        TransferResult insertion = service.insert(owner, channel, extracted, TransferContext.HATCH);
+        long accepted = insertion.isSuccess() ? insertion.getAmountLong() : 0L;
+        long unaccepted = extracted - accepted;
+        if (unaccepted > 0L) {
+            long refunded = container.insertEnergy(unaccepted);
+            if (refunded < unaccepted) {
+                GTLog.logger.error("Wireless energy output cover at {} could not return {} EU from owner {} channel {}",
+                        pos, unaccepted - refunded, owner, channel);
             }
         }
     }

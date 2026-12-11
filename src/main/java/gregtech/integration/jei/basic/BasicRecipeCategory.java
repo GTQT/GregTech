@@ -4,6 +4,8 @@ import gregtech.api.GTValues;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mezz.jei.api.IGuiHelper;
 import mezz.jei.api.gui.IDrawable;
@@ -16,6 +18,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Collections;
 import java.util.List;
 
+@SideOnly(Side.CLIENT)
 public abstract class BasicRecipeCategory<T, W extends IRecipeWrapper>
                                          implements IRecipeCategory<W>, IRecipeWrapperFactory<T> {
 

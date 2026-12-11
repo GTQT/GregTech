@@ -12,7 +12,11 @@ import net.minecraft.world.World;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * This is a helper class to get information about a pipe net
@@ -42,6 +46,7 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
     private boolean invalid;
     private boolean running;
     private boolean failed = false;
+    private boolean unloadedNeighbor;
 
     protected PipeNetWalker(World world, BlockPos sourcePipe, int walkedBlocks) {
         this.world = Objects.requireNonNull(world);
@@ -104,6 +109,14 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
         return EnumFacing.VALUES;
     }
 
+    protected boolean failOnUnloadedNeighbor() {
+        return true;
+    }
+
+    protected final void fail() {
+        root.failed = true;
+    }
+
     /**
      * Called when a sub walker is done walking
      *
@@ -131,8 +144,10 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
         while (running && !walk() && i++ < maxWalks);
         running = false;
         walked = null;
-        if (i >= maxWalks)
-            GTLog.logger.fatal("The walker reached the maximum amount of walks {}", i);
+        if (i >= maxWalks) {
+            failed = true;
+            GTLog.logger.error("The pipe walker reached the maximum amount of walks {}", i);
+        }
         invalid = true;
     }
 
@@ -181,6 +196,7 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
         nextPipeFacings.clear();
         nextPipes.clear();
         if (currentPipe == null) {
+            if (!world.isBlockLoaded(currentPos, false)) return false;
             TileEntity thisPipe = world.getTileEntity(currentPos);
             if (!(thisPipe instanceof IPipeTile<?, ?>)) {
                 GTLog.logger.fatal("PipeWalker expected a pipe, but found {} at {}", thisPipe, currentPos);
@@ -192,15 +208,22 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
             currentPipe = (T) thisPipe;
         }
         T pipeTile = currentPipe;
+        boolean alreadyWalked = !root.walked.add(pipeTile);
         checkPipe(pipeTile, currentPos);
-        root.walked.add(pipeTile);
 
         // check for surrounding pipes and item handlers
         for (EnumFacing accessSide : getSurroundingPipeSides()) {
             // skip sides reported as blocked by pipe network
-            if (accessSide == from || !pipeTile.isConnected(accessSide))
+            if (accessSide == from || !pipeTile.isConnected(accessSide) || pipeTile.isFaceBlocked(accessSide))
                 continue;
 
+            if (!world.isBlockLoaded(currentPos.offset(accessSide), false)) {
+                root.unloadedNeighbor = true;
+                if (failOnUnloadedNeighbor()) {
+                    fail();
+                }
+                continue;
+            }
             TileEntity tile = pipeTile.getNeighbor(accessSide);
             if (tile != null && getBasePipeClass().isAssignableFrom(tile.getClass())) {
                 T otherPipe = (T) tile;
@@ -208,8 +231,10 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
                         otherPipe.isFaceBlocked(accessSide.getOpposite()) || isWalked(otherPipe))
                     continue;
                 if (isValidPipe(pipeTile, otherPipe, currentPos, accessSide)) {
-                    nextPipeFacings.add(accessSide);
-                    nextPipes.add(otherPipe);
+                    if (!alreadyWalked) {
+                        nextPipeFacings.add(accessSide);
+                        nextPipes.add(otherPipe);
+                    }
                     continue;
                 }
             }
@@ -247,6 +272,10 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
 
     public boolean isRoot() {
         return this.root == this;
+    }
+
+    public boolean hasUnloadedNeighbor() {
+        return root.unloadedNeighbor;
     }
 
     public boolean isFailed() {

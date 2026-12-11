@@ -96,6 +96,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -1212,5 +1213,24 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
     @Override
     default void onBoost(EntityPlayer player, EnumHand hand, ItemStack crowbar, EntityMinecart cart) {
         damageItem(crowbar, player);
+    }
+
+    static boolean canRepairGTTools(@NotNull ItemStack firstStack, @NotNull ItemStack secondStack) {
+        if (firstStack.getItem() != secondStack.getItem()) return false;
+        if (!(firstStack.getItem() instanceof IGTTool first) || first instanceof ItemGTToolbelt) return false;
+        if (!(secondStack.getItem() instanceof IGTTool second) || second instanceof ItemGTToolbelt) return false;
+        if (firstStack.getItemDamage() == 0 && secondStack.getItemDamage() == 0) return false;
+        NBTTagCompound firstTag = firstStack.getTagCompound();
+        NBTTagCompound secondTag = secondStack.getTagCompound();
+        if ((firstTag != null && firstTag.getBoolean(UNBREAKABLE_KEY)) ||
+                (secondTag != null && secondTag.getBoolean(UNBREAKABLE_KEY))) {
+            return false;
+        }
+        if (!Objects.equals(first.getToolMaterial(firstStack), second.getToolMaterial(secondStack))) return false;
+        if (first.isElectric() || second.isElectric()) return false;
+        Set<String> firstClasses = first.getToolClasses(firstStack);
+        Set<String> secondClasses = second.getToolClasses(secondStack);
+        return (firstClasses.isEmpty() && secondClasses.isEmpty()) ||
+                !Collections.disjoint(firstClasses, secondClasses);
     }
 }

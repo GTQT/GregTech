@@ -150,16 +150,25 @@ public class UpgradeStorage {
     }
 
     public GenericListSyncHandler<?> getFullSyncer() {
-        return GenericListSyncHandler.<UpgradeData>builder()
+        return getFullSyncer(false);
+    }
+
+    public GenericListSyncHandler<?> getFullSyncer(boolean clientSide) {
+        GenericListSyncHandler.Builder<UpgradeData> builder = GenericListSyncHandler.<UpgradeData>builder()
                 .getter(() -> new ArrayList<>(unlockedUpgrades.values()))
-                .setter(values -> {
-                    for (int i = 0; i < values.size() && i < ForgeOfGodsUpgrade.VALUES.length; i++) {
-                        unlockedUpgrades.put(ForgeOfGodsUpgrade.VALUES[i], values.get(i));
-                    }
-                })
                 .serializer(UpgradeData::writeToBuffer)
-                .deserializer(UpgradeData::readFromBuffer)
-                .build();
+                .deserializer(UpgradeData::readFromBuffer);
+        if (clientSide) {
+            builder.setter(values -> {
+                for (int i = 0; i < values.size() && i < ForgeOfGodsUpgrade.VALUES.length; i++) {
+                    UpgradeData value = values.get(i);
+                    if (value != null) {
+                        unlockedUpgrades.put(ForgeOfGodsUpgrade.VALUES[i], value);
+                    }
+                }
+            });
+        }
+        return builder.build();
     }
 
     public void resetAll() {

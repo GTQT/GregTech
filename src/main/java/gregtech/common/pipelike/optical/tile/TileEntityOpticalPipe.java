@@ -93,6 +93,7 @@ public class TileEntityOpticalPipe extends TileEntityMaterialPipeBase<OpticalPip
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(getPos());
         for (int distance = 1; distance <= limit + 1; distance++) {
             cursor.move(startFacing);
+            if (!world.isBlockLoaded(cursor, false)) return -1;
             TileEntity tile = world.getTileEntity(cursor);
             if (tile instanceof TileEntityOpticalPipe) {
                 EnumFacing next = nextCableFacing((TileEntityOpticalPipe) tile, startFacing.getOpposite());
@@ -118,7 +119,7 @@ public class TileEntityOpticalPipe extends TileEntityMaterialPipeBase<OpticalPip
     @Nullable
     private static EnumFacing nextCableFacing(@NotNull TileEntityOpticalPipe pipe, @NotNull EnumFacing cameFrom) {
         for (EnumFacing facing : EnumFacing.VALUES) {
-            if (facing == cameFrom || !pipe.isConnected(facing)) continue;
+            if (facing == cameFrom || !pipe.isConnected(facing) || !pipe.isNeighborLoaded(facing)) continue;
             if (pipe.getNeighbor(facing) instanceof TileEntityOpticalPipe) return facing;
         }
         return null;
@@ -212,7 +213,7 @@ public class TileEntityOpticalPipe extends TileEntityMaterialPipeBase<OpticalPip
             if (getNumConnections() >= 2) return;
 
             // also check the other pipe
-            var tile = getWorld().getTileEntity(getPos().offset(side));
+            TileEntity tile = isNeighborLoaded(side) ? getNeighbor(side) : null;
             if (tile instanceof IPipeTile<?, ?> pipeTile &&
                     pipeTile.getPipeType().getClass() == this.getPipeType().getClass()) {
                 if (pipeTile.getNumConnections() >= 2) return;

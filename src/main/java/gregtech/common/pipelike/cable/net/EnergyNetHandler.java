@@ -12,6 +12,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
+import com.google.common.math.LongMath;
+
 import java.util.Objects;
 
 public class EnergyNetHandler implements IEnergyContainer {
@@ -53,7 +55,7 @@ public class EnergyNetHandler implements IEnergyContainer {
 
     @Override
     public long acceptEnergyFromNetwork(EnumFacing side, long voltage, long amperage) {
-        if (transfer) return 0;
+        if (transfer || voltage <= 0 || amperage <= 0) return 0;
         if (side == null) {
             if (facing == null) return 0;
             side = facing;
@@ -83,9 +85,9 @@ public class EnergyNetHandler implements IEnergyContainer {
             boolean cableBroken = false;
             for (TileEntityCable cable : path.getPath()) {
                 if (cable.getMaxVoltage() < voltage) {
-                    int heat = (int) (Math.log(
-                            GTUtility.getTierByVoltage(voltage) - GTUtility.getTierByVoltage(cable.getMaxVoltage())) *
-                            45 + 36.5);
+                    int tiersAboveLimit = Math.max(1, GTUtility.getTierByVoltage(voltage) -
+                            GTUtility.getTierByVoltage(cable.getMaxVoltage()));
+                    int heat = (int) (Math.log(tiersAboveLimit) * 45 + 36.5);
                     cable.applyHeat(heat);
 
                     cableBroken = cable.isInvalid();
@@ -101,14 +103,24 @@ public class EnergyNetHandler implements IEnergyContainer {
 
             if (cableBroken) continue;
 
+            long offeredAmps = amperage - amperesUsed;
+            long amps;
             transfer = true;
-            long amps = dest.acceptEnergyFromNetwork(facing, pathVoltage, amperage - amperesUsed);
-            transfer = false;
+            try {
+                amps = dest.acceptEnergyFromNetwork(facing, pathVoltage, offeredAmps);
+            } finally {
+                transfer = false;
+            }
+            if (amps < 0 || amps > offeredAmps) {
+                GTLog.logger.error("Energy container {} returned {} A from a {} A cable transfer at {}",
+                        dest.getClass().getName(), amps, offeredAmps, path.getTargetPipePos());
+                amps = Math.max(0L, Math.min(amps, offeredAmps));
+            }
             if (amps == 0) continue;
 
             amperesUsed += amps;
-            energySupplied += amps * voltage;
-            energyDelivered += amps * pathVoltage;
+            energySupplied = LongMath.saturatedAdd(energySupplied, LongMath.saturatedMultiply(amps, voltage));
+            energyDelivered = LongMath.saturatedAdd(energyDelivered, LongMath.saturatedMultiply(amps, pathVoltage));
             long voltageTraveled = voltage;
             for (TileEntityCable cable : path.getPath()) {
                 voltageTraveled -= cable.getNodeData().getLossPerBlock();
@@ -119,7 +131,7 @@ public class EnergyNetHandler implements IEnergyContainer {
                 }
             }
 
-            if (amperage == amperesUsed) break;
+            if (amperesUsed >= amperage) break;
         }
 
         net.addEnergyFluxPerSec(energySupplied, energyDelivered);
@@ -147,7 +159,7 @@ public class EnergyNetHandler implements IEnergyContainer {
 
     @Override
     public long getEnergyCapacity() {
-        return getInputVoltage() * getInputAmperage();
+        return LongMath.saturatedMultiply(getInputVoltage(), getInputAmperage());
     }
 
     @Override
@@ -156,6 +168,16 @@ public class EnergyNetHandler implements IEnergyContainer {
         return acceptEnergyFromNetwork(facing == null ? EnumFacing.UP : facing,
                 energyToAdd / getInputAmperage(),
                 energyToAdd / getInputVoltage()) * getInputVoltage();
+    }
+
+    @Override
+    public long insertEnergy(long maxInsert) {
+        return 0L;
+    }
+
+    @Override
+    public long extractEnergy(long maxExtract) {
+        return 0L;
     }
 
     @Override

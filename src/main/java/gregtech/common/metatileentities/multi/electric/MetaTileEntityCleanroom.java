@@ -337,7 +337,12 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
         context.world = getWorld();
         context.openDoors = 0;
         for (BlockPos pos : this.doors) {
-            IBlockState state = getWorld().getBlockState(pos);
+            if (!context.world.isBlockLoaded(pos, false) || !context.world.isBlockLoaded(pos.up(), false) ||
+                    !context.world.isBlockLoaded(pos.down(), false)) {
+                invalidateStructure();
+                return;
+            }
+            IBlockState state = context.world.getBlockState(pos);
             if (!(state.getBlock() instanceof BlockDoor)) {
                 invalidateStructure();
                 return;
@@ -384,6 +389,7 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
     protected boolean isBlockBlockingDoor(DoorCheckingContext context, BlockPos neighborPos, boolean positive) {
         // we could make a generalized check with bounding box here but this would leave room for bypassing this check
         // simply checking if the block is potentially part of the wall is enough
+        if (!context.world.isBlockLoaded(neighborPos, false)) return false;
         IBlockState state = context.world.getBlockState(neighborPos);
         // casing and glass
         if (isCleanroomWallState(state)) {
@@ -500,7 +506,9 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
                                        @NotNull BlockPos origin,
                                        @NotNull EnumFacing direction) {
         for (int distance = 1; distance <= MAX_STRUCTURE_SIZE / 2; distance++) {
-            if (world.getBlockState(origin.offset(direction, distance)).equals(getCasingState())) {
+            BlockPos probe = origin.offset(direction, distance);
+            if (!world.isBlockLoaded(probe, false)) return 0;
+            if (world.getBlockState(probe).equals(getCasingState())) {
                 return distance;
             }
         }
@@ -509,7 +517,9 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
 
     private int findFloorBoundary(@NotNull World world, @NotNull BlockPos origin) {
         for (int distance = 1; distance < MAX_STRUCTURE_SIZE; distance++) {
-            IBlockState state = world.getBlockState(origin.down(distance));
+            BlockPos probe = origin.down(distance);
+            if (!world.isBlockLoaded(probe, false)) return 0;
+            IBlockState state = world.getBlockState(probe);
             if (state.equals(getCasingState()) || state.equals(getGlassState())) {
                 return distance;
             }
@@ -559,7 +569,8 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
      */
     public boolean isBlockEdge(@NotNull World world, @NotNull BlockPos.MutableBlockPos pos,
                                @NotNull EnumFacing direction) {
-        return world.getBlockState(pos.move(direction)) ==
+        pos.move(direction);
+        return world.isBlockLoaded(pos, false) && world.getBlockState(pos) ==
                 MetaBlocks.CLEANROOM_CASING.getState(BlockCleanroomCasing.CasingType.PLASCRETE);
     }
 
@@ -571,7 +582,8 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
      */
     public boolean isBlockFloor(@NotNull World world, @NotNull BlockPos.MutableBlockPos pos,
                                 @NotNull EnumFacing direction) {
-        return isBlockEdge(world, pos, direction) || isCleanroomWallState(world.getBlockState(pos));
+        return isBlockEdge(world, pos, direction) ||
+                world.isBlockLoaded(pos, false) && isCleanroomWallState(world.getBlockState(pos));
     }
 
     @NotNull
@@ -607,9 +619,7 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
                     BlockPos pos = offset(origin, right, lateral, front, forward).down(depth);
                     IStructureElement<?> element = elements.get(cellType);
                     if (!context.match(pos, element)) {
-                        return context.fail(
-                                pos, cellType.expected,
-                                String.valueOf(context.getWorld().getBlockState(pos)));
+                        return context.failAgainstWorld(pos, cellType.expected);
                     }
                 }
             }
@@ -1400,13 +1410,15 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
         }
         builder.addLowPowerLine(lowPower)
                 .addCustom((list, syncer) -> {
-                    if (isStructureFormed() && !syncer.syncBoolean(isClean())) {
+                    if (syncer.syncBoolean(() -> isStructureFormed() && !isClean())) {
                         list.add(KeyUtil.lang(TextFormatting.YELLOW,
                                 "gregtech.multiblock.cleanroom.warning_contaminated"));
                     }
 
-                    if (!syncer.syncBoolean(cleanroomLogic.isVoltageHighEnough())) {
-                        IKey energyNeeded = IKey.str(GTValues.VNF[cleanroomFilter.getMinTier()]);
+                    if (syncer.syncBoolean(() -> isStructureFormed() && !cleanroomLogic.isVoltageHighEnough())) {
+                        int minTier = syncer
+                                .syncInt(() -> cleanroomFilter == null ? GTValues.LV : cleanroomFilter.getMinTier());
+                        IKey energyNeeded = IKey.str(GTValues.VNF[MathHelper.clamp(minTier, 0, GTValues.VNF.length - 1)]);
                         list.add(KeyUtil.lang(TextFormatting.YELLOW, "gregtech.multiblock.cleanroom.low_tier",
                                 energyNeeded));
                     }
@@ -1415,6 +1427,7 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.cleanroom.tooltip.1"));
         tooltip.add(I18n.format("gregtech.machine.cleanroom.tooltip.2"));

@@ -208,7 +208,7 @@ public class GodforgeRenderTileEntity extends TileEntity {
             logInvalidOwner("ownerPos is null");
             return false;
         }
-        if (!world.isBlockLoaded(ownerPos)) {
+        if (!world.isBlockLoaded(ownerPos, false)) {
             logInvalidOwner("owner chunk is not loaded");
             return false;
         }

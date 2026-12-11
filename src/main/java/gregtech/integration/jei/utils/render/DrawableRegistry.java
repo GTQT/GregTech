@@ -2,6 +2,8 @@ package gregtech.integration.jei.utils.render;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mezz.jei.api.IGuiHelper;
 import mezz.jei.api.gui.IDrawable;
@@ -12,6 +14,7 @@ import java.util.Map;
 /**
  * HashMap of IDrawables for JEI rendering
  */
+@SideOnly(Side.CLIENT)
 public class DrawableRegistry {
 
     private static final Map<String, IDrawable> drawableMap = new HashMap<>();

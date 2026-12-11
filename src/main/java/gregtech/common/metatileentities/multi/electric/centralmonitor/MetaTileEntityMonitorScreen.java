@@ -66,10 +66,12 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
 
@@ -123,7 +125,7 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         if (last_cover != null && this.mode != CoverDigitalInterface.MODE.PROXY) {
             last_cover.unSubProxyMode(this.mode);
         }
-        if (cover != null && mode != CoverDigitalInterface.MODE.PROXY) {
+        if (now_cover != null && mode != CoverDigitalInterface.MODE.PROXY) {
             now_cover.subProxyMode(mode);
         }
         this.coverPos = cover;
@@ -154,15 +156,12 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
 
     public CoverDigitalInterface getCoverFromPosSide(FacingPos posFacing) {
         if (posFacing == null) return null;
+        TileEntity tile = getLoadedTile(posFacing.getPos());
         CoverHolder coverHolder = null;
-        IGregTechTileEntity holder = getHolderFromPos(posFacing.getPos());
-        if (holder == null) {
-            TileEntity te = this.getWorld() == null ? null : this.getWorld().getTileEntity(posFacing.getPos());
-            if (te instanceof IPipeTile<?, ?> pipeTile) {
-                coverHolder = pipeTile.getCoverableImplementation();
-            }
-        } else {
+        if (tile instanceof IGregTechTileEntity holder && holder.isValid()) {
             coverHolder = holder.getMetaTileEntity();
+        } else if (tile instanceof IPipeTile<?, ?> pipeTile) {
+            coverHolder = pipeTile.getCoverableImplementation();
         }
         if (coverHolder != null) {
             Cover cover = coverHolder.getCoverAtSide(posFacing.getFacing());
@@ -173,12 +172,30 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         return null;
     }
 
+    static List<CoverDigitalInterface> collectLoadedCovers(Collection<FacingPos> coverPositions,
+                                                             Function<FacingPos, CoverDigitalInterface> resolver) {
+        List<CoverDigitalInterface> covers = new ArrayList<>();
+        for (FacingPos coverPos : coverPositions) {
+            CoverDigitalInterface cover = resolver.apply(coverPos);
+            if (cover != null) {
+                covers.add(cover);
+            }
+        }
+        return covers;
+    }
+
     public IGregTechTileEntity getHolderFromPos(BlockPos pos) {
-        TileEntity te = this.getWorld() == null || pos == null ? null : this.getWorld().getTileEntity(pos);
+        TileEntity te = getLoadedTile(pos);
         if (te instanceof IGregTechTileEntity && ((IGregTechTileEntity) te).isValid()) {
             return (IGregTechTileEntity) te;
         }
         return null;
+    }
+
+    @Nullable
+    private TileEntity getLoadedTile(@Nullable BlockPos pos) {
+        World world = getWorld();
+        return world != null && pos != null && world.isBlockLoaded(pos, false) ? world.getTileEntity(pos) : null;
     }
 
     public void updateCoverValid(Set<FacingPos> covers) {
@@ -583,9 +600,8 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
                     () -> this.mode == CoverDigitalInterface.MODE.PROXY, (isPressed) -> {
                 if (isPressed) setMode(CoverDigitalInterface.MODE.PROXY);
             }).setTooltipText("metaitem.cover.digital.mode.proxy");
-            List<CoverDigitalInterface> covers = new ArrayList<>();
-            ((MetaTileEntityCentralMonitor) controller).getAllCovers()
-                    .forEach(coverPos -> covers.add(getCoverFromPosSide(coverPos)));
+            List<CoverDigitalInterface> covers = collectLoadedCovers(
+                    ((MetaTileEntityCentralMonitor) controller).getAllCovers(), this::getCoverFromPosSide);
             WidgetPluginConfig pluginWidget = new WidgetPluginConfig();
             WidgetPluginConfig mainGroup = new WidgetPluginConfig().setSize(width, height);
             mainGroup.widget(new LabelWidget(15, 55, "monitor.gui.title.scale", 0xFFFFFFFF))
@@ -779,7 +795,7 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
             if (rayTraceResult != null && rayTraceResult.typeOfHit == RayTraceResult.Type.BLOCK && controller != null &&
                     rayTraceResult.sideHit == controller.getFrontFacing()) {
                 int i, j;
-                TileEntity tileEntity = this.getWorld().getTileEntity(rayTraceResult.getBlockPos());
+                TileEntity tileEntity = getLoadedTile(rayTraceResult.getBlockPos());
                 if (tileEntity instanceof IGregTechTileEntity &&
                         ((IGregTechTileEntity) tileEntity).getMetaTileEntity() instanceof MetaTileEntityMonitorScreen screenHit) {
                     if (controller == screenHit.getController()) {

@@ -16,25 +16,25 @@ public class GodforgeMath {
     }
 
     public static double calculateFuelConsumption(ForgeOfGodsData data) {
-        double upgradeFactor = 1;
-        if (data.isUpgradeActive(ForgeOfGodsUpgrade.STEM)) {
-            upgradeFactor = 0.8;
-        }
+        return calculateFuelConsumption(data.getFuelConsumptionFactor(), data.getSelectedFuelType(),
+                data.isUpgradeActive(ForgeOfGodsUpgrade.STEM));
+    }
 
-        int fuelFactor = data.getFuelConsumptionFactor();
-        int fuelType = data.getSelectedFuelType();
-
-        if (fuelType == 0) {
-            return fuelFactor * 300 * Math.pow(1.15, fuelFactor) * upgradeFactor;
-        } else if (fuelType == 1) {
-            return fuelFactor * 2 * Math.pow(1.08, fuelFactor) * upgradeFactor;
-        } else return fuelFactor / 25f * upgradeFactor;
+    static double calculateFuelConsumption(int fuelFactor, int fuelType, boolean discounted) {
+        double discount = discounted ? 0.8 : 1;
+        return switch (fuelType) {
+            case 0 -> fuelFactor * 300.0 * Math.pow(1.15, fuelFactor) * discount;
+            case 1 -> fuelFactor * 2.0 * Math.pow(1.08, fuelFactor) * discount;
+            default -> fuelFactor / 25f * discount;
+        };
     }
 
     public static int calculateStartupFuelConsumption(ForgeOfGodsData data) {
-        int fuelFactor = data.getFuelConsumptionFactor();
-        double value = Math.max(fuelFactor * 25 * Math.pow(1.2, fuelFactor), 1);
-        return (int) Math.min(value, Integer.MAX_VALUE);
+        return calculateStartupFuelConsumption(data.getFuelConsumptionFactor());
+    }
+
+    static int calculateStartupFuelConsumption(int fuelFactor) {
+        return (int) Math.max(1, fuelFactor * 25.0 * Math.pow(1.2, fuelFactor));
     }
 
     public static int calculateActiveUpgradeShardCost(ForgeOfGodsData data) {
@@ -49,9 +49,9 @@ public class GodforgeMath {
 
     public static int calculateMaxAbsorbableGravitonShards(int shardsSpent, int activeUpgradeCost,
                                                            int shardsAvailable) {
-        int reclaimable = Math.max(0, shardsSpent - activeUpgradeCost);
-        int availableHeadroom = Math.max(0, Integer.MAX_VALUE - shardsAvailable);
-        return Math.min(reclaimable, availableHeadroom);
+        long reclaimable = Math.max(0L, (long) shardsSpent - activeUpgradeCost);
+        long availableHeadroom = Math.max(0L, (long) Integer.MAX_VALUE - shardsAvailable);
+        return (int) Math.min(Integer.MAX_VALUE, Math.min(reclaimable, availableHeadroom));
     }
 
     public static int calculateMaxFuelFactor(ForgeOfGodsData data) {
@@ -244,14 +244,8 @@ public class GodforgeMath {
         }
 
         if (data.isUpgradeActive(ForgeOfGodsUpgrade.IMKG)) {
-            double fillRatioMinusZeroPointFive = (double) data.getInternalBattery() / data.getMaxBatteryCharge() - 0.5;
-            if (module instanceof MTEPlasmaModule) {
-                fillRatioDiscount = 1
-                        - (fillRatioMinusZeroPointFive * fillRatioMinusZeroPointFive * (-0.6) + 0.15);
-            } else {
-                fillRatioDiscount = 1
-                        - (fillRatioMinusZeroPointFive * fillRatioMinusZeroPointFive * (-0.6) + 0.15) * 2 / 3;
-            }
+            fillRatioDiscount = calculateBatteryFillDiscount(data.getInternalBattery(), data.getMaxBatteryCharge(),
+                    module instanceof MTEPlasmaModule);
         }
 
         if (module instanceof MTEExoticModule) {
@@ -265,6 +259,13 @@ public class GodforgeMath {
         }
 
         module.setEnergyDiscount((float) (fillRatioDiscount * maxBatteryDiscount));
+    }
+
+    static double calculateBatteryFillDiscount(int charge, int capacity, boolean plasmaModule) {
+        if (capacity <= 0) return 1;
+        double fill = Math.max(0, Math.min(charge, capacity)) / (double) capacity - 0.5;
+        double penalty = fill * fill * -0.6 + 0.15;
+        return 1 - (plasmaModule ? penalty : penalty * 2 / 3);
     }
 
     public static void calculateProcessingVoltageForModules(MTEBaseModule module, ForgeOfGodsData data) {

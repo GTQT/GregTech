@@ -7,6 +7,8 @@ import gregtech.client.shader.Shaders;
 
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.network.PacketBuffer;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 public class PacketReloadShaders implements IPacket, IClientExecutor {
 
@@ -20,6 +22,7 @@ public class PacketReloadShaders implements IPacket, IClientExecutor {
     public void decode(PacketBuffer buf) {}
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void executeClient(NetHandlerPlayClient handler) {
         if (Shaders.allowedShader()) {
             Shaders.initShaders();

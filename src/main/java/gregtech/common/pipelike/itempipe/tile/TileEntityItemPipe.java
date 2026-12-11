@@ -33,6 +33,7 @@ public class TileEntityItemPipe extends TileEntityMaterialPipeBase<ItemPipeType,
 
     private int transferredItems = 0;
     private long timer = 0;
+    private long lastTransferWindowEnd = -1L;
 
     public long getWorldTime() {
         return hasWorld() ? getWorld().getTotalWorldTime() : 0L;
@@ -141,17 +142,27 @@ public class TileEntityItemPipe extends TileEntityMaterialPipeBase<ItemPipeType,
         if (dif >= 20 || dif < 0) {
             this.transferredItems = 0;
             this.timer = currentTime;
+            if (dif < 0) {
+                this.lastTransferWindowEnd = -1L;
+            }
         }
     }
 
     public void addTransferredItems(int amount) {
         updateTransferredState();
         this.transferredItems += amount;
+        if (amount > 0) {
+            this.lastTransferWindowEnd = this.timer + 20L;
+        }
     }
 
     public int getTransferredItems() {
         updateTransferredState();
         return this.transferredItems;
+    }
+
+    public long getLastTransferWindowEnd() {
+        return this.lastTransferWindowEnd;
     }
 
     @Override
