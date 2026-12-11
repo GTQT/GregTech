@@ -51,10 +51,11 @@ public class PropertyKey<T extends IMaterialProperty> {
     }
 
     protected T constructDefault() {
+        if (type == EmptyProperty.class) return type.cast(new EmptyProperty());
         try {
-            return type.newInstance();
-        } catch (Exception e) {
-            return null;
+            return type.getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot construct default property " + key + " (" + type.getName() + ")", e);
         }
     }
 

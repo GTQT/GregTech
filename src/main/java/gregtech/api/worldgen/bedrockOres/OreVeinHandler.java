@@ -1,10 +1,13 @@
 package gregtech.api.worldgen.bedrockOres;
 
 import gregtech.api.GTValues;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.random.XoShiRo256PlusPlusRandom;
+import gregtech.api.worldgen.VeinSelection;
 import gregtech.api.worldgen.bedrockFluids.ChunkPosDimension;
 
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
@@ -42,14 +45,13 @@ public final class OreVeinHandler {
         if (worldEntry == null) {
             VeinType type = null;
 
-            int query = world.getChunk(getVeinCoord(chunkX), getVeinCoord(chunkZ))
-                    .getRandomWithSeed(90210).nextInt();
+            int query = VeinSelection.query(world.getSeed(), coords.x, coords.z);
 
             int totalWeight = getTotalWeight(world.provider.getDimension());
             if (totalWeight > 0) {
                 int w = Math.abs(query % totalWeight);
                 for (Map.Entry<VeinType, Integer> entry : veinList.entrySet()) {
-                    if (entry.getKey().isAllowedInDimension(world.provider.getDimension())) {
+                    if (entry.getValue() > 0 && entry.getKey().isAllowedInDimension(world.provider.getDimension())) {
                         w -= entry.getValue();
                         if (w < 0) {
                             type = entry.getKey();
@@ -93,6 +95,7 @@ public final class OreVeinHandler {
 
             worldEntry = new OreVeinWorldEntry(type, selectedOres, oreYield, type != null ? type.getMaxOperations() : 0);
             veinCache.put(coords, worldEntry);
+            BedrockOreVeinSaveData.setDirty();
         }
         return worldEntry;
     }
@@ -104,7 +107,7 @@ public final class OreVeinHandler {
         int totalWeight = 0;
         for (Map.Entry<VeinType, Integer> entry : veinList.entrySet()) {
             if (entry.getKey().isAllowedInDimension(dimensionId)) {
-                totalWeight += entry.getValue();
+                totalWeight = Math.addExact(totalWeight, Math.max(0, entry.getValue()));
             }
         }
         totalWeightMap.put(dimensionId, totalWeight);
@@ -113,6 +116,7 @@ public final class OreVeinHandler {
 
     public static void addOreDeposit(VeinType type) {
         veinList.put(type, type.getWeight());
+        totalWeightMap.clear();
     }
 
     public static void recalculateChances() {
@@ -173,6 +177,7 @@ public final class OreVeinHandler {
     public static class OreVeinWorldEntry {
 
         private VeinType vein;
+        private NBTTagCompound unparsedData;
         private final List<OreEntry> ores = new ArrayList<>();
         private int oreYield;
         private int operationsRemaining;
@@ -184,7 +189,7 @@ public final class OreVeinHandler {
             this.ores.addAll(selectedOres);
             this.oreYield = oreYield;
             this.operationsRemaining = operationsRemaining;
-            this.totalWeight = selectedOres.stream().mapToInt(o -> o.weight).sum();
+            this.totalWeight = selectedOres.stream().mapToInt(o -> o.weight).reduce(0, Math::addExact);
         }
 
         private OreVeinWorldEntry() {}
@@ -208,12 +213,13 @@ public final class OreVeinHandler {
         public boolean isDepleted() { return operationsRemaining <= 0; }
 
         public void decreaseOperations(int amount) {
+            if (unparsedData != null || amount <= 0) return;
             operationsRemaining = Math.max(0, operationsRemaining - amount);
         }
 
         public OreEntry pickOre(int rand) {
             if (ores.isEmpty() || totalWeight <= 0) return null;
-            int cursor = rand % totalWeight;
+            int cursor = Math.floorMod(rand, totalWeight);
             for (OreEntry ore : ores) {
                 cursor -= ore.weight;
                 if (cursor < 0) return ore;
@@ -222,10 +228,16 @@ public final class OreVeinHandler {
         }
 
         public NBTTagCompound writeToNBT() {
+            if (unparsedData != null) return unparsedData.copy();
             NBTTagCompound tag = new NBTTagCompound();
             tag.setInteger("oreYield", oreYield);
             tag.setInteger("opsRemaining", operationsRemaining);
             tag.setInteger("totalWeight", totalWeight);
+            if (!ores.isEmpty()) {
+                NBTTagList entries = new NBTTagList();
+                for (OreEntry ore : ores) entries.appendTag(ore.writeToNBT());
+                tag.setTag("ores", entries);
+            }
             if (vein != null) {
                 tag.setString("veinTypeId", vein.id);
             }
@@ -238,9 +250,41 @@ public final class OreVeinHandler {
             info.oreYield = tag.getInteger("oreYield");
             info.operationsRemaining = tag.getInteger("opsRemaining");
             info.totalWeight = tag.getInteger("totalWeight");
+            if (tag.hasKey("ores")) {
+                NBTTagList entries = tag.getTagList("ores", 10);
+                long weight = 0;
+                if (!tag.hasKey("ores", 9) || entries.tagCount() == 0) return preserveInvalid(tag);
+                for (int i = 0; i < entries.tagCount(); i++) {
+                    NBTTagCompound entry = entries.getCompoundTagAt(i);
+                    if (entry.getString("name").isEmpty() || entry.getInteger("weight") <= 0) {
+                        return preserveInvalid(tag);
+                    }
+                    OreEntry ore = OreEntry.readFromNBT(entry);
+                    info.ores.add(ore);
+                    weight += ore.weight;
+                }
+                if (weight != info.totalWeight) return preserveInvalid(tag);
+            } else if (info.totalWeight > 0) {
+                // Legacy saves omitted the roll. Keep the known statistics and ID for queries, but do not
+                // reroll, deplete or rewrite a deposit whose original ore selection cannot be recovered.
+                GTLog.logger.error("Missing saved ore selection for legacy vein {}. Preserving its original data.",
+                        tag.getString("veinTypeId"));
+                info.unparsedData = tag.copy();
+            } else if (info.totalWeight < 0) {
+                return preserveInvalid(tag);
+            }
             if (tag.hasKey("veinTypeId")) {
                 info.vein = VeinRegistry.get(tag.getString("veinTypeId"));
+                if (info.vein == null && info.unparsedData == null) return preserveInvalid(tag);
             }
+            return info;
+        }
+
+        private static OreVeinWorldEntry preserveInvalid(NBTTagCompound tag) {
+            GTLog.logger.error("Unavailable bedrock vein {} (weight {}), preserving original NBT without rerolling",
+                    tag.getString("veinTypeId"), tag.getInteger("totalWeight"));
+            OreVeinWorldEntry info = new OreVeinWorldEntry();
+            info.unparsedData = tag.copy();
             return info;
         }
     }

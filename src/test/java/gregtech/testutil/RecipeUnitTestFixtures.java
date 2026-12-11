@@ -14,6 +14,7 @@ import net.minecraft.init.Bootstrap;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -62,12 +63,25 @@ public final class RecipeUnitTestFixtures {
     @NotNull
     public static Recipe recipe(@NotNull List<GTRecipeInput> inputs, int duration, long eut,
                                 @NotNull RecipePropertyStorage storage) {
+        return recipe(inputs, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                duration, eut, storage);
+    }
+
+    @NotNull
+    public static Recipe recipeWithStacks(List<GTRecipeInput> itemInputs, List<GTRecipeInput> fluidInputs,
+                                          List<ItemStack> itemOutputs, List<FluidStack> fluidOutputs) {
+        return recipe(itemInputs, fluidInputs, itemOutputs, fluidOutputs, 20, 16, new RecipePropertyStorageImpl());
+    }
+
+    private static Recipe recipe(List<GTRecipeInput> itemInputs, List<GTRecipeInput> fluidInputs,
+                                 List<ItemStack> itemOutputs, List<FluidStack> fluidOutputs, int duration, long eut,
+                                 RecipePropertyStorage storage) {
         if (sharedCategory == null) {
             sharedCategory = GTRecipeCategory.create(
                     "gregtech", "unit_test_cat", "unit_test", Mockito.mock(RecipeMap.class));
         }
-        return new Recipe(inputs, Collections.emptyList(), ChancedOutputList.empty(),
-                Collections.emptyList(), Collections.emptyList(), ChancedOutputList.empty(),
+        return new Recipe(itemInputs, itemOutputs, ChancedOutputList.empty(),
+                fluidInputs, fluidOutputs, ChancedOutputList.empty(),
                 Collections.singletonList(ItemStack.EMPTY), duration, eut, false, storage, sharedCategory);
     }
 }

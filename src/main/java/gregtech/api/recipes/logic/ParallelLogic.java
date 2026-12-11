@@ -23,7 +23,8 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2LongMap;
+import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -54,7 +55,7 @@ public abstract class ParallelLogic {
         // Find the maximum number of recipes that can be performed from the fluids in the fluid input inventories
         int fluidMultiplier = getMaxRatioFluid(fluidStacks, recipe, parallelAmount);
 
-        if (itemMultiplier == Integer.MAX_VALUE && fluidMultiplier == Integer.MAX_VALUE) {
+        if (recipe.getInputs().isEmpty() && recipe.getFluidInputs().isEmpty()) {
             return 0;
         }
 
@@ -74,8 +75,8 @@ public abstract class ParallelLogic {
     public static int limitByOutputMerging(@NotNull Recipe recipe, @NotNull IItemHandlerModifiable outputs,
                                            @NotNull IMultipleTankHandler fluidOutputs, int parallelAmount,
                                            boolean voidItems, boolean voidFluids) {
-        int modifiedItemParallelAmount = Integer.MAX_VALUE;
-        int modifiedFluidParallelAmount = Integer.MAX_VALUE;
+        int modifiedItemParallelAmount = parallelAmount;
+        int modifiedFluidParallelAmount = parallelAmount;
 
         // If we are voiding both items and fluids, return the maximum number of parallels that can be performed from
         // the inputs
@@ -239,7 +240,7 @@ public abstract class ParallelLogic {
             multiplier = multiplier + remainder + (maxMultiplier - multiplier) / 2;
         } else {
             maxMultiplier = multiplier;
-            multiplier = (multiplier + minMultiplier) / 2;
+            multiplier = minMultiplier + (multiplier - minMultiplier) / 2;
         }
         if (maxMultiplier - minMultiplier <= 1) {
             multiplier = maxMultiplier = minMultiplier;
@@ -302,80 +303,40 @@ public abstract class ParallelLogic {
      */
     protected static int getMaxRatioItem(@NotNull Object2IntMap<ItemStack> countIngredients, @NotNull Recipe recipe,
                                          int parallelAmount) {
-        int minMultiplier = Integer.MAX_VALUE;
-        // map the recipe ingredients to account for duplicated and notConsumable ingredients.
-        // notConsumable ingredients are not counted towards the max ratio
-        Object2IntOpenHashMap<GTRecipeInput> notConsumableMap = new Object2IntOpenHashMap<>();
-        Object2IntOpenHashMap<GTRecipeInput> countableMap = new Object2IntOpenHashMap<>();
-        for (GTRecipeInput recipeIngredient : recipe.getInputs()) {
+        if (parallelAmount <= 0) return 0;
+        if (recipe.getInputs().isEmpty()) return Integer.MAX_VALUE;
 
-            int ingredientCount = recipeIngredient.getAmount();
-            if (recipeIngredient.isNonConsumable()) {
-                notConsumableMap.computeIfPresent(recipeIngredient, (k, v) -> v + ingredientCount);
-                notConsumableMap.putIfAbsent(recipeIngredient, ingredientCount);
-            } else {
-                countableMap.computeIfPresent(recipeIngredient, (k, v) -> v + ingredientCount);
-                countableMap.putIfAbsent(recipeIngredient, ingredientCount);
-            }
+        Object2LongMap<GTRecipeInput> notConsumable = new Object2LongOpenHashMap<>();
+        Object2LongMap<GTRecipeInput> consumable = new Object2LongOpenHashMap<>();
+        for (GTRecipeInput input : recipe.getInputs()) {
+            if (input.getAmount() <= 0) continue;
+            var demands = input.isNonConsumable() ? notConsumable : consumable;
+            demands.put(input, demands.getLong(input) + input.getAmount());
         }
 
-        // Iterate through the recipe inputs, excluding the not consumable ingredients from the inventory map
-        for (Object2IntMap.Entry<GTRecipeInput> recipeInputEntry : notConsumableMap.object2IntEntrySet()) {
-            int needed = recipeInputEntry.getIntValue();
-            int available = 0;
-            // For every stack in the ingredients gathered from the input bus.
-            for (Object2IntMap.Entry<ItemStack> inventoryEntry : countIngredients.object2IntEntrySet()) {
-                if (recipeInputEntry.getKey().acceptsStack(inventoryEntry.getKey())) {
-                    available = inventoryEntry.getIntValue();
-                    if (available > needed) {
-                        inventoryEntry.setValue(available - needed);
-                        needed -= available;
-                        break;
-                    } else {
-                        inventoryEntry.setValue(0);
-                        recipeInputEntry.setValue(needed - available);
-                        needed -= available;
-                    }
-                }
+        // Reserve reusable inputs before computing the remaining consumable supply.
+        for (var demand : notConsumable.object2LongEntrySet()) {
+            long needed = demand.getLongValue();
+            for (var stock : countIngredients.object2IntEntrySet()) {
+                if (!demand.getKey().acceptsStack(stock.getKey())) continue;
+                int reserved = (int) Math.min(needed, stock.getIntValue());
+                stock.setValue(stock.getIntValue() - reserved);
+                needed -= reserved;
+                if (needed == 0) break;
             }
-            // We need to check >= available here because of Non-Consumable inputs with stack size. If there is a NC
-            // input
-            // with size 2, and only 1 in the input, needed will be equal to available, but this situation should still
-            // fail
-            // as not all inputs are present
-            if (needed >= available) {
-                return 0;
-            }
+            if (needed > 0) return 0;
         }
 
-        // Return the maximum parallel limit here if there are only non-consumed inputs, which are all found in the
-        // input bus
-        // At this point, we would have already returned 0 if we were missing any non-consumable inputs, so we can omit
-        // that check
-        if (countableMap.isEmpty() && !notConsumableMap.isEmpty()) {
-            return parallelAmount;
-        }
-
-        // Iterate through the recipe inputs
-        for (Object2IntMap.Entry<GTRecipeInput> recipeInputEntry : countableMap.object2IntEntrySet()) {
-            int needed = recipeInputEntry.getIntValue();
-            int available = 0;
-            // For every stack in the ingredients gathered from the input bus.
-            for (Object2IntMap.Entry<ItemStack> inventoryEntry : countIngredients.object2IntEntrySet()) {
-                if (recipeInputEntry.getKey().acceptsStack(inventoryEntry.getKey())) {
-                    available += inventoryEntry.getIntValue();
-                }
+        int limit = parallelAmount;
+        for (var demand : consumable.object2LongEntrySet()) {
+            long available = 0;
+            for (var stock : countIngredients.object2IntEntrySet()) {
+                if (demand.getKey().acceptsStack(stock.getKey())) available += stock.getIntValue();
             }
-            if (available >= needed) {
-                int ratio = Math.min(parallelAmount, available / needed);
-                if (ratio < minMultiplier) {
-                    minMultiplier = ratio;
-                }
-            } else {
-                return 0;
-            }
+            limit = (int) Math.min(limit, available / demand.getLongValue());
+            if (limit == 0) return 0;
         }
-        return minMultiplier;
+        return limit;
     }
 
     private static final class MergedFluidDemand {
@@ -544,6 +505,7 @@ public abstract class ParallelLogic {
             }
             if (FluidAllocationHelper.solveBipartiteAllocation(combinedDemands, supplies, allCompat) != null) {
                 best = mid;
+                if (mid == hi) break;
                 lo = mid + 1;
             } else {
                 hi = mid - 1;

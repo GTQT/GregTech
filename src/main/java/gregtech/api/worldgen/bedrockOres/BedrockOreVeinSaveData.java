@@ -52,6 +52,13 @@ public class BedrockOreVeinSaveData extends WorldSavedData {
         return nbt;
     }
 
+    /** Called after the server has saved the world, including between integrated-server sessions. */
+    public static void clearWorld() {
+        INSTANCE = null;
+        OreVeinHandler.veinCache.clear();
+        OreVeinHandler.recalculateChances();
+    }
+
     public static void setDirty() {
         if (FMLCommonHandler.instance().getEffectiveSide() == Side.SERVER && INSTANCE != null) {
             INSTANCE.markDirty();

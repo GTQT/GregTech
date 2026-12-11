@@ -18,6 +18,7 @@ import gregtech.common.ConfigHolder;
 
 import net.minecraft.item.ItemStack;
 
+import com.google.common.math.IntMath;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.util.List;
@@ -111,18 +112,14 @@ public class OreRecipeHandler {
         ItemStack byproductStack = OreDictUnifier.get(OrePrefix.gem, byproductMaterial);
         if (byproductStack.isEmpty()) byproductStack = OreDictUnifier.get(OrePrefix.dust, byproductMaterial);
         ItemStack crushedStack = OreDictUnifier.get(OrePrefix.crushed, material);
-        double amountOfCrushedOre = property.getOreMultiplier();
-
-        int crushedCount = Math.max(1, (int) Math.round(amountOfCrushedOre));
-        crushedStack.setCount(crushedCount * crushedStack.getCount());
+        int crushedCount = Math.max(1, oreOutputCount(property.getOreMultiplier(), 1, false));
 
         if (!crushedStack.isEmpty()) {
             RecipeBuilder<?> builder = RecipeMaps.FORGE_HAMMER_RECIPES.recipeBuilder()
                     .input(orePrefix, material)
                     .duration(10).EUt(16);
             if (material.hasProperty(PropertyKey.GEM) && !OreDictUnifier.get(OrePrefix.gem, material).isEmpty()) {
-                builder.outputs(GTUtility.copy(crushedCount,
-                        OreDictUnifier.get(OrePrefix.gem, material, crushedStack.getCount())));
+                builder.outputs(OreDictUnifier.get(OrePrefix.gem, material, crushedCount));
             } else {
                 builder.outputs(GTUtility.copy(crushedCount, crushedStack));
             }
@@ -145,7 +142,9 @@ public class OreRecipeHandler {
         ItemStack ingotStack;
         Material smeltingMaterial = property.getDirectSmeltResult() == null ? material :
                 property.getDirectSmeltResult();
-        double amountOfCrushedOre = property.getOreMultiplier();
+        int oreMultiplier = property.getOreMultiplier();
+        int crushedCount = oreOutputCount(oreMultiplier, oreTypeMultiplier, false);
+        int maceratedCount = oreOutputCount(oreMultiplier, oreTypeMultiplier, true);
         if (smeltingMaterial.hasProperty(PropertyKey.INGOT)) {
             ingotStack = OreDictUnifier.get(OrePrefix.ingot, smeltingMaterial);
         } else if (smeltingMaterial.hasProperty(PropertyKey.GEM)) {
@@ -154,24 +153,24 @@ public class OreRecipeHandler {
             ingotStack = OreDictUnifier.get(OrePrefix.dust, smeltingMaterial);
         }
 
-        ingotStack.setCount(ingotStack.getCount() * property.getOreMultiplier() * oreTypeMultiplier);
-        crushedStack.setCount(crushedStack.getCount() * property.getOreMultiplier());
+        if (!ingotStack.isEmpty()) {
+            ingotStack.setCount(IntMath.saturatedMultiply(ingotStack.getCount(), crushedCount));
+        }
 
-        if (!crushedStack.isEmpty()) {
+        if (crushedCount > 0 && !crushedStack.isEmpty()) {
             RecipeBuilder<?> builder = RecipeMaps.FORGE_HAMMER_RECIPES.recipeBuilder()
                     .input(orePrefix, material)
                     .duration(10).EUt(16);
             if (material.hasProperty(PropertyKey.GEM) && !OreDictUnifier.get(OrePrefix.gem, material).isEmpty()) {
-                builder.outputs(GTUtility.copy((int) Math.ceil(amountOfCrushedOre) * oreTypeMultiplier,
-                        OreDictUnifier.get(OrePrefix.gem, material, crushedStack.getCount())));
+                builder.outputs(OreDictUnifier.get(OrePrefix.gem, material, crushedCount));
             } else {
-                builder.outputs(GTUtility.copy((int) Math.ceil(amountOfCrushedOre) * oreTypeMultiplier, crushedStack));
+                builder.outputs(GTUtility.copy(crushedCount, crushedStack));
             }
             builder.buildAndRegister();
 
             builder = RecipeMaps.MACERATOR_RECIPES.recipeBuilder()
                     .input(orePrefix, material)
-                    .outputs(GTUtility.copy((int) Math.round(amountOfCrushedOre) * 2 * oreTypeMultiplier, crushedStack))
+                    .outputs(GTUtility.copy(maceratedCount, crushedStack))
                     .chancedOutput(byproductStack, 1400, 850)
                     .duration(400);
             for (MaterialStack secondaryMaterial : orePrefix.secondaryMaterials) {
@@ -188,6 +187,12 @@ public class OreRecipeHandler {
         if (!ingotStack.isEmpty() && doesMaterialUseNormalFurnace(smeltingMaterial)) {
             ModHandler.addSmeltingRecipe(new UnificationEntry(orePrefix, material), ingotStack, 0.5f);
         }
+    }
+
+    static int oreOutputCount(int materialMultiplier, int oreTypeMultiplier, boolean macerator) {
+        if (materialMultiplier <= 0 || oreTypeMultiplier <= 0) return 0;
+        int crushed = IntMath.saturatedMultiply(materialMultiplier, oreTypeMultiplier);
+        return macerator ? IntMath.saturatedMultiply(crushed, 2) : crushed;
     }
 
     public static void processCrushedOre(OrePrefix crushedPrefix, Material material, OreProperty property) {
