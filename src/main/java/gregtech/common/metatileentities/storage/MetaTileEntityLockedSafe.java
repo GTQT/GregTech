@@ -68,12 +68,13 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
     private int unlockProgress = -1;
     private int unlockComponentTier = 1;
     private boolean isSafeUnlocked = false;
-    private long unlockComponentsSeed = 0L;    private final ItemStackHandler unlockInventory = new GTItemStackHandler(this, 2) {
+    private long unlockComponentsSeed = 0L;
+    private final ItemStackHandler unlockInventory = new GTItemStackHandler(this, 2) {
 
         @NotNull
         @Override
         public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-            int maxStackSize = canPutUnlockItemInSlot(slot, stack);
+            int maxStackSize = LockedSafeUnlock.insertionAllowance(getUnlockComponents(), unlockInventory, stack);
             if (maxStackSize == 0) return stack;
             int maxAmount = Math.min(maxStackSize, stack.getCount());
             int remainder = stack.getCount() - maxAmount;
@@ -175,57 +176,16 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
 
     private void recheckUnlockItemsAndUnlock() {
         if (getWorld() != null && !getWorld().isRemote && !isSafeUnlocked() &&
-                checkUnlockedItems() && unlockProgress == -1) {
+                unlockProgress == -1 && LockedSafeUnlock.hasRequiredItems(getUnlockComponents(), unlockInventory)) {
             this.unlockProgress++;
             markDirty();
         }
     }
 
-    private int canPutUnlockItemInSlot(int slot, ItemStack itemStack) {
-        if (itemStack.isEmpty()) {
-            return 0;
-        }
-        boolean isRequiredItem = false;
-        int amountRequired = 0;
-        GTRecipeInput[] unlockComponents = getUnlockComponents();
-        for (GTRecipeInput stack : unlockComponents) {
-            if (stack == null) continue;
-            if (!stack.acceptsStack(itemStack)) continue;
-            amountRequired = stack.getAmount();
-            isRequiredItem = true;
-            break;
-        }
-        if (!isRequiredItem) {
-            return 0;
-        }
-        for (int i = 0; i < unlockInventory.getSlots(); i++) {
-            ItemStack componentStack = unlockInventory.getStackInSlot(i);
-            if (componentStack.isEmpty()) continue;
-            if (!componentStack.isItemEqual(itemStack)) continue;
-            return slot == i ? amountRequired - componentStack.getCount() : 0;
-        }
-        return amountRequired;
-    }
-
-    private boolean checkUnlockedItems() {
-        GTRecipeInput[] unlockComponents = getUnlockComponents();
-        for (GTRecipeInput stack : unlockComponents) {
-            if (stack == null) continue;
-            int itemLeftToCheck = stack.getAmount();
-            for (int i = 0; i < unlockInventory.getSlots(); i++) {
-                ItemStack otherStack = unlockInventory.getStackInSlot(i);
-                if (otherStack.isEmpty()) continue;
-                if (stack.acceptsStack(otherStack)) continue;
-                itemLeftToCheck -= otherStack.getCount();
-            }
-            if (itemLeftToCheck > 0) return false;
-        }
-        return true;
-    }
-
     private void updateOpenProgress() {
         if (!getWorld().isRemote && unlockProgress >= 0 && unlockProgress < MAX_UNLOCK_PROGRESS) {
             ++this.unlockProgress;
+            markDirty();
             if (unlockProgress >= MAX_UNLOCK_PROGRESS) {
                 generateChestContents();
                 setSafeUnlocked(true);
@@ -335,7 +295,8 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.unlockProgress = data.getInteger("UnlockProgress");
+        this.unlockProgress = data.hasKey("UnlockProgress", NBT.TAG_ANY_NUMERIC) ?
+                data.getInteger("UnlockProgress") : -1;
         this.unlockComponentTier = data.getInteger("ComponentTier");
         this.isSafeUnlocked = data.getBoolean("Unlocked");
 

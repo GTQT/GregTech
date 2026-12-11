@@ -1,6 +1,8 @@
 package gregtech.api.util;
 
 import net.minecraft.client.gui.GuiPageButtonList.GuiResponder;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -11,6 +13,7 @@ import java.util.function.Consumer;
  * {@link gregtech.api.gui.widgets.TextFieldWidget}.
  * Do not remove
  */
+@SideOnly(Side.CLIENT)
 public class MCGuiUtil {
 
     public static GuiResponder createTextFieldResponder(Consumer<String> onChanged) {

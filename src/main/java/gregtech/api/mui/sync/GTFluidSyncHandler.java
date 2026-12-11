@@ -49,6 +49,7 @@ public class GTFluidSyncHandler extends SyncHandler {
     private Supplier<FluidStack> lockedFluid;
     private FluidStack lastFluid;
     private FluidStack phantomFluid;
+    private FluidStack lastLockedFluid;
     private boolean lastLocked;
     private boolean canDrainSlot = true;
     private boolean canFillSlot = true;
@@ -77,7 +78,7 @@ public class GTFluidSyncHandler extends SyncHandler {
             FluidStack currentLocked = getLockedFluid();
             boolean currentIsLocked = this.isLocked.getAsBoolean();
             if (init || currentIsLocked != this.lastLocked ||
-                    !GTUtility.areFluidStacksEqual(this.phantomFluid, currentLocked)) {
+                    !GTUtility.areFluidStacksEqual(this.lastLockedFluid, currentLocked)) {
                 syncLockStateToClient();
             }
         }
@@ -128,7 +129,7 @@ public class GTFluidSyncHandler extends SyncHandler {
         }
         if (!isPhantom() || GTUtility.isEmpty(fluid)) return;
         if (GTUtility.isEmpty(this.phantomFluid) || this.phantomFluid.getFluid() != fluid.getFluid()) {
-            this.phantomFluid = fluid;
+            this.phantomFluid = fluid.copy();
         }
     }
 
@@ -189,7 +190,7 @@ public class GTFluidSyncHandler extends SyncHandler {
     }
 
     public boolean showAmountInTooltip() {
-        if (!isPhantom() && phantomFluid != null)
+        if (!isPhantom() && GTUtility.isEmpty(getFluid()))
             return false;
         return this.showAmountInTooltip.getAsBoolean();
     }
@@ -204,7 +205,7 @@ public class GTFluidSyncHandler extends SyncHandler {
     }
 
     public boolean showAmountOnSlot() {
-        if (!isPhantom() && phantomFluid != null)
+        if (!isPhantom() && GTUtility.isEmpty(getFluid()))
             return false;
         return this.showAmountOnSlot.getAsBoolean();
     }
@@ -334,9 +335,10 @@ public class GTFluidSyncHandler extends SyncHandler {
     public void readOnServer(int id, PacketBuffer buf) {
         if (id == TRY_CLICK_CONTAINER) {
             var data = MouseData.readPacket(buf);
+            if (data.mouseButton < 0 || data.mouseButton > 2) return;
             if (isPhantom()) {
                 tryClickPhantom(data);
-            } else {
+            } else if (data.mouseButton < 2) {
                 if (canLockFluid() && !(canFillSlot() &&
                         !GTUtility.isEmpty(FluidUtil.getFluidContained(getSyncManager().getCursorItem())))) {
                     toggleLockFluid();
@@ -345,8 +347,7 @@ public class GTFluidSyncHandler extends SyncHandler {
             }
         } else if (id == UPDATE_TANK) {
             if (!isPhantom()) return;
-            var fluid = readFluidStack(buf);
-            setFluid(fluid);
+            readPhantomTankUpdate(buf);
         } else if (id == PHANTOM_SCROLL) {
             if (!isPhantom()) return;
             tryScrollPhantom(MouseData.readPacket(buf));
@@ -354,10 +355,54 @@ public class GTFluidSyncHandler extends SyncHandler {
             if (isPhantom() || !canLockFluid()) {
                 return;
             }
-            FluidStack fluid = GTUtility.copy(1, readFluidStack(buf));
-            lockFluid(fluid);
+            DecodedFluidPayload decoded = decodeFluidPayload(buf);
+            if (!decoded.valid) {
+                return;
+            }
+            lockFluid(GTUtility.copy(1, decoded.stack));
             syncLockStateToClient();
         }
+    }
+
+    private void readPhantomTankUpdate(PacketBuffer buf) {
+        DecodedFluidPayload decoded = decodeFluidPayload(buf);
+        if (!decoded.valid) {
+            return;
+        }
+        FluidTank fluidTank = tank instanceof FluidTank actualTank ? actualTank : null;
+        boolean allowDrain = canDrainSlot() && (fluidTank == null || fluidTank.canDrain());
+        if (decoded.stack == null) {
+            if (allowDrain) setFluid(null);
+            return;
+        }
+        if (!canFillSlot()) {
+            return;
+        }
+        FluidStack requested = decoded.stack;
+        int capacity = getCapacity();
+        if (capacity <= 0) return;
+        int amount = showAmountOnSlot() ? Math.min(requested.amount, capacity) : 1;
+        FluidStack current = getFluid();
+        if (!allowDrain && !GTUtility.isEmpty(current) &&
+                (!current.isFluidEqual(requested) || amount < current.amount)) {
+            return;
+        }
+        FluidStack selection = new FluidStack(requested, amount);
+        if (fluidTank != null && (!fluidTank.canFill() || !fluidTank.canFillFluidType(selection))) return;
+        if (!allowDrain && fluidTank == null && !GTUtility.isEmpty(current)) {
+            int delta = amount - current.amount;
+            if (delta > 0) {
+                tank.fill(new FluidStack(requested, delta), true);
+            }
+            if (canLockFluid() && isLocked.getAsBoolean()) {
+                lockFluid(selection);
+            }
+            if (GTUtility.isEmpty(this.phantomFluid) || this.phantomFluid.getFluid() != selection.getFluid()) {
+                this.phantomFluid = selection.copy();
+            }
+            return;
+        }
+        setFluid(selection);
     }
 
     public void tryClickPhantom(MouseData data) {
@@ -421,30 +466,54 @@ public class GTFluidSyncHandler extends SyncHandler {
 
     public void tryScrollPhantom(MouseData mouseData) {
         FluidStack currentFluid = this.tank.getFluid();
-        int amount = mouseData.mouseButton;
+        FluidTank fluidTank = this.tank instanceof FluidTank actualTank ? actualTank : null;
+        boolean allowDrain = canDrainSlot() && (fluidTank == null || fluidTank.canDrain());
+        boolean allowFill = canFillSlot() && (fluidTank == null || fluidTank.canFill());
+        long adjustment = mouseData.mouseButton;
         if (!this.showAmountOnSlot()) {
-            int newAmt = amount == 1 ? 1 : 0;
-            if (newAmt == 0) {
-                setFluid(null);
-            } else if (currentFluid != null && currentFluid.amount != newAmt) {
-                setAmount(newAmt);
+            if (adjustment < 0) {
+                if (allowDrain) {
+                    setFluid(null);
+                }
+            } else if (adjustment > 0 && allowFill) {
+                if (!GTUtility.isEmpty(currentFluid)) {
+                    if (currentFluid.amount != 1 && (currentFluid.amount < 1 || allowDrain)) {
+                        setAmount(1);
+                    }
+                } else if (!GTUtility.isEmpty(this.phantomFluid) && getCapacity() > 0) {
+                    FluidStack toFill = this.phantomFluid.copy();
+                    toFill.amount = 1;
+                    if (fluidTank == null || fluidTank.canFillFluidType(toFill)) {
+                        this.tank.fill(toFill, true);
+                    }
+                }
             }
             return;
         }
         if (mouseData.shift) {
-            amount *= 10;
+            adjustment *= 10;
         }
         if (mouseData.ctrl) {
-            amount *= 100;
+            adjustment *= 100;
         }
         if (mouseData.alt) {
-            amount *= 1000;
+            adjustment *= 1000;
         }
-        if (currentFluid == null) {
-            if (amount > 0 && this.phantomFluid != null) {
+        int amount = (int) Math.max(-Integer.MAX_VALUE, Math.min(Integer.MAX_VALUE, adjustment));
+        if (amount == 0 || (amount > 0 && !allowFill) || (amount < 0 && !allowDrain)) {
+            return;
+        }
+        if (GTUtility.isEmpty(currentFluid)) {
+            if (amount > 0 && !GTUtility.isEmpty(this.phantomFluid)) {
+                int capacity = getCapacity();
+                if (capacity <= 0) {
+                    return;
+                }
                 FluidStack toFill = this.phantomFluid.copy();
-                toFill.amount = this.showAmountOnSlot() ? amount : 1;
-                this.tank.fill(toFill, true);
+                toFill.amount = Math.min(amount, capacity);
+                if (fluidTank == null || fluidTank.canFillFluidType(toFill)) {
+                    this.tank.fill(toFill, true);
+                }
             }
             return;
         }
@@ -452,12 +521,13 @@ public class GTFluidSyncHandler extends SyncHandler {
             FluidStack toFill = currentFluid.copy();
             toFill.amount = amount;
             this.tank.fill(toFill, true);
-        } else if (amount < 0) {
+        } else {
             this.tank.drain(-amount, true);
         }
     }
 
     public ItemStack tryClickContainer(boolean tryFillAll) {
+        if (getSyncManager().isClient()) return ItemStack.EMPTY;
         ItemStack playerHeldStack = getSyncManager().getCursorItem();
         if (playerHeldStack.isEmpty())
             return ItemStack.EMPTY;
@@ -784,7 +854,7 @@ public class GTFluidSyncHandler extends SyncHandler {
     protected void syncLockStateToClient() {
         boolean locked = this.isLocked.getAsBoolean();
         FluidStack currentLocked = GTUtility.copy(getLockedFluid());
-        this.phantomFluid = currentLocked;
+        this.lastLockedFluid = currentLocked;
         this.lastLocked = locked;
         sendClientPacket(LOCK_FLUID, buffer -> {
             buffer.writeBoolean(locked);
@@ -816,5 +886,47 @@ public class GTFluidSyncHandler extends SyncHandler {
             GTLog.logger.error("Failed to read FluidStack from packet buffer", e);
             return null;
         }
+    }
+
+    private static final class DecodedFluidPayload {
+
+        static final DecodedFluidPayload MALFORMED = new DecodedFluidPayload(false, null);
+        static final DecodedFluidPayload EXPLICIT_NULL = new DecodedFluidPayload(true, null);
+
+        final boolean valid;
+        final @Nullable FluidStack stack;
+
+        private DecodedFluidPayload(boolean valid, @Nullable FluidStack stack) {
+            this.valid = valid;
+            this.stack = stack;
+        }
+    }
+
+    private static @NotNull DecodedFluidPayload decodeFluidPayload(@NotNull PacketBuffer buf) {
+        if (!buf.isReadable()) {
+            return DecodedFluidPayload.MALFORMED;
+        }
+        int nullFlag = buf.readUnsignedByte();
+        if (nullFlag == 1) {
+            return buf.isReadable() ? DecodedFluidPayload.MALFORMED : DecodedFluidPayload.EXPLICIT_NULL;
+        }
+        if (nullFlag != 0) {
+            return DecodedFluidPayload.MALFORMED;
+        }
+        NBTTagCompound tag;
+        try {
+            tag = buf.readCompoundTag();
+        } catch (IOException | RuntimeException e) {
+            GTLog.logger.error("Could not decode FluidStack payload from packet buffer", e);
+            return DecodedFluidPayload.MALFORMED;
+        }
+        if (tag == null || buf.isReadable()) {
+            return DecodedFluidPayload.MALFORMED;
+        }
+        FluidStack loaded = FluidStack.loadFluidStackFromNBT(tag);
+        if (GTUtility.isEmpty(loaded)) {
+            return DecodedFluidPayload.MALFORMED;
+        }
+        return new DecodedFluidPayload(true, loaded);
     }
 }

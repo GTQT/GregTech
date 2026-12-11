@@ -8,6 +8,9 @@ import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -173,4 +176,25 @@ class OverlayItemHandlerStorageTest {
         assertEquals(Items.DIAMOND, overflow.get(0).getItem());
         assertTrue(storage.drainRollbackOverflow().isEmpty());
     }
+    @Property(tries = 200)
+    void movingItemsThroughAnOverlayConservesTheTotalOnCommitOrAbort(
+            @ForAll @IntRange(min = 0, max = 64) int source,
+            @ForAll @IntRange(min = 0, max = 64) int destination,
+            @ForAll @IntRange(min = 0, max = 64) int request,
+            @ForAll boolean commit) {
+        Bootstrap.register();
+        ItemStackHandler backing = new ItemStackHandler(2);
+        backing.setStackInSlot(0, new ItemStack(Items.IRON_INGOT, source));
+        backing.setStackInSlot(1, new ItemStack(Items.IRON_INGOT, destination));
+        var storage = new OverlayItemHandlerStorage(backing);
+        int moved = Math.min(request, Math.min(source, 64 - destination));
+        try (Transaction tx = Transaction.openOuter()) {
+            assertTrue(storage.insert(1, storage.extract(0, moved, tx), tx).isEmpty());
+            assertEquals(source, backing.getStackInSlot(0).getCount());
+            if (commit) assertTrue(tx.tryCommit());
+        }
+        assertEquals(source - (commit ? moved : 0), backing.getStackInSlot(0).getCount());
+        assertEquals(destination + (commit ? moved : 0), backing.getStackInSlot(1).getCount());
+    }
+
 }

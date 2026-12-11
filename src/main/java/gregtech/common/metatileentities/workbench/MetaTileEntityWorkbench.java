@@ -87,6 +87,7 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         int paintingColor = getPaintingColorForRendering();
         pipeline = ArrayUtils.add(pipeline, new ColourMultiplier(GTUtility.convertRGBtoOpaqueRGBA_CL(paintingColor)));
@@ -319,6 +320,7 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.workbench.tooltip1"));
         tooltip.add(I18n.format("gregtech.machine.workbench.tooltip2"));

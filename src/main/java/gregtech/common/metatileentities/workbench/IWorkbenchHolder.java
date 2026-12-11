@@ -117,9 +117,8 @@ public interface IWorkbenchHolder {
                 visited.add(neighbor);
 
                 TileEntity te = world.getTileEntity(neighbor);
-                if (te == null) continue;
+                if (te == null || te.isInvalid()) continue;
                 if (te instanceof TileEntityChest chest) {
-                    if (chest.isInvalid()) continue;
                     IItemHandler handler = resolveChestHandler(world, neighbor, chest, facing.getOpposite(),
                             seenChests);
                     if (handler != null && seenHandlers.add(handler)) {
