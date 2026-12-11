@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureMap;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
@@ -80,41 +81,44 @@ public class ClipboardRenderer implements IconRegistrar {
         float lastBrightnessX = OpenGlHelper.lastBrightnessX;
         float lastBrightnessY = OpenGlHelper.lastBrightnessY;
 
-        float lx = 240, ly = 240;
-        World world = clipboard.getWorld();
-        if (world != null) {
-            int light = world.getCombinedLight(clipboard.getPos(), 0);
+        try {
+            float lx = 240, ly = 240;
+            World world = clipboard.getWorld();
+            if (world != null) {
+                int light = world.getCombinedLight(clipboard.getPos(), 0);
 
-            lx = (float) light % 0x10000;
-            ly = (float) light / 0x10000;
-        }
-
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lx, ly);
-        RenderHelper.disableStandardItemLighting();
-
-        // All of these are done in reverse order, by the way, if you're reviewing this :P
-
-        GlStateManager.translate(x, y, z);
-        GlStateManager.translate(0.5, 0.451, 0.5);
-        GlStateManager.rotate((float) (90.0 * rotations.indexOf(rotation)), 0, 1, 0);
-        GlStateManager.translate(0, 0, -0.468);
-        GlStateManager.rotate(180, 1, 0, 0);
-        GlStateManager.scale(0.875, 0.875, 0.875);
-
-        if (clipboard.guiCache != null) {
-            Pair<Double, Double> result = clipboard.checkLookingAt(Minecraft.getMinecraft().player);
-            GlStateManager.translate(0, 0, 0.01);
-            GlStateManager.scale(1, 1, -1);
-            if (result == null) {
-                clipboard.guiCache.drawScreen(0, 0, partialTicks);
-            } else {
-                clipboard.guiCache.drawScreen(result.getKey(), result.getValue(), partialTicks);
+                lx = (float) light % 0x10000;
+                ly = (float) light / 0x10000;
             }
-        }
 
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lastBrightnessX, lastBrightnessY);
-        RenderHelper.enableStandardItemLighting();
-        GlStateManager.popMatrix();
+            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lx, ly);
+            RenderHelper.disableStandardItemLighting();
+
+            // All of these are done in reverse order, by the way, if you're reviewing this :P
+
+            GlStateManager.translate(x, y, z);
+            GlStateManager.translate(0.5, 0.451, 0.5);
+            GlStateManager.rotate((float) (90.0 * rotations.indexOf(rotation)), 0, 1, 0);
+            GlStateManager.translate(0, 0, -0.468);
+            GlStateManager.rotate(180, 1, 0, 0);
+            GlStateManager.scale(0.875, 0.875, 0.875);
+
+            if (clipboard.guiCache != null) {
+                EntityPlayer player = Minecraft.getMinecraft().player;
+                Pair<Double, Double> result = player == null ? null : clipboard.checkLookingAt(player);
+                GlStateManager.translate(0, 0, 0.01);
+                GlStateManager.scale(1, 1, -1);
+                if (result == null) {
+                    clipboard.guiCache.drawScreen(0, 0, partialTicks);
+                } else {
+                    clipboard.guiCache.drawScreen(result.getKey(), result.getValue(), partialTicks);
+                }
+            }
+        } finally {
+            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lastBrightnessX, lastBrightnessY);
+            RenderHelper.enableStandardItemLighting();
+            GlStateManager.popMatrix();
+        }
     }
 
     @Override

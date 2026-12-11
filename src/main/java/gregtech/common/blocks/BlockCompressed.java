@@ -100,6 +100,7 @@ public abstract class BlockCompressed extends BlockMaterialBase {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(@NotNull ItemStack stack, @Nullable World worldIn, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag flagIn) {
         if (ConfigHolder.misc.debug) {

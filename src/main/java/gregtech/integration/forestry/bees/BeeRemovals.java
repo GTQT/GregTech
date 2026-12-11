@@ -4,7 +4,6 @@ import gregtech.api.util.Mods;
 import gregtech.integration.IntegrationModule;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -103,10 +102,6 @@ public class BeeRemovals {
             Field speciesBuilderField = ebBeeDefinition.getDeclaredField("speciesBuilder");
             branchField.setAccessible(true);
             speciesBuilderField.setAccessible(true);
-            Field modifiersField = Field.class.getDeclaredField("modifiers");
-            modifiersField.setAccessible(true);
-            modifiersField.setInt(branchField, branchField.getModifiers() & ~Modifier.FINAL);
-            modifiersField.setInt(speciesBuilderField, speciesBuilderField.getModifiers() & ~Modifier.FINAL);
 
             for (var o : ebBeeDefinition.getEnumConstants()) {
                 if (o instanceof Enum<?>bee) {
@@ -119,10 +114,8 @@ public class BeeRemovals {
             }
         } catch (ClassNotFoundException e) {
             IntegrationModule.logger.error("Could not find ExtraBees ExtraBeeDefinition! Skipping...");
-        } catch (NoSuchFieldException e) {
-            IntegrationModule.logger.error("Could not find ExtraBees \"branch\" field! Skipping...");
-        } catch (IllegalAccessException e) {
-            IntegrationModule.logger.error("Could not properly set ExtraBees \"branch\" field! Skipping...");
+        } catch (NoSuchFieldException | IllegalAccessException | SecurityException e) {
+            IntegrationModule.logger.error("Could not disable configured ExtraBees species", e);
         }
     }
 }

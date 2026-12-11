@@ -277,6 +277,7 @@ public abstract class BlockFrame extends BlockMaterialBase {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(@NotNull ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag flag) {
         if (ConfigHolder.misc.debug) {

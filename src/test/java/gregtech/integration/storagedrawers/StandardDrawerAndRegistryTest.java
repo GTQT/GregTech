@@ -67,6 +67,25 @@ class StandardDrawerAndRegistryTest {
     }
 
     @Test
+    void laterEmptyDrawerUsesFullScanWhenThePrecedingDrawerIsPopulated() {
+        FakeStandardDrawer populated = new FakeStandardDrawer(new ItemStack(Items.IRON_INGOT), 3, 64, false, false);
+        FakeStandardDrawer empty = new FakeStandardDrawer(ItemStack.EMPTY, 0, 64, false, false);
+        FakeStandardGroup group = new FakeStandardGroup(new int[] { 0, 1 }, populated, empty);
+        TransactionalItemStorage storage = new StorageDrawersTransactionalStorage(
+                new FakeDrawerItemHandler(group), group, reflector);
+
+        try (Transaction tx = Transaction.openOuter()) {
+            assertTrue(storage.insert(2, new ItemStack(Items.IRON_INGOT, 5), tx).isEmpty());
+            assertEquals(8, storage.getStackInSlot(1).getCount());
+            assertTrue(storage.getStackInSlot(2).isEmpty());
+            assertTrue(tx.tryCommit());
+        }
+
+        assertEquals(8, populated.count);
+        assertTrue(empty.isEmpty());
+    }
+
+    @Test
     void standardDrawerHonorsLockedEmptyAndVoidUpgrades() {
         FakeStandardDrawer locked = new FakeStandardDrawer(ItemStack.EMPTY, 0, 128, true, false);
         FakeStandardDrawer voidDrawer = new FakeStandardDrawer(new ItemStack(Items.COAL), 95, 100, false, true);

@@ -11,6 +11,9 @@ import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -160,4 +163,24 @@ class CompactingDrawerTransactionTest {
         assertEquals(0, iron.storage.pooledCount);
         assertEquals(0, gold.storage.pooledCount);
     }
+    @Property(tries = 150)
+    void extractingBlocksAndIngotsPreservesTheSharedPool(
+            @ForAll @IntRange(min = 0, max = 500) int ingots,
+            @ForAll @IntRange(min = 0, max = 64) int requestedBlocks,
+            @ForAll @IntRange(min = 0, max = 64) int requestedIngots,
+            @ForAll boolean commit) {
+        init();
+        FakeCompactingGroup group = twoTierIron(ingots);
+        TransactionalItemStorage storage = adapt(group);
+        int blocks = Math.min(ingots / 9, requestedBlocks);
+        int looseIngots = Math.min(ingots - 9 * blocks, requestedIngots);
+        try (Transaction tx = Transaction.openOuter()) {
+            assertEquals(blocks, storage.extract(1, requestedBlocks, tx).getCount());
+            assertEquals(looseIngots, storage.extract(2, requestedIngots, tx).getCount());
+            assertEquals(ingots, group.storage.pooledCount);
+            if (commit) assertTrue(tx.tryCommit());
+        }
+        assertEquals(ingots - (commit ? 9 * blocks + looseIngots : 0), group.storage.pooledCount);
+    }
+
 }

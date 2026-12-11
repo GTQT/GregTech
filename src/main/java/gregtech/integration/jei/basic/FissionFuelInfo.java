@@ -6,6 +6,8 @@ import gregtech.api.unification.material.properties.IFissionFuelStats;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mezz.jei.api.ingredients.IIngredients;
 import mezz.jei.api.ingredients.VanillaTypes;
@@ -14,6 +16,7 @@ import mezz.jei.api.recipe.IRecipeWrapper;
 import java.util.ArrayList;
 import java.util.List;
 
+@SideOnly(Side.CLIENT)
 public class FissionFuelInfo implements IRecipeWrapper {
 
     private final String duration;

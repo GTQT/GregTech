@@ -51,6 +51,7 @@ import java.util.Objects;
  * Screens access {@link #model}, {@link #camera}, and {@link #scene} directly; this class
  * owns compact JEI layout/rendering and cross-collaborator regeneration actions.
  */
+@SideOnly(Side.CLIENT)
 public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
 
     private static final int SLOT_SIZE = 18;

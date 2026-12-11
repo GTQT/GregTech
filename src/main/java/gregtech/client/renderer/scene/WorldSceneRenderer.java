@@ -338,51 +338,48 @@ public abstract class WorldSceneRenderer {
     }
 
     public void render(float x, float y, float width, float height, int mouseX, int mouseY) {
-        // setupCamera
         PositionedRect positionedRect = getPositionedRect((int) x, (int) y, (int) width, (int) height);
+        if (positionedRect.size.width <= 0 || positionedRect.size.height <= 0) return;
         PositionedRect mouse = getPositionedRect(mouseX, mouseY, 0, 0);
         mouseX = mouse.position.x;
         mouseY = mouse.position.y;
         setupCamera(positionedRect);
 
-        // Enable Y-axis clip planes for layer filtering
-        if (clipEnabled) {
-            enableYClipPlanes(clipMinY, clipMaxY);
-        }
+        try {
+            boolean clipping = clipEnabled;
+            try {
+                if (clipping) enableYClipPlanes(clipMinY, clipMaxY);
+                drawWorld();
+            } finally {
+                if (clipping) disableYClipPlanes();
+            }
 
-        // render TrackedDummyWorld
-        drawWorld();
-
-        // Disable clip planes before hit test (unProject needs unclipped depth buffer)
-        if (clipEnabled) {
-            disableYClipPlanes();
-        }
-
-        // check lookingAt (throttled: only run every hitTestInterval frames)
-        frameCount++;
-        if (frameCount % hitTestInterval == 0) {
-            this.lastTraceResult = null;
-            if (onLookingAt != null && mouseX > positionedRect.position.x &&
-                    mouseX < positionedRect.position.x + positionedRect.size.width &&
-                    mouseY > positionedRect.position.y &&
-                    mouseY < positionedRect.position.y + positionedRect.size.height) {
-                Vector3f hitPos = unProject(mouseX, mouseY);
-                RayTraceResult result = rayTrace(hitPos);
-                // Filter out hits outside clip range
-                if (result != null && clipEnabled && result.getBlockPos() != null) {
-                    int hitY = result.getBlockPos().getY();
-                    if (hitY < clipMinY || hitY >= clipMaxY) {
-                        result = null;
+            // check lookingAt (throttled: only run every hitTestInterval frames)
+            frameCount++;
+            if (frameCount % hitTestInterval == 0) {
+                this.lastTraceResult = null;
+                if (onLookingAt != null && mouseX > positionedRect.position.x &&
+                        mouseX < positionedRect.position.x + positionedRect.size.width &&
+                        mouseY > positionedRect.position.y &&
+                        mouseY < positionedRect.position.y + positionedRect.size.height) {
+                    Vector3f hitPos = unProject(mouseX, mouseY);
+                    RayTraceResult result = rayTrace(hitPos);
+                    // Filter out hits outside clip range
+                    if (result != null && clipEnabled && result.getBlockPos() != null) {
+                        int hitY = result.getBlockPos().getY();
+                        if (hitY < clipMinY || hitY >= clipMaxY) {
+                            result = null;
+                        }
+                    }
+                    if (result != null) {
+                        this.lastTraceResult = result;
+                        onLookingAt.accept(result);
                     }
                 }
-                if (result != null) {
-                    this.lastTraceResult = result;
-                    onLookingAt.accept(result);
-                }
             }
+        } finally {
+            resetCamera();
         }
-        // resetCamera
-        resetCamera();
     }
 
     public Vector3f getEyePos() {
@@ -421,6 +418,7 @@ public abstract class WorldSceneRenderer {
         int width = positionedRect.getSize().width;
         int height = positionedRect.getSize().height;
 
+        GL11.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_TRANSFORM_BIT);
         GlStateManager.pushAttrib();
 
         Minecraft.getMinecraft().entityRenderer.disableLightmap();
@@ -454,10 +452,6 @@ public abstract class WorldSceneRenderer {
     }
 
     protected static void resetCamera() {
-        // reset viewport
-        Minecraft minecraft = Minecraft.getMinecraft();
-        GlStateManager.viewport(0, 0, minecraft.displayWidth, minecraft.displayHeight);
-
         // reset projection matrix
         GlStateManager.matrixMode(GL11.GL_PROJECTION);
         GlStateManager.popMatrix();
@@ -471,6 +465,7 @@ public abstract class WorldSceneRenderer {
 
         // reset attributes
         GlStateManager.popAttrib();
+        GL11.glPopAttrib();
     }
 
     protected void drawWorld() {
@@ -549,38 +544,42 @@ public abstract class WorldSceneRenderer {
     protected void renderTileEntities() {
         RenderHelper.enableStandardItemLighting();
         var dispatcher = TileEntityRendererDispatcher.instance;
-        for (int pass = 0; pass < 2; pass++) {
-            ForgeHooksClient.setRenderPass(pass);
-            setDefaultPassRenderState(pass);
+        int oldPass = MinecraftForgeClient.getRenderPass();
+        try {
+            for (int pass = 0; pass < 2; pass++) {
+                ForgeHooksClient.setRenderPass(pass);
+                setDefaultPassRenderState(pass);
 
-            int finalPass = pass;
-            int rendered = 0;
-            for (Map.Entry<BlockPos, TileEntity> entry : tileEntities.entrySet()) {
-                if (rendered >= maxTileEntityRenderers) break;
+                int finalPass = pass;
+                int rendered = 0;
+                for (Map.Entry<BlockPos, TileEntity> entry : tileEntities.entrySet()) {
+                    if (rendered >= maxTileEntityRenderers) break;
 
-                BlockPos pos = entry.getKey();
-                TileEntity tile = entry.getValue();
+                    BlockPos pos = entry.getKey();
+                    TileEntity tile = entry.getValue();
 
-                if (isBlockHidden(pos)) continue;
-                if (!tile.shouldRenderInPass(finalPass)) continue;
+                    if (tile.isInvalid() || !world.isBlockLoaded(pos, false) || isBlockHidden(pos)) continue;
+                    if (!tile.shouldRenderInPass(finalPass)) continue;
 
-                // Distance culling
-                if (maxTileEntityRenderDistSq < Double.MAX_VALUE) {
-                    double dx = pos.getX() + 0.5 - eyePos.x;
-                    double dy = pos.getY() + 0.5 - eyePos.y;
-                    double dz = pos.getZ() + 0.5 - eyePos.z;
-                    if (dx * dx + dy * dy + dz * dz > maxTileEntityRenderDistSq) continue;
+                    // Distance culling
+                    if (maxTileEntityRenderDistSq < Double.MAX_VALUE) {
+                        double dx = pos.getX() + 0.5 - eyePos.x;
+                        double dy = pos.getY() + 0.5 - eyePos.y;
+                        double dz = pos.getZ() + 0.5 - eyePos.z;
+                        if (dx * dx + dy * dy + dz * dz > maxTileEntityRenderDistSq) continue;
+                    }
+
+                    // Custom filter
+                    if (tileEntityFilter != null && !tileEntityFilter.test(tile)) continue;
+
+                    dispatcher.render(tile, pos.getX(), pos.getY(), pos.getZ(), 0);
+                    rendered++;
                 }
-
-                // Custom filter
-                if (tileEntityFilter != null && !tileEntityFilter.test(tile)) continue;
-
-                dispatcher.render(tile, pos.getX(), pos.getY(), pos.getZ(), 0);
-                rendered++;
             }
+        } finally {
+            ForgeHooksClient.setRenderPass(oldPass);
+            RenderHelper.disableStandardItemLighting();
         }
-        ForgeHooksClient.setRenderPass(-1);
-        RenderHelper.disableStandardItemLighting();
     }
 
     public static void setDefaultPassRenderState(int pass) {
@@ -628,8 +627,8 @@ public abstract class WorldSceneRenderer {
 
     public RayTraceResult rayTrace(Vector3f hitPos) {
         Vec3d startPos = new Vec3d(this.eyePos.x, this.eyePos.y, this.eyePos.z);
-        hitPos.scale(2); // Double view range to ensure pos can be seen.
-        Vec3d endPos = new Vec3d((hitPos.x - startPos.x), (hitPos.y - startPos.y), (hitPos.z - startPos.z));
+        Vec3d endPos = new Vec3d(2.0 * hitPos.x - startPos.x, 2.0 * hitPos.y - startPos.y,
+                2.0 * hitPos.z - startPos.z);
         return this.world.rayTraceBlocks(startPos, endPos);
     }
 
@@ -722,18 +721,14 @@ public abstract class WorldSceneRenderer {
      * @return RayTraceResult Hit
      */
     protected RayTraceResult screenPos2BlockPosFace(int mouseX, int mouseY, int x, int y, int width, int height) {
-        // render a frame
-        GlStateManager.enableDepth();
+        if (width <= 0 || height <= 0) return null;
         setupCamera(getPositionedRect(x, y, width, height));
-
-        drawWorld();
-
-        Vector3f hitPos = unProject(mouseX, mouseY);
-        RayTraceResult result = rayTrace(hitPos);
-
-        resetCamera();
-
-        return result;
+        try {
+            drawWorld();
+            return rayTrace(unProject(mouseX, mouseY));
+        } finally {
+            resetCamera();
+        }
     }
 
     /***
@@ -744,15 +739,13 @@ public abstract class WorldSceneRenderer {
      * @return x, y, z
      */
     protected Vector3f blockPos2ScreenPos(BlockPos pos, boolean depth, int x, int y, int width, int height) {
-        // render a frame
-        GlStateManager.enableDepth();
+        if (width <= 0 || height <= 0) return null;
         setupCamera(getPositionedRect(x, y, width, height));
-
-        drawWorld();
-        Vector3f winPos = project(pos);
-
-        resetCamera();
-
-        return winPos;
+        try {
+            drawWorld();
+            return project(pos);
+        } finally {
+            resetCamera();
+        }
     }
 }

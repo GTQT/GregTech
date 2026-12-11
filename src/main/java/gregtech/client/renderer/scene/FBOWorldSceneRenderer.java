@@ -6,7 +6,6 @@ import gregtech.api.util.PositionedRect;
 import gregtech.api.util.Size;
 
 import net.minecraft.client.renderer.BufferBuilder;
-import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
@@ -19,6 +18,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.lwjgl.opengl.EXTFramebufferObject;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 
 import javax.vecmath.Vector3f;
 
@@ -90,10 +90,11 @@ public class FBOWorldSceneRenderer extends VBOWorldSceneRenderer {
             return null;
         }
         int lastID = bindFBO();
-        RayTraceResult looking = super.screenPos2BlockPosFace(mouseX, mouseY, 0, 0, this.resolutionWidth,
-                this.resolutionHeight);
-        unbindFBO(lastID);
-        return looking;
+        try {
+            return super.screenPos2BlockPosFace(mouseX, mouseY, 0, 0, resolutionWidth, resolutionHeight);
+        } finally {
+            unbindFBO(lastID);
+        }
     }
 
     public Vector3f blockPos2ScreenPos(BlockPos pos, boolean depth) {
@@ -101,9 +102,11 @@ public class FBOWorldSceneRenderer extends VBOWorldSceneRenderer {
             return null;
         }
         int lastID = bindFBO();
-        Vector3f winPos = super.blockPos2ScreenPos(pos, depth, 0, 0, this.resolutionWidth, this.resolutionHeight);
-        unbindFBO(lastID);
-        return winPos;
+        try {
+            return super.blockPos2ScreenPos(pos, depth, 0, 0, resolutionWidth, resolutionHeight);
+        } finally {
+            unbindFBO(lastID);
+        }
     }
 
     @Override
@@ -117,6 +120,7 @@ public class FBOWorldSceneRenderer extends VBOWorldSceneRenderer {
      * Hit test is only performed on dirty frames (when depth buffer is freshly written).
      */
     public void render(float x, float y, float width, float height, float mouseX, float mouseY) {
+        if (width <= 0 || height <= 0) return;
         if (!ensureFBO()) {
             super.render(x, y, width, height, (int) mouseX, (int) mouseY);
             return;
@@ -126,11 +130,14 @@ public class FBOWorldSceneRenderer extends VBOWorldSceneRenderer {
             float localMouseX = mouseX - x;
             float localMouseY = mouseY - y;
             int lastID = bindFBO();
-            super.render(0, 0, this.resolutionWidth, this.resolutionHeight,
-                    (int) (this.resolutionWidth * localMouseX / width),
-                    (int) (this.resolutionHeight * (1 - localMouseY / height)));
-            unbindFBO(lastID);
-            fboDirty = false;
+            try {
+                super.render(0, 0, resolutionWidth, resolutionHeight,
+                        (int) (resolutionWidth * localMouseX / width),
+                        (int) (resolutionHeight * (1 - localMouseY / height)));
+                fboDirty = false;
+            } finally {
+                unbindFBO(lastID);
+            }
         }
 
         // Draw cached FBO texture as a screen-aligned quad
@@ -143,6 +150,7 @@ public class FBOWorldSceneRenderer extends VBOWorldSceneRenderer {
      * allocation here would retain unused textures.
      */
     protected boolean ensureFBO() {
+        if (!OpenGlHelper.isFramebufferEnabled()) return false;
         if (fbo != null) {
             return true;
         }
@@ -193,42 +201,39 @@ public class FBOWorldSceneRenderer extends VBOWorldSceneRenderer {
      * Draw the FBO texture as a textured quad covering the specified screen area.
      */
     protected void drawFBOQuad(float x, float y, float width, float height) {
-        GlStateManager.enableTexture2D();
-        GlStateManager.disableLighting();
-        // GlStateManager's cached lighting flag cannot observe glPopAttrib() in resetCamera(), so
-        // the call above may be skipped while GL still has lighting enabled. A lit screen quad is
-        // exactly what turned every structure preview into a dark image.
-        GL11.glDisable(GL11.GL_LIGHTING);
-        int lastTexID = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-        GlStateManager.bindTexture(fbo.framebufferTexture);
-        GlStateManager.color(1, 1, 1, 1);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT | GL11.GL_CURRENT_BIT);
+        try {
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, fbo.framebufferTexture);
+            GL11.glColor4f(1, 1, 1, 1);
 
-        Tessellator tessellator = Tessellator.getInstance();
-        BufferBuilder bufferbuilder = tessellator.getBuffer();
-        bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX);
-
-        bufferbuilder.pos(x + width, y + height, 0).tex(1, 0).endVertex();
-        bufferbuilder.pos(x + width, y, 0).tex(1, 1).endVertex();
-        bufferbuilder.pos(x, y, 0).tex(0, 1).endVertex();
-        bufferbuilder.pos(x, y + height, 0).tex(0, 0).endVertex();
-        tessellator.draw();
-
-        GlStateManager.bindTexture(lastTexID);
+            Tessellator tessellator = Tessellator.getInstance();
+            BufferBuilder buffer = tessellator.getBuffer();
+            buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
+            buffer.pos(x + width, y + height, 0).tex(1, 0).endVertex();
+            buffer.pos(x + width, y, 0).tex(1, 1).endVertex();
+            buffer.pos(x, y, 0).tex(0, 1).endVertex();
+            buffer.pos(x, y + height, 0).tex(0, 0).endVertex();
+            tessellator.draw();
+        } finally {
+            GL11.glPopAttrib();
+        }
     }
 
     private int bindFBO() {
         int lastID = GL11.glGetInteger(EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT);
+        GL11.glPushAttrib(GL11.GL_VIEWPORT_BIT);
         fbo.setFramebufferColor(0.0F, 0.0F, 0.0F, 0.0F);
         fbo.framebufferClear();
         fbo.bindFramebuffer(true);
-        GlStateManager.pushMatrix();
         return lastID;
     }
 
     private void unbindFBO(int lastID) {
-        GlStateManager.popMatrix();
-        fbo.unbindFramebufferTexture();
         OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, lastID);
+        GL11.glPopAttrib();
     }
 
     public void releaseFBO() {

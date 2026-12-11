@@ -5,7 +5,6 @@ import static gregtech.api.GTValues.MODID;
 import java.nio.FloatBuffer;
 
 import gregtech.api.util.GTLog;
-import gregtech.client.renderer.godforge.util.DirectTessellator;
 import gregtech.client.renderer.godforge.util.SphereVBOCache;
 import gregtech.client.renderer.godforge.util.StructureVBO;
 import gregtech.client.renderer.godforge.util.TextureUpdateRequester;
@@ -15,9 +14,12 @@ import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.metatileentities.multi.electric.godforge.ForgeOfGodsStructureString;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -25,6 +27,7 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 
+@SideOnly(Side.CLIENT)
 public class GodforgeStarRenderer extends TileEntitySpecialRenderer<GodforgeRenderTileEntity> {
 
     private static final ResourceLocation STAR_LAYER_0 = new ResourceLocation(MODID, "textures/godforge/starlayer0.png");
@@ -231,96 +234,95 @@ public class GodforgeStarRenderer extends TileEntitySpecialRenderer<GodforgeRend
                                 float rotX, float rotY, float rotZ, float degrees) {
         GL11.glPushMatrix();
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        GL11.glPushAttrib(GL11.GL_POLYGON_BIT);
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        try {
+            bindTexture(texture);
 
-        bindTexture(texture);
+            GL20.glUseProgram(starProgram);
 
-        GL20.glUseProgram(starProgram);
+            setTranslationMatrix(modelMatrixValues, translateX, translateY, translateZ);
+            multiplyRightRotation(modelMatrixValues, degrees, rotX, rotY, rotZ);
+            multiplyRightScale(modelMatrixValues, scale);
+            uploadModelMatrix(modelMatrixValues);
+            GL20.glUniformMatrix4(u_StarModelMatrix, false, matrixBuffer);
+            GL20.glUniform4f(u_StarColor, r, g, b, a);
 
-        setTranslationMatrix(modelMatrixValues, translateX, translateY, translateZ);
-        multiplyRightRotation(modelMatrixValues, degrees, rotX, rotY, rotZ);
-        multiplyRightScale(modelMatrixValues, scale);
-        uploadModelMatrix(modelMatrixValues);
-        GL20.glUniformMatrix4(u_StarModelMatrix, false, matrixBuffer);
-        GL20.glUniform4f(u_StarColor, r, g, b, a);
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glCullFace(GL11.GL_FRONT);
+            SphereVBOCache.getOrCreate(128, 128).render();
 
-        boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
-        int oldCullMode = GL11.glGetInteger(GL11.GL_CULL_FACE_MODE);
-        GL11.glEnable(GL11.GL_CULL_FACE);
-        GL11.glCullFace(GL11.GL_FRONT);
-        DirectTessellator.DirectVBO sphere = SphereVBOCache.getOrCreate(128, 128);
-        sphere.render();
-        GL11.glCullFace(oldCullMode);
-        if (!wasCull) {
-            GL11.glDisable(GL11.GL_CULL_FACE);
+        } finally {
+            GL20.glUseProgram(previousProgram);
+            GL11.glPopClientAttrib();
+            GL11.glPopAttrib();
+            GL11.glPopMatrix();
         }
-
-        GL20.glUseProgram(0);
-
-        GL11.glPopClientAttrib();
-        GL11.glPopMatrix();
     }
 
     public void renderStarOpaquePass(GodforgeRenderTileEntity tile, double x, double y, double z, float timer) {
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_COLOR_BUFFER_BIT);
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        try {
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(true);
 
-        GL11.glDisable(GL11.GL_LIGHTING);
-        GL11.glDisable(GL11.GL_CULL_FACE);
-        GL11.glDisable(GL11.GL_BLEND);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        GL11.glDepthMask(true);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL20.glUseProgram(starProgram);
+            GL20.glUniform1f(u_StarGamma, tile.getGamma());
 
-        GL20.glUseProgram(starProgram);
-        GL20.glUniform1f(u_StarGamma, tile.getGamma());
+            timer *= tile.getRotationSpeed();
 
-        timer *= tile.getRotationSpeed();
-
-        renderStarLayer(
-                tile.getColorR(), tile.getColorG(), tile.getColorB(), 1f,
-                STAR_LAYER_0,
-                tile.getStarRadius(),
-                (float) x + 0.5f, (float) y + 0.5f, (float) z + 0.5f,
-                0, 1, 1,
-                130 + (timer) % 360000);
-
-        GL20.glUseProgram(0);
-        GL11.glPopAttrib();
+            renderStarLayer(
+                    tile.getColorR(), tile.getColorG(), tile.getColorB(), 1f,
+                    STAR_LAYER_0,
+                    tile.getStarRadius(),
+                    (float) x + 0.5f, (float) y + 0.5f, (float) z + 0.5f,
+                    0, 1, 1,
+                    130 + (timer) % 360000);
+        } finally {
+            GL20.glUseProgram(previousProgram);
+            GL11.glPopAttrib();
+        }
     }
 
     public void renderStarTransparentPass(GodforgeRenderTileEntity tile, double x, double y, double z, float timer) {
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_COLOR_BUFFER_BIT);
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        try {
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(false);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
-        GL11.glDisable(GL11.GL_LIGHTING);
-        GL11.glDisable(GL11.GL_CULL_FACE);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        GL11.glDepthMask(false);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL20.glUseProgram(starProgram);
+            GL20.glUniform1f(u_StarGamma, tile.getGamma());
 
-        GL20.glUseProgram(starProgram);
-        GL20.glUniform1f(u_StarGamma, tile.getGamma());
+            timer *= tile.getRotationSpeed();
 
-        timer *= tile.getRotationSpeed();
+            renderStarLayer(
+                    tile.getColorR(), tile.getColorG(), tile.getColorB(), 0.4f,
+                    STAR_LAYER_1,
+                    tile.getStarRadius() * 1.02f,
+                    (float) x + 0.5f, (float) y + 0.5f, (float) z + 0.5f,
+                    1, 1, 0,
+                    -49 + (timer) % 360000);
 
-        renderStarLayer(
-                tile.getColorR(), tile.getColorG(), tile.getColorB(), 0.4f,
-                STAR_LAYER_1,
-                tile.getStarRadius() * 1.02f,
-                (float) x + 0.5f, (float) y + 0.5f, (float) z + 0.5f,
-                1, 1, 0,
-                -49 + (timer) % 360000);
-
-        renderStarLayer(
-                tile.getColorR(), tile.getColorG(), tile.getColorB(), 0.2f,
-                STAR_LAYER_2,
-                tile.getStarRadius() * 1.04f,
-                (float) x + 0.5f, (float) y + 0.5f, (float) z + 0.5f,
-                1, 0, 1,
-                67 + (timer) % 360000);
-
-        GL20.glUseProgram(0);
-        GL11.glPopAttrib();
+            renderStarLayer(
+                    tile.getColorR(), tile.getColorG(), tile.getColorB(), 0.2f,
+                    STAR_LAYER_2,
+                    tile.getStarRadius() * 1.04f,
+                    (float) x + 0.5f, (float) y + 0.5f, (float) z + 0.5f,
+                    1, 0, 1,
+                    67 + (timer) % 360000);
+        } finally {
+            GL20.glUseProgram(previousProgram);
+            GL11.glPopAttrib();
+        }
     }
 
     public void bufferSoftBeam(GodforgeRenderTileEntity tile) {
@@ -399,61 +401,62 @@ public class GodforgeStarRenderer extends TileEntitySpecialRenderer<GodforgeRend
                                   boolean needsBeamUpdate) {
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_COLOR_BUFFER_BIT);
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int previousBuffer = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
+        boolean vertexAttributeEnabled = false;
+        try {
+            GL11.glDisable(GL11.GL_ALPHA_TEST);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(false);
+            bindTexture(BEAM_TEXTURE);
 
-        GL11.glDisable(GL11.GL_ALPHA_TEST);
-        GL11.glDisable(GL11.GL_LIGHTING);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        GL11.glDepthMask(false);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        bindTexture(BEAM_TEXTURE);
+            GL20.glUseProgram(beamProgram);
 
-        GL20.glUseProgram(beamProgram);
+            if (needsBeamUpdate) {
+                bufferSoftBeam(tile);
+                bufferIntenseBeam(tile);
+            }
+            float[] cameraLocal = getBeamLocalCamera(tile, x, y, z);
+            logBeamData(tile, x, y, z, timer, needsBeamUpdate, cameraLocal);
 
-        if (needsBeamUpdate) {
-            bufferSoftBeam(tile);
-            bufferIntenseBeam(tile);
+            setTranslationMatrix(modelMatrixValues, (float) x + 0.5f, (float) y + 0.5f, (float) z + 0.5f);
+            multiplyRightRotation(modelMatrixValues, tile.getRotAngle(), tile.getRotAxisX(), tile.getRotAxisY(),
+                    tile.getRotAxisZ());
+            multiplyRightRotation(modelMatrixValues, 90f, 0f, 1f, 0f);
+            uploadModelMatrix(modelMatrixValues);
+            GL20.glUniformMatrix4(u_BeamModelMatrix, false, matrixBuffer);
+
+            GL20.glUniform3f(u_CameraPosition, cameraLocal[0], cameraLocal[1], cameraLocal[2]);
+
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, beamVboID);
+            GL20.glVertexAttribPointer(a_VertexID, 1, GL11.GL_FLOAT, false, 3 * Float.BYTES, 0);
+            GL11.glVertexPointer(3, GL11.GL_FLOAT, 0, 0);
+            GL20.glEnableVertexAttribArray(a_VertexID);
+            vertexAttributeEnabled = true;
+            GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
+
+            GL20.glUniform3f(u_BeamColor, tile.getColorR(), tile.getColorG(), tile.getColorB());
+            GL20.glUniform1f(u_BeamIntensity, 2);
+            GL20.glUniform1f(u_BeamTime, timer);
+            softBeamSegmentBuffer.rewind();
+            GL20.glUniform3(u_SegmentArray, softBeamSegmentBuffer);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, getSoftBeamVertexCount(tile));
+
+            GL20.glUniform3f(u_BeamColor, 1, 1, 1);
+            GL20.glUniform1f(u_BeamIntensity, 4);
+            intenseBeamSegmentBuffer.rewind();
+            GL20.glUniform3(u_SegmentArray, intenseBeamSegmentBuffer);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, getIntenseBeamVertexCount(tile));
+        } finally {
+            if (vertexAttributeEnabled) GL20.glDisableVertexAttribArray(a_VertexID);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, previousBuffer);
+            GL20.glUseProgram(previousProgram);
+            GL11.glPopClientAttrib();
+            GL11.glPopAttrib();
         }
-        float[] cameraLocal = getBeamLocalCamera(tile, x, y, z);
-        logBeamData(tile, x, y, z, timer, needsBeamUpdate, cameraLocal);
-
-        setTranslationMatrix(modelMatrixValues, (float) x + 0.5f, (float) y + 0.5f, (float) z + 0.5f);
-        multiplyRightRotation(modelMatrixValues, tile.getRotAngle(), tile.getRotAxisX(), tile.getRotAxisY(),
-                tile.getRotAxisZ());
-        multiplyRightRotation(modelMatrixValues, 90f, 0f, 1f, 0f);
-        uploadModelMatrix(modelMatrixValues);
-        GL20.glUniformMatrix4(u_BeamModelMatrix, false, matrixBuffer);
-
-        GL20.glUniform3f(u_CameraPosition, cameraLocal[0], cameraLocal[1], cameraLocal[2]);
-
-        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, beamVboID);
-        GL20.glVertexAttribPointer(a_VertexID, 1, GL11.GL_FLOAT, false, 3 * Float.BYTES, 0);
-        GL11.glVertexPointer(3, GL11.GL_FLOAT, 0, 0);
-        GL20.glEnableVertexAttribArray(a_VertexID);
-        GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
-
-        GL20.glUniform3f(u_BeamColor, tile.getColorR(), tile.getColorG(), tile.getColorB());
-        GL20.glUniform1f(u_BeamIntensity, 2);
-        GL20.glUniform1f(u_BeamTime, timer);
-        softBeamSegmentBuffer.rewind();
-        GL20.glUniform3(u_SegmentArray, softBeamSegmentBuffer);
-        GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, getSoftBeamVertexCount(tile));
-
-        GL20.glUniform3f(u_BeamColor, 1, 1, 1);
-        GL20.glUniform1f(u_BeamIntensity, 4);
-        intenseBeamSegmentBuffer.rewind();
-        GL20.glUniform3(u_SegmentArray, intenseBeamSegmentBuffer);
-        GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, getIntenseBeamVertexCount(tile));
-
-        GL20.glDisableVertexAttribArray(a_VertexID);
-        GL11.glDisableClientState(GL11.GL_VERTEX_ARRAY);
-        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-
-        GL20.glUseProgram(0);
-
-        GL11.glPopClientAttrib();
-        GL11.glPopAttrib();
     }
 
     private void logBeamData(GodforgeRenderTileEntity tile, double x, double y, double z, float timer,
@@ -622,47 +625,38 @@ public class GodforgeStarRenderer extends TileEntitySpecialRenderer<GodforgeRend
     }
 
     private void renderRings(GodforgeRenderTileEntity tile, double x, double y, double z, float timer) {
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_COLOR_BUFFER_BIT);
+        try {
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(true);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
-        GL11.glDisable(GL11.GL_LIGHTING);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        GL11.glDepthMask(true);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
+            GL20.glUseProgram(fadeBypassProgram);
+            renderRing(ringOne, tile, x, y, z, timer / 6 * 7, 0);
+            if (tile.getRingCount() > 1) renderRing(ringTwo, tile, x, y, z, -timer / 4 * 5, 0);
+            if (tile.getRingCount() > 2) renderRing(ringThree, tile, x, y, z, timer * 3, 0.5);
+        } finally {
+            GL20.glUseProgram(previousProgram);
+            GL11.glPopAttrib();
+        }
+    }
 
-        bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
-        GL20.glUseProgram(fadeBypassProgram);
-
+    private static void renderRing(StructureVBO ring, GodforgeRenderTileEntity tile,
+                                   double x, double y, double z, float angle, double offset) {
         GL11.glPushMatrix();
-        GL11.glTranslated(x + 0.5, y + 0.5, z + 0.5);
-        GL11.glRotatef(tile.getRotAngle(), tile.getRotAxisX(), tile.getRotAxisY(), tile.getRotAxisZ());
-        GL11.glRotatef(timer / 6 * 7, 1, 0, 0);
-        GL11.glTranslated(0, -1, 0);
-        ringOne.render();
-        GL11.glPopMatrix();
-
-        if (tile.getRingCount() > 1) {
-            GL11.glPushMatrix();
+        try {
             GL11.glTranslated(x + 0.5, y + 0.5, z + 0.5);
             GL11.glRotatef(tile.getRotAngle(), tile.getRotAxisX(), tile.getRotAxisY(), tile.getRotAxisZ());
-            GL11.glRotatef(-timer / 4 * 5, 1, 0, 0);
-            GL11.glTranslated(0, -1, 0);
-            ringTwo.render();
+            GL11.glRotatef(angle, 1, 0, 0);
+            GL11.glTranslated(offset, -1, 0);
+            ring.render();
+        } finally {
             GL11.glPopMatrix();
-
-            if (tile.getRingCount() > 2) {
-                GL11.glPushMatrix();
-                GL11.glTranslated(x + 0.5, y + 0.5, z + 0.5);
-                GL11.glRotatef(tile.getRotAngle(), tile.getRotAxisX(), tile.getRotAxisY(), tile.getRotAxisZ());
-                GL11.glRotatef(timer * 3, 1, 0, 0);
-                GL11.glTranslated(0.5f, -1, 0);
-                ringThree.render();
-                GL11.glPopMatrix();
-            }
         }
-
-        GL20.glUseProgram(0);
-        GL11.glPopAttrib();
     }
 
     @Override
@@ -723,6 +717,9 @@ public class GodforgeStarRenderer extends TileEntitySpecialRenderer<GodforgeRend
                 : partialTicks;
 
         int previousMatrixMode = GL11.glGetInteger(GL11.GL_MATRIX_MODE);
+        int previousTextureUnit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        GlStateManager.setActiveTexture(GL13.GL_TEXTURE0);
+        int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
         try {
             renderStarOpaquePass(tile, x, y, z, timer);
@@ -730,6 +727,8 @@ public class GodforgeStarRenderer extends TileEntitySpecialRenderer<GodforgeRend
             renderStarTransparentPass(tile, x, y, z, timer);
             renderBeamSegment(tile, x, y, z, timer, needsBeamUpdate);
         } finally {
+            GlStateManager.bindTexture(previousTexture);
+            GlStateManager.setActiveTexture(previousTextureUnit);
             GL11.glMatrixMode(previousMatrixMode);
         }
     }

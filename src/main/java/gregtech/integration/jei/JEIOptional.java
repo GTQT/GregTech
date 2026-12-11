@@ -6,6 +6,8 @@ import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fml.common.Optional;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import mezz.jei.api.IRecipeRegistry;
 import mezz.jei.api.recipe.IFocus;
@@ -16,6 +18,7 @@ import java.util.List;
 
 public class JEIOptional {
 
+    @SideOnly(Side.CLIENT)
     @Optional.Method(modid = "jei")
     public static WorldSceneRenderer getWorldSceneRenderer(MultiblockControllerBase controllerBase) {
         IRecipeRegistry rr = JustEnoughItemsModule.jeiRuntime.getRecipeRegistry();

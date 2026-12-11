@@ -423,6 +423,7 @@ public final class StructurePreviewModel {
         return hiddenPreviewParts.contains(stack);
     }
 
+    @SideOnly(Side.CLIENT)
     void togglePartVisibility(@NotNull ItemStack stack, @Nullable StructurePreviewRenderer renderer) {
         if (!hiddenPreviewParts.remove(stack)) {
             hiddenPreviewParts.add(stack.copy());
@@ -430,6 +431,7 @@ public final class StructurePreviewModel {
         applyHiddenParts(renderer);
     }
 
+    @SideOnly(Side.CLIENT)
     void clearHiddenParts(@Nullable StructurePreviewRenderer renderer) {
         if (!hiddenPreviewParts.isEmpty()) {
             hiddenPreviewParts.clear();
@@ -437,6 +439,7 @@ public final class StructurePreviewModel {
         }
     }
 
+    @SideOnly(Side.CLIENT)
     private void applyHiddenParts(@Nullable StructurePreviewRenderer renderer) {
         if (renderer == null) return;
         if (hiddenPreviewParts.isEmpty()) {

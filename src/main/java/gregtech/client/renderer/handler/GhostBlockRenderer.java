@@ -118,6 +118,10 @@ public class GhostBlockRenderer {
         long time = System.currentTimeMillis();
         Entity entity = mc.getRenderViewEntity();
         if (entity == null) entity = mc.player;
+        if (mc.world == null || entity == null || !mc.world.isBlockLoaded(ghostPos, false)) {
+            resetGhostRender();
+            return;
+        }
         String resetReason = null;
         if (ghostEndTime != Long.MAX_VALUE && time > ghostEndTime) {
             resetReason = "expired";
@@ -148,29 +152,33 @@ public class GhostBlockRenderer {
         mc.getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
         GlStateManager.color(1F, 1F, 1F, 1F);
         GlStateManager.pushMatrix();
-        GlStateManager.translate(-tx, -ty, -tz);
+        try {
+            GlStateManager.translate(-tx, -ty, -tz);
 
-        mc.entityRenderer.disableLightmap();
+            mc.entityRenderer.disableLightmap();
 
-        // Semi-transparent hologram blending
-        GlStateManager.enableBlend();
-        GL14.glBlendColor(1.0F, 1.0F, 1.0F, 0.6F);
-        GlStateManager.tryBlendFuncSeparate(
-                GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA,
-                GL11.GL_ONE, GL11.GL_ZERO);
+            // Semi-transparent hologram blending
+            GlStateManager.enableBlend();
+            GL14.glBlendColor(1.0F, 1.0F, 1.0F, 0.6F);
+            GlStateManager.tryBlendFuncSeparate(
+                    GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA,
+                    GL11.GL_ONE, GL11.GL_ZERO);
 
-        renderVBOs();
+            renderVBOs();
 
-        // Comparison overlay (immediate-mode colored boxes, cheap)
-        if (compareMode && (!missingPositions.isEmpty() || !wrongPositions.isEmpty() || !presentPositions.isEmpty())) {
-            PreviewRenderUtils.renderComparisonOverlay(missingPositions, wrongPositions, presentPositions);
+            // Comparison overlay (immediate-mode colored boxes, cheap)
+            if (compareMode && (!missingPositions.isEmpty() || !wrongPositions.isEmpty() || !presentPositions.isEmpty())) {
+                PreviewRenderUtils.renderComparisonOverlay(missingPositions, wrongPositions, presentPositions);
+            }
+        } finally {
+            GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                    GL11.GL_ONE, GL11.GL_ZERO);
+            GlStateManager.disableBlend();
+            GlStateManager.enableLighting();
+            mc.entityRenderer.enableLightmap();
+            GlStateManager.popMatrix();
+            GlStateManager.color(1F, 1F, 1F, 1F);
         }
-
-        GlStateManager.disableBlend();
-        GlStateManager.enableLighting();
-        mc.entityRenderer.enableLightmap();
-        GlStateManager.popMatrix();
-        GlStateManager.color(1F, 1F, 1F, 1F);
     }
 
     /**
