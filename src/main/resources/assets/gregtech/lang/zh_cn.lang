@@ -103,6 +103,7 @@ gregtech.top.energy_required=需要
 gregtech.top.parallel=并行
 gregtech.top.thread=线程
 
+gregtech.top.batch=已开启批处理
 gregtech.top.batch_enable=批处理模式 §a已启用§r
 gregtech.top.batch_disable=批处理模式 §c已禁用§r
 
@@ -1816,6 +1817,8 @@ cover.generic.ender.open_selector=打开条目选择器
 cover.generic.ender.set_description.tooltip=设置描述
 cover.generic.ender.set_description.title=设置描述 [%s]
 cover.generic.ender.delete_entry=删除条目
+cover.generic.ender.iomode.enabled=已启用输入输出
+cover.generic.ender.iomode.disabled=已禁用输入输出
 
 cover.generic.advanced_detector.latched=锁存
 cover.generic.advanced_detector.continuous=线性
@@ -3182,7 +3185,7 @@ behavior.tricorder.debug_machine=元ID：%s
 behavior.tricorder.debug_machine_valid= 有效
 behavior.tricorder.debug_machine_invalid= 无效！
 behavior.tricorder.debug_machine_invalid_null=无效！MetaTileEntity == null！
-behavior.tricorder.debug_cpu_load=%2$s刻内平均CPU负载约%1$sns，最差情况为%sns。
+behavior.tricorder.debug_cpu_load=%2$s刻内平均CPU负载约%1$sns，最差情况为%3$sns。
 behavior.tricorder.debug_cpu_load_seconds=负载秒数为%s秒。
 behavior.tricorder.debug_lag_count=已在服务器中造成%s次延迟尖峰警告（任何大于%sms的情况）。
 gregtech.machine.lag_broadcast=§c[延迟警告]§r 位于 [%s, %s, %s] 维度 %s 的机器 (%s) 在最近 %s 秒内造成了 %s 次延迟尖峰 (>100ms)。
@@ -5540,7 +5543,7 @@ gregtech.machine.transformer.tooltip_transform_down=§a降压：§f%dA %d EU（%
 gregtech.machine.transformer.message_transform_down=已切换为降压模式，输入：%d EU %dA，输出：%d EU %dA
 gregtech.machine.transformer.tooltip_transform_up=§c升压：§f%dA %d EU（%s§f）-> %dA %d EU（%s§f）
 gregtech.machine.transformer.message_transform_up=已切换为升压模式，输入：%d EU %dA，输出：%d EU %dA
-gregtech.machine.transformer_adjustable.tooltip_tool_usage=默认为§f4安§7。使用螺丝刀来轮换电流设定
+gregtech.machine.transformer_adjustable.tooltip_tool_usage=默认为§f%d安§7。使用螺丝刀切换电流设定
 gregtech.machine.transformer_adjustable.message_adjust=已将高电流及低电流分别调整至%d EU %dA及%d EU %dA
 
 gregtech.machine.transformer.ulv.name=超低压变压器（§8ULV§r）
@@ -6187,7 +6190,7 @@ gregtech.machine.fisher.uxv.name=史诗捕鱼机 IV
 gregtech.machine.fisher.opv.name=传奇捕鱼机
 gregtech.machine.fisher.tooltip=消耗线捕鱼。每次运行消耗一根线。
 gregtech.machine.fisher.speed=每%d刻获得一条鱼（或者其它什么东西）
-gregtech.machine.fisher.requirement=需要在正下方倾倒边长为%,d格的静止水。
+gregtech.machine.fisher.requirement=需要在正下方以机器为中心放置 %,d × %,d 格静止水。
 
 # World Accelerator
 gregtech.machine.world_accelerator.ulv.name=简易世界加速器
@@ -6868,6 +6871,9 @@ gregtech.machine.battery_accumulator.mode_switch=模式：%s
 gregtech.machine.battery_accumulator.loss_rate=损耗率：%s
 gregtech.machine.battery_accumulator.charging=正在充能电解液...
 gregtech.machine.battery_accumulator.discharging=正在释放电解液能量...
+gregtech.machine.battery_accumulator.charge_progress=充电进度：%s / %s EU
+gregtech.machine.battery_accumulator.charge_progress_idle=空闲，暂无可充电的电解液
+gregtech.machine.battery_accumulator.charge_progress_discharge=放电模式下不显示充电进度
 gregtech.multiblock.battery_accumulator.description=蓄电池是一个为一次性电池电解液流体充能和释放能量的多方块。充电模式下，从能源仓消耗EU将未充电电解液转换为充电态电解液。放电模式下，消耗充电态电解液通过动力仓输出EU，同时产出未充电电解液。两个方向各有10%%的能量损耗。
 
 # Forge of the Gods
@@ -9126,6 +9132,10 @@ gregtech.multiblock.structure_tier.tooltip=§7结构总等级:§e %s
 gregtech.multiblock.preview.zoom=鼠标滚轮：缩放
 gregtech.multiblock.preview.rotate=左键拖拽：旋转视角
 gregtech.multiblock.preview.select=右键拖拽：平移 | 右键单击方块：查看可选替代品
+gregtech.multiblock.preview.channel_range=范围：%d ~ %d
+gregtech.multiblock.preview.channel_current=当前：%s
+gregtech.multiblock.preview.channel_auto=自动（显示所有变体）
+gregtech.multiblock.preview.channel_click=点击滑块切换等级
 gregtech.multiblock.preview.loading_prepare=正在准备结构预览
 gregtech.multiblock.preview.loading_progress=%s：%d%%
 gregtech.multiblock.preview.loading_assemble=正在组装结构
@@ -9236,6 +9246,7 @@ gregtech.multiblock.preview.fullscreen.part_highlight=部件位高亮（先选�
 gregtech.multiblock.pattern.error_message_header=潜在的结构错误：
 gregtech.multiblock.pattern.no_errors=没有发现结构错误！
 gregtech.multiblock.pattern.error=在%2$s处存在空缺，可选填充方块：%1$s。
+gregtech.multiblock.pattern.error.unloaded=结构的一部分位于未加载的区块。
 gregtech.multiblock.pattern.error.limited_exact=§c精确：%d§r
 gregtech.multiblock.pattern.error.limited_within=§c最少%d个，最多%d个§r
 gregtech.multiblock.pattern.error.limited.0=§c最多：%d个§r
