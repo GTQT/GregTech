@@ -144,7 +144,7 @@ public class MetaTileEntityLargeCombustionEngine extends FuelMultiblockControlle
 
         builder.addFuelNeededLine(recipeLogic::getRecipeFluidInputInfo, recipeLogic::getPreviousRecipeDuration)
                 .addCustom((richText, syncer) -> {
-                    if (isStructureFormed() && syncer.syncBoolean(recipeLogic.isOxygenBoosted)) {
+                    if (syncer.syncBoolean(() -> isStructureFormed() && recipeLogic.isOxygenBoosted)) {
                         String key = isExtreme ?
                                 "gregtech.multiblock.large_combustion_engine.liquid_oxygen_boosted" :
                                 "gregtech.multiblock.large_combustion_engine.oxygen_boosted";

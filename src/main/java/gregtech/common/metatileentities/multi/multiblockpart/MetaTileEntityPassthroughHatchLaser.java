@@ -17,6 +17,8 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -38,7 +40,7 @@ public class MetaTileEntityPassthroughHatchLaser extends MetaTileEntityMultibloc
         if (capability == GregtechTileCapabilities.CAPABILITY_LASER && side == getFrontFacing().getOpposite()) {
             World world = getWorld();
             if (world != null && !world.isRemote) {
-                TileEntity te = world.getTileEntity(getPos().offset(getFrontFacing()));
+                TileEntity te = getNeighbor(getFrontFacing());
                 if (te != null) {
                     return GregtechTileCapabilities.CAPABILITY_LASER.cast(te
                             .getCapability(GregtechTileCapabilities.CAPABILITY_LASER, getFrontFacing().getOpposite()));
@@ -74,6 +76,7 @@ public class MetaTileEntityPassthroughHatchLaser extends MetaTileEntityMultibloc
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.laser_hatch.tooltip"));
@@ -81,6 +84,7 @@ public class MetaTileEntityPassthroughHatchLaser extends MetaTileEntityMultibloc
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
@@ -88,6 +92,7 @@ public class MetaTileEntityPassthroughHatchLaser extends MetaTileEntityMultibloc
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.LASER_SOURCE.renderSided(getFrontFacing(), renderState, translation, pipeline);

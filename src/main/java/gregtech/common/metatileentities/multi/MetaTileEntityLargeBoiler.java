@@ -184,7 +184,7 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
     protected void configureWarningText(MultiblockUIBuilder builder) {
         super.configureWarningText(builder);
         builder.addCustom((manager, syncer) -> {
-            if (isStructureFormed() && syncer.syncBoolean(getWaterFilled() == 0)) {
+            if (syncer.syncBoolean(() -> isStructureFormed() && getWaterFilled() == 0)) {
                 manager.add(KeyUtil.lang(TextFormatting.YELLOW,
                         "gregtech.multiblock.large_boiler.no_water"));
                 manager.add(KeyUtil.lang(TextFormatting.GRAY,
@@ -336,6 +336,7 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public String[] getDescription() {
         return new String[] { I18n.format("gregtech.multiblock.large_boiler.description") };
     }

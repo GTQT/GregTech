@@ -86,6 +86,7 @@ final class PieceAutoBuilder {
         state.visitFixedStructureCells(repetitions, traversal.getCenterPos(), traversal.getOrientation(),
                 traversal.getXOffset(), traversal.getYOffset(), traversal.getZOffset(), (cell, layerCounts) -> {
                     BlockPos pos = cell.worldPos;
+                    if (!world.isBlockLoaded(pos, false)) return;
                     buildState.worldState.update(world, pos, null);
                     buildState.evaluationContext.update(controllerBase, null, buildState.worldState, operation);
                     if (!buildState.evaluationContext.probe(eval -> elementMatches(cell.element, eval))) {
@@ -160,6 +161,7 @@ final class PieceAutoBuilder {
         state.visitFixedStructureCells(repetitions, traversal.getCenterPos(), traversal.getOrientation(),
                 traversal.getXOffset(), traversal.getYOffset(), traversal.getZOffset(), (cell, layerCounts) -> {
                     result.recordVisitedCell();
+                    if (!world.isBlockLoaded(cell.worldPos, false)) return;
                     worldState.update(world, cell.worldPos, null);
                     evaluationContext.update(controllerBase, null, worldState,
                             StructureEvaluationContext.Operation.HINT);
@@ -188,6 +190,11 @@ final class PieceAutoBuilder {
         World world = player.world;
         BlockPos pos = cell.worldPos;
         buildState.result.recordVisitedCell();
+        if (!world.isBlockLoaded(pos, false)) {
+            buildState.result.recordPlacementBudget();
+            buildState.result.recordPlacementFailureCell();
+            return;
+        }
 
         buildState.worldState.update(world, pos, null);
         buildState.evaluationContext.update(controllerBase, null, buildState.worldState, operation);

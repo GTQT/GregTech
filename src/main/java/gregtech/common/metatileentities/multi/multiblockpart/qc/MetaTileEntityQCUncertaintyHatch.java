@@ -9,6 +9,7 @@ import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.util.GTLog;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityMultiblockPart;
 
@@ -92,7 +93,7 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
     }
 
     public void setSelection(byte selection) {
-        this.selection = selection;
+        this.selection = UncertaintyMatrix.normalizeSelection(MATRIX_SIZE, selection);
     }
 
     public byte getMode() {
@@ -237,7 +238,7 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
             for (int i = 0; i < MATRIX_SIZE; i++) {
                 matrix[i] = buf.readShort();
             }
-            selection = buf.readByte();
+            selection = UncertaintyMatrix.normalizeSelection(MATRIX_SIZE, buf.readByte());
             mode = buf.readByte();
             status = buf.readByte();
             scheduleRenderUpdate();
@@ -259,7 +260,7 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        selection = data.getByte("Selection");
+        selection = UncertaintyMatrix.normalizeSelection(MATRIX_SIZE, data.getByte("Selection"));
         mode = data.getByte("Mode");
         status = data.getByte("Status");
         for (int i = 0; i < MATRIX_SIZE; i++) {
@@ -295,30 +296,25 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
         IntSyncValue[] matrixSyncers = new IntSyncValue[MATRIX_SIZE];
         for (int i = 0; i < MATRIX_SIZE; i++) {
             final int index = i;
-            matrixSyncers[i] = new IntSyncValue(() -> (int) getMatrixElement(index),
-                    val -> setMatrixElement((short) val, index));
+            matrixSyncers[i] = new IntSyncValue(() -> (int) getMatrixElement(index));
             panelSyncManager.syncValue("matrix", i, matrixSyncers[i]);
         }
-        IntSyncValue selectionSyncer = new IntSyncValue(() -> (int) getSelection(), val -> setSelection((byte) val));
+        IntSyncValue selectionSyncer = new IntSyncValue(() -> (int) getSelection());
         panelSyncManager.syncValue("selection", selectionSyncer);
-        IntSyncValue modeSyncer = new IntSyncValue(() -> (int) getMode(), val -> setMode((byte) val));
+        IntSyncValue modeSyncer = new IntSyncValue(() -> (int) getMode());
         panelSyncManager.syncValue("mode", modeSyncer);
-        IntSyncValue statusSyncer = new IntSyncValue(() -> (int) getStatus(), val -> setStatus((byte) val));
+        IntSyncValue statusSyncer = new IntSyncValue(() -> (int) getStatus());
         panelSyncManager.syncValue("status", statusSyncer);
 
         // 点击格子：客户端发服务端 action，服务端执行选中/交换并重算（GT5U 同款交互）
         panelSyncManager.registerServerSyncedAction("qc_cell_click", packet -> {
-            int index = packet.readInt();
-            byte sel = selection;
-            if (sel == -1) {
-                selection = (byte) index;
-            } else {
-                short a = matrix[sel];
-                matrix[sel] = matrix[index];
-                matrix[index] = a;
-                selection = (byte) -1;
-                compute();
+            int index = packet.readableBytes() == Integer.BYTES ? packet.readInt() : -1;
+            if (!UncertaintyMatrix.validClick(matrix.length, selection, index)) {
+                GTLog.logger.error("Invalid QC cell click at {}: cell {}, selection {}", getPos(), index, selection);
+                return;
             }
+            selection = UncertaintyMatrix.click(matrix, selection, index);
+            if (selection == -1) compute();
             markDirty();
             syncMatrix();
         });

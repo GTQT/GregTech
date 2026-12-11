@@ -208,7 +208,7 @@ public class MetaTileEntityFluidDrill extends MultiblockWithDisplayBase
     protected void configureWarningText(MultiblockUIBuilder builder) {
         builder.addLowPowerLine(() -> isStructureFormed() && !drainEnergy(true))
                 .addCustom((list, syncer) -> {
-                    if (isStructureFormed() && syncer.syncBoolean(minerLogic.isInventoryFull())) {
+                    if (syncer.syncBoolean(() -> isStructureFormed() && minerLogic.isInventoryFull())) {
                         list.add(KeyUtil.lang(TextFormatting.YELLOW, "gregtech.machine.miner.invfull"));
                     }
                 });

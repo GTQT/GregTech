@@ -236,6 +236,9 @@ import gregtech.common.pipelike.itempipe.longdistance.MetaTileEntityLDItemEndpoi
 import gregtech.integration.jei.multiblock.MultiblockInfoCategory;
 
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.common.FMLCommonHandler;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -897,7 +900,8 @@ public class MetaTileEntities {
                 MultiblockAbility.registerMultiblockAbility(ability, mte);
         }
 
-        if (Mods.JustEnoughItems.isModLoaded() && mte instanceof MultiblockControllerBase controller &&
+        if (FMLCommonHandler.instance().getSide().isClient() && Mods.JustEnoughItems.isModLoaded() &&
+                mte instanceof MultiblockControllerBase controller &&
                 controller.shouldShowInJei()) {
             registerMultiblockForJei(controller);
         }
@@ -906,6 +910,7 @@ public class MetaTileEntities {
         return mte;
     }
 
+    @SideOnly(Side.CLIENT)
     private static void registerMultiblockForJei(MultiblockControllerBase controller) {
         MultiblockInfoCategory.registerMultiblock(controller);
     }

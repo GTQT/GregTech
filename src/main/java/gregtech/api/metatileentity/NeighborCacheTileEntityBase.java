@@ -7,6 +7,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 
 import org.jetbrains.annotations.MustBeInvokedByOverriders;
 import org.jetbrains.annotations.NotNull;
@@ -86,14 +87,48 @@ public abstract class NeighborCacheTileEntityBase extends SyncedTileEntityBase
             return null;
         }
 
+        Chunk adjacentChunk = resolveLoadedCrossChunk(facing);
+        if (isCrossChunk(facing) && (adjacentChunk == null || !adjacentChunk.isLoaded())) {
+            this.neighbors.set(facing.getIndex(), INVALID_REFERENCE);
+            return null;
+        }
+
         // If the reference is invalid, compute neighbor, otherwise return the cached TileEntity or null
-        WeakReference<TileEntity> neighborRef = isNeighborRefInvalid(facing) ?
+        WeakReference<TileEntity> neighborRef = isNeighborRefInvalid(facing, adjacentChunk) ?
                 computeNeighbor(facing) : getNeighborRef(facing);
         return neighborRef.get();
     }
 
     @Override
     public boolean isNeighborRefInvalid(EnumFacing facing) {
+        if (world == null || pos == null) {
+            return true;
+        }
+        Chunk adjacentChunk = resolveLoadedCrossChunk(facing);
+        if (isCrossChunk(facing) && (adjacentChunk == null || !adjacentChunk.isLoaded())) {
+            return true;
+        }
+        return isNeighborRefInvalid(facing, adjacentChunk);
+    }
+
+    private boolean isCrossChunk(EnumFacing facing) {
+        int x = pos.getX(), z = pos.getZ();
+        int nearbyChunkX = (x + facing.getXOffset()) >> 4;
+        int nearbyChunkZ = (z + facing.getZOffset()) >> 4;
+        return (x >> 4) != nearbyChunkX || (z >> 4) != nearbyChunkZ;
+    }
+
+    private @Nullable Chunk resolveLoadedCrossChunk(EnumFacing facing) {
+        int x = pos.getX(), z = pos.getZ();
+        int nearbyChunkX = (x + facing.getXOffset()) >> 4;
+        int nearbyChunkZ = (z + facing.getZOffset()) >> 4;
+        if ((x >> 4) == nearbyChunkX && (z >> 4) == nearbyChunkZ) {
+            return null;
+        }
+        return NeighborCacheExtension.getLoadedChunk(world, nearbyChunkX, nearbyChunkZ);
+    }
+
+    private boolean isNeighborRefInvalid(EnumFacing facing, @Nullable Chunk adjacentChunk) {
         WeakReference<TileEntity> neighborRef = getNeighborRef(facing);
 
         // Reference is explicitly marked as invalid
@@ -102,14 +137,15 @@ public abstract class NeighborCacheTileEntityBase extends SyncedTileEntityBase
         }
 
         TileEntity tileEntity = neighborRef.get();
+        if (tileEntity == null) {
+            return neighborRef != NULL_REFERENCE;
+        }
 
-        // Check if adjacent chunk is unloaded for null tile entities
-        if (tileEntity == null && NeighborCacheExtension.isAdjacentChunkUnloaded(world, pos, facing)) {
+        if (tileEntity.isInvalid()) {
             return true;
         }
 
-        // Check if tile entity is invalid
-        return tileEntity != null && tileEntity.isInvalid();
+        return adjacentChunk != null && adjacentChunk.getTileEntityMap().get(tileEntity.getPos()) != tileEntity;
     }
 
     @NotNull

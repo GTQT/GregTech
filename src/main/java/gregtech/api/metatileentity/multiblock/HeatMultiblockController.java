@@ -81,7 +81,7 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
     protected void configureWarningText(MultiblockUIBuilder builder) {
         super.configureWarningText(builder);
         builder.addCustom((manager, syncer) -> {
-            if (isStructureFormed() && syncer.syncBoolean(getHeatStored() == 0)) {
+            if (syncer.syncBoolean(() -> isStructureFormed() && getHeatStored() == 0)) {
                 manager.add(KeyUtil.lang(TextFormatting.YELLOW,
                         "gregtech.multiblock.heat_multiblock.no_heat"));
             }
