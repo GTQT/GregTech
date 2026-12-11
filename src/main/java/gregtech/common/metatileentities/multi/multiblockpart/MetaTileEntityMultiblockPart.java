@@ -400,6 +400,11 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     }
 
     @Override
+    public boolean isAttachedIncludingPendingUnload() {
+        return getLoadedController() != null;
+    }
+
+    @Override
     public int getDefaultPaintingColor() {
         return !isAttachedToMultiBlock() && hatchTexture == null ? super.getDefaultPaintingColor() : 0xFFFFFF;
     }

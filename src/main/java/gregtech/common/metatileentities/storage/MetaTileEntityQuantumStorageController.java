@@ -250,6 +250,10 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         return handlerGeneration;
     }
 
+    boolean isRebuildPending() {
+        return needsRebuild || topologySuspended;
+    }
+
     @Override
     public void receiveCustomData(int dataId, @NotNull PacketBuffer buf) {
         super.receiveCustomData(dataId, buf);
@@ -529,6 +533,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         var oldInstances = storageInstances;
         var oldPositions = storagePositions;
         Set<BlockPos> oldActiveProxies = new HashSet<>(typePosMap.get(PROXY));
+        boolean wasSuspended = this.topologySuspended;
         boolean hadItemHandlers = handler.hasItemHandlers();
         boolean hadFluidTanks = handler.hasFluidTanks();
 
@@ -657,7 +662,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             handler.invalidateCache();
         }
 
-        boolean capabilityChanged = powerDropped || !sameMembers ||
+        boolean capabilityChanged = wasSuspended || powerDropped || !sameMembers ||
                 hadItemHandlers != handler.hasItemHandlers() || hadFluidTanks != handler.hasFluidTanks();
         if (capabilityChanged) {
             notifyCapabilityNeighbors(world, selfPos);

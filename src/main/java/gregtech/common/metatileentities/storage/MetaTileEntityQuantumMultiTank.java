@@ -94,6 +94,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
     private static final IFluidTankProperties[] EMPTY_TANK_PROPERTIES = new IFluidTankProperties[0];
     private static final int TANK_COUNT = 4;  // 4个流体槽
     private static final String LOCKED_FLUID_PREFIX = "LockedFluid_";
+    private static final String LEGACY_RESIDUAL_FLUID_KEY = "LegacyResidualFluid";
     private final int tier;
     private final int maxFluidCapacity;
     protected FluidTankList fluidTanks;
@@ -103,6 +104,8 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
     protected FluidStack[] previousFluids;
     @Nullable
     private FluidStack[] lockedFluids;
+    @Nullable
+    private FluidStack legacyResidualFluid;
 
     public MetaTileEntityQuantumMultiTank(ResourceLocation metaTileEntityId, int tier, int maxFluidCapacity) {
         super(metaTileEntityId);
@@ -219,6 +222,9 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             }
             data.setTag("LockedFluids", lockedList);
         }
+        if (this.legacyResidualFluid != null && this.legacyResidualFluid.amount > 0) {
+            data.setTag(LEGACY_RESIDUAL_FLUID_KEY, this.legacyResidualFluid.writeToNBT(new NBTTagCompound()));
+        }
         return data;
     }
 
@@ -256,6 +262,8 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 }
             }
         }
+        this.legacyResidualFluid = data.hasKey(LEGACY_RESIDUAL_FLUID_KEY, Constants.NBT.TAG_COMPOUND) ?
+                loadPositiveFluid(data.getCompoundTag(LEGACY_RESIDUAL_FLUID_KEY)) : null;
     }
 
     static boolean hasLegacyItemFluid(@Nullable NBTTagCompound tag) {
@@ -376,9 +384,13 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 }
             }
         }
-        if (residual[0] != null) {
+        this.legacyResidualFluid = residual[0] != null && residual[0].amount > 0 ? residual[0].copy() : null;
+        if (this.legacyResidualFluid != null) {
             GTLog.logger.error("Quantum multi-tank item had {} L of unabsorbable legacy fluid {} upon placement at {}",
-                    residual[0].amount, residual[0].getFluid().getName(), getPos());
+                    this.legacyResidualFluid.amount, this.legacyResidualFluid.getFluid().getName(), getPos());
+            if (getWorld() != null && !getWorld().isRemote) {
+                markDirty();
+            }
         }
     }
 
@@ -389,13 +401,14 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         for (int i = 0; i < TANK_COUNT; i++) {
             FluidTank tank = getTankAt(i);
             if (tank != null) {
-                FluidStack stack = tank instanceof QuantumFluidTank quantumTank ?
-                        quantumTank.getFluidUnchecked() :
-                        tank.getFluid();
+                FluidStack stack = getRawFluidAt(tank);
                 if (stack != null && stack.amount > 0) {
                     tag.setTag(FLUID_NBT_KEY + "_" + i, stack.writeToNBT(new NBTTagCompound()));
                 }
             }
+        }
+        if (this.legacyResidualFluid != null && this.legacyResidualFluid.amount > 0) {
+            tag.setTag(FLUID_NBT_KEY, this.legacyResidualFluid.writeToNBT(new NBTTagCompound()));
         }
 
         if (this.voiding) {
@@ -647,6 +660,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             }
         } else {
             Arrays.fill(this.lockedFluids, null);
+            tryAbsorbLegacyResidual();
         }
     }
 
@@ -657,9 +671,86 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         FluidStack normalized = GTUtility.copy(1, fluidStack);
         FluidStack previous = this.lockedFluids[slotIndex];
         this.lockedFluids[slotIndex] = normalized;
+        tryAbsorbLegacyResidual();
         if (!GTUtility.areFluidStacksEqual(previous, normalized) && getWorld() != null && !getWorld().isRemote) {
             markDirty();
         }
+    }
+
+    private void tryAbsorbLegacyResidual() {
+        if (this.legacyResidualFluid == null || this.legacyResidualFluid.amount <= 0) {
+            this.legacyResidualFluid = null;
+            return;
+        }
+        if (getWorld() != null && getWorld().isRemote) {
+            return;
+        }
+        boolean absorbed = false;
+        for (int i = 0; i < TANK_COUNT && this.legacyResidualFluid.amount > 0; i++) {
+            FluidTank tank = getTankAt(i);
+            FluidStack existing = getRawFluidAt(tank);
+            if (tank != null && existing != null && existing.amount > 0 &&
+                    existing.isFluidEqual(this.legacyResidualFluid)) {
+                FluidStack lock = this.lockedFluids != null ? this.lockedFluids[i] : null;
+                if (lock == null || this.legacyResidualFluid.isFluidEqual(lock)) {
+                    int add = Math.min(this.legacyResidualFluid.amount,
+                            Math.max(0, tank.getCapacity() - existing.amount));
+                    if (add > 0) {
+                        existing.amount += add;
+                        this.legacyResidualFluid.amount -= add;
+                        absorbed = true;
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < TANK_COUNT && this.legacyResidualFluid.amount > 0; i++) {
+            FluidTank tank = getTankAt(i);
+            FluidStack existing = getRawFluidAt(tank);
+            if (tank != null && (existing == null || existing.amount <= 0)) {
+                FluidStack lock = this.lockedFluids != null ? this.lockedFluids[i] : null;
+                if (lock != null && this.legacyResidualFluid.isFluidEqual(lock)) {
+                    int add = Math.min(this.legacyResidualFluid.amount, tank.getCapacity());
+                    if (add > 0) {
+                        tank.setFluid(new FluidStack(this.legacyResidualFluid, add));
+                        this.legacyResidualFluid.amount -= add;
+                        absorbed = true;
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < TANK_COUNT && this.legacyResidualFluid.amount > 0; i++) {
+            FluidTank tank = getTankAt(i);
+            FluidStack existing = getRawFluidAt(tank);
+            if (tank != null && (existing == null || existing.amount <= 0)) {
+                FluidStack lock = this.lockedFluids != null ? this.lockedFluids[i] : null;
+                if (lock == null) {
+                    int add = Math.min(this.legacyResidualFluid.amount, tank.getCapacity());
+                    if (add > 0) {
+                        FluidStack filled = new FluidStack(this.legacyResidualFluid, add);
+                        tank.setFluid(filled);
+                        if (this.locked && this.lockedFluids != null) {
+                            this.lockedFluids[i] = GTUtility.copy(1, filled);
+                        }
+                        this.legacyResidualFluid.amount -= add;
+                        absorbed = true;
+                    }
+                }
+            }
+        }
+        if (this.legacyResidualFluid.amount <= 0) {
+            this.legacyResidualFluid = null;
+        }
+        if (absorbed && getWorld() != null && !getWorld().isRemote) {
+            markDirty();
+        }
+    }
+
+    @Nullable
+    private static FluidStack getRawFluidAt(@Nullable FluidTank tank) {
+        if (tank == null) {
+            return null;
+        }
+        return tank instanceof QuantumFluidTank quantumTank ? quantumTank.getFluidUnchecked() : tank.getFluid();
     }
 
     protected void setSlotLocked(int slotIndex, boolean locked) {
@@ -990,8 +1081,11 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 return null;
             }
             FluidStack drained = super.drainInternal(maxDrain, doDrain);
-            if (doDrain && drained != null && drained.amount > 0 && getWorld() != null && !getWorld().isRemote) {
-                markDirty();
+            if (doDrain && drained != null && drained.amount > 0) {
+                tryAbsorbLegacyResidual();
+                if (getWorld() != null && !getWorld().isRemote) {
+                    markDirty();
+                }
             }
             return drained;
         }
