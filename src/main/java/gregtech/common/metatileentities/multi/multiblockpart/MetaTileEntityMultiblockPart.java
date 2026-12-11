@@ -245,6 +245,8 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
 
     private void setController(MultiblockControllerBase controller1) {
         this.controllerTile = controller1;
+        this.controllerPos = controller1 != null && controller1.getPos() != null ?
+                controller1.getPos().toImmutable() : null;
         World world = getWorld();
         if (world != null && !world.isRemote) {
             writeCustomData(SYNC_CONTROLLER, writer -> {

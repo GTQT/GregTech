@@ -97,7 +97,8 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
         if (world == null || world.isRemote || !isQuantumOnline()) {
             return;
         }
-        if (!isControllerPendingUnload() && !isControllerRebuildPending()) {
+        if (!ChunkUnloadChecks.isUnloadQueued(world, getPos()) &&
+                !isControllerPendingUnload() && !isControllerRebuildPending()) {
             this.pendingUnloadCapabilityMiss = false;
             MetaTileEntityQuantumStorageController.notifyCapabilityNeighbors(world, getPos());
         }
@@ -118,7 +119,7 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
                         cachedFluidHandler.getTanks() > 0) {
                     return (T) cachedFluidHandler;
                 }
-            } else if (isQuantumOnline() && isControllerPendingUnload()) {
+            } else if (isPendingUnloadSuppression()) {
                 this.pendingUnloadCapabilityMiss = true;
             }
         }
@@ -218,6 +219,16 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
         };
         cachedItemHandler = new GuardedItemHandler(serving, items);
         cachedFluidHandler = new GuardedMultipleTankHandler(serving, gen, fluids);
+    }
+
+    private boolean isPendingUnloadSuppression() {
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (world == null || world.isRemote || pos == null || isUnloaded() ||
+                (getHolder() != null && !isValid()) || !isConnected()) {
+            return false;
+        }
+        return ChunkUnloadChecks.isUnloadQueued(world, pos) || isControllerPendingUnload();
     }
 
     private boolean isControllerPendingUnload() {

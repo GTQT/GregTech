@@ -293,6 +293,14 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                                                    int slotCapacity,
                                                    int tankCount,
                                                    @Nullable FluidStack[] residualOut) {
+        return resolveEffectiveItemFluids(tag, slotCapacity, tankCount, residualOut, null);
+    }
+
+    static FluidStack[] resolveEffectiveItemFluids(@Nullable NBTTagCompound tag,
+                                                   int slotCapacity,
+                                                   int tankCount,
+                                                   @Nullable FluidStack[] residualOut,
+                                                   boolean @Nullable [] populatedFromLegacyOut) {
         FluidStack[] slots = new FluidStack[tankCount];
         if (tag == null) {
             return slots;
@@ -341,6 +349,9 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 int add = Math.min(remaining, slotCapacity);
                 if (add > 0) {
                     slots[i] = new FluidStack(legacy, add);
+                    if (populatedFromLegacyOut != null && i < populatedFromLegacyOut.length) {
+                        populatedFromLegacyOut[i] = true;
+                    }
                     remaining -= add;
                 }
             }
@@ -373,13 +384,15 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         }
 
         FluidStack[] residual = new FluidStack[1];
-        FluidStack[] resolved = resolveEffectiveItemFluids(tag, maxFluidCapacity, TANK_COUNT, residual);
+        boolean[] populatedFromLegacy = new boolean[TANK_COUNT];
+        FluidStack[] resolved = resolveEffectiveItemFluids(
+                tag, maxFluidCapacity, TANK_COUNT, residual, populatedFromLegacy);
         for (int i = 0; i < TANK_COUNT; i++) {
             FluidTank tank = getTankAt(i);
             FluidStack loaded = resolved[i];
             if (tank != null && loaded != null && loaded.amount > 0) {
                 tank.setFluid(loaded);
-                if (this.locked && this.lockedFluids[i] == null) {
+                if (this.locked && populatedFromLegacy[i] && this.lockedFluids[i] == null) {
                     this.lockedFluids[i] = GTUtility.copy(1, loaded);
                 }
             }
@@ -1157,10 +1170,12 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 return;
             }
             FluidStack[] residual = new FluidStack[1];
-            FluidStack[] resolved = resolveEffectiveItemFluids(tag, slotCapacity, tankCount, residual);
+            boolean[] populatedFromLegacy = new boolean[tankCount];
+            FluidStack[] resolved = resolveEffectiveItemFluids(
+                    tag, slotCapacity, tankCount, residual, populatedFromLegacy);
             for (int i = 0; i < tankCount; i++) {
                 setFluidInSlot(i, resolved[i]);
-                if (resolved[i] != null) {
+                if (resolved[i] != null && populatedFromLegacy[i]) {
                     autoLockSlotIfNeeded(i, resolved[i]);
                 }
             }

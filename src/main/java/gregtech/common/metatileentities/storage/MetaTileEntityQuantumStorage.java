@@ -142,6 +142,10 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
                 (isValid() && !ChunkUnloadChecks.isUnloadQueued(getWorld(), getPos())));
     }
 
+    protected final boolean isUnloaded() {
+        return unloaded;
+    }
+
     @Nullable
     protected final IQuantumController getCachedController() {
         return controller.get();

@@ -95,7 +95,9 @@ class QuantumMultiTankResidualPersistenceTest {
         try (QuantumTestWorld world = new QuantumTestWorld()) {
             MetaTileEntityQuantumMultiTank tank = QuantumStorageTestHarness.newMultiTank();
             world.place(new BlockPos(1, 64, 0), tank);
-            tank.initFromItemStackData(buildFiveFluidItemTag(water, lava, true));
+            NBTTagCompound tag = buildFiveFluidItemTag(water, lava, true);
+            tag.setTag("LockedFluid_0", new FluidStack(water, 1).writeToNBT(new NBTTagCompound()));
+            tank.initFromItemStackData(tag);
 
             assertEquals(100_000, tank.getTypeValue().getTankAt(0).drain(100_000, true).amount);
             assertEquals(0, tank.getTypeValue().getTankAt(0).getFluidAmount());
@@ -125,5 +127,37 @@ class QuantumMultiTankResidualPersistenceTest {
             tank.writeItemStackData(dropped);
             assertFalse(dropped.hasKey("Fluid"));
         }
+    }
+
+    @Test
+    void lockedMultiSlotItemWithoutPerSlotLocksAllowsDrainedSlotToAbsorbFifthFluid() {
+        try (QuantumTestWorld world = new QuantumTestWorld()) {
+            MetaTileEntityQuantumMultiTank tank = QuantumStorageTestHarness.newMultiTank();
+            world.place(new BlockPos(3, 64, 0), tank);
+            tank.initFromItemStackData(buildFiveFluidItemTag(water, lava, true));
+
+            assertFalse(tank.isSlotLocked(0));
+            assertEquals(100_000, tank.getTypeValue().getTankAt(0).drain(100_000, true).amount);
+            assertEquals(25_000, tank.getTypeValue().getTankAt(0).getFluidAmount());
+            assertEquals(lava, tank.getTypeValue().getTankAt(0).getFluid().getFluid());
+            assertTrue(tank.isSlotLocked(0));
+        }
+    }
+
+    @Test
+    void itemCapabilityMaterializationDoesNotAutoLockPreExistingMultiSlotFluid() {
+        ItemStack stack = new ItemStack(Items.BUCKET);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setBoolean("IsLocked", true);
+        tag.setTag("Fluid_0", new FluidStack(water, 50_000).writeToNBT(new NBTTagCompound()));
+        tag.setTag("Fluid", new FluidStack(lava, 25_000).writeToNBT(new NBTTagCompound()));
+        stack.setTagCompound(tag);
+
+        IFluidHandlerItem cap = QuantumStorageTestHarness.newMultiTank().initItemStackCapabilities(stack)
+                .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        assertNotNull(cap);
+        assertNotNull(cap.drain(new FluidStack(water, 50_000), true));
+        assertFalse(stack.getTagCompound().hasKey("LockedFluid_0"));
+        assertTrue(stack.getTagCompound().hasKey("LockedFluid_1"));
     }
 }
