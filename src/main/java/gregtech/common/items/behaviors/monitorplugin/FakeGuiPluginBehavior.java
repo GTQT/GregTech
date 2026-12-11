@@ -6,7 +6,11 @@ import gregtech.api.gui.IUIHolder;
 import gregtech.api.gui.ModularUI;
 import gregtech.api.gui.Widget;
 import gregtech.api.gui.impl.FakeModularGui;
-import gregtech.api.gui.widgets.*;
+import gregtech.api.gui.widgets.ClickButtonWidget;
+import gregtech.api.gui.widgets.ImageWidget;
+import gregtech.api.gui.widgets.LabelWidget;
+import gregtech.api.gui.widgets.SimpleTextWidget;
+import gregtech.api.gui.widgets.SlotWidget;
 import gregtech.api.items.behavior.MonitorPluginBaseBehavior;
 import gregtech.api.items.behavior.ProxyHolderPluginBehavior;
 import gregtech.api.items.toolitem.ToolClasses;
@@ -22,6 +26,7 @@ import gregtech.api.util.GregFakePlayer;
 import gregtech.common.gui.impl.FakeModularUIPluginContainer;
 import gregtech.common.gui.widget.monitor.WidgetPluginConfig;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -40,7 +45,10 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 
 import java.lang.reflect.Method;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
 
 public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
 
@@ -136,7 +144,7 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
             if (mte == null || (this.partIndex > 0 && this.holder.getMetaTileEntity() == mte)) {
                 fakeModularUIContainer = null;
                 if (this.screen.getWorld().isRemote) {
-                    fakeModularGui = null;
+                    clearClientGui();
                 }
                 return;
             }
@@ -144,7 +152,7 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
             if (ui == null) {
                 fakeModularUIContainer = null;
                 if (this.screen.getWorld().isRemote) {
-                    fakeModularGui = null;
+                    clearClientGui();
                 }
                 return;
             }
@@ -168,11 +176,45 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
             ui = builder.build(ui.holder, ui.entityPlayer);
             fakeModularUIContainer = new FakeModularUIPluginContainer(ui, this);
             if (this.screen.getWorld().isRemote) {
-                fakeModularGui = new FakeModularGui(ui, fakeModularUIContainer);
-                writePluginAction(GregtechDataCodes.ACTION_PLUGIN_CONFIG, buffer -> {});
+                createClientGui(ui, fakeModularUIContainer);
             }
         } catch (Exception e) {
             GTLog.logger.error(e);
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void clearClientGui() {
+        fakeModularGui = null;
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void createClientGui(ModularUI ui, FakeModularUIPluginContainer container) {
+        fakeModularGui = new FakeModularGui(ui, container);
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void updateClientGui() {
+        if (fakeModularGui != null) {
+            fakeModularGui.updateScreen();
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void handleClientWidgetUpdate(int windowID, int widgetID, PacketBuffer buf) {
+        if (fakeModularGui != null) {
+            fakeModularGui.handleWidgetUpdate(windowID, widgetID, buf);
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void handleClientPluginClick(int entityId, int mouseX, int mouseY, int button, int syncID) {
+        if (Minecraft.getMinecraft().player == null || Minecraft.getMinecraft().player.getEntityId() != entityId) {
+            return;
+        }
+        if (fakeModularGui != null && fakeModularUIContainer != null) {
+            fakeModularUIContainer.syncId = syncID;
+            fakeModularGui.mouseClicked(mouseX, mouseY, button);
         }
     }
 
@@ -219,15 +261,13 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
     @Override
     public void onHolderChanged(IGregTechTileEntity lastHolder) {
         if (holder == null) {
-            if (this.screen.getWorld() != null && this.screen.getWorld().isRemote) {
-                fakeModularGui = null;
+            if (this.screen != null && this.screen.getWorld() != null && this.screen.getWorld().isRemote) {
+                clearClientGui();
             }
             fakeModularUIContainer = null;
             fakePlayer = null;
-        } else {
-            if (this.screen.getWorld().isRemote) {
-                createFakeGui();
-            }
+        } else if (this.screen != null && this.screen.getWorld() != null) {
+            createFakeGui();
         }
     }
 
@@ -238,8 +278,7 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
             if (partIndex > 0 && fakeModularUIContainer == null && this.screen.getOffsetTimer() % 20 == 0) {
                 createFakeGui();
             }
-            if (fakeModularGui != null)
-                fakeModularGui.updateScreen();
+            updateClientGui();
         } else {
             if (partIndex > 0 && this.screen.getOffsetTimer() % 20 == 0) {
                 MetaTileEntity target = getRealMTE();
@@ -247,10 +286,14 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
                 if (!Objects.equals(this.syncedPartPos, targetPos)) {
                     this.partPos = targetPos;
                     syncPartSelection();
+                    createFakeGui();
                 }
                 if (fakeModularUIContainer != null && target == null) {
                     fakeModularUIContainer = null;
                 }
+            }
+            if (fakeModularUIContainer == null && this.holder != null && this.screen.getOffsetTimer() % 20 == 0) {
+                createFakeGui();
             }
             if (fakeModularUIContainer != null)
                 fakeModularUIContainer.detectAndSendChanges();
@@ -263,6 +306,7 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderPlugin(float partialTicks, RayTraceResult rayTraceResult) {
         if (fakeModularGui != null) {
             double[] result = this.screen.checkLookingAt(rayTraceResult);
@@ -278,6 +322,9 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
     public boolean onClickLogic(EntityPlayer playerIn, EnumHand hand, EnumFacing facing, boolean isRight, double x,
                                 double y) {
         if (this.screen.getWorld().isRemote) return true;
+        if (fakeModularUIContainer == null && holder != null) {
+            createFakeGui();
+        }
         if (fakeModularUIContainer != null && fakeModularUIContainer.modularUI != null &&
                 !ToolHelper.isTool(playerIn.getHeldItemMainhand(), ToolClasses.SCREWDRIVER)) {
             int width = fakeModularUIContainer.modularUI.getWidth();
@@ -291,6 +338,7 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
             if (mte != null && 0 <= mouseX && mouseX <= width && 0 <= mouseY && mouseY <= height) {
                 if (playerIn.isSneaking()) {
                     writePluginData(GregtechDataCodes.UPDATE_PLUGIN_CLICK, buf -> {
+                        buf.writeVarInt(playerIn.getEntityId());
                         buf.writeVarInt(mouseX);
                         buf.writeVarInt(mouseY);
                         buf.writeVarInt(isRight ? 1 : 0);
@@ -312,20 +360,17 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
         } else if (id == GregtechDataCodes.UPDATE_FAKE_GUI) {
             int windowID = buf.readVarInt();
             int widgetID = buf.readVarInt();
-            if (fakeModularGui != null)
-                fakeModularGui.handleWidgetUpdate(windowID, widgetID, buf);
+            handleClientWidgetUpdate(windowID, widgetID, buf);
         } else if (id == GregtechDataCodes.UPDATE_FAKE_GUI_DETECT) {
             if (fakeModularUIContainer != null)
                 fakeModularUIContainer.handleSlotUpdate(buf);
         } else if (id == GregtechDataCodes.UPDATE_PLUGIN_CLICK) {
+            int entityId = buf.readVarInt();
             int mouseX = buf.readVarInt();
             int mouseY = buf.readVarInt();
             int button = buf.readVarInt();
             int syncID = buf.readVarInt();
-            if (fakeModularGui != null && fakeModularUIContainer != null) {
-                fakeModularUIContainer.syncId = syncID;
-                fakeModularGui.mouseClicked(mouseX, mouseY, button);
-            }
+            handleClientPluginClick(entityId, mouseX, mouseY, button, syncID);
         }
     }
 

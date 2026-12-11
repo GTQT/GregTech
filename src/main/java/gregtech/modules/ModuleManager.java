@@ -1,7 +1,12 @@
 package gregtech.modules;
 
 import gregtech.api.GTValues;
-import gregtech.api.modules.*;
+import gregtech.api.modules.GregTechModule;
+import gregtech.api.modules.IGregTechModule;
+import gregtech.api.modules.IModuleContainer;
+import gregtech.api.modules.IModuleManager;
+import gregtech.api.modules.ModuleContainer;
+import gregtech.api.modules.ModuleStage;
 
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.common.MinecraftForge;
@@ -9,11 +14,20 @@ import net.minecraftforge.common.config.Configuration;
 import net.minecraftforge.common.config.Property;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.discovery.ASMDataTable;
-import net.minecraftforge.fml.common.event.*;
+import net.minecraftforge.fml.common.event.FMLConstructionEvent;
+import net.minecraftforge.fml.common.event.FMLInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLInterModComms;
+import net.minecraftforge.fml.common.event.FMLLoadCompleteEvent;
+import net.minecraftforge.fml.common.event.FMLPostInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLServerAboutToStartEvent;
+import net.minecraftforge.fml.common.event.FMLServerStartedEvent;
+import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
+import net.minecraftforge.fml.common.event.FMLServerStoppedEvent;
+import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 
 import com.google.common.base.Preconditions;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -23,7 +37,16 @@ import org.jetbrains.annotations.Unmodifiable;
 
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public final class ModuleManager implements IModuleManager {
@@ -84,7 +107,11 @@ public final class ModuleManager implements IModuleManager {
             return;
         }
         Preconditions.checkNotNull(container);
-        containers.put(container.getID(), container);
+        IModuleContainer registered = containers.putIfAbsent(container.getID(), container);
+        if (registered != null && registered.getClass() != container.getClass()) {
+            throw new IllegalStateException("Conflicting module containers for " + container.getID() + ": " +
+                    registered.getClass().getName() + " and " + container.getClass().getName());
+        }
     }
 
     /**
@@ -257,8 +284,16 @@ public final class ModuleManager implements IModuleManager {
     private void configureModules(@NotNull Map<String, List<IGregTechModule>> modules) {
         Locale locale = Locale.getDefault();
         Locale.setDefault(Locale.ENGLISH);
-        Set<ResourceLocation> toLoad = new ObjectLinkedOpenHashSet<>();
-        Set<IGregTechModule> modulesToLoad = new ReferenceLinkedOpenHashSet<>();
+        try {
+            configureEnabledModules(modules);
+        } finally {
+            Locale.setDefault(locale);
+        }
+    }
+
+    private void configureEnabledModules(Map<String, List<IGregTechModule>> modules) {
+        Map<ResourceLocation, IGregTechModule> enabled = new LinkedHashMap<>();
+        Map<ResourceLocation, Set<ResourceLocation>> dependencies = new LinkedHashMap<>();
         Configuration config = getConfiguration();
         config.load();
         config.addCustomCategoryComment(MODULE_CFG_CATEGORY_NAME,
@@ -266,7 +301,7 @@ public final class ModuleManager implements IModuleManager {
 
         for (IModuleContainer container : containers.values()) {
             String containerID = container.getID();
-            List<IGregTechModule> containerModules = modules.get(containerID);
+            List<IGregTechModule> containerModules = modules.getOrDefault(containerID, Collections.emptyList());
             IGregTechModule coreModule = getCoreModule(containerModules);
             if (coreModule == null) {
                 throw new IllegalStateException("Could not find core module for module container " + containerID);
@@ -285,56 +320,25 @@ public final class ModuleManager implements IModuleManager {
                     continue;
                 }
                 GregTechModule annotation = module.getClass().getAnnotation(GregTechModule.class);
-                toLoad.add(new ResourceLocation(containerID, annotation.moduleID()));
-                modulesToLoad.add(module);
+                ResourceLocation id = new ResourceLocation(containerID, annotation.moduleID());
+                if (enabled.put(id, module) != null) throw new IllegalStateException("Duplicate module " + id);
+                dependencies.put(id, module.getDependencyUids());
             }
         }
 
-        // Check any module dependencies
-        Iterator<IGregTechModule> iterator;
-        boolean changed;
-        do {
-            changed = false;
-            iterator = modulesToLoad.iterator();
-            while (iterator.hasNext()) {
-                IGregTechModule module = iterator.next();
-
-                // Check module dependencies
-                Set<ResourceLocation> dependencies = module.getDependencyUids();
-                if (!toLoad.containsAll(dependencies)) {
-                    iterator.remove();
-                    changed = true;
-                    GregTechModule annotation = module.getClass().getAnnotation(GregTechModule.class);
-                    String moduleID = annotation.moduleID();
-                    toLoad.remove(new ResourceLocation(moduleID));
-                    logger.info("Module {} is missing at least one of module dependencies: {}, skipping loading...",
-                            moduleID, dependencies);
-                }
+        for (ResourceLocation id : ModuleDependencies.order(dependencies)) {
+            sortedModules.put(id, enabled.get(id));
+        }
+        for (ResourceLocation id : enabled.keySet()) {
+            if (!sortedModules.containsKey(id)) {
+                logger.info("Skipping module {} because dependencies are unavailable: {}", id, dependencies.get(id));
             }
-        } while (changed);
-
-        // Sort modules by their module dependencies
-        do {
-            changed = false;
-            iterator = modulesToLoad.iterator();
-            while (iterator.hasNext()) {
-                IGregTechModule module = iterator.next();
-                if (sortedModules.keySet().containsAll(module.getDependencyUids())) {
-                    iterator.remove();
-                    GregTechModule annotation = module.getClass().getAnnotation(GregTechModule.class);
-                    sortedModules.put(new ResourceLocation(annotation.containerID(), annotation.moduleID()), module);
-                    changed = true;
-                    break;
-                }
-            }
-        } while (changed);
-
+        }
         loadedModules.addAll(sortedModules.values());
 
         if (config.hasChanged()) {
             config.save();
         }
-        Locale.setDefault(locale);
     }
 
     /**
@@ -421,7 +425,7 @@ public final class ModuleManager implements IModuleManager {
         for (ASMDataTable.ASMData data : dataSet) {
             try {
                 Class<?> clazz = Class.forName(data.getClassName());
-                if (IGregTechModule.class.isAssignableFrom(clazz)) {
+                if (IModuleContainer.class.isAssignableFrom(clazz)) {
                     registerContainer((IModuleContainer) clazz.getConstructor().newInstance());
                 } else {
                     logger.error("Module Container Class {} is not an instanceof IModuleContainer", clazz.getName());

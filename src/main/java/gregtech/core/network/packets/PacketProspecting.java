@@ -1,11 +1,15 @@
 package gregtech.core.network.packets;
 
+import gregtech.api.util.GTLog;
 import gregtech.common.gui.widget.prospector.ProspectorMode;
+import gregtech.core.network.InboundPacketBuffer;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -47,17 +51,26 @@ public class PacketProspecting {
     }
 
     public static PacketProspecting readPacketData(PacketBuffer buffer) {
-        PacketProspecting packet = new PacketProspecting(buffer.readInt(), buffer.readInt(), buffer.readInt(),
-                buffer.readInt(), buffer.readInt(), buffer.readInt(), ProspectorMode.VALUES[buffer.readInt()]);
-        int aSize = 0;
-        if (packet.mode == ProspectorMode.ORE)
-            aSize = 16;
-        else if (packet.mode == ProspectorMode.BEDROCK_FLUID || packet.mode == ProspectorMode.BEDROCK_ORE)
-            aSize = 1;
+        int chunkX = buffer.readInt();
+        int chunkZ = buffer.readInt();
+        int playerChunkX = buffer.readInt();
+        int playerChunkZ = buffer.readInt();
+        int posX = buffer.readInt();
+        int posZ = buffer.readInt();
+        int mode = buffer.readInt();
+        if (mode < 0 || mode >= ProspectorMode.VALUES.length) {
+            throw new DecoderException("Invalid prospector mode " + mode);
+        }
+        PacketProspecting packet = new PacketProspecting(chunkX, chunkZ, playerChunkX, playerChunkZ,
+                posX, posZ, ProspectorMode.VALUES[mode]);
+        int aSize = packet.map.length;
         int checkOut = 0;
         for (int i = 0; i < aSize; i++)
             for (int j = 0; j < aSize; j++) {
-                int kSize = buffer.readByte() & 0xFF;
+                int kSize = buffer.readVarInt();
+                if (kSize < 0 || kSize > 4096 || kSize > buffer.readableBytes() / 3) {
+                    throw new DecoderException("Invalid prospecting column size " + kSize);
+                }
                 if (kSize == 0) continue;
                 packet.map[i][j] = new HashMap<>();
                 for (int k = 0; k < kSize; k++) {
@@ -71,15 +84,27 @@ public class PacketProspecting {
             }
         int checkOut2 = buffer.readInt();
         if (checkOut != checkOut2) {
-            return null;
+            throw new DecoderException("Mismatched prospecting entry count: expected " + checkOut2 +
+                    ", read " + checkOut);
         }
         return packet;
     }
 
     public static PacketProspecting readPacketData(NBTTagCompound nbt) {
         if (nbt.hasKey("buffer")) {
-            return PacketProspecting
-                    .readPacketData(new PacketBuffer(Unpooled.wrappedBuffer(nbt.getByteArray("buffer"))));
+            PacketBuffer buffer = new InboundPacketBuffer(Unpooled.wrappedBuffer(nbt.getByteArray("buffer")));
+            try {
+                PacketProspecting packet = readPacketData(buffer);
+                if (buffer.isReadable()) {
+                    throw new DecoderException("Trailing bytes in saved prospector map: " + buffer.readableBytes());
+                }
+                return packet;
+            } catch (DecoderException | IndexOutOfBoundsException e) {
+                GTLog.logger.error("Invalid saved prospector map", e);
+                return null;
+            } finally {
+                buffer.release();
+            }
         }
         return null;
     }
@@ -87,10 +112,13 @@ public class PacketProspecting {
     public NBTTagCompound writePacketData() {
         NBTTagCompound nbt = new NBTTagCompound();
         PacketBuffer buffer = new PacketBuffer(Unpooled.buffer());
-        writePacketData(buffer);
-        byte[] bytes = buffer.array();
-        nbt.setByteArray("buffer", bytes);
-        return nbt;
+        try {
+            writePacketData(buffer);
+            nbt.setByteArray("buffer", ByteBufUtil.getBytes(buffer));
+            return nbt;
+        } finally {
+            buffer.release();
+        }
     }
 
     public void writePacketData(PacketBuffer buffer) {
@@ -112,7 +140,7 @@ public class PacketProspecting {
                 if (map[i][j] == null)
                     buffer.writeByte(0);
                 else {
-                    buffer.writeByte(map[i][j].keySet().size());
+                    buffer.writeVarInt(map[i][j].keySet().size());
                     for (int key : map[i][j].keySet()) {
                         buffer.writeShort(key);
                         buffer.writeString(map[i][j].get(key));

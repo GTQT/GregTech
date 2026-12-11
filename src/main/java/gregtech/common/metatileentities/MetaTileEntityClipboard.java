@@ -23,6 +23,7 @@ import gregtech.core.network.packets.PacketClipboardNBTUpdate;
 import net.minecraft.block.Block;
 import net.minecraft.block.SoundType;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
@@ -43,6 +44,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -86,6 +88,7 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
     private static final AxisAlignedBB PAGE_AABB_EAST = new AxisAlignedBB(15.75 / 16.0, 0.25 / 16.0, 3 / 16.0,
             15.7 / 16.0, 14.25 / 16.0, 13 / 16.0);
     private static final NBTBase NO_CLIPBOARD_SIG = new NBTTagInt(0);
+    @SideOnly(Side.CLIENT)
     public FakeModularGui guiCache;
     public FakeModularUIContainerClipboard guiContainerCache;
     private boolean didSetFacing = false;
@@ -136,12 +139,19 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
             createFakeGui();
             scheduleRenderUpdate();
         }
-        if (this.getWorld().isRemote) {
-            if (guiCache != null)
-                guiCache.updateScreen();
-        }
+        if (getWorld().isRemote) updateClientGui();
         if (guiContainerCache != null)
             guiContainerCache.detectAndSendChanges();
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void updateClientGui() {
+        if (guiCache != null) guiCache.updateScreen();
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void createClientGui(ModularUI ui, FakeModularUIContainerClipboard container) {
+        guiCache = new FakeModularGui(ui, container);
     }
 
     @Override
@@ -150,12 +160,14 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntityFast(CCRenderState renderState, Matrix4 translation, float partialTicks) {
         ClipboardRenderer.renderBoard(renderState, translation.copy(), new IVertexOperation[] {}, getFrontFacing(),
                 this, partialTicks);
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(double x, double y, double z, float partialTicks) {
         if (this.getClipboard() != null)
             ClipboardRenderer.renderGUI(x, y, z, this.getFrontFacing(), this, partialTicks);
@@ -222,8 +234,7 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
             ui = builder.build(ui.holder, ui.entityPlayer);
             FakeModularUIContainerClipboard fakeModularUIContainer = new FakeModularUIContainerClipboard(ui, this);
             this.guiContainerCache = fakeModularUIContainer;
-            if (getWorld().isRemote)
-                this.guiCache = new FakeModularGui(ui, fakeModularUIContainer);
+            if (getWorld().isRemote) createClientGui(ui, fakeModularUIContainer);
             this.writeCustomData(CREATE_FAKE_UI);
         } catch (Exception e) {
             GTLog.logger.error(e);
@@ -371,6 +382,7 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
         return Pair.of(CLIPBOARD_RENDERER.getParticleTexture(), 0xFFFFFF);
     }
 
+    @Nullable
     public Pair<Double, Double> checkLookingAt(EntityPlayer player) {
         if (this.getWorld() != null && player != null) {
             Vec3d startVec = getStartVec(player);
@@ -418,8 +430,48 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
 
     public void setClipboardNBT(NBTTagCompound data) {
         ItemStack clipboard = this.getClipboard();
-        clipboard.setTagCompound(data);
-        this.setClipboard(clipboard);
+        NBTTagCompound sanitized = sanitizeClipboardNBT(data);
+        NBTTagCompound target = clipboard.getTagCompound();
+        if (target == null) {
+            clipboard.setTagCompound(sanitized);
+        } else {
+            for (String key : new ArrayList<>(target.getKeySet())) {
+                target.removeTag(key);
+            }
+            target.merge(sanitized);
+        }
+        this.markDirty();
+    }
+
+    public static @NotNull NBTTagCompound sanitizeClipboardNBT(@Nullable NBTTagCompound source) {
+        NBTTagCompound clean = new NBTTagCompound();
+        if (source == null) {
+            return clean;
+        }
+        int pageIndex = Math.max(0, Math.min(ClipboardBehavior.MAX_PAGES - 1, source.getInteger("PageIndex")));
+        clean.setShort("PageIndex", (short) pageIndex);
+        int totalPages = Math.max(0, Math.min(ClipboardBehavior.MAX_PAGES, source.getInteger("TotalPages")));
+        clean.setShort("TotalPages", (short) totalPages);
+        for (int i = 0; i < ClipboardBehavior.MAX_PAGES; i++) {
+            String pageKey = "Page" + i;
+            if (!source.hasKey(pageKey, Constants.NBT.TAG_COMPOUND)) {
+                continue;
+            }
+            NBTTagCompound srcPage = source.getCompoundTag(pageKey);
+            NBTTagCompound cleanPage = new NBTTagCompound();
+            cleanPage.setShort("ButStat", srcPage.getShort("ButStat"));
+            cleanPage.setString("Title", clampText(srcPage.getString("Title"), 25));
+            for (int t = 0; t < 8; t++) {
+                String taskKey = "Task" + t;
+                cleanPage.setString(taskKey, clampText(srcPage.getString(taskKey), 23));
+            }
+            clean.setTag(pageKey, cleanPage);
+        }
+        return clean;
+    }
+
+    private static String clampText(String value, int maxLen) {
+        return value.length() <= maxLen ? value : value.substring(0, maxLen);
     }
 
     @Override
@@ -448,6 +500,7 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void receiveCustomData(int dataId, PacketBuffer buf) {
         super.receiveCustomData(dataId, buf);
         if (dataId >= UPDATE_UI) {
@@ -456,18 +509,20 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
             if (guiCache != null)
                 guiCache.handleWidgetUpdate(windowID, widgetID, buf);
             this.scheduleRenderUpdate();
-            this.sendNBTToServer();
         } else if (dataId == CREATE_FAKE_UI) {
             createFakeGui();
             this.scheduleRenderUpdate();
         } else if (dataId == MOUSE_POSITION) {
             int mouseX = buf.readVarInt();
             int mouseY = buf.readVarInt();
-            if (guiCache != null && guiContainerCache != null) {
-                guiCache.mouseClicked(mouseX, mouseY, 0); // Left mouse button
+            int actorEntityId = buf.readVarInt();
+            if (isLocalClientPlayer(actorEntityId)) {
+                if (guiCache != null && guiContainerCache != null) {
+                    guiCache.mouseClicked(mouseX, mouseY, 0); // Left mouse button
+                }
+                this.sendNBTToServer();
             }
             this.scheduleRenderUpdate();
-            this.sendNBTToServer();
         } else if (dataId == INIT_CLIPBOARD_NBT) {
             try {
                 NBTTagCompound clipboardNBT = buf.readCompoundTag();
@@ -482,6 +537,12 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
         }
     }
 
+    @SideOnly(Side.CLIENT)
+    private static boolean isLocalClientPlayer(int entityId) {
+        return Minecraft.getMinecraft().player != null && Minecraft.getMinecraft().player.getEntityId() == entityId;
+    }
+
+    @SideOnly(Side.CLIENT)
     private void sendNBTToServer() {
         PacketBuffer packetBuffer = new PacketBuffer(Unpooled.buffer());
         packetBuffer.writeCompoundTag(this.getClipboard().getTagCompound());
@@ -510,6 +571,7 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
     public void onLeftClick(EntityPlayer player, EnumFacing facing, CuboidRayTraceResult hitResult) {
         if (this.getWorld().isRemote) return;
         Pair<Double, Double> clickCoords = this.checkLookingAt(player);
+        if (clickCoords == null) return;
         int width = 178; // These should always be correct.
         int height = 230;
         double scale = 1.0 / Math.max(width, height);
@@ -519,6 +581,7 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
             this.writeCustomData(MOUSE_POSITION, buf -> {
                 buf.writeVarInt(mouseX);
                 buf.writeVarInt(mouseY);
+                buf.writeVarInt(player.getEntityId());
             });
         }
     }

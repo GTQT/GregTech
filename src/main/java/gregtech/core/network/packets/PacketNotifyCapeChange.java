@@ -7,6 +7,8 @@ import gregtech.api.util.CapesRegistry;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import java.util.UUID;
 
@@ -39,6 +41,7 @@ public class PacketNotifyCapeChange implements IPacket, IClientExecutor {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void executeClient(NetHandlerPlayClient handler) {
         CapesRegistry.giveRawCape(uuid, cape);
     }

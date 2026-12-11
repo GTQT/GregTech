@@ -13,6 +13,7 @@ import gregtech.api.pattern.CommittedStructureGraph;
 import gregtech.api.pattern.PieceRuntime;
 import gregtech.api.pattern.PieceRuntimes;
 import gregtech.api.pattern.StructureRuntime;
+import gregtech.api.util.GTLog;
 import gregtech.client.renderer.scene.FBOWorldSceneRenderer;
 import gregtech.client.renderer.scene.WorldSceneRenderer;
 import gregtech.client.utils.RenderUtil;
@@ -267,6 +268,7 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
                         }
                     } else if (isValid) {
                         writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, buf -> buf.writeVarInt(0));
+                        validPos = null;
                         isValid = false;
                     }
                 }
@@ -396,8 +398,19 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
     @Override
     public void readPluginAction(EntityPlayerMP player, int id, PacketBuffer buf) {
         if (id == GregtechDataCodes.ACTION_PLUGIN_CONFIG) { // open GUI
+            if (buf.readableBytes() != Long.BYTES) {
+                GTLog.logger.error("Rejected malformed monitor block selection from {}", player.getName());
+                return;
+            }
             BlockPos pos = buf.readBlockPos();
-            TileEntity tileEntity = this.screen.getWorld().getTileEntity(pos);
+            World world = this.screen == null ? null : this.screen.getWorld();
+            if (world == null || !this.isValid || this.validPos == null || !this.validPos.contains(pos) ||
+                    !world.isBlockLoaded(pos, false)) {
+                GTLog.logger.error("Rejected out-of-structure or unloaded monitor interaction {} from {}",
+                        pos, player.getName());
+                return;
+            }
+            TileEntity tileEntity = world.getTileEntity(pos);
             if (tileEntity instanceof IGregTechTileEntity && ((IGregTechTileEntity) tileEntity).isValid()) {
                 ((IGregTechTileEntity) tileEntity).getMetaTileEntity().onRightClick(player, EnumHand.MAIN_HAND,
                         ((IGregTechTileEntity) tileEntity).getMetaTileEntity().getFrontFacing(), null);
@@ -436,6 +449,7 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderPlugin(float partialTicks, RayTraceResult rayTraceResult) {
         if (worldSceneRenderer != null && this.screen != null) {
             GlStateManager.pushMatrix();

@@ -47,7 +47,7 @@ public class PacketClipboardUIWidgetUpdate implements IPacket, IServerExecutor {
     // TODO This could still be cleaned up
     @Override
     public void executeServer(NetHandlerPlayServer handler) {
-        TileEntity te = NetworkUtils.getTileEntityServer(dimension, pos);
+        TileEntity te = ServerPacketTarget.interaction(handler.player, dimension, pos);
         if (te instanceof IGregTechTileEntity &&
                 ((IGregTechTileEntity) te).getMetaTileEntity() instanceof MetaTileEntityClipboard) {
             ((MetaTileEntityClipboard) ((IGregTechTileEntity) te).getMetaTileEntity()).readUIAction(handler.player, id,

@@ -1,9 +1,11 @@
 package gregtech.core.network.packets;
 
 import gregtech.api.gui.ModularUI;
+import gregtech.api.gui.Widget;
 import gregtech.api.gui.impl.ModularUIContainer;
 import gregtech.api.network.IPacket;
 import gregtech.api.network.IServerExecutor;
+import gregtech.api.util.GTLog;
 import gregtech.core.network.NetworkUtils;
 
 import net.minecraft.inventory.Container;
@@ -44,7 +46,13 @@ public class PacketUIClientAction implements IPacket, IServerExecutor {
         Container openContainer = handler.player.openContainer;
         if (openContainer instanceof ModularUIContainer && openContainer.windowId == windowId) {
             ModularUI modularUI = ((ModularUIContainer) openContainer).getModularUI();
-            modularUI.guiWidgets.get(widgetId).handleClientAction(updateData.readVarInt(), updateData);
+            Widget widget = modularUI.guiWidgets.get(widgetId);
+            if (widget == null || !updateData.isReadable()) {
+                GTLog.logger.error("Rejected action from {} for widget {} in window {}",
+                        handler.player.getName(), widgetId, windowId);
+                return;
+            }
+            widget.handleClientAction(updateData.readVarInt(), updateData);
         }
     }
 }

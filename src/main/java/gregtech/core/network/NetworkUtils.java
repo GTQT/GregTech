@@ -8,21 +8,26 @@ import net.minecraft.world.World;
 import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.network.NetworkRegistry;
 
-import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 
 public class NetworkUtils {
 
     public static void writePacketBuffer(PacketBuffer writeTo, PacketBuffer writeFrom) {
         writeTo.writeVarInt(writeFrom.readableBytes());
-        writeTo.writeBytes(writeFrom);
+        writeTo.writeBytes(writeFrom, writeFrom.readerIndex(), writeFrom.readableBytes());
     }
 
     public static PacketBuffer readPacketBuffer(PacketBuffer buf) {
-        ByteBuf directSliceBuffer = buf.readBytes(buf.readVarInt());
-        ByteBuf copiedDataBuffer = Unpooled.copiedBuffer(directSliceBuffer);
-        directSliceBuffer.release();
-        return new PacketBuffer(copiedDataBuffer);
+        int length = buf.readVarInt();
+        if (length < 0 || length > buf.readableBytes()) {
+            throw new DecoderException("Invalid nested packet length " + length + ", available " + buf.readableBytes());
+        }
+        // Decoding and execution can run on different threads. Do not retain a pooled Netty allocation
+        // in a packet or require every widget to participate in the upstream channel's release protocol.
+        byte[] bytes = new byte[length];
+        buf.readBytes(bytes);
+        return new InboundPacketBuffer(Unpooled.wrappedBuffer(bytes));
     }
 
     public static TileEntity getTileEntityServer(int dimension, BlockPos pos) {
