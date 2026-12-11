@@ -1,6 +1,7 @@
 package gregtech.api.pipenet.longdist;
 
 import gregtech.api.items.toolitem.ToolClasses;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.common.creativetab.GTCreativeTabs;
 
 import net.minecraft.block.Block;
@@ -67,7 +68,7 @@ public class BlockLongDistancePipe extends Block implements ILDNetworkPart {
 
             @Override
             public boolean isChunkAvailable(BlockPos neighborPos) {
-                return worldIn.isBlockLoaded(neighborPos, false) &&
+                return ChunkUnloadChecks.isBlockActiveAndLoaded(worldIn, neighborPos) &&
                         worldIn.isChunkGeneratedAt(neighborPos.getX() >> 4, neighborPos.getZ() >> 4);
             }
 

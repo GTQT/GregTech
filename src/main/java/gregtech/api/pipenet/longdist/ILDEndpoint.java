@@ -2,6 +2,7 @@ package gregtech.api.pipenet.longdist;
 
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.interfaces.INeighborCache;
+import gregtech.api.util.world.ChunkUnloadChecks;
 
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
@@ -82,7 +83,7 @@ public interface ILDEndpoint extends ILDNetworkPart, INeighborCache {
     @Nullable
     static ILDEndpoint tryGet(@Nullable World world, @Nullable BlockPos pos) {
         return world == null ? null :
-                tryGetLoaded(pos, p -> world.isBlockLoaded(p, false), world::getTileEntity);
+                tryGetLoaded(pos, p -> ChunkUnloadChecks.isBlockActiveAndLoaded(world, p), world::getTileEntity);
     }
 
     @Nullable

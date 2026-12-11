@@ -14,11 +14,13 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.AbilityInstances;
 import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.KeyUtil;
 import gregtech.api.util.TextFormattingUtil;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
@@ -518,8 +520,9 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void doExplosion(float explosionPower) {
-        if (getController() != null)
-            getController().explodeMultiblock(explosionPower);
+        MultiblockControllerBase controller = getLoadedController();
+        if (controller != null)
+            controller.explodeMultiblock(explosionPower);
         else {
             super.doExplosion(explosionPower);
         }
@@ -527,7 +530,8 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public boolean isQuantumOnline() {
-        return !unloaded && (getHolder() == null || isValid());
+        return !unloaded && (getHolder() == null ||
+                (isValid() && !ChunkUnloadChecks.isUnloadQueued(getWorld(), getPos())));
     }
 
     @Override
@@ -566,8 +570,8 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     protected void onReplaced(@Nullable MetaTileEntity replacement) {
-        super.onReplaced(replacement);
         handleQuantumDetached();
+        super.onReplaced(replacement);
     }
 
     @Override
@@ -586,7 +590,8 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         this.unloaded = false;
         World world = getWorld();
         BlockPos pos = getPos();
-        if (!isExportHatch && world != null && !world.isRemote && pos != null && world.isBlockLoaded(pos, false)) {
+        if (!isExportHatch && world != null && !world.isRemote && pos != null &&
+                ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos)) {
             QuantumControllerRegistry.markDirtyAround(world, pos);
         }
     }

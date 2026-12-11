@@ -1,5 +1,7 @@
 package gregtech.api.pipenet.longdist;
 
+import gregtech.api.util.world.ChunkUnloadChecks;
+
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
@@ -91,7 +93,7 @@ public class NetworkBuilder implements Runnable {
 
             @Override
             public @Nullable Object getLoadedChunk(int chunkX, int chunkZ) {
-                return world.getChunkProvider().getLoadedChunk(chunkX, chunkZ);
+                return ChunkUnloadChecks.getActiveProviderChunk(world, world.getChunkProvider(), chunkX, chunkZ);
             }
 
             @Override

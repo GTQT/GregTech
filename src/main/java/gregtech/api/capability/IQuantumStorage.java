@@ -3,6 +3,7 @@ package gregtech.api.capability;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.util.world.ChunkUnloadChecks;
 
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
@@ -29,7 +30,7 @@ public interface IQuantumStorage<T> extends CoverableView {
     BlockPos getPos();
 
     default boolean isQuantumOnline() {
-        return isValid();
+        return isValid() && !ChunkUnloadChecks.isUnloadQueued(getWorld(), getPos());
     }
 
     default boolean canConnectToQuantumNetwork() {
@@ -54,7 +55,7 @@ public interface IQuantumStorage<T> extends CoverableView {
         Set<IQuantumController> triedControllers = null;
         for (EnumFacing facing : EnumFacing.VALUES) {
             var offset = selfPos.offset(facing);
-            if (!world.isBlockLoaded(offset, false)) continue;
+            if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, offset)) continue;
             var state = world.getBlockState(offset);
             if (state.getBlock().isAir(state, world, offset)) continue;
             MetaTileEntity mte;

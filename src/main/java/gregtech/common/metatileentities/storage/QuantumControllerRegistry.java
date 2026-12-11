@@ -6,6 +6,7 @@ import gregtech.api.capability.IQuantumStorage;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.world.ChunkUnloadChecks;
 
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
@@ -95,7 +96,7 @@ public final class QuantumControllerRegistry {
         Set<MetaTileEntityQuantumStorageController> controllers = byChunk.get(chunkKey(pos));
         if (controllers == null || controllers.isEmpty()) return;
         for (MetaTileEntityQuantumStorageController controller : controllers) {
-            if (controller != null && controller.isQuantumOnline() && controller.isInRange(pos)) {
+            if (controller != null && controller.isInRange(pos)) {
                 controller.markTopologyDirty();
             }
         }
@@ -111,7 +112,7 @@ public final class QuantumControllerRegistry {
             cacheUpdater.accept(null);
         }
         World world = member.getWorld();
-        if (world == null || !world.isBlockLoaded(controllerPos, false)) return null;
+        if (!ChunkUnloadChecks.isBlockActiveAndLoaded(world, controllerPos)) return null;
         MetaTileEntity mte = GTUtility.getMetaTileEntity(world, controllerPos);
         if (mte instanceof IQuantumController quantumController) {
             if (!quantumController.isQuantumOnline()) return null;
@@ -183,7 +184,7 @@ public final class QuantumControllerRegistry {
         Set<MetaTileEntityQuantumStorageController> controllers = byChunk.get(chunkKey(chunk.getPos()));
         if (controllers == null || controllers.isEmpty()) return;
         for (MetaTileEntityQuantumStorageController controller : controllers) {
-            if (controller != null && controller.isQuantumOnline()) controller.markTopologyDirty();
+            if (controller != null) controller.markTopologyDirty();
         }
     }
 
