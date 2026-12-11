@@ -233,34 +233,19 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                             }
 
                             var chainSteps = solveChainDependencies(chainResult);
+                            IItemHandler playerHandler = resolvePlayerInventoryHandler(player);
                             if (data.shift) {
                                 List<CraftingRecipeLogic.ShiftTransferSlot> shiftSlots = buildShiftTransferSlots();
-                                IItemHandler playerHandler = resolvePlayerInventoryHandler(player);
-                                if (!chainSteps.isEmpty() && !recipeLogic.canAcceptFinalShiftOutput(
-                                        shiftSlots, playerHandler, getOutputStack())) {
-                                    return;
-                                }
-                                if (!executeChainSteps(chainSteps)) {
-                                    return;
-                                }
-                                recipeLogic.performShiftCraftBatch(shiftSlots, playerHandler, () -> {
+                                recipeLogic.performShiftCraftChainBatch(chainSteps, shiftSlots, playerHandler, () -> {
                                     var loopChainResult = solveChainResult();
                                     if (loopChainResult == null || !loopChainResult.canExecute) {
-                                        return false;
+                                        return null;
                                     }
-                                    var loopSteps = solveChainDependencies(loopChainResult);
-                                    if (!loopSteps.isEmpty() && !recipeLogic.canAcceptFinalShiftOutput(
-                                            shiftSlots, playerHandler, getOutputStack())) {
-                                        return false;
-                                    }
-                                    return executeChainSteps(loopSteps);
+                                    return solveChainDependencies(loopChainResult);
                                 }, crafted -> handleItemCraft(crafted, player));
                             } else {
-                                if (!executeChainSteps(chainSteps)) {
-                                    return;
-                                }
-                                ItemStack craftedResult = recipeLogic.performRecipeWithResult(
-                                        res -> canTakeResultOnCursor(player, res));
+                                ItemStack craftedResult = recipeLogic.executeChainCraftRound(
+                                        chainSteps, playerHandler, res -> canTakeResultOnCursor(player, res));
                                 if (!craftedResult.isEmpty()) {
                                     handleItemCraft(craftedResult, player, true);
                                 }
@@ -295,19 +280,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             // Exclude the last step (the target recipe itself), keep only dependency steps.
             return result.steps.subList(0, result.steps.size() - 1);
         }
-        /**
-         * 执行已求解的合成链前置步骤。
-         */
-        private boolean executeChainSteps(List<CraftingChainSolver.ChainStep> chainSteps) {
-            for (var step : chainSteps) {
-                for (int t = 0; t < step.count; t++) {
-                    if (!recipeLogic.executeChainStep(step)) {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
+
         /**
          * 根据当前合成网格内容创建一个虚拟 MemorizedRecipe。
          */

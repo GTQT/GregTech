@@ -16,11 +16,14 @@ import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
 import net.minecraft.item.crafting.IRecipe;
+import net.minecraft.item.crafting.Ingredient;
 import net.minecraft.item.crafting.RecipeRepairItem;
 import net.minecraft.util.NonNullList;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ForgeHooks;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenCustomHashMap;
@@ -32,8 +35,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
@@ -137,11 +142,17 @@ public class CraftingChainSolver {
     public ChainResult solve(MemorizedRecipe targetRecipe, List<MemorizedRecipe> allRecipes,
                              IItemHandlerModifiable availableHandlers, World world,
                              ToIntFunction<ItemStack> countItemFunc) {
-        return solve(targetRecipe, allRecipes, matrix -> CraftingManager.findMatchingRecipe(matrix, world),
-                countItemFunc);
+        return solve(targetRecipe, allRecipes, availableHandlers,
+                matrix -> CraftingManager.findMatchingRecipe(matrix, world), countItemFunc);
     }
 
     ChainResult solve(MemorizedRecipe targetRecipe, List<MemorizedRecipe> allRecipes,
+                      Function<InventoryCrafting, IRecipe> findRecipe, ToIntFunction<ItemStack> countItemFunc) {
+        return solve(targetRecipe, allRecipes, null, findRecipe, countItemFunc);
+    }
+
+    ChainResult solve(MemorizedRecipe targetRecipe, List<MemorizedRecipe> allRecipes,
+                      @Nullable IItemHandlerModifiable availableHandlers,
                       Function<InventoryCrafting, IRecipe> findRecipe, ToIntFunction<ItemStack> countItemFunc) {
         List<ChainStep> steps = new ArrayList<>();
         Object2IntLinkedOpenCustomHashMap<ItemStack> missingItems = createMissingItemsMap();
@@ -158,9 +169,10 @@ public class CraftingChainSolver {
 
         // 预建库存可用数量缓存，同物品只扫描一次
         Object2IntOpenCustomHashMap<ItemStack> availableCache = new Object2IntOpenCustomHashMap<>(ITEM_STRATEGY);
+        Map<FluidKey, FluidPool> fluidLedger = new LinkedHashMap<>(2);
 
-        boolean resolved = resolveRecipe(targetRecipe, 1, findRecipe,
-                steps, missingItems, visiting, outputIndex, availableCache, countItemFunc);
+        boolean resolved = resolveRecipe(targetRecipe, 1, availableHandlers, findRecipe,
+                steps, missingItems, visiting, outputIndex, availableCache, fluidLedger, countItemFunc);
 
         boolean canExecute = resolved && missingItems.isEmpty();
         return new ChainResult(steps, missingItems, canExecute);
@@ -173,12 +185,14 @@ public class CraftingChainSolver {
      * @return true 如果配方成功求解（matchedRecipe 有效），false 如果配方无效
      */
     private boolean resolveRecipe(MemorizedRecipe recipe, int requiredCount,
+                                  @Nullable IItemHandlerModifiable availableHandlers,
                                   Function<InventoryCrafting, IRecipe> findRecipe,
                                   List<ChainStep> steps,
                                   Object2IntLinkedOpenCustomHashMap<ItemStack> missingItems,
                                   Set<MemorizedRecipe> visiting,
                                   Map<ItemStack, MemorizedRecipe> outputIndex,
                                   Object2IntOpenCustomHashMap<ItemStack> availableCache,
+                                  Map<FluidKey, FluidPool> fluidLedger,
                                   ToIntFunction<ItemStack> countItemFunc) {
         if (visiting.contains(recipe)) return false;
 
@@ -204,10 +218,31 @@ public class CraftingChainSolver {
             NonNullList<ItemStack> remainingItems = null;
             var consumables = createMissingItemsMap();
             Object2IntOpenCustomHashMap<ItemStack> reusableTools = null;
+            Map<FluidKey, FluidSlotDemand> fluidDemands = null;
 
             for (int i = 0; i < 9; i++) {
                 ItemStack ingredient = recipe.getCraftingMatrixSlot(i);
                 if (ingredient.isEmpty()) continue;
+
+                GTFluidCraftingIngredient fluidIng = findReusableFluidIngredient(matchedRecipe, ingredient);
+                if (fluidIng != null) {
+                    if (fluidDemands == null) {
+                        fluidDemands = new LinkedHashMap<>(2);
+                    }
+                    FluidKey key = new FluidKey(fluidIng.getFluidStack());
+                    FluidSlotDemand demand = fluidDemands.get(key);
+                    if (demand == null) {
+                        if (availableHandlers == null && remainingItems == null) {
+                            remainingItems = remainingItemsWithoutPlayer(matchedRecipe, tempMatrix);
+                        }
+                        ItemStack slotLeftover = (availableHandlers == null && remainingItems != null &&
+                                i < remainingItems.size()) ? remainingItems.get(i) : ItemStack.EMPTY;
+                        demand = new FluidSlotDemand(fluidIng, GTUtility.copy(1, ingredient), slotLeftover);
+                        fluidDemands.put(key, demand);
+                    }
+                    demand.slotsInGrid++;
+                    continue;
+                }
 
                 Boolean directReusable = directReusableClassification(matchedRecipe, ingredient);
                 boolean reusable;
@@ -241,9 +276,16 @@ public class CraftingChainSolver {
                 if (deficit <= 0) continue;
 
                 MemorizedRecipe subRecipe = outputIndex.get(ingredient);
-                if (subRecipe == null || !resolveRecipe(subRecipe, deficit, findRecipe,
-                        steps, missingItems, visiting, outputIndex, availableCache, countItemFunc)) {
+                if (subRecipe == null || !resolveRecipe(subRecipe, deficit, availableHandlers, findRecipe,
+                        steps, missingItems, visiting, outputIndex, availableCache, fluidLedger, countItemFunc)) {
                     addMissing(missingItems, ingredient, deficit);
+                }
+            }
+
+            if (fluidDemands != null) {
+                for (Map.Entry<FluidKey, FluidSlotDemand> entry : fluidDemands.entrySet()) {
+                    resolveFluidDemand(entry.getKey(), entry.getValue(), timesToCraft, availableHandlers, findRecipe,
+                            steps, missingItems, visiting, outputIndex, availableCache, fluidLedger, countItemFunc);
                 }
             }
 
@@ -254,8 +296,8 @@ public class CraftingChainSolver {
                             availableCount(availableCache, ingredient, countItemFunc);
                     if (deficit <= 0) continue;
                     MemorizedRecipe subRecipe = outputIndex.get(ingredient);
-                    if (subRecipe == null || !resolveRecipe(subRecipe, deficit, findRecipe,
-                            steps, missingItems, visiting, outputIndex, availableCache, countItemFunc)) {
+                    if (subRecipe == null || !resolveRecipe(subRecipe, deficit, availableHandlers, findRecipe,
+                            steps, missingItems, visiting, outputIndex, availableCache, fluidLedger, countItemFunc)) {
                         addMissing(missingItems, ingredient, deficit);
                     } else {
                         updateAvailable(availableCache, ingredient, deficit);
@@ -349,5 +391,144 @@ public class CraftingChainSolver {
         }
         return ItemStack.areItemsEqual(ingredient, leftover) &&
                 ItemStack.areItemStackTagsEqual(ingredient, leftover);
+    }
+
+    static @Nullable GTFluidCraftingIngredient findReusableFluidIngredient(@NotNull IRecipe matchedRecipe,
+                                                                           @NotNull ItemStack ingredient) {
+        if (!GTFluidCraftingIngredient.isReusableInRecipe(matchedRecipe, ingredient)) {
+            return null;
+        }
+        for (Ingredient ing : matchedRecipe.getIngredients()) {
+            if (ing instanceof GTFluidCraftingIngredient fluidIng && fluidIng.apply(ingredient)) {
+                return fluidIng;
+            }
+        }
+        return null;
+    }
+
+    static int countContainerDoses(@NotNull GTFluidCraftingIngredient fluidIng, @NotNull ItemStack stack) {
+        FluidStack required = fluidIng.getFluidStack();
+        if (required == null || required.amount <= 0 || !fluidIng.apply(stack)) {
+            return 0;
+        }
+        ItemStack single = GTUtility.copy(1, stack);
+        IFluidHandlerItem handler = single.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        if (handler == null) {
+            return 0;
+        }
+        FluidStack drained = handler.drain(new FluidStack(required, Integer.MAX_VALUE), false);
+        return (drained != null && drained.isFluidEqual(required) && drained.amount >= required.amount) ?
+                drained.amount / required.amount : 1;
+    }
+
+    private void resolveFluidDemand(FluidKey key, FluidSlotDemand demand, int timesToCraft,
+                                    @Nullable IItemHandlerModifiable availableHandlers,
+                                    Function<InventoryCrafting, IRecipe> findRecipe,
+                                    List<ChainStep> steps,
+                                    Object2IntLinkedOpenCustomHashMap<ItemStack> missingItems,
+                                    Set<MemorizedRecipe> visiting,
+                                    Map<ItemStack, MemorizedRecipe> outputIndex,
+                                    Object2IntOpenCustomHashMap<ItemStack> availableCache,
+                                    Map<FluidKey, FluidPool> fluidLedger,
+                                    ToIntFunction<ItemStack> countItemFunc) {
+        FluidPool pool = fluidLedger.get(key);
+        if (pool == null) {
+            pool = new FluidPool();
+            if (availableHandlers != null) {
+                for (int slot = 0; slot < availableHandlers.getSlots(); slot++) {
+                    ItemStack stack = availableHandlers.getStackInSlot(slot);
+                    if (stack.isEmpty()) continue;
+                    int dosesPerItem = countContainerDoses(demand.fluidIng, stack);
+                    if (dosesPerItem > 0) {
+                        pool.add(stack.getCount(), dosesPerItem);
+                    }
+                }
+            } else {
+                int count = availableCount(availableCache, demand.representative, countItemFunc);
+                if (count > 0) {
+                    boolean reusableAfterFirstDrain = !demand.firstDrainLeftover.isEmpty() &&
+                            demand.fluidIng.apply(demand.firstDrainLeftover);
+                    int dosesPerItem = reusableAfterFirstDrain ?
+                            Math.max(2, countContainerDoses(demand.fluidIng, demand.representative)) : 1;
+                    pool.add(count, dosesPerItem);
+                    updateAvailable(availableCache, demand.representative, -count);
+                }
+            }
+            fluidLedger.put(key, pool);
+        }
+
+        int requiredDoses = boundedCount((long) demand.slotsInGrid * timesToCraft);
+        int usablePerCraft = Math.min(demand.slotsInGrid, pool.containers);
+        int usableDoses = pool.consume(demand.slotsInGrid, timesToCraft, requiredDoses);
+        int deficitDoses = requiredDoses - usableDoses;
+        if (deficitDoses <= 0) return;
+
+        MemorizedRecipe subRecipe = outputIndex.get(demand.representative);
+        int dosesPerSubItem = subRecipe != null ?
+                Math.max(1, countContainerDoses(demand.fluidIng, subRecipe.getRecipeResult())) : 1;
+        int subItemsNeeded = Math.max(1 + (deficitDoses - 1) / dosesPerSubItem,
+                demand.slotsInGrid - usablePerCraft);
+        if (subRecipe == null || !resolveRecipe(subRecipe, subItemsNeeded, availableHandlers, findRecipe,
+                steps, missingItems, visiting, outputIndex, availableCache, fluidLedger, countItemFunc)) {
+            addMissing(missingItems, demand.representative, deficitDoses);
+        } else {
+            int surplusDoses = boundedCount((long) subItemsNeeded * dosesPerSubItem - deficitDoses);
+            if (surplusDoses > 0) {
+                pool.add(1, surplusDoses);
+            }
+        }
+    }
+
+    private static final class FluidKey {
+
+        private final FluidStack template;
+
+        FluidKey(@NotNull FluidStack template) {
+            this.template = template;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof FluidKey other && this.template.isFluidStackIdentical(other.template);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(this.template.getFluid(), this.template.amount, this.template.tag);
+        }
+    }
+
+    private static final class FluidSlotDemand {
+
+        final GTFluidCraftingIngredient fluidIng;
+        final ItemStack representative;
+        final ItemStack firstDrainLeftover;
+        int slotsInGrid;
+
+        FluidSlotDemand(GTFluidCraftingIngredient fluidIng, ItemStack representative, ItemStack firstDrainLeftover) {
+            this.fluidIng = fluidIng;
+            this.representative = representative;
+            this.firstDrainLeftover = firstDrainLeftover;
+        }
+    }
+
+    private static final class FluidPool {
+
+        int containers;
+        int doses;
+
+        void add(int itemCount, int dosesPerItem) {
+            this.containers = boundedCount((long) this.containers + itemCount);
+            this.doses = boundedCount((long) this.doses + (long) itemCount * dosesPerItem);
+        }
+
+        int consume(int slotsInGrid, int timesToCraft, int requiredDoses) {
+            int usablePerCraft = Math.min(slotsInGrid, this.containers);
+            int usable = Math.min(requiredDoses,
+                    Math.min(this.doses, boundedCount((long) usablePerCraft * timesToCraft)));
+            this.doses -= usable;
+            this.containers = Math.min(this.containers, this.doses);
+            return usable;
+        }
     }
 }

@@ -67,6 +67,7 @@ public class GTFluidSyncHandler extends SyncHandler {
     @Override
     public void detectAndSendChanges(boolean init) {
         FluidStack current = getFluid();
+        rememberPhantomFluid(current);
         if (init || !GTUtility.areFluidStacksEqual(current, lastFluid)) {
             lastFluid = current == null ? null : current.copy();
             sendClientPacket(UPDATE_TANK, buffer -> writeFluidStack(buffer, current));
@@ -127,8 +128,14 @@ public class GTFluidSyncHandler extends SyncHandler {
         if (canLockFluid() && isLocked.getAsBoolean() && !GTUtility.isEmpty(fluid)) {
             lockFluid(fluid);
         }
-        if (!isPhantom() || GTUtility.isEmpty(fluid)) return;
-        if (GTUtility.isEmpty(this.phantomFluid) || this.phantomFluid.getFluid() != fluid.getFluid()) {
+        rememberPhantomFluid(fluid);
+    }
+
+    private void rememberPhantomFluid(@Nullable FluidStack fluid) {
+        if (!isPhantom() || GTUtility.isEmpty(fluid)) {
+            return;
+        }
+        if (GTUtility.isEmpty(this.phantomFluid) || !this.phantomFluid.isFluidEqual(fluid)) {
             this.phantomFluid = fluid.copy();
         }
     }
@@ -163,8 +170,9 @@ public class GTFluidSyncHandler extends SyncHandler {
 
     public GTFluidSyncHandler phantom(boolean phantom) {
         this.phantom = phantom;
-        if (phantom && this.tank.getFluid() != null)
-            this.phantomFluid = this.tank.getFluid().copy();
+        if (phantom) {
+            rememberPhantomFluid(this.tank.getFluid());
+        }
         return this;
     }
 
@@ -397,9 +405,7 @@ public class GTFluidSyncHandler extends SyncHandler {
             if (canLockFluid() && isLocked.getAsBoolean()) {
                 lockFluid(selection);
             }
-            if (GTUtility.isEmpty(this.phantomFluid) || this.phantomFluid.getFluid() != selection.getFluid()) {
-                this.phantomFluid = selection.copy();
-            }
+            rememberPhantomFluid(selection);
             return;
         }
         setFluid(selection);
@@ -409,6 +415,7 @@ public class GTFluidSyncHandler extends SyncHandler {
         EntityPlayer player = getSyncManager().getPlayer();
         ItemStack currentStack = player.inventory.getItemStack();
         FluidStack currentFluid = this.tank.getFluid();
+        rememberPhantomFluid(currentFluid);
         IFluidHandlerItem fluidHandlerItem = FluidUtil.getFluidHandler(currentStack);
 
         switch (data.mouseButton) {
@@ -435,8 +442,12 @@ public class GTFluidSyncHandler extends SyncHandler {
                             } else {
                                 fill = GTUtility.copy(1, cellFluid);
                             }
-                            if (fill == null || this.tank.fill(fill, true) > 0) {
-                                this.phantomFluid = fill;
+                            if (fill == null) {
+                                if (this.canDrainSlot() && GTUtility.isEmpty(this.tank.getFluid())) {
+                                    this.phantomFluid = null;
+                                }
+                            } else if (this.tank.fill(fill, true) > 0) {
+                                rememberPhantomFluid(fill);
                             }
                         }
                     }
@@ -466,6 +477,7 @@ public class GTFluidSyncHandler extends SyncHandler {
 
     public void tryScrollPhantom(MouseData mouseData) {
         FluidStack currentFluid = this.tank.getFluid();
+        rememberPhantomFluid(currentFluid);
         FluidTank fluidTank = this.tank instanceof FluidTank actualTank ? actualTank : null;
         boolean allowDrain = canDrainSlot() && (fluidTank == null || fluidTank.canDrain());
         boolean allowFill = canFillSlot() && (fluidTank == null || fluidTank.canFill());
