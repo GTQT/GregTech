@@ -32,6 +32,18 @@ public class FakeModularUIPluginContainer extends FakeModularGuiContainer {
         return (syncId == this.syncId && windowId == this.windowId);
     }
 
+    @Override
+    public void handleClientAction(PacketBuffer buffer) {
+        if (detectSyncedPacket(buffer)) {
+            Widget widget = modularUI.guiWidgets.get(buffer.readVarInt());
+            if (widget != null) {
+                widget.handleClientAction(buffer.readVarInt(), buffer);
+                widget.forceSyncState();
+                detectAndSendChanges();
+            }
+        }
+    }
+
     public void detectAndSendChanges() {
         List<Tuple<Integer, ItemStack>> toUpdate = new ArrayList<>();
         for (int i = 0; i < this.inventorySlots.size(); ++i) {

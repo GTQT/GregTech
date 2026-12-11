@@ -9,6 +9,7 @@ import gregtech.api.network.IPacket;
 import gregtech.api.network.IServerExecutor;
 import gregtech.api.util.GTLog;
 import gregtech.core.CoreModule;
+import gregtech.core.network.InboundPacketBuffer;
 
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.entity.Entity;
@@ -27,6 +28,8 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.CodecException;
+import io.netty.handler.codec.DecoderException;
 import org.jetbrains.annotations.NotNull;
 
 import java.lang.reflect.InvocationTargetException;
@@ -111,7 +114,7 @@ public final class NetworkHandler implements INetworkHandler {
     @SubscribeEvent
     @SideOnly(Side.CLIENT)
     public void onClientPacket(FMLNetworkEvent.@NotNull ClientCustomPacketEvent event) throws Exception {
-        IPacket packet = toGTPacket(event.getPacket());
+        IPacket packet = toGTPacket(event.getPacket(), IClientExecutor.class);
         if (IClientExecutor.class.isAssignableFrom(packet.getClass())) {
             IClientExecutor executor = (IClientExecutor) packet;
             NetHandlerPlayClient handler = (NetHandlerPlayClient) event.getHandler();
@@ -126,16 +129,29 @@ public final class NetworkHandler implements INetworkHandler {
 
     @SubscribeEvent
     public void onServerPacket(FMLNetworkEvent.@NotNull ServerCustomPacketEvent event) throws Exception {
-        IPacket packet = toGTPacket(event.getPacket());
-        if (IServerExecutor.class.isAssignableFrom(packet.getClass())) {
-            IServerExecutor executor = (IServerExecutor) packet;
-            NetHandlerPlayServer handler = (NetHandlerPlayServer) event.getHandler();
-            IThreadListener threadListener = FMLCommonHandler.instance().getWorldThread(handler);
-            if (threadListener.isCallingFromMinecraftThread()) {
-                executor.executeServer(handler);
-            } else {
-                threadListener.addScheduledTask(() -> executor.executeServer(handler));
-            }
+        NetHandlerPlayServer handler = (NetHandlerPlayServer) event.getHandler();
+        IServerExecutor executor;
+        try {
+            executor = (IServerExecutor) toGTPacket(event.getPacket(), IServerExecutor.class);
+        } catch (CodecException | IndexOutOfBoundsException | IllegalArgumentException ex) {
+            GTLog.logger.error("Rejected malformed GregTech packet from {}", handler.player.getName(), ex);
+            return;
+        }
+        IThreadListener threadListener = FMLCommonHandler.instance().getWorldThread(handler);
+        if (threadListener.isCallingFromMinecraftThread()) {
+            executeServer(executor, handler);
+        } else {
+            threadListener.addScheduledTask(() -> executeServer(executor, handler));
+        }
+    }
+
+    private static void executeServer(IServerExecutor executor, NetHandlerPlayServer handler) {
+        try {
+            // Widget actions decode their nested payload on the main thread.
+            executor.executeServer(handler);
+        } catch (CodecException | IndexOutOfBoundsException ex) {
+            GTLog.logger.error("Rejected malformed {} from {}", executor.getClass().getName(),
+                    handler.player.getName(), ex);
         }
     }
 
@@ -146,19 +162,22 @@ public final class NetworkHandler implements INetworkHandler {
         return new FMLProxyPacket(buf, GTValues.MODID);
     }
 
-    private @NotNull IPacket toGTPacket(@NotNull FMLProxyPacket proxyPacket) throws NoSuchMethodException,
+    private @NotNull IPacket toGTPacket(@NotNull FMLProxyPacket proxyPacket, Class<?> executor) throws NoSuchMethodException,
                                                                                     InvocationTargetException,
                                                                                     InstantiationException,
                                                                                     IllegalAccessException {
-        PacketBuffer payload = (PacketBuffer) proxyPacket.payload();
-        var clazz = packetHandler.getPacketClass(payload.readVarInt());
+        PacketBuffer payload = new InboundPacketBuffer(proxyPacket.payload());
+        int id = payload.readVarInt();
+        var clazz = packetHandler.getPacketClass(id);
+        if (clazz == null || !executor.isAssignableFrom(clazz)) {
+            throw new IllegalArgumentException("Unexpected packet id " + id + " for " + executor.getSimpleName());
+        }
         IPacket packet = clazz.getConstructor().newInstance();
         packet.decode(payload);
 
         if (payload.readableBytes() != 0) {
-            GTLog.logger.error(
-                    "NetworkHandler failed to finish reading packet with class {} and {} bytes remaining",
-                    clazz.getName(), payload.readableBytes());
+            throw new DecoderException(
+                    "Trailing bytes for " + clazz.getName() + ": " + payload.readableBytes());
         }
         return packet;
     }

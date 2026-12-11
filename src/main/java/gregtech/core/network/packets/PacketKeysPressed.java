@@ -7,6 +7,7 @@ import gregtech.api.util.input.KeyBind;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.PacketBuffer;
 
+import io.netty.handler.codec.DecoderException;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -38,11 +39,18 @@ public class PacketKeysPressed implements IPacket, IServerExecutor {
     @Override
     public void decode(@NotNull PacketBuffer buf) {
         final int size = buf.readVarInt();
+        if (size < 0 || size > KeyBind.VALUES.length || buf.readableBytes() != size * 3) {
+            throw new DecoderException("Invalid key count " + size + " for " + buf.readableBytes() + " bytes");
+        }
         this.serverKeysUpdated = new int[size];
         this.serverKeysPressed = new boolean[size];
         this.serverKeysDown = new boolean[size];
         for (int i = 0; i < size; i++) {
-            serverKeysUpdated[i] = buf.readByte();
+            int key = buf.readUnsignedByte();
+            if (key >= KeyBind.VALUES.length) {
+                throw new DecoderException("Invalid key index " + key);
+            }
+            serverKeysUpdated[i] = key;
             serverKeysPressed[i] = buf.readBoolean();
             serverKeysDown[i] = buf.readBoolean();
         }

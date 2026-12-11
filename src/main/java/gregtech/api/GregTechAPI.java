@@ -27,6 +27,8 @@ import gregtech.common.ConfigHolder;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.eventhandler.GenericEvent;
@@ -72,10 +74,12 @@ public class GregTechAPI {
     private static final Map<ResourceLocation, MBPattern[]> MULTIBLOCK_INFO_CACHE = new ConcurrentHashMap<>();
     private static final Map<ResourceLocation, Integer> MULTIBLOCK_INFO_PATTERN_COUNTS = new ConcurrentHashMap<>();
 
+    @SideOnly(Side.CLIENT)
     public static MBPattern[] getPatterns(ResourceLocation key) {
         return MULTIBLOCK_INFO_CACHE.get(key);
     }
 
+    @SideOnly(Side.CLIENT)
     public static void addPatterns(ResourceLocation key, MBPattern[] patterns) {
         MBPattern[] previous = MULTIBLOCK_INFO_CACHE.put(key, patterns);
         MULTIBLOCK_INFO_PATTERN_COUNTS.put(key, patterns.length);
@@ -88,6 +92,7 @@ public class GregTechAPI {
      * Remove a preview entry only when it is still the expected value. The
      * pattern count deliberately remains available to structure tooltips.
      */
+    @SideOnly(Side.CLIENT)
     public static void removePatterns(ResourceLocation key, MBPattern[] patterns) {
         MULTIBLOCK_INFO_CACHE.remove(key, patterns);
     }
@@ -96,6 +101,7 @@ public class GregTechAPI {
         return MULTIBLOCK_INFO_PATTERN_COUNTS.getOrDefault(key, 0);
     }
 
+    @SideOnly(Side.CLIENT)
     private static void disposePatterns(MBPattern[] patterns) {
         for (MBPattern pattern : patterns) {
             if (pattern != null) {

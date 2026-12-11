@@ -12,6 +12,8 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import io.netty.handler.codec.DecoderException;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -52,6 +54,10 @@ public class PacketUIOpen implements IPacket, IClientExecutor {
         this.initialWidgetUpdates = new ArrayList<>();
 
         int packetsToRead = buf.readVarInt();
+        // Each update contains at least two IDs and a length, all encoded as VarInts.
+        if (packetsToRead < 0 || packetsToRead > buf.readableBytes() / 3) {
+            throw new DecoderException("Invalid initial widget update count " + packetsToRead);
+        }
         for (int i = 0; i < packetsToRead; i++) {
             PacketUIWidgetUpdate packet = new PacketUIWidgetUpdate();
             packet.decode(buf);

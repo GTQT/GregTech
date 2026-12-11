@@ -12,8 +12,7 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.network.play.server.SPacketBlockChange;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
-import net.minecraftforge.fml.common.FMLCommonHandler;
+import net.minecraft.world.WorldServer;
 
 import static gregtech.api.capability.GregtechDataCodes.INITIALIZE_MTE;
 
@@ -44,7 +43,13 @@ public class PacketRecoverMTE implements IPacket, IServerExecutor {
 
     @Override
     public void executeServer(NetHandlerPlayServer handler) {
-        World world = FMLCommonHandler.instance().getMinecraftServerInstance().getWorld(dimension);
+        // Recovery is sent by ticking client tiles, including those outside interaction reach.
+        // Use the server's actual view-distance subscription, never a client-supplied world lookup.
+        WorldServer world = handler.player.getServerWorld();
+        if (dimension != handler.player.dimension || !world.isBlockLoaded(pos, false) ||
+                !world.getPlayerChunkMap().isPlayerWatchingChunk(handler.player, pos.getX() >> 4, pos.getZ() >> 4)) {
+            return;
+        }
         TileEntity te = world.getTileEntity(pos);
         if (te instanceof IGregTechTileEntity holder && holder.isValid()) {
             holder.writeCustomData(INITIALIZE_MTE, buffer -> {

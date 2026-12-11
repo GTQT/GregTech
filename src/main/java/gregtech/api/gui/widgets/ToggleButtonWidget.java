@@ -118,6 +118,16 @@ public class ToggleButtonWidget extends Widget {
     }
 
     @Override
+    public void forceSyncState() {
+        this.isPressed = isPressedCondition.getAsBoolean();
+        writeUpdateInfo(1, buf -> buf.writeBoolean(this.isPressed));
+        if (predicate != null) {
+            this.isVisible = predicate.getAsBoolean();
+            writeUpdateInfo(2, buf -> buf.writeBoolean(this.isVisible));
+        }
+    }
+
+    @Override
     public void readUpdateInfo(int id, PacketBuffer buffer) {
         super.readUpdateInfo(id, buffer);
         if (id == 1) {

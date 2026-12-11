@@ -124,6 +124,12 @@ public class ImageCycleButtonWidget extends Widget {
     }
 
     @Override
+    public void forceSyncState() {
+        this.currentOption = currentOptionSupplier.getAsInt();
+        writeUpdateInfo(1, buf -> buf.writeVarInt(this.currentOption));
+    }
+
+    @Override
     public void readUpdateInfo(int id, PacketBuffer buffer) {
         super.readUpdateInfo(id, buffer);
         if (id == 1) {
