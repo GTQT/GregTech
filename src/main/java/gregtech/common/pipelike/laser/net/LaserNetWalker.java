@@ -82,6 +82,11 @@ public class LaserNetWalker extends PipeNetWalker<TileEntityLaserPipe> {
     }
 
     @Override
+    protected boolean failOnUnloadedNeighbor() {
+        return false;
+    }
+
+    @Override
     protected Class<TileEntityLaserPipe> getBasePipeClass() {
         return TileEntityLaserPipe.class;
     }

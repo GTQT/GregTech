@@ -84,6 +84,11 @@ public class HeatNetWalker extends PipeNetWalker<TileEntityHeatConductor> {
     }
 
     @Override
+    protected boolean failOnUnloadedNeighbor() {
+        return false;
+    }
+
+    @Override
     protected Class<TileEntityHeatConductor> getBasePipeClass() {
         return TileEntityHeatConductor.class;
     }

@@ -109,6 +109,14 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
         return EnumFacing.VALUES;
     }
 
+    protected boolean failOnUnloadedNeighbor() {
+        return true;
+    }
+
+    protected final void fail() {
+        root.failed = true;
+    }
+
     /**
      * Called when a sub walker is done walking
      *
@@ -200,7 +208,7 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
             currentPipe = (T) thisPipe;
         }
         T pipeTile = currentPipe;
-        if (!root.walked.add(pipeTile)) return true;
+        boolean alreadyWalked = !root.walked.add(pipeTile);
         checkPipe(pipeTile, currentPos);
 
         // check for surrounding pipes and item handlers
@@ -211,6 +219,9 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
 
             if (!world.isBlockLoaded(currentPos.offset(accessSide), false)) {
                 root.unloadedNeighbor = true;
+                if (failOnUnloadedNeighbor()) {
+                    fail();
+                }
                 continue;
             }
             TileEntity tile = pipeTile.getNeighbor(accessSide);
@@ -220,8 +231,10 @@ public abstract class PipeNetWalker<T extends IPipeTile<?, ?>> {
                         otherPipe.isFaceBlocked(accessSide.getOpposite()) || isWalked(otherPipe))
                     continue;
                 if (isValidPipe(pipeTile, otherPipe, currentPos, accessSide)) {
-                    nextPipeFacings.add(accessSide);
-                    nextPipes.add(otherPipe);
+                    if (!alreadyWalked) {
+                        nextPipeFacings.add(accessSide);
+                        nextPipes.add(otherPipe);
+                    }
                     continue;
                 }
             }

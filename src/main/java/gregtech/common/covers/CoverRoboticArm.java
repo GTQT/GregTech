@@ -61,6 +61,12 @@ public class CoverRoboticArm extends CoverConveyor {
 
     @Override
     protected int doTransferItems(IItemHandler itemHandler, IItemHandler myItemHandler, int maxTransferAmount) {
+        if (conveyorMode == ConveyorMode.EXPORT && myItemHandler instanceof ItemNetHandler) {
+            return 0;
+        }
+        if (conveyorMode == ConveyorMode.IMPORT && itemHandler instanceof ItemNetHandler) {
+            return 0;
+        }
         if (conveyorMode == ConveyorMode.EXPORT && itemHandler instanceof ItemNetHandler &&
                 transferMode == TransferMode.KEEP_EXACT) {
             return 0;

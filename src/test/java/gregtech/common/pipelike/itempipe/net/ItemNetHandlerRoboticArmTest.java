@@ -36,12 +36,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ItemNetHandlerRoboticArmTest {
 
-    private static Item testItem;
+    static Item testItem;
 
     @BeforeAll
     static void bootstrap() {
         Bootstrap.register();
-        testItem = new Item();
+        if (testItem == null) {
+            testItem = new Item();
+        }
     }
 
     @Test
@@ -120,32 +122,42 @@ class ItemNetHandlerRoboticArmTest {
         h.time[0] = 60L;
         fallback.setStackInSlot(0, new ItemStack(testItem, 64));
         fallback.setStackInSlot(1, new ItemStack(testItem, 64));
+        assertEquals(64, roundRobinHandler.insertItem(0, stack.copy(), true).getCount());
+        h.time[0] = 80L;
         assertTrue(roundRobinHandler.insertItem(0, stack.copy(), false).isEmpty());
         assertEquals(64, h.dest.getStackInSlot(0).getCount());
     }
 
-    private static final class TestHarness {
+    static final class TestHarness {
 
-        private final long[] time = { 0L };
+        final long[] time = { 0L };
         private final long[] pipeWindow = { 0L };
+        private final long[] lastTransferWindowEnd = { -1L };
         private final int[] transferredCount = { 0 };
         private final Object2IntMap<FacingPos> transferredMap = new Object2IntOpenHashMap<>();
-        private final PipeCoverableImplementation covers = Mockito.mock(PipeCoverableImplementation.class);
-        private final ItemPipeNet net = Mockito.mock(ItemPipeNet.class);
-        private final ItemStackHandler dest = new ItemStackHandler(2);
-        private final TileEntityItemPipe pipe = Mockito.mock(TileEntityItemPipe.class);
-        private final TestRoboticArm arm;
-        private final ItemNetHandler handler;
+        final PipeCoverableImplementation covers = Mockito.mock(PipeCoverableImplementation.class);
+        final ItemPipeNet net = Mockito.mock(ItemPipeNet.class);
+        final ItemStackHandler dest = new ItemStackHandler(2);
+        final TileEntityItemPipe pipe = Mockito.mock(TileEntityItemPipe.class);
+        final TestRoboticArm arm;
+        final ItemNetHandler handler;
 
-        private TestHarness(int exactRate, EnumFacing targetSide) {
+        TestHarness(int exactRate, EnumFacing targetSide) {
+            Mockito.when(pipe.isValidTile()).thenReturn(true);
+            Mockito.when(pipe.isNeighborLoaded(Mockito.any())).thenReturn(true);
             Mockito.when(pipe.getWorldTime()).thenAnswer(inv -> time[0]);
+            Mockito.when(pipe.getLastTransferWindowEnd()).thenAnswer(inv -> lastTransferWindowEnd[0]);
             Mockito.when(pipe.getTransferred()).thenReturn(transferredMap);
             Mockito.when(pipe.getPipePos()).thenReturn(BlockPos.ORIGIN);
             Mockito.when(pipe.getCoverableImplementation()).thenReturn(covers);
             Mockito.when(pipe.getTransferredItems()).thenAnswer(inv -> { rollPipeWindow(); return transferredCount[0]; });
             Mockito.doAnswer(inv -> {
                 rollPipeWindow();
-                transferredCount[0] += inv.getArgument(0, Integer.class);
+                int amt = inv.getArgument(0, Integer.class);
+                transferredCount[0] += amt;
+                if (amt > 0) {
+                    lastTransferWindowEnd[0] = pipeWindow[0] + 20L;
+                }
                 return null;
             }).when(pipe).addTransferredItems(Mockito.anyInt());
             this.arm = new TestRoboticArm(targetSide, exactRate, CoverConveyor.ConveyorMode.EXPORT,
@@ -161,7 +173,7 @@ class ItemNetHandlerRoboticArmTest {
             if (dif >= 20L || dif < 0L) { transferredCount[0] = 0; pipeWindow[0] = time[0]; }
         }
 
-        private ItemRoutePath route(IItemHandler target, EnumFacing face) {
+        ItemRoutePath route(IItemHandler target, EnumFacing face) {
             return new ItemRoutePath(pipe, face, 1, new ItemPipeProperties(1, 0.25F), Collections.emptyList()) {
                 @Override public IItemHandler getHandler() { return target; }
                 @Override public FacingPos toFacingPos() { return new FacingPos(BlockPos.ORIGIN, face); }
@@ -169,10 +181,10 @@ class ItemNetHandlerRoboticArmTest {
         }
     }
 
-    private static final class TestRoboticArm extends CoverRoboticArm {
+    static final class TestRoboticArm extends CoverRoboticArm {
 
-        private TestRoboticArm(EnumFacing side, int exactRate, CoverConveyor.ConveyorMode conveyorMode,
-                               TransferMode mode) {
+        TestRoboticArm(EnumFacing side, int exactRate, CoverConveyor.ConveyorMode conveyorMode,
+                       TransferMode mode) {
             super(new CoverDefinition(new ResourceLocation("gregtech", "test_arm"), (d, v, s) -> null,
                     ItemStack.EMPTY), Mockito.mock(CoverableView.class), side, 1, 64);
             this.conveyorMode = conveyorMode;

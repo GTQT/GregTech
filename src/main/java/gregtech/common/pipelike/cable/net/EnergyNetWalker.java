@@ -72,6 +72,11 @@ public class EnergyNetWalker extends PipeNetWalker<TileEntityCable> {
     }
 
     @Override
+    protected boolean failOnUnloadedNeighbor() {
+        return false;
+    }
+
+    @Override
     protected Class<TileEntityCable> getBasePipeClass() {
         return TileEntityCable.class;
     }

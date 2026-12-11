@@ -301,6 +301,10 @@ public class ItemNetHandler implements IItemHandler {
         if (allowed == 0 || !routePath.matchesFilters(stack)) {
             return stack;
         }
+        if (!routePath.getTargetPipe().isValidTile() ||
+                !routePath.getTargetPipe().isNeighborLoaded(routePath.getTargetFacing())) {
+            return stack;
+        }
         Cover pipeCover = routePath.getTargetPipe().getCoverableImplementation()
                 .getCoverAtSide(routePath.getTargetFacing());
         Cover tileCover = getCoverOnNeighbour(routePath.getTargetPipe(), routePath.getTargetFacing());
@@ -395,8 +399,12 @@ public class ItemNetHandler implements IItemHandler {
                 long pipeTime = pipe != null ? pipe.getWorldTime() : 0L;
                 long available = (long) quotaAllowed + effectiveExactBuffer(arm, pipeTime, pipeMax, rate);
                 if (available < rate) {
-                    if (!simulate) {
-                        bufferExactQuota(arm, pipeTime, pipeMax, rate, quotaAllowed);
+                    if (simulate) {
+                        if (!ignoreLimit) {
+                            transfer(true, quotaAllowed);
+                        }
+                    } else {
+                        bufferExactQuota(arm, pipeTime, pipeMax, rate, quotaAllowed, ignoreLimit);
                     }
                     return stack;
                 }
@@ -413,27 +421,35 @@ public class ItemNetHandler implements IItemHandler {
         return stack;
     }
 
-    private static long elapsedExactBuffer(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate) {
+    private long elapsedExactBuffer(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate) {
         long windowTick = arm.getExactWindowTick();
         if (windowTick < 0L || pipeMax <= 0 || pipeTime <= windowTick) {
             return 0L;
         }
-        long elapsedWindows = (pipeTime - windowTick) / 20L;
+        long lastTransferWindowEnd = pipe != null ? pipe.getLastTransferWindowEnd() : -1L;
+        long effectiveStart = Math.max(windowTick, lastTransferWindowEnd);
+        if (pipeTime <= effectiveStart) {
+            return 0L;
+        }
+        long elapsedWindows = (pipeTime - effectiveStart) / 20L;
         return elapsedWindows <= 0L ? 0L : Math.min(rate, elapsedWindows * (long) pipeMax);
     }
 
-    private static long effectiveExactBuffer(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate) {
+    private long effectiveExactBuffer(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate) {
         return Math.min(rate, (long) arm.getBuffer() + elapsedExactBuffer(arm, pipeTime, pipeMax, rate));
     }
 
-    private void bufferExactQuota(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate, int quotaAllowed) {
+    private void bufferExactQuota(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate, int quotaAllowed,
+                                  boolean ignoreLimit) {
         long elapsed = elapsedExactBuffer(arm, pipeTime, pipeMax, rate);
         int maxGain = Math.max(0, rate - arm.getBuffer());
         int gained = (int) Math.min(maxGain, elapsed + quotaAllowed);
         if (gained > 0) {
             arm.buffer(gained);
         }
-        transfer(false, quotaAllowed);
+        if (!ignoreLimit) {
+            transfer(false, quotaAllowed);
+        }
         arm.setExactWindowTick(pipeTime + 20L);
     }
 

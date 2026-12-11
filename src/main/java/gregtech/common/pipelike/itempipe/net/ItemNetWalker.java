@@ -107,6 +107,11 @@ public class ItemNetWalker extends PipeNetWalker<TileEntityItemPipe> {
     }
 
     @Override
+    protected boolean failOnUnloadedNeighbor() {
+        return false;
+    }
+
+    @Override
     protected Class<TileEntityItemPipe> getBasePipeClass() {
         return TileEntityItemPipe.class;
     }

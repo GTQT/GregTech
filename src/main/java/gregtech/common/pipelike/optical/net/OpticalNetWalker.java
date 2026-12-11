@@ -105,6 +105,11 @@ public class OpticalNetWalker extends PipeNetWalker<TileEntityOpticalPipe> {
     }
 
     @Override
+    protected boolean failOnUnloadedNeighbor() {
+        return false;
+    }
+
+    @Override
     protected Class<TileEntityOpticalPipe> getBasePipeClass() {
         return TileEntityOpticalPipe.class;
     }
