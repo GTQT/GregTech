@@ -3,6 +3,7 @@ package gregtech.core.network.packets;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.network.IPacket;
 import gregtech.api.network.IServerExecutor;
+import gregtech.api.util.GTLog;
 import gregtech.common.metatileentities.MetaTileEntityClipboard;
 import gregtech.core.network.NetworkUtils;
 
@@ -44,14 +45,18 @@ public class PacketClipboardUIWidgetUpdate implements IPacket, IServerExecutor {
         this.id = buf.readVarInt();
     }
 
-    // TODO This could still be cleaned up
     @Override
     public void executeServer(NetHandlerPlayServer handler) {
         TileEntity te = ServerPacketTarget.interaction(handler.player, dimension, pos);
-        if (te instanceof IGregTechTileEntity &&
-                ((IGregTechTileEntity) te).getMetaTileEntity() instanceof MetaTileEntityClipboard) {
-            ((MetaTileEntityClipboard) ((IGregTechTileEntity) te).getMetaTileEntity()).readUIAction(handler.player, id,
-                    updateData);
+        if (te instanceof IGregTechTileEntity holder &&
+                holder.getMetaTileEntity() instanceof MetaTileEntityClipboard clipboard) {
+            if (!ServerPacketTarget.canModifyBlock(handler.player.isSpectator(),
+                    handler.player.getServerWorld().isBlockModifiable(handler.player, pos))) {
+                GTLog.logger.error("Rejected protected clipboard UI action {} from {} at {} in dimension {}",
+                        id, handler.player.getName(), pos, dimension);
+                return;
+            }
+            clipboard.readUIAction(handler.player, id, updateData);
         }
     }
 }

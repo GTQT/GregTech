@@ -26,6 +26,10 @@ final class ServerPacketTarget {
         return playerDimension == dimension && distanceSq <= maxReach * maxReach;
     }
 
+    static boolean canModifyBlock(boolean spectator, boolean modifiable) {
+        return !spectator && modifiable;
+    }
+
     static @Nullable TileEntity loadedTile(EntityPlayerMP player, int dimension, BlockPos pos) {
         WorldServer world = player.getServerWorld();
         if (player.dimension != dimension || !world.isBlockLoaded(pos, false)) {

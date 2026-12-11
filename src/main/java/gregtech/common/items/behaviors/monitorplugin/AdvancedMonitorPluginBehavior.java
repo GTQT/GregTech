@@ -80,6 +80,7 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
     @SideOnly(Side.CLIENT)
     private double[] lastMouse;
     private boolean isValid;
+    private long lastLifecycleGeneration = -1L;
     Set<BlockPos> validPos;
 
     @SideOnly(Side.CLIENT)
@@ -253,23 +254,36 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
                 if (holder != null && holder.getMetaTileEntity() instanceof MultiblockControllerBase) {
                     MultiblockControllerBase entity = (MultiblockControllerBase) holder.getMetaTileEntity();
                     if (entity.isStructureFormed()) {
-                        if (!isValid) {
+                        StructureRuntime runtime = entity.getStructureRuntime();
+                        long generation = runtime != null ? runtime.getLifecycleGeneration() : -1L;
+                        if (shouldRefreshFormedPositions(isValid, generation, lastLifecycleGeneration)) {
                             Set<BlockPos> formedPositions = getCommittedFormedPositions(entity);
+                            lastLifecycleGeneration = generation;
                             if (!formedPositions.isEmpty()) {
-                                validPos = formedPositions;
-                                writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, buf -> {
-                                    buf.writeVarInt(validPos.size());
-                                    for (BlockPos pos : validPos) {
-                                        buf.writeBlockPos(pos);
-                                    }
-                                });
+                                if (!formedPositions.equals(validPos)) {
+                                    validPos = formedPositions;
+                                    writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, buf -> {
+                                        buf.writeVarInt(validPos.size());
+                                        for (BlockPos pos : validPos) {
+                                            buf.writeBlockPos(pos);
+                                        }
+                                    });
+                                }
                                 isValid = true;
+                            } else if (isValid) {
+                                writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS,
+                                        buf -> buf.writeVarInt(0));
+                                validPos = null;
+                                isValid = false;
                             }
                         }
-                    } else if (isValid) {
-                        writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, buf -> buf.writeVarInt(0));
+                    } else if (isValid || lastLifecycleGeneration != -1L) {
+                        if (isValid) {
+                            writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, buf -> buf.writeVarInt(0));
+                        }
                         validPos = null;
                         isValid = false;
+                        lastLifecycleGeneration = -1L;
                     }
                 }
             }
@@ -395,6 +409,14 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
         }
     }
 
+    static boolean shouldRefreshFormedPositions(boolean isValid, long generation, long lastLifecycleGeneration) {
+        return !isValid || generation != lastLifecycleGeneration;
+    }
+
+    static boolean canModifyInteraction(boolean spectator, boolean targetModifiable, boolean screenModifiable) {
+        return !spectator && targetModifiable && screenModifiable;
+    }
+
     @Override
     public void readPluginAction(EntityPlayerMP player, int id, PacketBuffer buf) {
         if (id == GregtechDataCodes.ACTION_PLUGIN_CONFIG) { // open GUI
@@ -408,6 +430,12 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
                     !world.isBlockLoaded(pos, false)) {
                 GTLog.logger.error("Rejected out-of-structure or unloaded monitor interaction {} from {}",
                         pos, player.getName());
+                return;
+            }
+            if (player.isSpectator() || !canModifyInteraction(false, world.isBlockModifiable(player, pos),
+                    world.isBlockModifiable(player, this.screen.getPos()))) {
+                GTLog.logger.error("Rejected unmodifiable monitor interaction {} from {} at {}",
+                        pos, player.getName(), this.screen.getPos());
                 return;
             }
             TileEntity tileEntity = world.getTileEntity(pos);
@@ -439,6 +467,7 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
         if (!this.screen.getWorld().isRemote) {
             validPos = null;
             isValid = false;
+            lastLifecycleGeneration = -1L;
             writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, buf -> buf.writeVarInt(0));
         }
     }

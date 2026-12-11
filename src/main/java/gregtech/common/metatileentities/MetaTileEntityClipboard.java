@@ -1,6 +1,5 @@
 package gregtech.common.metatileentities;
 
-import gregtech.api.GregTechAPI;
 import gregtech.api.gui.ModularUI;
 import gregtech.api.gui.Widget;
 import gregtech.api.gui.impl.FakeModularGui;
@@ -18,7 +17,6 @@ import gregtech.api.util.GregFakePlayer;
 import gregtech.client.renderer.texture.custom.ClipboardRenderer;
 import gregtech.common.gui.impl.FakeModularUIContainerClipboard;
 import gregtech.common.items.behaviors.ClipboardBehavior;
-import gregtech.core.network.packets.PacketClipboardNBTUpdate;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.SoundType;
@@ -54,11 +52,12 @@ import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
 import codechicken.lib.vec.Vector3;
-import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -429,18 +428,31 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
     }
 
     public void setClipboardNBT(NBTTagCompound data) {
-        ItemStack clipboard = this.getClipboard();
-        NBTTagCompound sanitized = sanitizeClipboardNBT(data);
+        applyClipboardNBT(this.getClipboard(), data);
+        this.markDirty();
+        syncClipboardNBTToWatchers();
+    }
+
+    public static void applyClipboardNBT(@NotNull ItemStack clipboard, @Nullable NBTTagCompound source) {
+        NBTTagCompound sanitized = sanitizeClipboardNBT(source);
         NBTTagCompound target = clipboard.getTagCompound();
         if (target == null) {
             clipboard.setTagCompound(sanitized);
         } else {
-            for (String key : new ArrayList<>(target.getKeySet())) {
-                target.removeTag(key);
+            target.removeTag("PageIndex");
+            target.removeTag("TotalPages");
+            for (int i = 0; i < ClipboardBehavior.MAX_PAGES; i++) {
+                target.removeTag("Page" + i);
             }
             target.merge(sanitized);
         }
-        this.markDirty();
+    }
+
+    private void syncClipboardNBTToWatchers() {
+        if (this.getWorld() != null && !this.getWorld().isRemote) {
+            NBTTagCompound tag = this.getClipboard().getTagCompound();
+            this.writeCustomData(INIT_CLIPBOARD_NBT, buf -> buf.writeCompoundTag(tag));
+        }
     }
 
     public static @NotNull NBTTagCompound sanitizeClipboardNBT(@Nullable NBTTagCompound source) {
@@ -516,22 +528,21 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
             int mouseX = buf.readVarInt();
             int mouseY = buf.readVarInt();
             int actorEntityId = buf.readVarInt();
-            if (isLocalClientPlayer(actorEntityId)) {
-                if (guiCache != null && guiContainerCache != null) {
-                    guiCache.mouseClicked(mouseX, mouseY, 0); // Left mouse button
-                }
-                this.sendNBTToServer();
+            if (isLocalClientPlayer(actorEntityId) && guiCache != null && guiContainerCache != null) {
+                guiCache.mouseClicked(mouseX, mouseY, 0); // Left mouse button
             }
             this.scheduleRenderUpdate();
         } else if (dataId == INIT_CLIPBOARD_NBT) {
             try {
                 NBTTagCompound clipboardNBT = buf.readCompoundTag();
-                if (clipboardNBT != NO_CLIPBOARD_SIG) {
+                if (clipboardNBT != null && !NO_CLIPBOARD_SIG.equals(clipboardNBT)) {
                     ItemStack clipboard = this.getClipboard();
                     clipboard.setTagCompound(clipboardNBT);
                     this.setClipboard(clipboard);
+                    createFakeGui();
+                    this.scheduleRenderUpdate();
                 }
-            } catch (Exception e) {
+            } catch (IOException | DecoderException e) {
                 GTLog.logger.error("Could not read Clipboard Init NBT from CustomData buffer", e);
             }
         }
@@ -540,16 +551,6 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
     @SideOnly(Side.CLIENT)
     private static boolean isLocalClientPlayer(int entityId) {
         return Minecraft.getMinecraft().player != null && Minecraft.getMinecraft().player.getEntityId() == entityId;
-    }
-
-    @SideOnly(Side.CLIENT)
-    private void sendNBTToServer() {
-        PacketBuffer packetBuffer = new PacketBuffer(Unpooled.buffer());
-        packetBuffer.writeCompoundTag(this.getClipboard().getTagCompound());
-        GregTechAPI.networkHandler.sendToServer(new PacketClipboardNBTUpdate(
-                this.getWorld().provider.getDimension(),
-                this.getPos(),
-                1, packetBuffer));
     }
 
     @Override
@@ -563,6 +564,8 @@ public class MetaTileEntityClipboard extends MetaTileEntity implements IFastRend
         if (id == 1) {
             if (this.guiContainerCache != null) {
                 guiContainerCache.handleClientAction(buf);
+                this.markDirty();
+                syncClipboardNBTToWatchers();
             }
         }
     }

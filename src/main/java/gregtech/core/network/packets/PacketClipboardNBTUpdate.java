@@ -57,6 +57,12 @@ public class PacketClipboardNBTUpdate implements IPacket, IServerExecutor {
         TileEntity te = ServerPacketTarget.interaction(handler.player, dimension, pos);
         if (te instanceof IGregTechTileEntity holder &&
                 holder.getMetaTileEntity() instanceof MetaTileEntityClipboard clipboard) {
+            if (!ServerPacketTarget.canModifyBlock(handler.player.isSpectator(),
+                    handler.player.getServerWorld().isBlockModifiable(handler.player, pos))) {
+                GTLog.logger.error("Rejected protected clipboard NBT update from {} at {} in dimension {}",
+                        handler.player.getName(), pos, dimension);
+                return;
+            }
             NBTTagCompound data;
             try {
                 // The 1.12 NBT reader throws plain RuntimeException on its depth and byte limits.

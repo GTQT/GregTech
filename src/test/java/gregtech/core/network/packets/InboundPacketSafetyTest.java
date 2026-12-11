@@ -3,6 +3,9 @@ package gregtech.core.network.packets;
 import gregtech.common.metatileentities.MetaTileEntityClipboard;
 import gregtech.core.network.InboundPacketBuffer;
 
+import net.minecraft.init.Bootstrap;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 
@@ -115,5 +118,43 @@ class InboundPacketSafetyTest {
         assertEquals(25, cleanPage.getString("Title").length());
         assertEquals(23, cleanPage.getString("Task0").length());
         assertFalse(cleanPage.hasKey("Evil"));
+    }
+
+    @Test
+    void clipboardApplyNbtPreservesItemMetadataWhileReplacingPages() {
+        Bootstrap.register();
+        ItemStack stack = new ItemStack(new Item());
+        NBTTagCompound existing = new NBTTagCompound();
+        NBTTagCompound display = new NBTTagCompound();
+        display.setString("Name", "Workshop Checklist");
+        existing.setTag("display", display);
+        existing.setInteger("RepairCost", 3);
+        existing.setTag("Page5", new NBTTagCompound());
+        stack.setTagCompound(existing);
+
+        NBTTagCompound incoming = new NBTTagCompound();
+        incoming.setShort("PageIndex", (short) 2);
+        incoming.setShort("TotalPages", (short) 1);
+        incoming.setBoolean("Unbreakable", true);
+        NBTTagCompound page0 = new NBTTagCompound();
+        page0.setString("Title", "Updated");
+        incoming.setTag("Page0", page0);
+
+        MetaTileEntityClipboard.applyClipboardNBT(stack, incoming);
+        NBTTagCompound tag = stack.getTagCompound();
+        assertEquals("Workshop Checklist", tag.getCompoundTag("display").getString("Name"));
+        assertEquals(3, tag.getInteger("RepairCost"));
+        assertFalse(tag.hasKey("Unbreakable"));
+        assertFalse(tag.hasKey("Page5"));
+        assertEquals(2, tag.getShort("PageIndex"));
+        assertEquals("Updated", tag.getCompoundTag("Page0").getString("Title"));
+    }
+
+    @Test
+    void serverPacketTargetRejectsSpectatorAndUnmodifiableBlocks() {
+        assertTrue(ServerPacketTarget.canModifyBlock(false, true));
+        assertFalse(ServerPacketTarget.canModifyBlock(true, true));
+        assertFalse(ServerPacketTarget.canModifyBlock(false, false));
+        assertFalse(ServerPacketTarget.canModifyBlock(true, false));
     }
 }
