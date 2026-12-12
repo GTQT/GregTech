@@ -237,8 +237,12 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
             }
         }
         // A valid part swap can re-form a running machine without an activity transition.
-        // An empty replacement has no positions to send, so retire the old ones first.
-        if (lastActive && variantActiveBlocks.isEmpty()) replaceVariantBlocksActive(false);
+        if (lastActive && variantActiveBlocks.isEmpty() &&
+                this.variantActiveBlocks != null && !this.variantActiveBlocks.isEmpty()) {
+            // Clearing the old casings also clears lastActive on the client. Restore it after that packet.
+            replaceVariantBlocksActive(false);
+            setLastActive(true);
+        }
         this.variantActiveBlocks = variantActiveBlocks;
         replaceVariantBlocksActive(lastActive);
     }
