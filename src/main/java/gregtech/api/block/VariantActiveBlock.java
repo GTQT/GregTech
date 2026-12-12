@@ -16,6 +16,7 @@ import net.minecraft.item.Item;
 import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.IStringSerializable;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.IBlockAccess;
 import net.minecraftforge.client.model.ModelLoader;
 import net.minecraftforge.common.property.ExtendedBlockState;
@@ -25,13 +26,19 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import com.google.common.collect.HashMultimap;
+import com.google.common.collect.HashMultiset;
+import com.google.common.collect.Multiset;
 import com.google.common.collect.SetMultimap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import org.jetbrains.annotations.NotNull;
 import team.chisel.ctm.client.state.CTMExtendedState;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -39,9 +46,41 @@ import java.util.stream.Collectors;
 
 public abstract class VariantActiveBlock<T extends IStringSerializable & Comparable<T>> extends VariantBlock<T> {
 
-    // A shared casing stays lit while any tracked controller is active. Repeated snapshots are idempotent.
-    private static final Int2ObjectMap<SetMultimap<BlockPos, BlockPos>> ACTIVE_CONTROLLERS = new Int2ObjectOpenHashMap<>();
+    private static final Int2ObjectMap<ActiveCasings> ACTIVE_CASINGS = new Int2ObjectOpenHashMap<>();
     private static final ReadWriteLock ACTIVE_BLOCKS_LOCK = new ReentrantReadWriteLock();
+
+    private static final class ActiveCasings {
+
+        // Index by the controller's chunk, since its casings can extend into other chunks.
+        final Long2ObjectOpenHashMap<SetMultimap<BlockPos, BlockPos>> byChunk = new Long2ObjectOpenHashMap<>();
+        final Multiset<BlockPos> ownersPerCasing = HashMultiset.create();
+
+        void set(BlockPos controller, BlockPos casing, boolean active) {
+            long chunk = ChunkPos.asLong(controller.getX() >> 4, controller.getZ() >> 4);
+            SetMultimap<BlockPos, BlockPos> positions = byChunk.get(chunk);
+            if (active) {
+                if (positions == null) {
+                    positions = HashMultimap.create();
+                    byChunk.put(chunk, positions);
+                }
+                BlockPos key = casing.toImmutable();
+                if (positions.put(controller.toImmutable(), key)) ownersPerCasing.add(key);
+            } else if (positions != null && positions.remove(controller, casing)) {
+                ownersPerCasing.remove(casing);
+                if (positions.isEmpty()) byChunk.remove(chunk);
+            }
+        }
+
+        List<BlockPos> removeChunk(long chunk) {
+            SetMultimap<BlockPos, BlockPos> positions = byChunk.remove(chunk);
+            if (positions == null) return Collections.emptyList();
+            List<BlockPos> extinguished = new ArrayList<>();
+            for (BlockPos pos : positions.values()) {
+                if (ownersPerCasing.remove(pos, 1) == 1) extinguished.add(pos);
+            }
+            return extinguished;
+        }
+    }
 
     public static final PropertyBool ACTIVE_DEPRECATED = PropertyBool.create("active");
     public static final UnlistedBooleanProperty ACTIVE = new UnlistedBooleanProperty("active");
@@ -49,8 +88,8 @@ public abstract class VariantActiveBlock<T extends IStringSerializable & Compara
     public static boolean isBlockActive(int dimension, BlockPos pos) {
         ACTIVE_BLOCKS_LOCK.readLock().lock();
         try {
-            SetMultimap<BlockPos, BlockPos> owners = ACTIVE_CONTROLLERS.get(dimension);
-            return owners != null && owners.containsKey(pos);
+            ActiveCasings casings = ACTIVE_CASINGS.get(dimension);
+            return casings != null && casings.ownersPerCasing.contains(pos);
         } finally {
             ACTIVE_BLOCKS_LOCK.readLock().unlock();
         }
@@ -63,17 +102,28 @@ public abstract class VariantActiveBlock<T extends IStringSerializable & Compara
     public static void setBlockActive(int dimension, BlockPos pos, boolean active, BlockPos controller) {
         ACTIVE_BLOCKS_LOCK.writeLock().lock();
         try {
-            SetMultimap<BlockPos, BlockPos> owners = ACTIVE_CONTROLLERS.get(dimension);
-            if (active) {
-                if (owners == null) {
-                    owners = HashMultimap.create(16, 1);
-                    ACTIVE_CONTROLLERS.put(dimension, owners);
-                }
-                owners.put(pos, controller);
-            } else if (owners != null) {
-                owners.remove(pos, controller);
-                if (owners.isEmpty()) ACTIVE_CONTROLLERS.remove(dimension);
+            ActiveCasings casings = ACTIVE_CASINGS.get(dimension);
+            if (casings == null) {
+                if (!active) return;
+                casings = new ActiveCasings();
+                ACTIVE_CASINGS.put(dimension, casings);
             }
+            casings.set(controller, pos, active);
+            if (casings.byChunk.isEmpty()) ACTIVE_CASINGS.remove(dimension);
+        } finally {
+            ACTIVE_BLOCKS_LOCK.writeLock().unlock();
+        }
+    }
+
+    /** Returns only casings that lost their last active controller. Refresh them outside the render lock. */
+    public static List<BlockPos> clearControllersInChunk(int dimension, int chunkX, int chunkZ) {
+        ACTIVE_BLOCKS_LOCK.writeLock().lock();
+        try {
+            ActiveCasings casings = ACTIVE_CASINGS.get(dimension);
+            if (casings == null) return Collections.emptyList();
+            List<BlockPos> changed = casings.removeChunk(ChunkPos.asLong(chunkX, chunkZ));
+            if (casings.byChunk.isEmpty()) ACTIVE_CASINGS.remove(dimension);
+            return changed;
         } finally {
             ACTIVE_BLOCKS_LOCK.writeLock().unlock();
         }
@@ -82,7 +132,7 @@ public abstract class VariantActiveBlock<T extends IStringSerializable & Compara
     public static void clearActiveBlocks(int dimension) {
         ACTIVE_BLOCKS_LOCK.writeLock().lock();
         try {
-            ACTIVE_CONTROLLERS.remove(dimension);
+            ACTIVE_CASINGS.remove(dimension);
         } finally {
             ACTIVE_BLOCKS_LOCK.writeLock().unlock();
         }

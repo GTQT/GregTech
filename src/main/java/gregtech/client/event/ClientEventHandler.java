@@ -27,6 +27,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.client.event.DrawBlockHighlightEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
@@ -166,6 +167,17 @@ public class ClientEventHandler {
                     IItemHUDProvider.tryDrawHud((IItemHUDProvider) behaviour, stack);
                 }
             }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onChunkLoad(ChunkEvent.Load event) {
+        if (!event.getWorld().isRemote || event.getWorld() != Minecraft.getMinecraft().world) return;
+        // A full chunk packet can replace an existing chunk without Unload. Load precedes the new tile tags.
+        int dimension = event.getWorld().provider.getDimension();
+        for (BlockPos pos : VariantActiveBlock.clearControllersInChunk(
+                dimension, event.getChunk().x, event.getChunk().z)) {
+            event.getWorld().markBlockRangeForRenderUpdate(pos, pos);
         }
     }
 
