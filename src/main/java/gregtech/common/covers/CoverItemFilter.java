@@ -234,7 +234,7 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
         return defaultValue;
     }
 
-    private class ItemHandlerFiltered extends ItemHandlerDelegate {
+    private class ItemHandlerFiltered extends ItemHandlerDelegate implements ItemHandlerDelegate.SlotPreservingFilter {
 
         public ItemHandlerFiltered(IItemHandler delegate) {
             super(delegate);

@@ -52,7 +52,7 @@ public final class TransactionalItemStorageRegistry {
      * <li>Registered custom adapters in registration order.</li>
      * <li>Pure passthrough {@link ItemHandlerDelegate} unwrapping (filtering subclasses are preserved via overlay).</li>
      * <li>Recursive {@link ItemHandlerList} wrapping into {@link CompositeTransactionalItemStorage}.</li>
-     * <li>Fallback to {@link OverlayItemHandlerStorage}.</li>
+     * <li>Handler-owned {@link TransactionalItemStorage.Provider} or fallback to {@link OverlayItemHandlerStorage}.</li>
      * </ol>
      */
     @NotNull
@@ -80,6 +80,9 @@ public final class TransactionalItemStorageRegistry {
         }
         if (handler instanceof ItemHandlerList) {
             return CompositeTransactionalItemStorage.fromItemHandlerList((ItemHandlerList) handler);
+        }
+        if (handler instanceof TransactionalItemStorage.Provider provider) {
+            return provider.transactionalStorage();
         }
         return new OverlayItemHandlerStorage(handler);
     }

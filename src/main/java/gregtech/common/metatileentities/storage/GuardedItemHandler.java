@@ -9,6 +9,7 @@ import net.minecraftforge.items.IItemHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -66,6 +67,16 @@ final class GuardedItemHandler implements IItemHandler, ISlotModifiableHandler {
     @Nullable
     private IItemHandler resolve() {
         return active.getAsBoolean() ? delegateSupplier.get() : null;
+    }
+
+    boolean visitMembers(BiConsumer<Object, QuantumWorkbenchInventory.Member> visitor) {
+        if (!(resolve() instanceof QuantumWorkbenchInventory.Network network)) return false;
+        for (QuantumWorkbenchInventory.Member member : network.members) visitor.accept(network.layout, member);
+        return true;
+    }
+
+    boolean hasLayout(Object layout) {
+        return resolve() instanceof QuantumWorkbenchInventory.Network network && network.layout == layout;
     }
 
     @Override

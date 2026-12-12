@@ -2,8 +2,6 @@ package gregtech.common.metatileentities.storage;
 
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.ISlotModifiableHandler;
-import gregtech.api.capability.impl.ItemHandlerList;
-import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.cover.CoverRayTracer;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.IFastRenderMetaTileEntity;
@@ -62,7 +60,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_ITEM;
@@ -84,7 +81,8 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     protected ItemStack lockedStack = ItemStack.EMPTY;
     protected long previousStackSize;
     protected boolean voiding;
-    private ItemHandlerList combinedInventory;
+    private QuantumWorkbenchInventory.Chest combinedInventory;
+    private PendingChange pendingChange;
     private int coolDown = 0;
 
     public MetaTileEntityQuantumChest(ResourceLocation metaTileEntityId, int tier, long maxStoredItems) {
@@ -279,11 +277,42 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     protected void initializeInventory() {
         super.initializeInventory();
         this.itemInventory = new QuantumChestItemHandler();
-        List<IItemHandler> temp = new ArrayList<>();
-        temp.add(this.exportItems);
-        temp.add(this.itemInventory);
-        this.combinedInventory = new ItemHandlerList(temp);
-        this.outputItemInventory = new ItemHandlerProxy(new GTItemStackHandler(this, 0), combinedInventory);
+        this.combinedInventory = new QuantumWorkbenchInventory.Chest(this, exportItems, itemInventory);
+        this.outputItemInventory = new QuantumWorkbenchInventory.Output(this, combinedInventory);
+    }
+
+    // Only the workbench's final replay is provisional. A rollback restores local state, never inserts
+    // through an output face. Keep the long count, including quantities hidden by Forge's int-sized view.
+    final class PendingChange {
+
+        private final ItemStack export = exportItems.getStackInSlot(0).copy();
+        private final ItemStack virtual = virtualItemStack;
+        private final long stored = itemsStoredInside;
+        boolean applying;
+
+        void finish(boolean commit) {
+            if (pendingChange != this) throw new IllegalStateException("Inactive quantum chest transaction");
+            pendingChange = null;
+            if (!commit) {
+                ((GuardedChestStackHandler) exportItems).setStoredUnchecked(0, export);
+                virtualItemStack = virtual;
+                itemsStoredInside = stored;
+                return;
+            }
+            boolean changed = stored != itemsStoredInside || !ItemStack.areItemStacksEqual(virtual, virtualItemStack);
+            if (changed) ((QuantumChestItemHandler) itemInventory).updateClient();
+            if (changed || !ItemStack.areItemStacksEqual(export, exportItems.getStackInSlot(0))) markDirty();
+        }
+    }
+
+    @Nullable
+    PendingChange beginChange() {
+        if (pendingChange != null || !isQuantumOnline()) return null;
+        return pendingChange = new PendingChange();
+    }
+
+    private boolean canWriteInventory() {
+        return isQuantumOnline() && (pendingChange == null || pendingChange.applying);
     }
 
     protected boolean shouldTransferImport() {
@@ -339,9 +368,10 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         }
 
         @Override public @NotNull ItemStack getStackInSlot(int slot) { return isQuantumOnline() ? super.getStackInSlot(slot) : ItemStack.EMPTY; }
-        @Override public void setStackInSlot(int slot, @NotNull ItemStack stack) { if (isQuantumOnline()) super.setStackInSlot(slot, stack); }
-        @Override public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) { return isQuantumOnline() ? super.insertItem(slot, stack, simulate) : stack; }
-        @Override public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) { return isQuantumOnline() ? super.extractItem(slot, amount, simulate) : ItemStack.EMPTY; }
+        @Override public void setStackInSlot(int slot, @NotNull ItemStack stack) { if (canWriteInventory()) super.setStackInSlot(slot, stack); }
+        @Override public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) { return canWriteInventory() ? super.insertItem(slot, stack, simulate) : stack; }
+        @Override public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) { return canWriteInventory() ? super.extractItem(slot, amount, simulate) : ItemStack.EMPTY; }
+        @Override public void onContentsChanged(int slot) { if (pendingChange == null) super.onContentsChanged(slot); }
         @Override public boolean isSlotModifiable(int slot) { return slot == 0 && isQuantumOnline(); }
     }
 
@@ -740,7 +770,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         @NotNull
         @Override
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            if (!isQuantumOnline()) {
+            if (!canWriteInventory()) {
                 return ItemStack.EMPTY;
             }
             int extractedAmount = (int) Math.min(amount, itemsStoredInside);
@@ -756,10 +786,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 if (itemsStoredInside == 0L) {
                     MetaTileEntityQuantumChest.this.virtualItemStack = ItemStack.EMPTY;
                 }
-                updateClient();
-                if (getWorld() != null && !getWorld().isRemote) {
-                    markDirty();
-                }
+                onInventoryChanged();
             }
             return extractedStack;
         }
@@ -767,7 +794,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         @NotNull
         @Override
         public ItemStack insertItem(int slot, @NotNull ItemStack insertedStack, boolean simulate) {
-            if (!isQuantumOnline()) {
+            if (!canWriteInventory()) {
                 return insertedStack;
             }
             if (insertedStack.isEmpty()) {
@@ -816,10 +843,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                     } else {
                         MetaTileEntityQuantumChest.this.itemsStoredInside += actualVirtualizedAmount;
                     }
-                    updateClient();
-                    if (getWorld() != null && !getWorld().isRemote) {
-                        markDirty();
-                    }
+                    onInventoryChanged();
                 }
             }
 
@@ -828,6 +852,12 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
             } else {
                 return remainingStack;
             }
+        }
+
+        private void onInventoryChanged() {
+            if (pendingChange != null) return;
+            updateClient();
+            if (getWorld() != null && !getWorld().isRemote) markDirty();
         }
 
         protected void updateClient() {

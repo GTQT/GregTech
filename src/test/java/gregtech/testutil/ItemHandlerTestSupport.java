@@ -64,6 +64,10 @@ public final class ItemHandlerTestSupport {
     }
 
     public static IItemHandler wrapWithFilterCover(IItemHandler backing, ItemFilterMode mode, Item allowed) {
+        return filterCover(mode, allowed).getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, backing);
+    }
+
+    public static CoverItemFilter filterCover(ItemFilterMode mode, Item allowed) {
         CoverDefinition def = new CoverDefinition(
                 new ResourceLocation("gregtech", "test_filter"), (d, v, s) -> null, ItemStack.EMPTY);
         CoverItemFilter cover = new CoverItemFilter(
@@ -72,11 +76,16 @@ public final class ItemHandlerTestSupport {
         filter.getFilterReader().setStackInSlot(0, new ItemStack(allowed));
         cover.getFilterContainer().setFilter(filter);
         cover.setFilterMode(mode);
-        return cover.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, backing);
+        return cover;
     }
 
     public static IItemHandler wrapWithConveyorCover(IItemHandler backing, CoverConveyor.ConveyorMode mode,
                                                      ManualImportExportMode manualMode, Item allowed) {
+        return conveyorCover(mode, manualMode, allowed).getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, backing);
+    }
+
+    public static CoverConveyor conveyorCover(CoverConveyor.ConveyorMode mode,
+                                              ManualImportExportMode manualMode, Item allowed) {
         CoverDefinition def = new CoverDefinition(
                 new ResourceLocation("gregtech", "test_conveyor"), (d, v, s) -> null, ItemStack.EMPTY);
         CoverConveyor conveyor = new CoverConveyor(
@@ -91,7 +100,7 @@ public final class ItemHandlerTestSupport {
             filter.getFilterReader().setStackInSlot(0, new ItemStack(allowed));
             conveyor.getItemFilterContainer().setFilter(filter);
         }
-        return conveyor.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, backing);
+        return conveyor;
     }
 
     public static EntityPlayer createMinimalPlayer() {

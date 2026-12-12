@@ -21,6 +21,7 @@ import gregtech.common.ConfigHolder;
 import gregtech.common.crafting.FluidReplaceRecipe;
 import gregtech.common.crafting.GTFluidCraftingIngredient;
 import gregtech.common.crafting.ShapedOreEnergyTransferRecipe;
+import gregtech.common.metatileentities.storage.QuantumWorkbenchInventory;
 import gregtech.common.mui.widget.workbench.CraftingInputSlot;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -272,7 +273,11 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             if (slot >= 0 && slot < slotsLimit) {
                 ItemStack stack = activeRound != null ?
                         activeRound.storage.getStackInSlot(slot) : availableHandlers.getStackInSlot(slot);
-                if (!stack.isEmpty() && this.strategy.equals(stack, target)) {
+                // Covers can expose a stack for display while denying extraction. Chain planning
+                // must use the same permission as the first ingredient reservation.
+                if (!stack.isEmpty() && this.strategy.equals(stack, target) &&
+                        (activeRound != null || !availableHandlers.extractItem(slot, 1, true).isEmpty())) {
+                    if (stack.getCount() >= Integer.MAX_VALUE - count) return Integer.MAX_VALUE;
                     count += stack.getCount();
                 }
             }
@@ -1445,19 +1450,53 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
     private Int2BooleanMap updateInputSlots() {
         refreshStackMap();
         Int2BooleanMap map = new Int2BooleanArrayMap();
+        probeInputs(map, null);
+        return map;
+    }
+
+    /** Use the solver's current index. Only reconsider filtered inputs or a plan using shared quantum stock. */
+    public boolean canCraftDirectlyInstead(CraftingChainSolver.ChainResult result, @NotNull ItemHandlerList connected) {
+        if (result.missingItems.isEmpty() && result.steps.size() <= 1) return false;
+        for (int i = 0; i < craftingMatrix.getSizeInventory(); i++) {
+            ItemStack input = craftingMatrix.getStackInSlot(i);
+            if (input.isEmpty()) continue;
+            IntSet slots = stackLookupMap.get(input);
+            if (slots == null) continue;
+            for (int slot : slots) {
+                if (availableHandlers.extractItem(slot, 1, true).isEmpty()) return probeInputs(null, null);
+            }
+        }
+        // The exact ingredient may be absent altogether. Check the slots the preview actually chose.
+        int[] chosen = null;
+        int base = resolveHandlerOffset(availableHandlers, connected);
+        if (base < 0) return false;
+        for (IItemHandler handler : connected.getBackingHandlers()) {
+            if (!(handler instanceof QuantumWorkbenchInventory quantum) || !quantum.hasMultipleRoutes()) continue;
+            if (chosen == null) {
+                chosen = new int[9];
+                Arrays.fill(chosen, -1);
+                if (!probeInputs(null, chosen)) return false;
+            }
+            int start = base + connected.getIndexOffset(handler);
+            for (int slot : chosen) {
+                if (slot >= start && slot < start + handler.getSlots()) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean probeInputs(@Nullable Int2BooleanMap changes, @Nullable int[] chosen) {
         IRecipe recipe = getCachedRecipe();
-        if (recipe == null) return map;
+        if (recipe == null) return false;
         if (this.activeRound != null) {
             try (Transaction probe = this.activeRound.outerTx.openNested()) {
-                simulateRecipePlan(this.activeRound.storage, probe, recipe, null, null, map);
+                return simulateRecipePlan(this.activeRound.storage, probe, recipe, null, chosen, changes);
             }
-            return map;
         }
         TransactionalItemStorage storage = TransactionalItemStorage.of(availableHandlers);
         try (Transaction tx = Transaction.openOuter()) {
-            simulateRecipePlan(storage, tx, recipe, null, null, map);
+            return simulateRecipePlan(storage, tx, recipe, null, chosen, changes);
         }
-        return map;
     }
 
     /**

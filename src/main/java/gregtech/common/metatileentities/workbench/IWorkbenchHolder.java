@@ -1,6 +1,7 @@
 package gregtech.common.metatileentities.workbench;
 
 import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.common.metatileentities.storage.QuantumWorkbenchInventory;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -140,7 +141,7 @@ public interface IWorkbenchHolder {
             }
         }
 
-        return new ItemHandlerList(handlers);
+        return QuantumWorkbenchInventory.combine(handlers);
     }
 
     @NotNull

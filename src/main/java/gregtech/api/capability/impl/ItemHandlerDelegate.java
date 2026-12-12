@@ -7,6 +7,9 @@ import org.jetbrains.annotations.NotNull;
 
 public class ItemHandlerDelegate implements IItemHandler {
 
+    /** A filter that changes permissions only, preserving every underlying slot and its index. */
+    public interface SlotPreservingFilter {}
+
     public final IItemHandler delegate;
 
     public ItemHandlerDelegate(IItemHandler delegate) {
