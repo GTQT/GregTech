@@ -10,6 +10,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemStackHandler;
+import net.minecraftforge.items.VanillaHopperItemHandler;
 import net.minecraftforge.items.wrapper.InvWrapper;
 
 import com.google.common.collect.ImmutableList;
@@ -141,7 +142,8 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
                         : HandlerValidityKind.UNKNOWN;
             }
             if (InvWrapper.class.isAssignableFrom(type)) {
-                return findInsertItemDeclaringClass(type) == InvWrapper.class
+                // Forge's hopper only adds a cooldown on real insertion. Its simulation delegates to InvWrapper.
+                return type == VanillaHopperItemHandler.class || findInsertItemDeclaringClass(type) == InvWrapper.class
                         ? HandlerValidityKind.STANDARD
                         : HandlerValidityKind.UNKNOWN;
             }
@@ -243,7 +245,15 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (itemHandler == null) return;
         int actualSlot = slot - baseIndexOffset.getInt(itemHandler);
         if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return;
-        if (itemHandler instanceof IItemHandlerModifiable modifiable) {
+        if (itemHandler.getClass() == VanillaHopperItemHandler.class) {
+            // InvWrapper's direct setter skips markDirty. Compare the stored result after the hopper clamps it.
+            VanillaHopperItemHandler hopper = (VanillaHopperItemHandler) itemHandler;
+            ItemStack previous = hopper.getStackInSlot(actualSlot);
+            hopper.setStackInSlot(actualSlot, stack);
+            if (!ItemStack.areItemStacksEqual(previous, hopper.getStackInSlot(actualSlot))) {
+                hopper.getInv().markDirty();
+            }
+        } else if (itemHandler instanceof IItemHandlerModifiable modifiable) {
             modifiable.setStackInSlot(actualSlot, stack);
         } else {
             throw new UnsupportedOperationException(
