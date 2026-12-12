@@ -55,7 +55,7 @@ public abstract class VariantActiveBlock<T extends IStringSerializable & Compara
         final Long2ObjectOpenHashMap<SetMultimap<BlockPos, BlockPos>> byChunk = new Long2ObjectOpenHashMap<>();
         final Multiset<BlockPos> ownersPerCasing = HashMultiset.create();
 
-        void set(BlockPos controller, BlockPos casing, boolean active) {
+        boolean set(BlockPos controller, BlockPos casing, boolean active) {
             long chunk = ChunkPos.asLong(controller.getX() >> 4, controller.getZ() >> 4);
             SetMultimap<BlockPos, BlockPos> positions = byChunk.get(chunk);
             if (active) {
@@ -64,11 +64,11 @@ public abstract class VariantActiveBlock<T extends IStringSerializable & Compara
                     byChunk.put(chunk, positions);
                 }
                 BlockPos key = casing.toImmutable();
-                if (positions.put(controller.toImmutable(), key)) ownersPerCasing.add(key);
-            } else if (positions != null && positions.remove(controller, casing)) {
-                ownersPerCasing.remove(casing);
-                if (positions.isEmpty()) byChunk.remove(chunk);
+                return positions.put(controller.toImmutable(), key) && ownersPerCasing.add(key, 1) == 0;
             }
+            if (positions == null || !positions.remove(controller, casing)) return false;
+            if (positions.isEmpty()) byChunk.remove(chunk);
+            return ownersPerCasing.remove(casing, 1) == 1;
         }
 
         List<BlockPos> removeChunk(long chunk) {
@@ -100,16 +100,22 @@ public abstract class VariantActiveBlock<T extends IStringSerializable & Compara
     }
 
     public static void setBlockActive(int dimension, BlockPos pos, boolean active, BlockPos controller) {
+        updateBlockActive(dimension, pos, active, controller);
+    }
+
+    /** Returns true only when the first controller lights the casing or the last one turns it off. */
+    public static boolean updateBlockActive(int dimension, BlockPos pos, boolean active, BlockPos controller) {
         ACTIVE_BLOCKS_LOCK.writeLock().lock();
         try {
             ActiveCasings casings = ACTIVE_CASINGS.get(dimension);
             if (casings == null) {
-                if (!active) return;
+                if (!active) return false;
                 casings = new ActiveCasings();
                 ACTIVE_CASINGS.put(dimension, casings);
             }
-            casings.set(controller, pos, active);
+            boolean changed = casings.set(controller, pos, active);
             if (casings.byChunk.isEmpty()) ACTIVE_CASINGS.remove(dimension);
+            return changed;
         } finally {
             ACTIVE_BLOCKS_LOCK.writeLock().unlock();
         }

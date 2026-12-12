@@ -36,9 +36,10 @@ public final class VariantReassemblyGameTests {
         test.placeMTE(front.west(), MetaTileEntities.STEAM_IMPORT_BUS, EnumFacing.NORTH);
         MetaTileEntitySteamOven oven = test.placeMTE(front, MetaTileEntities.STEAM_OVEN, EnumFacing.NORTH);
         test.formMultiblock(oven);
+        TileEntity holder = test.tile(front);
+        test.assertTrue(!holder.getUpdateTag().hasKey("VariantRender"), "Idle oven sent a firebox snapshot");
         oven.getRecipeLogic().setActive(true);
         oven.update();
-        TileEntity holder = test.tile(front);
         holder.getUpdatePacket(); // Drain formation and activation before changing a part.
 
         test.placeMTE(front.east(), MetaTileEntities.STEAM_IMPORT_BUS, EnumFacing.NORTH);
