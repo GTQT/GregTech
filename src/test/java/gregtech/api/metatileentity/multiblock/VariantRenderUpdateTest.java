@@ -52,6 +52,64 @@ class VariantRenderUpdateTest {
     }
 
     @Test
+    void inactiveSnapshotOfEightUnlitFireboxesNeedsNoRefresh() {
+        List<BlockPos> fireboxes = new ArrayList<>();
+        for (int i = 0; i < 8; i++) fireboxes.add(FIRST.east(i));
+        // Older servers include the full position list even for a stopped machine.
+        NBTTagCompound tag = new NBTTagCompound();
+        new VariantRenderUpdate(DIMENSION, false, fireboxes).writeTag(tag);
+        assertEquals(73, tag.getByteArray("VariantRender").length);
+        VariantRenderUpdate update = VariantRenderUpdate.readTag(tag, DIMENSION);
+        assertNotNull(update);
+        List<BlockPos> refreshes = new ArrayList<>();
+        update.apply(CONTROLLER, (min, max) -> refreshes.add(min));
+        assertEquals(0, refreshes.size());
+    }
+
+    @Test
+    void repeatedUpdatesRefreshOnlyPositionsWhoseBrightnessChanges() {
+        BlockPos other = SECOND.east();
+        List<BlockPos> bounds = new ArrayList<>();
+        VariantActiveBlock.setBlockActive(DIMENSION, SECOND, true, other);
+        try {
+            for (boolean active : new boolean[] { true, true, false, false }) {
+                new VariantRenderUpdate(DIMENSION, active, Arrays.asList(FIRST, SECOND))
+                        .apply(CONTROLLER, (min, max) -> {
+                            bounds.add(min);
+                            bounds.add(max);
+                        });
+                assertEquals(active, VariantActiveBlock.isBlockActive(DIMENSION, FIRST));
+                assertTrue(VariantActiveBlock.isBlockActive(DIMENSION, SECOND));
+            }
+            assertEquals(Arrays.asList(FIRST, FIRST, FIRST, FIRST), bounds);
+        } finally {
+            VariantActiveBlock.setBlockActive(DIMENSION, FIRST, false, CONTROLLER);
+            VariantActiveBlock.setBlockActive(DIMENSION, SECOND, false, CONTROLLER);
+            VariantActiveBlock.setBlockActive(DIMENSION, SECOND, false, other);
+        }
+    }
+
+    @Test
+    void activeReassemblyRefreshesOnlyTheRemovedFirebox() {
+        VariantRenderUpdate before = new VariantRenderUpdate(DIMENSION, true, Arrays.asList(FIRST, SECOND));
+        VariantRenderUpdate after = new VariantRenderUpdate(DIMENSION, true, Collections.singletonList(FIRST));
+        try {
+            before.apply(CONTROLLER, (min, max) -> {});
+            List<BlockPos> bounds = new ArrayList<>();
+            after.replace(CONTROLLER, before.positions(), (min, max) -> {
+                bounds.add(min);
+                bounds.add(max);
+            });
+            assertEquals(Arrays.asList(SECOND, SECOND), bounds);
+            assertTrue(VariantActiveBlock.isBlockActive(DIMENSION, FIRST));
+            assertFalse(VariantActiveBlock.isBlockActive(DIMENSION, SECOND));
+        } finally {
+            VariantActiveBlock.setBlockActive(DIMENSION, FIRST, false, CONTROLLER);
+            VariantActiveBlock.setBlockActive(DIMENSION, SECOND, false, CONTROLLER);
+        }
+    }
+
+    @Test
     void inactiveSnapshotClearsPreviouslyLitCasing() {
         NBTTagCompound tag = new NBTTagCompound();
         new VariantRenderUpdate(DIMENSION, false, Collections.singletonList(FIRST)).writeTag(tag);
@@ -77,9 +135,12 @@ class VariantRenderUpdateTest {
             assertTrue(VariantActiveBlock.isBlockActive(DIMENSION, FIRST));
             on.apply(other, (min, max) -> {});
             on.apply(other, (min, max) -> {});
-            off.apply(CONTROLLER, (min, max) -> {});
+            List<BlockPos> refreshes = new ArrayList<>();
+            off.apply(CONTROLLER, (min, max) -> refreshes.add(min));
             assertTrue(VariantActiveBlock.isBlockActive(DIMENSION, FIRST));
-            off.apply(other, (min, max) -> {});
+            assertTrue(refreshes.isEmpty());
+            off.apply(other, (min, max) -> refreshes.add(min));
+            assertEquals(Collections.singletonList(FIRST), refreshes);
             assertFalse(VariantActiveBlock.isBlockActive(DIMENSION, FIRST));
         } finally {
             VariantActiveBlock.setBlockActive(DIMENSION, FIRST, false, CONTROLLER);

@@ -392,9 +392,11 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
     }
 
     public void writeVariantRenderTag(@NotNull NBTTagCompound tag) {
+        // A new tracker starts dark. Existing trackers still receive explicit stop transitions.
+        if (!lastActive) return;
         World world = getWorld();
         if (world == null || world.isRemote || !isStructureFormed() || variantActiveBlocks == null) return;
-        new VariantRenderUpdate(world.provider.getDimension(), lastActive, variantActiveBlocks).writeTag(tag);
+        new VariantRenderUpdate(world.provider.getDimension(), true, variantActiveBlocks).writeTag(tag);
     }
 
     /** INITIALIZE_MTE replaces the client controller without sending a chunk update tag. */
@@ -410,10 +412,10 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
 
     private void applyVariantRenderUpdate(@Nullable VariantRenderUpdate update) {
         if (update == null) return;
-        if (variantActiveBlocks != null && !variantActiveBlocks.equals(update.positions())) clearClientVariants();
+        List<BlockPos> previous = variantActiveBlocks;
         lastActive = update.active();
         variantActiveBlocks = update.active() ? update.positions() : null;
-        update.apply(getPos(), getWorld()::markBlockRangeForRenderUpdate);
+        update.replace(getPos(), previous, getWorld()::markBlockRangeForRenderUpdate);
     }
 
     // The render cache is static and can outlive a client world or the controller that populated it.

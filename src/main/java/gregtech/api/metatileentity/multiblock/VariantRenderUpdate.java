@@ -13,6 +13,7 @@ import io.netty.buffer.Unpooled;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.function.BiConsumer;
 
@@ -68,12 +69,21 @@ record VariantRenderUpdate(int dimension, boolean active, List<BlockPos> positio
         return new VariantRenderUpdate(id, active, positions);
     }
 
+    void replace(BlockPos controller, @Nullable List<BlockPos> previous, BiConsumer<BlockPos, BlockPos> refresh) {
+        // Retained casings must not flicker off and on when a running structure changes shape.
+        if (previous != null && !previous.equals(positions)) {
+            List<BlockPos> removed = new ArrayList<>(previous);
+            removed.removeAll(new HashSet<>(positions));
+            if (!removed.isEmpty()) new VariantRenderUpdate(dimension, false, removed).apply(controller, refresh);
+        }
+        apply(controller, refresh);
+    }
+
     void apply(BlockPos controller, BiConsumer<BlockPos, BlockPos> refresh) {
-        if (positions.isEmpty()) return;
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         for (BlockPos pos : positions) {
-            VariantActiveBlock.setBlockActive(dimension, pos, active, controller);
+            if (!VariantActiveBlock.updateBlockActive(dimension, pos, active, controller)) continue;
             minX = Math.min(minX, pos.getX());
             minY = Math.min(minY, pos.getY());
             minZ = Math.min(minZ, pos.getZ());
@@ -81,6 +91,6 @@ record VariantRenderUpdate(int dimension, boolean active, List<BlockPos> positio
             maxY = Math.max(maxY, pos.getY());
             maxZ = Math.max(maxZ, pos.getZ());
         }
-        refresh.accept(new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ));
+        if (minX <= maxX) refresh.accept(new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ));
     }
 }
