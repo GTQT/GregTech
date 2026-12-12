@@ -1,7 +1,6 @@
 package gregtech.api.metatileentity.multiblock;
 
 import gregtech.api.GTValues;
-import gregtech.api.block.VariantActiveBlock;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
@@ -237,8 +236,11 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
                 storeTaped(false);
             }
         }
+        // A valid part swap can re-form a running machine without an activity transition.
+        // An empty replacement has no positions to send, so retire the old ones first.
+        if (lastActive && variantActiveBlocks.isEmpty()) replaceVariantBlocksActive(false);
         this.variantActiveBlocks = variantActiveBlocks;
-        replaceVariantBlocksActive(false);
+        replaceVariantBlocksActive(lastActive);
     }
 
     @Override
@@ -383,16 +385,51 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
         if (variantActiveBlocks != null && !variantActiveBlocks.isEmpty()) {
             int id = getWorld().provider.getDimension();
 
-            writeCustomData(GregtechDataCodes.VARIANT_RENDER_UPDATE, buf -> {
-                buf.writeInt(id);
-                buf.writeBoolean(isActive);
-                buf.writeInt(variantActiveBlocks.size());
-                for (BlockPos blockPos : variantActiveBlocks) {
-                    VariantActiveBlock.setBlockActive(id, blockPos, isActive);
-                    buf.writeBlockPos(blockPos);
-                }
-            });
+            // Only the tracking client owns the render cache, including in an integrated server.
+            VariantRenderUpdate update = new VariantRenderUpdate(id, isActive, variantActiveBlocks);
+            writeCustomData(GregtechDataCodes.VARIANT_RENDER_UPDATE, update::write);
         }
+    }
+
+    public void writeVariantRenderTag(@NotNull NBTTagCompound tag) {
+        World world = getWorld();
+        if (world == null || world.isRemote || !isStructureFormed() || variantActiveBlocks == null) return;
+        new VariantRenderUpdate(world.provider.getDimension(), lastActive, variantActiveBlocks).writeTag(tag);
+    }
+
+    /** INITIALIZE_MTE replaces the client controller without sending a chunk update tag. */
+    public void resendActiveVariants() {
+        if (lastActive && isStructureFormed()) replaceVariantBlocksActive(true);
+    }
+
+    public void readVariantRenderTag(@NotNull NBTTagCompound tag) {
+        World world = getWorld();
+        if (world == null || !world.isRemote || !isStructureFormed()) return;
+        applyVariantRenderUpdate(VariantRenderUpdate.readTag(tag, world.provider.getDimension()));
+    }
+
+    private void applyVariantRenderUpdate(@Nullable VariantRenderUpdate update) {
+        if (update == null) return;
+        if (variantActiveBlocks != null && !variantActiveBlocks.equals(update.positions())) clearClientVariants();
+        lastActive = update.active();
+        variantActiveBlocks = update.active() ? update.positions() : null;
+        update.apply(getPos(), getWorld()::markBlockRangeForRenderUpdate);
+    }
+
+    // The render cache is static and can outlive a client world or the controller that populated it.
+    public void clearClientVariants() {
+        World world = getWorld();
+        if (world == null || !world.isRemote || variantActiveBlocks == null) return;
+        new VariantRenderUpdate(world.provider.getDimension(), false, variantActiveBlocks)
+                .apply(getPos(), world::markBlockRangeForRenderUpdate);
+        variantActiveBlocks = null;
+        lastActive = false;
+    }
+
+    @Override
+    public void invalidate() {
+        clearClientVariants();
+        super.invalidate();
     }
 
     public boolean shouldShowVoidingModeButton() {
@@ -655,33 +692,7 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
             storedTaped = buf.readBoolean();
         }
         if (dataId == GregtechDataCodes.VARIANT_RENDER_UPDATE) {
-            int minX;
-            int minY;
-            int minZ;
-            minX = minY = minZ = Integer.MAX_VALUE;
-            int maxX;
-            int maxY;
-            int maxZ;
-            maxX = maxY = maxZ = Integer.MIN_VALUE;
-
-            int id = buf.readInt();
-            boolean isActive = buf.readBoolean();
-            int size = buf.readInt();
-            for (int i = 0; i < size; i++) {
-                BlockPos blockPos = buf.readBlockPos();
-                VariantActiveBlock.setBlockActive(id, blockPos, isActive);
-                minX = Math.min(minX, blockPos.getX());
-                minY = Math.min(minY, blockPos.getY());
-                minZ = Math.min(minZ, blockPos.getZ());
-                maxX = Math.max(maxX, blockPos.getX());
-                maxY = Math.max(maxY, blockPos.getY());
-                maxZ = Math.max(maxZ, blockPos.getZ());
-            }
-
-            if (getWorld().provider.getDimension() == id) {
-                getWorld().markBlockRangeForRenderUpdate(new BlockPos(minX, minY, minZ),
-                        new BlockPos(maxX, maxY, maxZ));
-            }
+            applyVariantRenderUpdate(VariantRenderUpdate.read(buf, getWorld().provider.getDimension()));
         }
         if (dataId == IS_WORKING) {
             lastActive = buf.readBoolean();
