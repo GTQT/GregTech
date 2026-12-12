@@ -6,6 +6,7 @@ import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.cover.Cover;
 import gregtech.api.gui.IUIHolder;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.metatileentity.registry.MTERegistry;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.Mods;
@@ -364,6 +365,20 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
             // Reset window after broadcast
             windowStartTick = currentWorldTick;
             windowLagCount = 0;
+        }
+    }
+
+    @Override
+    void writeAdditionalUpdateTag(@NotNull NBTTagCompound tag) {
+        if (metaTileEntity instanceof MultiblockWithDisplayBase display) {
+            display.writeVariantRenderTag(tag);
+        }
+    }
+
+    @Override
+    void readAdditionalUpdateTag(@NotNull NBTTagCompound tag) {
+        if (metaTileEntity instanceof MultiblockWithDisplayBase display) {
+            display.readVariantRenderTag(tag);
         }
     }
 

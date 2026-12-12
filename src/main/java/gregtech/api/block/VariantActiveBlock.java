@@ -24,11 +24,11 @@ import net.minecraftforge.common.property.IUnlistedProperty;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import com.google.common.collect.HashMultimap;
+import com.google.common.collect.SetMultimap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
-import it.unimi.dsi.fastutil.objects.ObjectSet;
 import org.jetbrains.annotations.NotNull;
 import team.chisel.ctm.client.state.CTMExtendedState;
 
@@ -39,7 +39,8 @@ import java.util.stream.Collectors;
 
 public abstract class VariantActiveBlock<T extends IStringSerializable & Comparable<T>> extends VariantBlock<T> {
 
-    private static final Int2ObjectMap<ObjectSet<BlockPos>> ACTIVE_BLOCKS = new Int2ObjectOpenHashMap<>();
+    // A shared casing stays lit while any tracked controller is active. Repeated snapshots are idempotent.
+    private static final Int2ObjectMap<SetMultimap<BlockPos, BlockPos>> ACTIVE_CONTROLLERS = new Int2ObjectOpenHashMap<>();
     private static final ReadWriteLock ACTIVE_BLOCKS_LOCK = new ReentrantReadWriteLock();
 
     public static final PropertyBool ACTIVE_DEPRECATED = PropertyBool.create("active");
@@ -48,25 +49,40 @@ public abstract class VariantActiveBlock<T extends IStringSerializable & Compara
     public static boolean isBlockActive(int dimension, BlockPos pos) {
         ACTIVE_BLOCKS_LOCK.readLock().lock();
         try {
-            ObjectSet<BlockPos> set = ACTIVE_BLOCKS.get(dimension);
-            return set != null && set.contains(pos);
+            SetMultimap<BlockPos, BlockPos> owners = ACTIVE_CONTROLLERS.get(dimension);
+            return owners != null && owners.containsKey(pos);
         } finally {
             ACTIVE_BLOCKS_LOCK.readLock().unlock();
         }
     }
 
     public static void setBlockActive(int dimension, BlockPos pos, boolean active) {
+        setBlockActive(dimension, pos, active, pos);
+    }
+
+    public static void setBlockActive(int dimension, BlockPos pos, boolean active, BlockPos controller) {
         ACTIVE_BLOCKS_LOCK.writeLock().lock();
         try {
-            ObjectSet<BlockPos> set = ACTIVE_BLOCKS.get(dimension);
+            SetMultimap<BlockPos, BlockPos> owners = ACTIVE_CONTROLLERS.get(dimension);
             if (active) {
-                if (set == null) {
-                    ACTIVE_BLOCKS.put(dimension, set = new ObjectOpenHashSet<>());
+                if (owners == null) {
+                    owners = HashMultimap.create(16, 1);
+                    ACTIVE_CONTROLLERS.put(dimension, owners);
                 }
-                set.add(pos);
-            } else {
-                if (set != null) set.remove(pos);
+                owners.put(pos, controller);
+            } else if (owners != null) {
+                owners.remove(pos, controller);
+                if (owners.isEmpty()) ACTIVE_CONTROLLERS.remove(dimension);
             }
+        } finally {
+            ACTIVE_BLOCKS_LOCK.writeLock().unlock();
+        }
+    }
+
+    public static void clearActiveBlocks(int dimension) {
+        ACTIVE_BLOCKS_LOCK.writeLock().lock();
+        try {
+            ACTIVE_CONTROLLERS.remove(dimension);
         } finally {
             ACTIVE_BLOCKS_LOCK.writeLock().unlock();
         }

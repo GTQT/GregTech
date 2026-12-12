@@ -3,6 +3,7 @@ package gregtech.core.network.packets;
 import gregtech.api.block.machines.BlockMachine;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.metatileentity.registry.MTERegistry;
 import gregtech.api.network.IPacket;
 import gregtech.api.network.IServerExecutor;
@@ -52,13 +53,16 @@ public class PacketRecoverMTE implements IPacket, IServerExecutor {
         }
         TileEntity te = world.getTileEntity(pos);
         if (te instanceof IGregTechTileEntity holder && holder.isValid()) {
+            MetaTileEntity metaTileEntity = holder.getMetaTileEntity();
             holder.writeCustomData(INITIALIZE_MTE, buffer -> {
-                MetaTileEntity metaTileEntity = holder.getMetaTileEntity();
                 MTERegistry registry = metaTileEntity.getRegistry();
                 buffer.writeVarInt(registry.getNetworkId());
                 buffer.writeVarInt(registry.getIdByObjectName(metaTileEntity.metaTileEntityId));
                 metaTileEntity.writeInitialSyncData(buffer);
             });
+            if (metaTileEntity instanceof MultiblockWithDisplayBase display) {
+                display.resendActiveVariants();
+            }
         } else if (!(world.getBlockState(pos).getBlock() instanceof BlockMachine)) {
             handler.player.connection.sendPacket(new SPacketBlockChange(world, pos));
         }

@@ -116,6 +116,7 @@ public abstract class SyncedTileEntityBase extends BlockStateTileEntity implemen
         writeInitialSyncData(new PacketBuffer(backedBuffer));
         byte[] updateData = Arrays.copyOfRange(backedBuffer.array(), 0, backedBuffer.writerIndex());
         updateTag.setByteArray("d", updateData);
+        writeAdditionalUpdateTag(updateTag);
         return updateTag;
     }
 
@@ -127,5 +128,11 @@ public abstract class SyncedTileEntityBase extends BlockStateTileEntity implemen
         ISyncedTileEntity.track(this);
         receiveInitialSyncData(new PacketBuffer(backedBuffer));
         ISyncedTileEntity.checkData(backedBuffer);
+        readAdditionalUpdateTag(tag);
     }
+
+    // Optional chunk-tracking data must not shift the fields of subclasses in the "d" stream.
+    void writeAdditionalUpdateTag(@NotNull NBTTagCompound tag) {}
+
+    void readAdditionalUpdateTag(@NotNull NBTTagCompound tag) {}
 }

@@ -1,11 +1,13 @@
 package gregtech.client.event;
 
 import gregtech.api.GTValues;
+import gregtech.api.block.VariantActiveBlock;
 import gregtech.api.items.armor.ArmorMetaItem;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.metaitem.stats.IItemBehaviour;
 import gregtech.api.items.metaitem.stats.IItemHUDProvider;
 import gregtech.api.metatileentity.MetaTileEntityHolder;
+import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.util.CapesRegistry;
 import gregtech.client.particle.GTParticleManager;
 import gregtech.client.renderer.handler.BlockHighlightRenderer;
@@ -29,6 +31,7 @@ import net.minecraftforge.client.event.DrawBlockHighlightEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
+import net.minecraftforge.event.world.ChunkEvent;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.client.event.ConfigChangedEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -167,7 +170,22 @@ public class ClientEventHandler {
     }
 
     @SubscribeEvent
+    public static void onChunkUnload(ChunkEvent.Unload event) {
+        if (!event.getWorld().isRemote || event.getWorld() != Minecraft.getMinecraft().world) return;
+        // TileEntity.onChunkUnload is deferred until after a replacement chunk may have received its snapshot.
+        for (TileEntity tile : event.getChunk().getTileEntityMap().values()) {
+            if (tile instanceof MetaTileEntityHolder holder &&
+                    holder.getMetaTileEntity() instanceof MultiblockWithDisplayBase display) {
+                display.clearClientVariants();
+            }
+        }
+    }
+
+    @SubscribeEvent
     public static void onWorldUnload(WorldEvent.Unload event) {
+        if (event.getWorld().isRemote && event.getWorld() == Minecraft.getMinecraft().world) {
+            VariantActiveBlock.clearActiveBlocks(event.getWorld().provider.getDimension());
+        }
         BloomEffectUtil.invalidateWorldTickets(event.getWorld());
     }
 }
