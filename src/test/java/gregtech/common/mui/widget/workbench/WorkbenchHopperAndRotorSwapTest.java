@@ -7,8 +7,11 @@ import gregtech.testutil.HeadlessMteTestExtension;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.ClickType;
+import net.minecraft.inventory.ItemStackHelper;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntityHopper;
+import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.VanillaHopperItemHandler;
@@ -98,6 +101,23 @@ class WorkbenchHopperAndRotorSwapTest {
         connected.setStackInSlot(0, renamed);
         assertEquals(1, hopper.dirty);
         assertTrue(ItemStack.areItemStacksEqual(renamed, hopper.getStackInSlot(0)));
+    }
+
+    @Test
+    void writingBackAnOversizedStoredStackMarksOnlyTheClampDirty() {
+        CountingHopper hopper = new CountingHopper();
+        NBTTagCompound saved = new NBTTagCompound();
+        ItemStackHelper.saveAllItems(saved, NonNullList.withSize(1, new ItemStack(Items.APPLE, 65)));
+        hopper.readFromNBT(saved);
+        ItemHandlerList connected = new ItemHandlerList(new VanillaHopperItemHandler(hopper));
+        ItemStack stored = connected.getStackInSlot(0);
+        assertEquals(65, stored.getCount());
+        assertEquals(0, hopper.dirty);
+        connected.setStackInSlot(0, stored);
+        assertEquals(64, connected.getStackInSlot(0).getCount());
+        assertEquals(1, hopper.dirty);
+        connected.setStackInSlot(0, connected.getStackInSlot(0));
+        assertEquals(1, hopper.dirty);
     }
 
     @Test

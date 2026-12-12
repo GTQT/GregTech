@@ -249,6 +249,8 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
             // InvWrapper's direct setter skips markDirty. Compare the stored result after the hopper clamps it.
             VanillaHopperItemHandler hopper = (VanillaHopperItemHandler) itemHandler;
             ItemStack previous = hopper.getStackInSlot(actualSlot);
+            // The hopper can clamp the supplied stack in place, including the live stack from this slot.
+            if (previous == stack) previous = previous.copy();
             hopper.setStackInSlot(actualSlot, stack);
             if (!ItemStack.areItemStacksEqual(previous, hopper.getStackInSlot(actualSlot))) {
                 hopper.getInv().markDirty();
