@@ -5,6 +5,7 @@ import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.capability.impl.AbstractRecipeLogic;
 import gregtech.api.capability.impl.ComputationRecipeLogic;
 import gregtech.api.capability.impl.MultiblockRecipeLogic;
+import gregtech.api.capability.impl.NoEnergyMultiblockRecipeLogic;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTByteBufAdapters;
 import gregtech.api.mui.drawable.GTObjectDrawable;
@@ -643,10 +644,13 @@ public class MultiblockUIBuilder {
      */
     private void addSyncedCrossRecipeDisplay(@NotNull MultiblockRecipeLogic logic) {
         CrossRecipeParallelScheduler scheduler = logic.getCrossRecipeScheduler();
+        // Unpowered machines reserve virtual EU/t for scheduling only.
+        boolean virtualPower = logic instanceof NoEnergyMultiblockRecipeLogic;
 
         int totalParallel = getSyncer().syncInt(scheduler == null ? 0 : scheduler.getTotalParallelCount());
         int parallelLimit = getSyncer().syncInt(scheduler == null ? 0 : scheduler.getParallelLimit());
-        long totalEUt = getSyncer().syncLong(scheduler == null ? 0 : scheduler.getTotalEnergyConsumption());
+        long totalEUt = getSyncer().syncLong(
+                scheduler == null || virtualPower ? 0 : scheduler.getTotalEnergyConsumption());
 
         addKey(KeyUtil.lang(TextFormatting.AQUA,
                 "gregtech.multiblock.cross_recipe_parallel.status",
@@ -673,7 +677,7 @@ public class MultiblockUIBuilder {
                     merged != null ? merged.totalOperations : 1);
             int progress = getSyncer().syncInt(merged != null ? merged.progress : 0);
             int maxProgress = getSyncer().syncInt(merged != null ? merged.maxProgress : 0);
-            long eut = getSyncer().syncLong(merged != null ? merged.totalEUt : 0);
+            long eut = getSyncer().syncLong(merged == null || virtualPower ? 0 : merged.totalEUt);
 
             if (maxProgress > 0) {
                 float percent = Math.min(100f, Math.max(0f, (float) progress / maxProgress * 100f));
