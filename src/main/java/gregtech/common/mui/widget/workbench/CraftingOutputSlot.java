@@ -189,20 +189,9 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         private Map<ItemStack, Integer> solveChainMissingItems() {
             if (!recipeLogic.isRecipeValid()) return Collections.emptyMap();
 
-            var allRecipes = this.slot.recipeMemory.getAllRecipes();
-            if (allRecipes.isEmpty()) return Collections.emptyMap();
-
-            var currentRecipe = createCurrentRecipe();
-            if (currentRecipe == null) return Collections.emptyMap();
-
-            recipeLogic.refreshStackMap();
-            var result = chainSolver.solve(
-                    currentRecipe, allRecipes,
-                    recipeLogic.getAvailableHandlers(),
-                    getSyncManager().getPlayer().world,
-                    recipeLogic::countItemInInventory);
-
-            return result.missingItems;
+            if (this.slot.recipeMemory.getAllRecipes().isEmpty()) return Collections.emptyMap();
+            var result = solveChainResult();
+            return result == null ? Collections.emptyMap() : result.missingItems;
         }
 
         /**
@@ -267,11 +256,17 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             var currentRecipe = createCurrentRecipe();
             if (currentRecipe == null) return null;
             recipeLogic.refreshStackMap();
-            return chainSolver.solve(
+            var result = chainSolver.solve(
                     currentRecipe, this.slot.recipeMemory.getAllRecipes(),
                     recipeLogic.getAvailableHandlers(),
                     getSyncManager().getPlayer().world,
                     recipeLogic::countItemInInventory);
+            // A filter can make an exact input appear missing or require a memorized intermediate.
+            // Prefer the permitted direct plan shown in the preview before making that intermediate.
+            if (recipeLogic.canCraftDirectlyInstead(result, workbench.getConnectedInventory())) {
+                return new CraftingChainSolver.ChainResult(Collections.emptyList(), Collections.emptyMap(), true);
+            }
+            return result;
         }
 
         private List<CraftingChainSolver.ChainStep> solveChainDependencies(CraftingChainSolver.ChainResult result) {

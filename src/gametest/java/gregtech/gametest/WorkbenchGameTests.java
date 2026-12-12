@@ -44,6 +44,7 @@ import io.netty.util.ReferenceCountUtil;
 
 import java.io.IOException;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 public final class WorkbenchGameTests {
 
@@ -59,6 +60,12 @@ public final class WorkbenchGameTests {
         TileEntityChest chest = (TileEntityChest) test.tile(chestPos);
         test.insertItem(chestPos, EnumFacing.WEST, 0, new ItemStack(Blocks.PLANKS, 2));
         MetaTileEntityWorkbench bench = test.placeMTE(benchPos, MetaTileEntities.WORKBENCH, EnumFacing.NORTH);
+        checkStickCraft(test, benchPos, bench, () -> chest.getStackInSlot(0));
+        test.succeedWhen(() -> true);
+    }
+
+    static void checkStickCraft(GTGameTestHelper test, BlockPos benchPos, MetaTileEntityWorkbench bench,
+                                Supplier<ItemStack> planks) throws IOException {
         bench.getCraftingGrid().setStackInSlot(0, new ItemStack(Blocks.PLANKS));
         bench.getCraftingGrid().setStackInSlot(3, new ItemStack(Blocks.PLANKS));
 
@@ -88,12 +95,12 @@ public final class WorkbenchGameTests {
 
             player.inventory.setItemStack(new ItemStack(Items.APPLE));
             clickOutput(factory.output, networkId, connection);
-            test.assertEquals(2, chest.getStackInSlot(0).getCount(), "Blocked cursor consumed the chest ingredients");
+            test.assertEquals(2, planks.get().getCount(), "Blocked cursor consumed the chest ingredients");
             test.assertEquals(Items.APPLE, player.inventory.getItemStack().getItem(), "Blocked cursor was overwritten");
 
             player.inventory.setItemStack(ItemStack.EMPTY);
             clickOutput(factory.output, networkId, connection);
-            test.assertTrue(chest.getStackInSlot(0).isEmpty(), "Crafting did not consume both chest ingredients");
+            test.assertTrue(planks.get().isEmpty(), "Crafting did not consume both chest ingredients");
             test.assertEquals(expected.getCount(), bench.getItemsCrafted(), "The workbench did not count the craft");
             ItemStack cursor = player.inventory.getItemStack();
             test.assertTrue(ItemStack.areItemStacksEqual(expected, cursor), "Wrong result on the server cursor");
@@ -103,7 +110,6 @@ public final class WorkbenchGameTests {
             player.closeContainer();
             channel.finishAndReleaseAll();
         }
-        test.succeedWhen(() -> true);
     }
 
     private static void clickOutput(CraftingOutputSlot output, int networkId, NetHandlerPlayServer connection) {

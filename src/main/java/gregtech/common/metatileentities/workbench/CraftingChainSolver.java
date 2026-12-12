@@ -475,7 +475,7 @@ public class CraftingChainSolver {
                     ItemStack stack = availableHandlers.getStackInSlot(slot);
                     if (stack.isEmpty()) continue;
                     int containerMb = countAvailableFluidMb(requiredFluid, stack);
-                    if (containerMb > 0) {
+                    if (containerMb > 0 && !availableHandlers.extractItem(slot, 1, true).isEmpty()) {
                         pool.add(stack.getCount(), containerMb);
                     }
                 }

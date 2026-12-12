@@ -1,0 +1,281 @@
+package gregtech.common.metatileentities.storage;
+
+import gregtech.api.capability.ISlotModifiableHandler;
+import gregtech.api.capability.impl.ItemHandlerDelegate;
+import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.impl.ItemHandlerProxy;
+import gregtech.api.items.itemhandlers.GTItemStackHandler;
+import gregtech.api.transfer.item.OverlayItemHandlerStorage;
+import gregtech.api.transfer.item.TransactionalItemStorage;
+import gregtech.api.transfer.transaction.TransactionContext;
+import gregtech.common.metatileentities.storage.MetaTileEntityCreativeChest.CreativeItemStackHandler;
+
+import net.minecraft.item.ItemStack;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
+
+import org.jetbrains.annotations.NotNull;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** One slot range per physical chest. Only the capabilities actually reached by the scan can serve requests. */
+public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, ISlotModifiableHandler,
+                                                      TransactionalItemStorage.Provider {
+
+    static final class Member {
+
+        private final Object identity;
+        private final int offset;
+        private final int slots;
+        private final WeakReference<MetaTileEntityQuantumChest> owner;
+        private final boolean creative;
+
+        Member(IItemHandler handler, int offset) {
+            Chest chest = handler instanceof Chest c ? c : null;
+            this.creative = handler instanceof CreativeItemStackHandler;
+            this.identity = chest != null ? chest.identity :
+                    creative ? ((CreativeItemStackHandler) handler).inventoryIdentity : new Object();
+            this.offset = offset;
+            this.slots = handler.getSlots();
+            this.owner = chest == null ? null : chest.owner;
+        }
+    }
+
+    static final class Chest extends ItemHandlerList {
+
+        private final Object identity = new Object();
+        private final WeakReference<MetaTileEntityQuantumChest> owner;
+
+        Chest(MetaTileEntityQuantumChest owner, IItemHandler export, IItemHandler virtual) {
+            super(export, virtual);
+            this.owner = new WeakReference<>(owner);
+        }
+    }
+
+    static final class Output extends ItemHandlerProxy {
+
+        final Member member;
+
+        Output(MetaTileEntityQuantumChest owner, Chest inventory) {
+            super(new GTItemStackHandler(owner, 0), inventory);
+            member = new Member(inventory, 0);
+        }
+    }
+
+    static final class Network extends ItemHandlerList {
+
+        final Object layout = new Object();
+        final List<Member> members;
+
+        Network(List<IItemHandler> handlers) {
+            super(handlers);
+            members = new ArrayList<>(handlers.size());
+            int offset = 0;
+            for (IItemHandler handler : handlers) {
+                members.add(new Member(handler, offset));
+                offset += handler.getSlots();
+            }
+        }
+    }
+
+    private static final class Route {
+
+        final IItemHandler access;
+        final int offset;
+        final GuardedItemHandler guard;
+        final Object layout;
+
+        Route(IItemHandler access, int offset, GuardedItemHandler guard, Object layout) {
+            this.access = access;
+            this.offset = offset;
+            this.guard = guard;
+            this.layout = layout;
+        }
+
+        boolean live() {
+            // The same controller can rebuild with a different slot order between scans.
+            return guard == null || guard.hasLayout(layout);
+        }
+    }
+
+    private final Member member;
+    private final List<Route> routes = new ArrayList<>(2);
+    private IItemHandlerModifiable direct;
+
+    private QuantumWorkbenchInventory(Member member) {
+        this.member = member;
+    }
+
+    public static ItemHandlerList combine(List<IItemHandler> scanned) {
+        List<IItemHandler> result = new ArrayList<>(scanned.size());
+        Map<Object, QuantumWorkbenchInventory> seen = new IdentityHashMap<>();
+        for (IItemHandler access : scanned) {
+            // Consult slot metadata only. An arbitrary delegate may remap slots or forward to another inventory.
+            IItemHandler endpoint = access instanceof ItemHandlerDelegate cover &&
+                    (access instanceof ItemHandlerDelegate.SlotPreservingFilter ||
+                            access.getClass() == ItemHandlerDelegate.class) ? cover.delegate : access;
+            if (endpoint instanceof GuardedItemHandler guard &&
+                    guard.visitMembers((layout, member) -> add(result, seen, access, member, guard, layout))) {
+                continue;
+            }
+            if (endpoint instanceof Chest || endpoint instanceof CreativeItemStackHandler) {
+                add(result, seen, access, new Member(endpoint, 0), null, null);
+            } else if (endpoint instanceof Output output) {
+                add(result, seen, access, output.member, null, null);
+            } else {
+                result.add(access);
+            }
+        }
+        return new ItemHandlerList(result);
+    }
+
+    private static void add(List<IItemHandler> result, Map<Object, QuantumWorkbenchInventory> seen,
+                            IItemHandler access, Member member, GuardedItemHandler guard, Object layout) {
+        QuantumWorkbenchInventory view = seen.get(member.identity);
+        if (view == null) {
+            view = new QuantumWorkbenchInventory(member);
+            seen.put(member.identity, view);
+            result.add(view);
+        }
+        view.routes.add(new Route(access, member.offset, guard, layout));
+        if (access instanceof Chest || access instanceof CreativeItemStackHandler) {
+            view.direct = (IItemHandlerModifiable) access;
+        }
+    }
+
+    public boolean hasMultipleRoutes() { return routes.size() > 1; }
+
+    @Override public int getSlots() { return member.slots; }
+
+    @Override
+    public @NotNull ItemStack getStackInSlot(int slot) {
+        if (slot < 0 || slot >= member.slots) return ItemStack.EMPTY;
+        for (Route route : routes) {
+            if (route.live()) return route.access.getStackInSlot(route.offset + slot);
+        }
+        return ItemStack.EMPTY;
+    }
+
+    @Override
+    public int getSlotLimit(int slot) {
+        if (slot < 0 || slot >= member.slots) return 0;
+        for (Route route : routes) {
+            if (route.live()) return route.access.getSlotLimit(route.offset + slot);
+        }
+        return 0;
+    }
+
+    @Override
+    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        if (slot < 0 || slot >= member.slots) return false;
+        for (Route route : routes) {
+            if (route.live() && route.access.isItemValid(route.offset + slot, stack)) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+        if (slot < 0 || slot >= member.slots) return stack;
+        for (Route route : routes) {
+            if (!route.live()) continue;
+            ItemStack remainder = route.access.insertItem(route.offset + slot, stack, simulate);
+            if (remainder.getCount() < stack.getCount()) return remainder;
+        }
+        return stack;
+    }
+
+    @Override
+    public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+        if (slot < 0 || slot >= member.slots || amount <= 0) return ItemStack.EMPTY;
+        for (Route route : routes) {
+            if (!route.live()) continue;
+            ItemStack extracted = route.access.extractItem(route.offset + slot, amount, simulate);
+            if (!extracted.isEmpty()) return extracted;
+        }
+        return ItemStack.EMPTY;
+    }
+
+    @Override public boolean isSlotModifiable(int slot) { return ItemHandlerList.isSlotModifiable(direct, slot); }
+
+    @Override
+    public void setStackInSlot(int slot, @NotNull ItemStack stack) {
+        if (isSlotModifiable(slot)) direct.setStackInSlot(slot, stack);
+    }
+
+    @Override
+    public boolean isSlotInsertReversible(int slot) {
+        if (slot < 0 || slot >= member.slots) return false;
+        for (Route route : routes) {
+            if (route.live() && ItemHandlerList.isSlotInsertReversible(route.access, route.offset + slot)) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public @NotNull TransactionalItemStorage transactionalStorage() {
+        if (member.creative) {
+            // This source generates a copy on extraction and never accepts an insertion.
+            return new OverlayItemHandlerStorage(this) {
+                @Override protected void rollbackFinalCommit() {}
+            };
+        }
+        if (member.owner == null) return new OverlayItemHandlerStorage(this);
+        return new OverlayItemHandlerStorage(this) {
+
+            private MetaTileEntityQuantumChest.PendingChange change;
+
+            @Override
+            protected boolean isReversibleInsertSlot(int slot, @NotNull ItemStack template, int plannedCount) {
+                // This overlay can undo container returns even through a cover. Preserve the voiding guard.
+                MetaTileEntityQuantumChest chest = member.owner.get();
+                return chest != null && chest.isQuantumOnline() && (slot == 0 || !chest.isVoiding());
+            }
+
+            @Override
+            protected boolean tryFinalExtractCommit() {
+                MetaTileEntityQuantumChest chest = member.owner.get();
+                if (chest == null || getSlotLimit(0) == 0) return false;
+                change = chest.beginChange();
+                if (change == null) return false;
+                change.applying = true;
+                try {
+                    return super.tryFinalExtractCommit();
+                } finally {
+                    if (change != null) change.applying = false;
+                }
+            }
+
+            @Override
+            protected boolean tryFinalCommit() {
+                change.applying = true;
+                try {
+                    return super.tryFinalCommit();
+                } finally {
+                    if (change != null) change.applying = false;
+                }
+            }
+
+            @Override
+            protected void rollbackFinalCommit() {
+                if (change != null) {
+                    change.finish(false);
+                    change = null;
+                }
+            }
+
+            @Override
+            protected void onOuterClose(TransactionContext.Result result) {
+                super.onOuterClose(result);
+                if (change != null) {
+                    change.finish(result.wasCommitted());
+                    change = null;
+                }
+            }
+        };
+    }
+}

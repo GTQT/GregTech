@@ -16,6 +16,12 @@ import java.util.List;
  */
 public interface TransactionalItemStorage {
 
+    /** A handler with source-specific commit or rollback semantics. Each call starts a fresh overlay. */
+    interface Provider extends IItemHandler {
+
+        @NotNull TransactionalItemStorage transactionalStorage();
+    }
+
     /**
      * @return total number of slots exposed by this storage
      */

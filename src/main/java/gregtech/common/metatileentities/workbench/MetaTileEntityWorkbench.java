@@ -5,6 +5,9 @@ import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.transfer.item.OverlayItemHandlerStorage;
+import gregtech.api.transfer.item.TransactionalItemStorage;
+import gregtech.api.transfer.transaction.TransactionContext;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.inventory.handlers.SingleItemStackHandler;
@@ -53,7 +56,7 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
     /** BFS 库存扫描定期执行间隔（tick），用于检测远处库存变化 */
     private static final int SCAN_INTERVAL = 20;
     private final ItemStackHandler craftingGrid = new SingleItemStackHandler(9);
-    private final ItemStackHandler internalInventory = new GTItemStackHandler(this, 18);
+    private final ItemStackHandler internalInventory = new InternalInventory();
     private final ItemStackHandler toolInventory = new ToolItemStackHandler(9);
     private final CraftingRecipeMemory recipeMemory = new CraftingRecipeMemory(
             CraftingRecipeMemory.TEMP_RECIPE_SLOTS + CraftingRecipeMemory.LOCKED_RECIPE_SLOTS, this.craftingGrid);
@@ -68,6 +71,43 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
 
     public MetaTileEntityWorkbench(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
+    }
+
+    private final class InternalInventory extends GTItemStackHandler implements TransactionalItemStorage.Provider {
+
+        private boolean replaying;
+        private boolean changed;
+
+        InternalInventory() {
+            super(MetaTileEntityWorkbench.this, 18);
+        }
+
+        @Override
+        public void onContentsChanged(int slot) {
+            if (replaying) changed = true;
+            else super.onContentsChanged(slot);
+        }
+
+        @Override
+        public @NotNull TransactionalItemStorage transactionalStorage() {
+            return new OverlayItemHandlerStorage(this) {
+
+                @Override
+                protected boolean tryFinalExtractCommit() {
+                    replaying = true;
+                    return super.tryFinalExtractCommit();
+                }
+
+                @Override
+                protected void onOuterClose(TransactionContext.Result result) {
+                    super.onOuterClose(result);
+                    boolean notify = changed && result.wasCommitted();
+                    replaying = false;
+                    changed = false;
+                    if (notify) markDirty();
+                }
+            };
+        }
     }
 
     @Override

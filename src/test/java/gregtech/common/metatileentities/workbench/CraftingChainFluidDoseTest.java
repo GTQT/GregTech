@@ -62,6 +62,24 @@ class CraftingChainFluidDoseTest {
     }
 
     @Test
+    void fluidDoseRequiresAnExtractableContainer() {
+        ItemStack cell = cellWith(FluidRegistry.WATER, 1_000);
+        var output = new ItemStack(Items.CLAY_BALL);
+        IRecipe recipe = new GTShapedOreRecipe(false, new ResourceLocation("gregtech", "water_access_test"),
+                output, "F", 'F', cell);
+        var target = stepOf(recipe, output, cell).recipe;
+        var blocked = new ItemStackHandler(1) {
+            @Override public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+                return ItemStack.EMPTY;
+            }
+        };
+        blocked.setStackInSlot(0, cell.copy());
+        var solver = new CraftingChainSolver();
+        assertFalse(solver.solve(target, Collections.emptyList(), blocked, m -> recipe, s -> 0).canExecute);
+        assertTrue(solver.solve(target, Collections.emptyList(), matrixOf(cell), m -> recipe, s -> 0).canExecute);
+    }
+
+    @Test
     void fluidDoseLedgerPlansAndExecutesTwoPaperCraftsFromSingleTwoBucketCell() {
         ItemStack cell1k = cellWith(FluidRegistry.WATER, 1_000), cell2k = cellWith(FluidRegistry.WATER, 2_000);
         IRecipe makePaper = new GTShapedOreRecipe(false, new ResourceLocation("gregtech", "paper_dose_test"),

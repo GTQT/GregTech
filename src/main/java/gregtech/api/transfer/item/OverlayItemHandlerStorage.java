@@ -50,7 +50,7 @@ public class OverlayItemHandlerStorage
 
     private final IItemHandler backing;
     private final Int2ObjectMap<SlotMirror> modifiedSlots = new Int2ObjectOpenHashMap<>();
-    private final TransactionContext.OuterCloseCallback outerCleanup = result -> clearTransactionState();
+    private final TransactionContext.OuterCloseCallback outerCleanup = this::onOuterClose;
 
     private @Nullable List<PlannedOp> pendingInsertions;
     private @Nullable List<ExtractedRecord> committedExtractions;
@@ -552,7 +552,8 @@ public class OverlayItemHandlerStorage
         return reversible;
     }
 
-    private boolean isReversibleInsertSlot(int slot, @NotNull ItemStack template, int plannedCount) {
+    /** Whether this overlay can undo a successful insertion. Does not authorize the insertion itself. */
+    protected boolean isReversibleInsertSlot(int slot, @NotNull ItemStack template, int plannedCount) {
         IItemHandler current = backing;
         int currentSlot = slot;
         for (int depth = 0; depth <= MAX_UNWRAP_DEPTH && current != null; depth++) {
@@ -727,7 +728,7 @@ public class OverlayItemHandlerStorage
         return mirror;
     }
 
-    private void clearTransactionState() {
+    protected void onOuterClose(TransactionContext.Result result) {
         pendingInsertions = null;
         if (!modifiedSlots.isEmpty()) {
             modifiedSlots.clear();

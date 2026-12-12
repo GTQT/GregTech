@@ -1061,7 +1061,8 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             }
 
             backingFluidDelegate = fluidTankList.isEmpty() ? EMPTY_TANK : new FluidTankList(false, fluidTankList);
-            backingItemDelegate = itemHandlerList.isEmpty() ? EMPTY_ITEM : new ItemHandlerList(itemHandlerList);
+            backingItemDelegate = itemHandlerList.isEmpty() ? EMPTY_ITEM :
+                    new QuantumWorkbenchInventory.Network(itemHandlerList);
             handlerGeneration++;
             handlerDirty = false;
         }
