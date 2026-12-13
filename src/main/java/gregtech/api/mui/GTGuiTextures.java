@@ -965,7 +965,7 @@ public class GTGuiTextures {
         };
     }
 
-    // region Godforge Textures
+    // region Glow / Space Backgrounds
 
     public static final UITexture BACKGROUND_GLOW_ORANGE = fullImage("textures/gui/background/orange_glow");
     public static final UITexture BACKGROUND_GLOW_PURPLE = fullImage("textures/gui/background/purple_glow");
@@ -976,27 +976,6 @@ public class GTGuiTextures {
     public static final UITexture BACKGROUND_GLOW_WHITE_HALF = fullImage("textures/gui/background/white_glow_half");
     public static final UITexture BACKGROUND_GLOW_RAINBOW = fullImage("textures/gui/background/rainbow_glow");
     public static final UITexture BACKGROUND_SPACE = fullImage("textures/gui/background/space");
-
-    public static final UITexture PROGRESSBAR_GODFORGE_PLASMA = progressBar(
-        "textures/gui/progressbar/godforge_plasma.png", 20, 40);
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_BACKGROUND = progressBar(
-        "textures/gui/progressbar/godforge_progressbar_background.png", 20, 40);
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_BLUE = progressBar(
-        "textures/gui/progressbar/godforge_progressbar_blue.png", 20, 40);
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_RED = progressBar(
-        "textures/gui/progressbar/godforge_progressbar_red.png", 20, 40);
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_PURPLE = progressBar(
-        "textures/gui/progressbar/godforge_progressbar_purple.png", 20, 40);
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_RAINBOW = progressBar(
-        "textures/gui/progressbar/godforge_progressbar_rainbow.png", 20, 40);
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_BLUE_INVERTED = progressBar(
-        "textures/gui/progressbar/godforge_progressbar_blue_inverted.png", 20, 40);
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_RED_INVERTED = progressBar(
-        "textures/gui/progressbar/godforge_progressbar_red_inverted.png", 20, 40);
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_PURPLE_INVERTED = progressBar(
-        "textures/gui/progressbar/godforge_progressbar_purple_inverted.png", 20, 40);
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_RAINBOW_INVERTED = progressBar(
-        "textures/gui/progressbar/godforge_progressbar_rainbow_inverted.png", 20, 40);
 
     public static final UITexture TT_OVERLAY_BUTTON_POWER_SWITCH_ON = fullImage(
         "textures/gui/overlay_button/power_switch_on");
@@ -1059,31 +1038,7 @@ public class GTGuiTextures {
         "textures/gui/overlay_button/eject_disabled");
     public static final UITexture TT_OVERLAY_EJECTION_ON = fullImage("textures/gui/overlay_button/eject");
 
-    public static final UITexture TT_BUTTON_CELESTIAL_32x32 = fullImage("textures/gui/button/celestial");
-
-    public static final UITexture PICTURE_GODFORGE_LOGO = fullImage("textures/gui/picture/gorge_logo");
-    public static final UITexture PICTURE_GODFORGE_MILESTONE_CHARGE = fullImage(
-        "textures/gui/picture/milestone_charge");
-    public static final UITexture PICTURE_GODFORGE_MILESTONE_CONVERSION = fullImage(
-        "textures/gui/picture/milestone_conversion");
-    public static final UITexture PICTURE_GODFORGE_MILESTONE_CATALYST = fullImage(
-        "textures/gui/picture/milestone_catalyst");
-    public static final UITexture PICTURE_GODFORGE_MILESTONE_COMPOSITION = fullImage(
-        "textures/gui/picture/milestone_composition");
-    public static final UITexture PICTURE_GODFORGE_THANKS = fullImage(
-        "textures/gui/picture/thanks");
-    public static final UITexture PICTURE_GODFORGE_MILESTONE_CHARGE_GLOW = fullImage(
-        "textures/gui/picture/milestone_charge_glow");
-    public static final UITexture PICTURE_GODFORGE_MILESTONE_CONVERSION_GLOW = fullImage(
-        "textures/gui/picture/milestone_conversion_glow");
-    public static final UITexture PICTURE_GODFORGE_MILESTONE_CATALYST_GLOW = fullImage(
-        "textures/gui/picture/milestone_catalyst_glow");
-    public static final UITexture PICTURE_GODFORGE_MILESTONE_COMPOSITION_GLOW = fullImage(
-        "textures/gui/picture/milestone_composition_glow");
-
     public static final UITexture CLOSE_BUTTON_HOLLOW = fullImage("textures/gui/button/transparent_x_10x10");
-    public static final UITexture GODFORGE_SOUND_ON = fullImage("textures/gui/overlay_button/sound_on");
-    public static final UITexture GODFORGE_SOUND_OFF = fullImage("textures/gui/overlay_button/sound_off");
 
     public static final UITexture BUTTON_OUTLINE_HOLLOW = fullImage("textures/gui/button/transparent_16x16");
     public static final UITexture BUTTON_OUTLINE_HOLLOW_PRESSED = fullImage("textures/gui/button/transparent_pressed_16x16");
@@ -1168,11 +1123,6 @@ public class GTGuiTextures {
     public static final UITexture GREEN_CHECKMARK_11x9 = fullImage("textures/gui/picture/green_checkmark");
     public static final UITexture OVERLAY_BUTTON_CHECKMARK = GREEN_CHECKMARK_11x9;
     public static final UITexture OVERLAY_BUTTON_CROSS = BUTTON_CROSS;
-
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_ORANGE = PROGRESSBAR_GODFORGE_MILESTONE_RED;
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_GREEN = PROGRESSBAR_GODFORGE_MILESTONE_BLUE;
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_ORANGE_INVERTED = PROGRESSBAR_GODFORGE_MILESTONE_RED_INVERTED;
-    public static final UITexture PROGRESSBAR_GODFORGE_MILESTONE_GREEN_INVERTED = PROGRESSBAR_GODFORGE_MILESTONE_BLUE_INVERTED;
 
     // endregion
 }

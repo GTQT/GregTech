@@ -6,7 +6,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pattern.MultiblockShapeInfo;
 import gregtech.api.util.BlockInfo;
 import gregtech.api.util.RelativeDirection;
-import gregtech.client.renderer.godforge.util.FaceVisibility;
+import gregtech.client.renderer.handler.FaceVisibility;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;

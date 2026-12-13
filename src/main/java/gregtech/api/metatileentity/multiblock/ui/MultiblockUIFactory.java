@@ -381,11 +381,11 @@ public class MultiblockUIFactory {
         );
 
         // 页签条悬在面板上沿之外：页签 0 是原有的信息页，页签 1 是仓室索引页
+        // 与单方块机器/仓保持一致，页签从面板左沿开始排布；居中会让页签随面板宽度飘移
         panel.child(Flow.row()
                 .name("tab_row")
                 .coverChildrenWidth()
-                .leftRel(0.5f)
-                .margin(3, 0)
+                .left(0)
                 .coverChildrenHeight()
                 .topRel(0f, 3, 1f)
                 .child(new GTPageButton(0, pageController)

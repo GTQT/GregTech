@@ -142,9 +142,6 @@ public class MultiblockAbility<T> {
     public static final MultiblockAbility<IWirelessController> WIRELESS_CONTROLLER = ability(
             "wireless_controller", IWirelessController.class);
 
-    public static final MultiblockAbility<IGodforgeModule> GODFORGE_MODULE = ability(
-            "godforge_module", IGodforgeModule.class);
-
     public static void registerMultiblockAbility(MultiblockAbility<?> ability, MetaTileEntity part) {
         if (!REGISTRY.containsKey(ability)) {
             REGISTRY.put(ability, new ArrayList<>());

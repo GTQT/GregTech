@@ -1,4 +1,4 @@
-package gregtech.client.renderer.godforge.util;
+package gregtech.client.renderer.handler;
 
 public class FaceVisibility {
 

@@ -1,18 +1,19 @@
 package gregtech.client.renderer.handler.multiblock;
 
-import gregtech.api.util.GTLog;
-import gregtech.common.ConfigHolder;
-import gregtech.common.items.behaviors.multiblock.mover.MultiblockSnapshot.PreviewBlock;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntityHolder;
-import gregtech.api.metatileentity.registry.MTERegistry;
 import gregtech.api.metatileentity.registry.MTEManager;
+import gregtech.api.metatileentity.registry.MTERegistry;
 import gregtech.api.util.BlockInfo;
-import gregtech.client.renderer.godforge.util.FaceCulledRenderBlocks;
-import gregtech.client.renderer.godforge.util.FaceVisibility;
+import gregtech.api.util.GTLog;
+import gregtech.client.renderer.handler.FaceCulledRenderBlocks;
+import gregtech.client.renderer.handler.FaceVisibility;
 import gregtech.client.renderer.handler.MetaTileEntityRenderer;
 import gregtech.client.renderer.handler.PreviewRenderUtils;
 import gregtech.client.utils.TrackedDummyWorld;
+import gregtech.common.ConfigHolder;
+import gregtech.common.items.behaviors.multiblock.mover.MultiblockSnapshot.PreviewBlock;
+
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BufferBuilder;
@@ -30,6 +31,7 @@ import net.minecraftforge.client.ForgeHooksClient;
 import net.minecraftforge.client.MinecraftForgeClient;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
+
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 

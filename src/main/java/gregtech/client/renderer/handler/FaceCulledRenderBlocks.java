@@ -1,8 +1,4 @@
-package gregtech.client.renderer.godforge.util;
-
-import java.nio.ByteOrder;
-import java.nio.IntBuffer;
-import java.util.List;
+package gregtech.client.renderer.handler;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
@@ -16,10 +12,14 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.IBlockAccess;
 
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
+import java.util.List;
+
 public class FaceCulledRenderBlocks {
 
     private static final int FULL_BRIGHT = 15728880;
-    // BLOCK vertex format: 7 ints per vertex (pos×3 + color + uv×2 + lightmap)
+    // BLOCK vertex format: 7 ints per vertex (pos脳3 + color + uv脳2 + lightmap)
     private static final int INTS_PER_VERTEX = 7;
     private static final int VERTICES_PER_QUAD = 4;
 

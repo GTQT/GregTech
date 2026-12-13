@@ -125,11 +125,6 @@ import gregtech.common.metatileentities.multi.electric.generator.MetaTileEntityS
 import gregtech.common.metatileentities.multi.electric.generator.nuclearReactor.MetaTileEntityFissionReactor;
 import gregtech.common.metatileentities.multi.electric.generator.nuclearReactor.MetaTileEntityNuclearExtend;
 import gregtech.common.metatileentities.multi.electric.generator.nuclearReactor.MetaTileEntityNuclearReactor;
-import gregtech.common.metatileentities.multi.electric.godforge.MetaTileEntityForgeOfGods;
-import gregtech.common.metatileentities.multi.electric.godforge.module.MTEExoticModule;
-import gregtech.common.metatileentities.multi.electric.godforge.module.MTEMoltenModule;
-import gregtech.common.metatileentities.multi.electric.godforge.module.MTEPlasmaModule;
-import gregtech.common.metatileentities.multi.electric.godforge.module.MTESmeltingModule;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityAccelerateHatch;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityAutoMaintenanceHatch;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityCleaningMaintenanceHatch;
@@ -684,12 +679,6 @@ public class MetaTileEntities {
     public static MetaTileEntityLogisticsMaterialDistributor LOGISTICS_MATERIAL_DISTRIBUTOR;
     public static MetaTileEntityOpticalRepeater OPTICAL_REPEATER;
     public static MetaTileEntityHugeTransformer HUGE_TRANSFORMER;
-    // FORGE OF THE GODS
-    public static MetaTileEntityForgeOfGods FORGE_OF_GODS;
-    public static MTESmeltingModule GODFORGE_SMELTING_MODULE;
-    public static MTEMoltenModule GODFORGE_MOLTEN_MODULE;
-    public static MTEPlasmaModule GODFORGE_PLASMA_MODULE;
-    public static MTEExoticModule GODFORGE_EXOTIC_MODULE;
     // DISPOSABLE BATTERY BLOCKS (A-series), IDs 2105+
     public static MetaTileEntityDisposableBatteryBase ZINC_MANGANESE_CELL;
     public static MetaTileEntityDisposableBatteryBase LITHIUM_MANGANESE_CELL;

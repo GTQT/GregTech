@@ -2,7 +2,6 @@ package gregtech.api.util;
 
 import gregtech.api.GTValues;
 import gregtech.common.blocks.BlockGlassCasing;
-import gregtech.common.blocks.BlockGodforgeGlass;
 import gregtech.common.blocks.MetaBlocks;
 
 import net.minecraft.block.Block;
@@ -149,7 +148,6 @@ public final class GlassTier {
 
         public static void run() {
             Block transparentCasing = MetaBlocks.TRANSPARENT_CASING;
-            Block godforgeGlass = MetaBlocks.GODFORGE_GLASS;
 
             addCustomGlass(transparentCasing, BlockGlassCasing.CasingType.TEMPERED_GLASS.ordinal(),
                     GTValues.HV, 0);
@@ -164,9 +162,6 @@ public final class GlassTier {
 
             addCustomGlass(transparentCasing, BlockGlassCasing.CasingType.FUSION_GLASS.ordinal(),
                     GTValues.LuV, 0);
-
-            addCustomGlass(godforgeGlass, BlockGodforgeGlass.GlassType.SPATIALLY_TRANSCENDENT_GRAVITATIONAL_LENS.ordinal(),
-                    GTValues.UHV, 0);
         }
     }
 }

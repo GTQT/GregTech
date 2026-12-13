@@ -698,9 +698,6 @@ public final class MetaItems {
     public static MetaItem<?>.MetaValueItem UPGRADE_KIT_FUSE;
     public static MetaItem<?>.MetaValueItem UPGRADE_KIT_BACKUP_CAPACITOR;
 
-    // Forge of the Gods
-    public static MetaItem<?>.MetaValueItem STELLAR_FUEL;
-
     // Nuclear item metadata occupies 2048-2289 in GT_META_ITEM.
     public static MetaItem<?>.MetaValueItem ANODE_BASKET;
     public static MetaItem<?>.MetaValueItem FUEL_CLADDING;

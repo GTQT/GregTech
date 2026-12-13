@@ -14,8 +14,8 @@ import gregtech.api.util.BlockInfo;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.RelativeDirection;
-import gregtech.client.renderer.godforge.util.FaceCulledRenderBlocks;
-import gregtech.client.renderer.godforge.util.FaceVisibility;
+import gregtech.client.renderer.handler.FaceCulledRenderBlocks;
+import gregtech.client.renderer.handler.FaceVisibility;
 import gregtech.client.utils.TrackedDummyWorld;
 
 import net.minecraft.block.state.IBlockState;

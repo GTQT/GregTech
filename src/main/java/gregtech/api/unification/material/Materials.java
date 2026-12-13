@@ -877,12 +877,8 @@ public class Materials {
     public static Material HSSS;
 
     /**
-     * Forge of the Gods Materials
+     * Exotic Plasma Materials
      */
-    public static Material DimensionallyTranscendentResidue;
-    public static Material RawStarMatter;
-    public static Material MagnetoHydrodynamicallyConstrainedStarMatter;
-    public static Material GravitonShard;
     public static Material QuarkGluonPlasma;
     public static Material MagMatter;
 

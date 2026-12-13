@@ -92,11 +92,6 @@ import gregtech.common.metatileentities.multi.electric.generator.MetaTileEntityL
 import gregtech.common.metatileentities.multi.electric.generator.MetaTileEntitySteamEngine;
 import gregtech.common.metatileentities.multi.electric.generator.nuclearReactor.MetaTileEntityFissionReactor;
 import gregtech.common.metatileentities.multi.electric.generator.nuclearReactor.MetaTileEntityNuclearReactor;
-import gregtech.common.metatileentities.multi.electric.godforge.MetaTileEntityForgeOfGods;
-import gregtech.common.metatileentities.multi.electric.godforge.module.MTEExoticModule;
-import gregtech.common.metatileentities.multi.electric.godforge.module.MTEMoltenModule;
-import gregtech.common.metatileentities.multi.electric.godforge.module.MTEPlasmaModule;
-import gregtech.common.metatileentities.multi.electric.godforge.module.MTESmeltingModule;
 import gregtech.common.metatileentities.multi.steam.MetaTileEntitySteamGrinder;
 import gregtech.common.metatileentities.multi.steam.MetaTileEntitySteamOven;
 
@@ -122,7 +117,6 @@ public final class MultiblockRegistration {
         registerSteamMultiblocks();
         registerGeneratorMultiblocks();
         registerElectricMultiblocks();
-        registerGodforge();
     }
 
     private static void registerPrimitiveMultiblocks() {
@@ -359,23 +353,5 @@ public final class MultiblockRegistration {
                 new MetaTileEntityGasCentrifuge(gregtechId("gas_centrifuge")));
         NATURAL_DRAFT_COOLING_TOWER = registerMetaTileEntity(1277,
                 new MetaTileEntityNaturalDraftCoolingTower(gregtechId("natural_draft_cooling_tower")));
-
-
-
-    }
-
-    private static void registerGodforge() {
-        // ForgeOfGods captures these module prototypes in its static structure definition.
-        // Register them first so module slots remain valid after a cold restart.
-        GODFORGE_SMELTING_MODULE = registerMetaTileEntity(1281,
-                new MTESmeltingModule(gregtechId("godforge_smelting_module")));
-        GODFORGE_MOLTEN_MODULE = registerMetaTileEntity(1282,
-                new MTEMoltenModule(gregtechId("godforge_molten_module")));
-        GODFORGE_PLASMA_MODULE = registerMetaTileEntity(1283,
-                new MTEPlasmaModule(gregtechId("godforge_plasma_module")));
-        GODFORGE_EXOTIC_MODULE = registerMetaTileEntity(1284,
-                new MTEExoticModule(gregtechId("godforge_exotic_module")));
-        FORGE_OF_GODS = registerMetaTileEntity(1280,
-                new MetaTileEntityForgeOfGods(gregtechId("forge_of_gods")));
     }
 }

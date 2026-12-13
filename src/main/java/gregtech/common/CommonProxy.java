@@ -198,10 +198,6 @@ public class CommonProxy {
         registry.register(BATTERY_BLOCK);
         registry.register(UNIQUE_CASING);
         registry.register(LARGE_MULTIBLOCK_CASING);
-        // Forge of the Gods blocks
-        registry.register(GODFORGE_CASING);
-        registry.register(GODFORGE_GLASS);
-        registry.register(GODFORGE_RENDER);
         registry.register(FOAM);
         registry.register(REINFORCED_FOAM);
         registry.register(PETRIFIED_FOAM);
@@ -379,9 +375,6 @@ public class CommonProxy {
         registry.register(createItemBlock(BATTERY_BLOCK, VariantItemBlock::new));
         registry.register(createItemBlock(UNIQUE_CASING, VariantItemBlock::new));
         registry.register(createItemBlock(LARGE_MULTIBLOCK_CASING, VariantItemBlock::new));
-        // Forge of the Gods blocks
-        registry.register(createItemBlock(GODFORGE_CASING, VariantItemBlock::new));
-        registry.register(createItemBlock(GODFORGE_GLASS, VariantItemBlock::new));
         registry.register(createItemBlock(BOILER_CASING, VariantItemBlock::new));
         registry.register(createItemBlock(BOILER_FIREBOX_CASING, VariantItemBlock::new));
         registry.register(createItemBlock(METAL_CASING, VariantItemBlock::new));

@@ -1585,9 +1585,6 @@ public final class GregTechMetaItem extends StandardMetaItem {
         SCRAP_BOX = addItem(851, "scrap_box").addComponents(new ScrapBoxBehavior());
         UU_MATER = addItem(852, "uu_matter");
 
-        // Forge of the Gods - Stellar Fuel catalyst for battery startup
-        STELLAR_FUEL = addItem(999, "stellar_fuel").setRarity(EnumRarity.EPIC);
-
         // Misc 1000+
         NAN_CERTIFICATE = addItem(1000, "nan.certificate").setRarity(EnumRarity.EPIC);
         FERTILIZER = addItem(1001, "fertilizer").addComponents(new FertilizerBehavior());

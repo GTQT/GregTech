@@ -22,8 +22,6 @@ import gregtech.api.util.GTUtility;
 import gregtech.api.util.function.TriConsumer;
 import gregtech.client.model.SimpleStateMapper;
 import gregtech.client.model.modelfactories.BakedModelHandler;
-import gregtech.client.renderer.godforge.GodforgeRenderTileEntity;
-import gregtech.client.renderer.godforge.GodforgeStarRenderer;
 import gregtech.client.renderer.handler.MetaTileEntityRenderer;
 import gregtech.client.renderer.handler.MetaTileEntityTESR;
 import gregtech.client.renderer.handler.TileEntityTreeTapRenderer;
@@ -165,11 +163,6 @@ public class MetaBlocks {
     // GCYM的
     public static BlockUniqueCasing UNIQUE_CASING;
     public static BlockLargeMultiblockCasing LARGE_MULTIBLOCK_CASING;
-
-    // Forge of the Gods blocks
-    public static BlockGodforgeCasing GODFORGE_CASING;
-    public static BlockGodforgeGlass GODFORGE_GLASS;
-    public static BlockGodforgeRender GODFORGE_RENDER;
 
     public static final EnumMap<EnumDyeColor, BlockLamp> LAMPS = new EnumMap<>(EnumDyeColor.class);
     public static final EnumMap<EnumDyeColor, BlockLamp> BORDERLESS_LAMPS = new EnumMap<>(EnumDyeColor.class);
@@ -327,14 +320,6 @@ public class MetaBlocks {
         UNIQUE_CASING.setRegistryName("unique_casing");
         LARGE_MULTIBLOCK_CASING = new BlockLargeMultiblockCasing();
         LARGE_MULTIBLOCK_CASING.setRegistryName("large_multiblock_casing");
-
-        // Forge of the Gods blocks
-        GODFORGE_CASING = new BlockGodforgeCasing();
-        GODFORGE_CASING.setRegistryName("godforge_casing");
-        GODFORGE_GLASS = new BlockGodforgeGlass();
-        GODFORGE_GLASS.setRegistryName("godforge_glass");
-        GODFORGE_RENDER = new BlockGodforgeRender();
-        GODFORGE_RENDER.setRegistryName("godforge_render");
 
         for (EnumDyeColor color : EnumDyeColor.values()) {
             BlockLamp block = new BlockLamp(color);
@@ -527,7 +512,6 @@ public class MetaBlocks {
         GameRegistry.registerTileEntity(TileEntityLaserPipe.class, gregtechId("laser_pipe"));
         GameRegistry.registerTileEntity(TileEntityFluidPipeTickable.class, gregtechId("fluid_pipe_active"));
         GameRegistry.registerTileEntity(TileEntityItemPipeTickable.class, gregtechId("item_pipe_active"));
-        GameRegistry.registerTileEntity(GodforgeRenderTileEntity.class, gregtechId("godforge_render"));
         GameRegistry.registerTileEntity(TileEntityTreeTap.class, gregtechId("tree_tap"));
         GameRegistry.registerTileEntity(TileEntityBedrockFluidSpring.class, gregtechId("bedrock_fluid_spring"));
     }
@@ -578,8 +562,6 @@ public class MetaBlocks {
         MULTIBLOCK_CASING.onModelRegister();
         TRANSPARENT_CASING.onModelRegister();
         UNIQUE_CASING.onModelRegister();
-        GODFORGE_CASING.onModelRegister();
-        GODFORGE_GLASS.onModelRegister();
 
         for (MaterialRegistry registry : GregTechAPI.materialManager.getRegistries()) {
             for (BlockCable cable : CABLES.get(registry.getModid())) cable.onModelRegister();
@@ -712,7 +694,6 @@ public class MetaBlocks {
         FLUID_BLOCKS.forEach(modelHandler::addFluidBlock);
 
         ClientRegistry.bindTileEntitySpecialRenderer(MetaTileEntityHolder.class, new MetaTileEntityTESR());
-        ClientRegistry.bindTileEntitySpecialRenderer(GodforgeRenderTileEntity.class, new GodforgeStarRenderer());
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityTreeTap.class, new TileEntityTreeTapRenderer());
     }
 
