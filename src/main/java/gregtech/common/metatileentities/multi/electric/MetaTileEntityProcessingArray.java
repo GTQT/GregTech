@@ -1,8 +1,8 @@
 package gregtech.common.metatileentities.multi.electric;
 
 import gregtech.api.GTValues;
-import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.GregtechDataCodes;
+import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.impl.AbstractRecipeLogic;
 import gregtech.api.capability.impl.MultiblockRecipeLogic;
 import gregtech.api.metatileentity.IMachineHatchMultiblock;
@@ -90,13 +90,8 @@ public class MetaTileEntityProcessingArray extends RecipeMapMultiblockController
                 .casing('X', casingState)
                 .energyInput(1, 4)
                 .maintenance()
-                .muffler()
                 .preset(HatchPresets.STANDARD_IO)
                 .hatch(MultiblockAbility.MACHINE_HATCH, 1, 1)
-                // The casing alternative alone does not enforce a hatch minimum for a static structure.
-                // Keep the Processing Array unformed until its required machine interface is present.
-                .done()
-                .globalAbilityLimit(MultiblockAbility.MACHINE_HATCH, 1, 1)
                 .buildStructureDefinition();
     }
 

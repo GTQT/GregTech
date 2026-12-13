@@ -17,11 +17,14 @@ import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.recipes.RecipeMaps;
 import gregtech.api.recipes.logic.OCResult;
 import gregtech.api.recipes.properties.RecipePropertyStorage;
+import gregtech.api.unification.material.Materials;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.KeyUtil;
 import gregtech.api.util.tooltips.TooltipBuilder;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
+import gregtech.common.blocks.BlockBoilerCasing;
+import gregtech.common.blocks.BlockFireboxCasing;
 import gregtech.common.blocks.BlockMachineCasing.MachineCasingType;
 import gregtech.common.blocks.MetaBlocks;
 import gregtech.core.sound.GTSoundEvents;
@@ -47,24 +50,35 @@ public class MetaTileEntityPyrolyseOven extends RecipeMapMultiblockController {
     private static final StructureDefinition<?> STRUCTURE_DEFINITION = StructureDefinition.getOrBuild(
             "gregtech:pyrolyse_oven", () ->
                     DeclarativePatternBuilder.start()
-                            .aisle("XXX", "XXX", "XXX")
-                            .aisle("CCC", "C#C", "CCC")
-                            .aisle("CCC", "C#C", "CCC")
-                            .aisle("XXX", "XSX", "XXX")
+                            .aisle("XXXXXXX", "XPXXXPX", "XPX XPX", " P   P ", " P   P ", " A   A ")
+                            .aisle("XCXXXCX", "X X X X", "X XXX X", " C   C ", "       ", "       ")
+                            .aisle("XCXXXCX", "X     X", "X XXX X", " C   C ", "       ", "       ")
+                            .aisle("XCXXXCX", "X X X X", "X XXX X", " C   C ", "       ", "       ")
+                            .aisle("XXXXXXX", "XFXSXFX", "XFX XFX", " X   X ", "       ", "       ")
                             .self('S', MetaTileEntityPyrolyseOven.class)
                             .air('#')
+                            .frames('A', Materials.Steel)
+                            .block('P', getPipeState())
+                            .block('F', getFireBoxState())
                             .casing('X', getCasingState())
                             .preset(HatchPresets.ELECTRIC_STANDARD)
                             .tieredCasing('C', GTCasingGroups.heatingCoils().group())
                             .withChannel(GTCasingGroups.heatingCoils().channel())
                             .buildStructureDefinition()
     );
-
     private int coilTier;
 
     public MetaTileEntityPyrolyseOven(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId, RecipeMaps.PYROLYSE_RECIPES);
         this.recipeMapWorkable = new PyrolyseOvenWorkableHandler(this);
+    }
+
+    private static IBlockState getFireBoxState() {
+        return MetaBlocks.BOILER_FIREBOX_CASING.getState(BlockFireboxCasing.FireboxCasingType.STEEL_FIREBOX);
+    }
+
+    private static IBlockState getPipeState() {
+        return MetaBlocks.BOILER_CASING.getState(BlockBoilerCasing.BoilerCasingType.STEEL_PIPE);
     }
 
     public static IBlockState getCasingState() {

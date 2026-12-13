@@ -20,6 +20,7 @@ import gregtech.common.ConfigHolder;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.Vec3i;
 
 import org.jetbrains.annotations.NotNull;
@@ -217,6 +218,14 @@ public class DeclarativePatternBuilder {
         return where(symbol, Elements.self(controllerClass));
     }
 
+    /** Self element for module controllers whose registration id differs per module type. */
+    public DeclarativePatternBuilder self(
+            char symbol,
+            @NotNull Class<? extends MultiblockControllerBase> controllerClass,
+            @NotNull ResourceLocation controllerId) {
+        return where(symbol, Elements.self(controllerClass, controllerId));
+    }
+
     public DeclarativePatternBuilder block(char symbol, @NotNull IBlockState state) {
         return where(symbol, Elements.block(state));
     }
@@ -352,6 +361,11 @@ public class DeclarativePatternBuilder {
         }
 
         for (CasingSlotInfo slot : casingSlots.values()) {
+            for (HatchInfo hatch : slot.hatches) {
+                builder.globalAbilityLimit(hatch.ability, hatch.minCount, hatch.maxCount);
+            }
+        }
+        for (TieredSlotInfo slot : tieredSlots.values()) {
             for (HatchInfo hatch : slot.hatches) {
                 builder.globalAbilityLimit(hatch.ability, hatch.minCount, hatch.maxCount);
             }
@@ -539,9 +553,10 @@ public class DeclarativePatternBuilder {
         // Check tiered slots
         TieredSlotInfo tieredInfo = tieredSlots.get(c);
         if (tieredInfo != null) {
-            String channelName = tieredInfo.channel != null
-                    ? tieredInfo.channel.getName() : tieredInfo.group.getTierChannel();
-            return new TieredCasingElement(tieredInfo.group, channelName);
+            return buildTieredCasingElement(
+                    tieredInfo,
+                    countCharInAllPieces(tieredInfo.symbol),
+                    false);
         }
         return null;
     }
@@ -718,9 +733,10 @@ public class DeclarativePatternBuilder {
         // Check tiered slots
         TieredSlotInfo tieredInfo = tieredSlots.get(c);
         if (tieredInfo != null) {
-            String channelName = tieredInfo.channel != null
-                    ? tieredInfo.channel.getName() : tieredInfo.group.getTierChannel();
-            return new TieredCasingElement(tieredInfo.group, channelName);
+            return buildTieredCasingElement(
+                    tieredInfo,
+                    countCharInPiece(piece, tieredInfo.symbol),
+                    multiPieceMode);
         }
         return null;
     }
@@ -742,7 +758,38 @@ public class DeclarativePatternBuilder {
                     hatch.ability,
                     deferHatchMinimums ? 0 : hatch.minCount,
                     hatch.maxCount,
-                    Math.max(1, hatch.minCount),
+                    hatch.previewCount >= 0 ? hatch.previewCount : Math.max(1, hatch.minCount),
+                    hatch.defaultCandidate));
+        }
+        for (CustomHatchInfo customHatch : info.customHatches) {
+            alternatives.add(customHatch.element);
+        }
+        return alternatives.size() == 1
+                ? alternatives.get(0)
+                : Elements.chain(alternatives.toArray(new IStructureElement[0]));
+    }
+
+    /**
+     * Build a tiered casing element that can also host hatches and custom elements. The group's
+     * tier channel is preserved, so {@code FormedStructureView} reads stay unchanged.
+     */
+    private IStructureElement buildTieredCasingElement(@NotNull TieredSlotInfo info,
+                                                        int totalCount,
+                                                        boolean deferHatchMinimums) {
+        int maxHatches = info.hatches.stream().mapToInt(h -> h.maxCount).sum()
+                + info.customHatches.stream().mapToInt(h -> h.maxCount).sum();
+        int minCasings = Math.max(Math.max(0, info.minCasings), totalCount - maxHatches);
+        String channelName = info.channel != null
+                ? info.channel.getName() : info.group.getTierChannel();
+
+        List<IStructureElement> alternatives = new ArrayList<>();
+        alternatives.add(new TieredCasingElement(info.group, channelName, minCasings, -1));
+        for (HatchInfo hatch : info.hatches) {
+            alternatives.add(new HatchElement(
+                    hatch.ability,
+                    deferHatchMinimums ? 0 : hatch.minCount,
+                    hatch.maxCount,
+                    hatch.previewCount >= 0 ? hatch.previewCount : Math.max(1, hatch.minCount),
                     hatch.defaultCandidate));
         }
         for (CustomHatchInfo customHatch : info.customHatches) {
@@ -856,6 +903,12 @@ public class DeclarativePatternBuilder {
         public DeclarativePatternBuilder self(char symbol,
                                               @NotNull Class<? extends MultiblockControllerBase> controllerClass) {
             return parent.self(symbol, controllerClass);
+        }
+
+        public DeclarativePatternBuilder self(char symbol,
+                                              @NotNull Class<? extends MultiblockControllerBase> controllerClass,
+                                              @NotNull ResourceLocation controllerId) {
+            return parent.self(symbol, controllerClass, controllerId);
         }
 
         public DeclarativePatternBuilder block(char symbol, @NotNull IBlockState state) {
@@ -1111,6 +1164,13 @@ public class DeclarativePatternBuilder {
             return this;
         }
 
+        public CasingSlot hatch(@NotNull MultiblockAbility<?> ability, int minCount, int maxCount,
+                                int previewCount) {
+            if (maxCount == 0) return this;
+            info.hatches.add(new HatchInfo(ability, minCount, maxCount, null, previewCount));
+            return this;
+        }
+
         public CasingSlot hatch(@NotNull MultiblockAbility<?> ability, int currentCount) {
             if (currentCount == 0) return this;
             info.hatches.add(new HatchInfo(ability, currentCount, currentCount));
@@ -1260,6 +1320,74 @@ public class DeclarativePatternBuilder {
             info.channel = channel;
             return this;
         }
+
+        public TieredCasingSlot minCount(int minCasings) {
+            info.minCasings = Math.max(0, minCasings);
+            return this;
+        }
+
+        public TieredCasingSlot hatch(@NotNull MultiblockAbility<?> ability, int minCount, int maxCount) {
+            if (maxCount == 0) return this;
+            info.hatches.add(new HatchInfo(ability, minCount, maxCount));
+            return this;
+        }
+
+        public TieredCasingSlot hatch(@NotNull MultiblockAbility<?> ability, int minCount, int maxCount,
+                                      int previewCount) {
+            if (maxCount == 0) return this;
+            info.hatches.add(new HatchInfo(ability, minCount, maxCount, null, previewCount));
+            return this;
+        }
+
+        public TieredCasingSlot hatch(@NotNull MultiblockAbility<?> ability, int currentCount) {
+            return hatch(ability, currentCount, currentCount);
+        }
+
+        public TieredCasingSlot optionalHatch(@NotNull MultiblockAbility<?> ability, int maxCount) {
+            return hatch(ability, 0, maxCount);
+        }
+
+        public TieredCasingSlot custom(@NotNull IStructureElement element, int maxCount) {
+            info.customHatches.add(new CustomHatchInfo(element, maxCount));
+            return this;
+        }
+
+        public TieredCasingSlot muffler() { return hatch(MultiblockAbility.MUFFLER_HATCH, 1); }
+        public TieredCasingSlot maintenance() { return hatch(MultiblockAbility.MAINTENANCE_HATCH, 1); }
+        public TieredCasingSlot computerReception() { return hatch(MultiblockAbility.COMPUTATION_DATA_RECEPTION, 1); }
+        public TieredCasingSlot computerTransmission() { return hatch(MultiblockAbility.COMPUTATION_DATA_TRANSMISSION, 1); }
+
+        public TieredCasingSlot energyInput(int minCount, int maxCount) {
+            return hatch(MultiblockAbility.INPUT_ENERGY, minCount, maxCount);
+        }
+
+        public TieredCasingSlot energyOutput(int minCount, int maxCount) {
+            return hatch(MultiblockAbility.OUTPUT_ENERGY, minCount, maxCount);
+        }
+
+        public TieredCasingSlot laserInput(int minCount, int maxCount) {
+            return hatch(MultiblockAbility.INPUT_LASER, minCount, maxCount);
+        }
+
+        public TieredCasingSlot laserOutput(int minCount, int maxCount) {
+            return hatch(MultiblockAbility.OUTPUT_LASER, minCount, maxCount);
+        }
+
+        public TieredCasingSlot fluidInput(int minCount, int maxCount) {
+            return hatch(MultiblockAbility.IMPORT_FLUIDS, minCount, maxCount);
+        }
+
+        public TieredCasingSlot fluidOutput(int minCount, int maxCount) {
+            return hatch(MultiblockAbility.EXPORT_FLUIDS, minCount, maxCount);
+        }
+
+        public TieredCasingSlot itemInput(int minCount, int maxCount) {
+            return hatch(MultiblockAbility.IMPORT_ITEMS, minCount, maxCount);
+        }
+
+        public TieredCasingSlot itemOutput(int minCount, int maxCount) {
+            return hatch(MultiblockAbility.EXPORT_ITEMS, minCount, maxCount);
+        }
     }
 
     // --- Internal data classes ---
@@ -1281,6 +1409,9 @@ public class DeclarativePatternBuilder {
 
         final char symbol;
         final ICasingGroup group;
+        final List<HatchInfo> hatches = new ArrayList<>();
+        final List<CustomHatchInfo> customHatches = new ArrayList<>();
+        int minCasings = 0;
         StructureChannel channel;
 
         TieredSlotInfo(char symbol, ICasingGroup group) {
@@ -1294,6 +1425,7 @@ public class DeclarativePatternBuilder {
         final MultiblockAbility<?> ability;
         final int minCount;
         final int maxCount;
+        final int previewCount;
         @Nullable
         final Supplier<? extends MetaTileEntity> defaultCandidate;
 
@@ -1303,10 +1435,16 @@ public class DeclarativePatternBuilder {
 
         HatchInfo(MultiblockAbility<?> ability, int minCount, int maxCount,
                   @Nullable Supplier<? extends MetaTileEntity> defaultCandidate) {
+            this(ability, minCount, maxCount, defaultCandidate, -1);
+        }
+
+        HatchInfo(MultiblockAbility<?> ability, int minCount, int maxCount,
+                  @Nullable Supplier<? extends MetaTileEntity> defaultCandidate, int previewCount) {
             this.ability = ability;
             this.minCount = minCount;
             this.maxCount = maxCount;
             this.defaultCandidate = defaultCandidate;
+            this.previewCount = previewCount;
         }
     }
 
