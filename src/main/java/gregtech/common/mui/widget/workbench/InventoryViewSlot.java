@@ -20,6 +20,10 @@ class InventoryViewSlot extends ModularSlot {
         this.viewHandler = viewHandler;
     }
 
+    int rawCount() {
+        return viewHandler.getStackInSlot(getSlotIndex()).getCount();
+    }
+
     @NotNull
     @Override
     public ItemStack getStack() {

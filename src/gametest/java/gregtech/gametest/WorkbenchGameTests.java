@@ -69,6 +69,36 @@ public final class WorkbenchGameTests {
         bench.getCraftingGrid().setStackInSlot(0, new ItemStack(Blocks.PLANKS));
         bench.getCraftingGrid().setStackInSlot(3, new ItemStack(Blocks.PLANKS));
 
+        withWorkbench(test, benchPos, (player, output, networkId, channel) -> {
+            ItemStack expected = output.getIngredient().copy();
+            test.assertEquals(Items.STICK, expected.getItem(), "The stick recipe is missing");
+            PanelSyncManager panel = ((ModularContainer) player.openContainer).getSyncManager().getMainPSM();
+            SyncHandler cursorSync = panel.findSyncHandlerNullable(PanelSyncManager.makeSyncKey("cursor_slot", 255255), 0);
+            test.assertTrue(cursorSync instanceof CursorSlotSyncHandler, "The workbench cursor is not synchronized");
+
+            player.inventory.setItemStack(new ItemStack(Items.APPLE));
+            clickOutput(output, networkId, player.connection);
+            test.assertEquals(2, planks.get().getCount(), "Blocked cursor consumed the chest ingredients");
+            test.assertEquals(Items.APPLE, player.inventory.getItemStack().getItem(), "Blocked cursor was overwritten");
+
+            player.inventory.setItemStack(ItemStack.EMPTY);
+            clickOutput(output, networkId, player.connection);
+            test.assertTrue(planks.get().isEmpty(), "Crafting did not consume both chest ingredients");
+            test.assertEquals(expected.getCount(), bench.getItemsCrafted(), "The workbench did not count the craft");
+            ItemStack cursor = player.inventory.getItemStack();
+            test.assertTrue(ItemStack.areItemStacksEqual(expected, cursor), "Wrong result on the server cursor");
+            test.assertTrue(ItemStack.areItemStacksEqual(cursor, readCursorUpdate(channel, networkId, cursorSync.getKey())),
+                    "Server did not send its cursor stack to the client");
+        });
+    }
+
+    @FunctionalInterface
+    interface WorkbenchAction {
+        void run(EntityPlayerMP player, CraftingOutputSlot output, int networkId, EmbeddedChannel channel)
+                throws IOException;
+    }
+
+    static void withWorkbench(GTGameTestHelper test, BlockPos benchPos, WorkbenchAction action) throws IOException {
         MinecraftServer server = test.world().getMinecraftServer();
         EntityPlayerMP player = new EntityPlayerMP(server, test.world(), new GameProfile(
                 UUID.fromString("6d4c858e-d03b-405a-be17-14df69047fec"), "GTGameTest"),
@@ -80,39 +110,20 @@ public final class WorkbenchGameTests {
         try {
             network.setConnectionState(EnumConnectionState.PLAY);
             NetworkDispatcher.allocAndSet(network, server.getPlayerList());
-            NetHandlerPlayServer connection = new NetHandlerPlayServer(server, network, player);
+            new NetHandlerPlayServer(server, network, player);
 
             CapturingFactory factory = new CapturingFactory();
             GuiManager.open(factory, new PosGuiData(player, position), player);
             test.assertTrue(player.openContainer instanceof ModularContainer, "The workbench container did not open");
             test.assertTrue(factory.output != null, "The real workbench UI has no crafting output slot");
-            ItemStack expected = factory.output.getIngredient().copy();
-            test.assertEquals(Items.STICK, expected.getItem(), "The stick recipe is missing");
-            int networkId = readNetworkId(test, channel, player.openContainer.windowId);
-            PanelSyncManager panel = ((ModularContainer) player.openContainer).getSyncManager().getMainPSM();
-            SyncHandler cursorSync = panel.findSyncHandlerNullable(PanelSyncManager.makeSyncKey("cursor_slot", 255255), 0);
-            test.assertTrue(cursorSync instanceof CursorSlotSyncHandler, "The workbench cursor is not synchronized");
-
-            player.inventory.setItemStack(new ItemStack(Items.APPLE));
-            clickOutput(factory.output, networkId, connection);
-            test.assertEquals(2, planks.get().getCount(), "Blocked cursor consumed the chest ingredients");
-            test.assertEquals(Items.APPLE, player.inventory.getItemStack().getItem(), "Blocked cursor was overwritten");
-
-            player.inventory.setItemStack(ItemStack.EMPTY);
-            clickOutput(factory.output, networkId, connection);
-            test.assertTrue(planks.get().isEmpty(), "Crafting did not consume both chest ingredients");
-            test.assertEquals(expected.getCount(), bench.getItemsCrafted(), "The workbench did not count the craft");
-            ItemStack cursor = player.inventory.getItemStack();
-            test.assertTrue(ItemStack.areItemStacksEqual(expected, cursor), "Wrong result on the server cursor");
-            test.assertTrue(ItemStack.areItemStacksEqual(cursor, readCursorUpdate(channel, networkId, cursorSync.getKey())),
-                    "Server did not send its cursor stack to the client");
+            action.run(player, factory.output, readNetworkId(test, channel, player.openContainer.windowId), channel);
         } finally {
             player.closeContainer();
             channel.finishAndReleaseAll();
         }
     }
 
-    private static void clickOutput(CraftingOutputSlot output, int networkId, NetHandlerPlayServer connection) {
+    static void clickOutput(CraftingOutputSlot output, int networkId, NetHandlerPlayServer connection) {
         PacketBuffer payload = new PacketBuffer(Unpooled.buffer());
         try {
             payload.writeVarInt(2); // CraftingOutputSlot's mouse-click message discriminator.

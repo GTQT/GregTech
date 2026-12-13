@@ -96,6 +96,10 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 ItemStack.areItemStackTagsEqual(first, second);
     }
 
+    boolean matchesLock(ItemStack stack) {
+        return !locked || areItemStackIdentical(lockedStack, stack);
+    }
+
     public long getMaxStoredItems() {
         return maxStoredItems;
     }
@@ -801,8 +805,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 return ItemStack.EMPTY;
             }
 
-            // check locked and if locked stack matches
-            if (locked && !areItemStackIdentical(lockedStack, insertedStack))
+            if (!matchesLock(insertedStack))
                 return insertedStack;
 
             // If there is a virtualized stack and the stack to insert does not match it, do not insert anything
@@ -847,7 +850,8 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 }
             }
 
-            if (isVoiding() && remainingStack.getCount() > 0) {
+            // A workbench commit must see any shortfall, including space lost after simulation.
+            if (pendingChange == null && isVoiding() && remainingStack.getCount() > 0) {
                 return ItemStack.EMPTY;
             } else {
                 return remainingStack;
