@@ -69,7 +69,8 @@ public class OpticalNetHandler implements IDataAccessHatch, IOpticalComputationP
 
     @Override
     public int getMaxCWUt(@NotNull Collection<IOpticalComputationProvider> seen) {
-        return traverseMaxCWUt(seen);
+        // a single line can never report more than its material can physically carry
+        return Math.min(traverseMaxCWUt(seen), getMaxCWUt());
     }
 
     @Override

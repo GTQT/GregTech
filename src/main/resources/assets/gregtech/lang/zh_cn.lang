@@ -6776,11 +6776,12 @@ gregtech.machine.logistics_material_distributor.name=物料分配器
 # Optical Repeater
 gregtech.machine.optical_repeater.name=光学中继器
 gregtech.machine.optical_repeater.tooltip.1=以§f满强度§7再生已衰减的光学信号。
-gregtech.machine.optical_repeater.tooltip.2=朝向光缆的面§f接收§7，其余面§f发送§7。
-gregtech.machine.optical_repeater.tooltip.3=§c不会§7提升线缆可运载的算力上限。
+gregtech.machine.optical_repeater.tooltip.2=接收仓从一侧光缆读取信号，发送仓向另一侧重新广播。
+gregtech.machine.optical_repeater.tooltip.3=同时转发算力（CWU/t）与光学研究数据。
+gregtech.machine.optical_repeater.tooltip.4=§c不会§7提升线缆可运载的算力上限。
 gregtech.machine.optical_repeater.forwarding=中继中
 gregtech.machine.optical_repeater.channels=光学通道：§f%d 输入 / %d 输出
-gregtech.multiblock.optical_repeater.description=光学中继器用于恢复被线缆衰减耗尽的光学信号。任意一面接入光缆即可接收，其余各面以满强度重新广播，并从该处开始计算新的衰减距离。
+gregtech.multiblock.optical_repeater.description=光学中继器用于恢复被线缆衰减耗尽的光学信号。一侧的接收仓从光缆读取信号，另一侧的发送仓以满强度重新广播，并从该处开始计算新的衰减距离；算力与光学研究数据都适用。
 
 gregtech.machine.huge_transformer.name=大型变压器
 gregtech.machine.huge_transformer.tooltip1=家门口的变电站

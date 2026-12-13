@@ -70,8 +70,23 @@ public class TileEntityOpticalPipe extends TileEntityMaterialPipeBase<OpticalPip
         if (world == null || world.isRemote) return 0.0d;
 
         int decayDistance = getOpticalProperties().getDecayDistance();
-        int toA = walkToEndpoint(EnumFacing.DOWN, decayDistance);
-        int toB = walkToEndpoint(EnumFacing.UP, decayDistance);
+        EnumFacing first = null;
+        EnumFacing second = null;
+        for (EnumFacing facing : EnumFacing.VALUES) {
+            if (!isConnected(facing)) continue;
+            if (first == null) {
+                first = facing;
+            } else if (second == null) {
+                second = facing;
+            } else {
+                // a valid optical span has exactly two ends
+                return 0.0d;
+            }
+        }
+        if (first == null || second == null) return 0.0d;
+
+        int toA = walkToEndpoint(first, decayDistance);
+        int toB = walkToEndpoint(second, decayDistance);
         if (toA < 0 || toB < 0) return 0.0d;
 
         // the whole span has to fit inside the material's reach

@@ -16,9 +16,9 @@ import org.jetbrains.annotations.Nullable;
  * One end of an optical cable segment: the pipe that terminates the segment and the face it
  * looks through to reach the machine holding the capability.
  * <p>
- * The distance is measured from the segment's source (the machine that injects the signal),
- * not from the pipe the query came from. Once the distance exceeds the cable material's
- * decay distance the signal is spent and this path no longer carries anything.
+ * The distance is the number of cable blocks between the two machines that terminate the
+ * segment. Once it exceeds the cable material's decay distance the signal is spent and this
+ * path no longer carries anything.
  */
 public class OpticalRoutePath implements IRoutePath<TileEntityOpticalPipe> {
 
@@ -53,10 +53,7 @@ public class OpticalRoutePath implements IRoutePath<TileEntityOpticalPipe> {
         return faceToHandler;
     }
 
-    /**
-     * Distance of the terminating pipe from the segment's source, as counted by the walker
-     * (the source pipe itself is {@code 0}).
-     */
+    /** Number of cable blocks between the two machines that terminate the segment. */
     public int getDistance() {
         return distance;
     }

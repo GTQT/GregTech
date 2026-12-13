@@ -6774,11 +6774,12 @@ gregtech.machine.logistics_material_distributor.name=Logistics Material Distribu
 # Optical Repeater
 gregtech.machine.optical_repeater.name=Optical Repeater
 gregtech.machine.optical_repeater.tooltip.1=Regenerates a §fdecayed optical signal§7 at full strength.
-gregtech.machine.optical_repeater.tooltip.2=Any face facing an optical cable §freceives§7, every other face §ftransmits§7.
-gregtech.machine.optical_repeater.tooltip.3=Does §cnot§7 increase the computation a cable can carry.
+gregtech.machine.optical_repeater.tooltip.2=Reception hatches read one cable; transmission hatches rebroadcast into another.
+gregtech.machine.optical_repeater.tooltip.3=Forwards both computation (CWU/t) and optical research data.
+gregtech.machine.optical_repeater.tooltip.4=Does §cnot§7 increase the computation a cable can carry.
 gregtech.machine.optical_repeater.forwarding=Repeating.
 gregtech.machine.optical_repeater.channels=Optical Channels: §f%d input / %d output
-gregtech.multiblock.optical_repeater.description=The Optical Repeater restores an optical signal that has been spent by cable decay. Cables attached to any face feed signal in; all other faces broadcast it again at full strength, starting a fresh decay budget.
+gregtech.multiblock.optical_repeater.description=The Optical Repeater restores an optical signal that has been spent by cable decay. Reception hatches on one side read the incoming cable; transmission hatches on the other side broadcast it again at full strength, starting a fresh decay budget. Computation and optical research data are both relayed.
 
 gregtech.machine.huge_transformer.name=Huge Transformer
 gregtech.machine.huge_transformer.tooltip1=A Transformer Near My home

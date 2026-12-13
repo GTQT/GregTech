@@ -30,7 +30,6 @@ public class SecondDegreeMaterials {
                 .color(0xFAFAFA).iconSet(GLASS)
                 .flags(GENERATE_LENS, NO_SMASHING, EXCLUDE_BLOCK_CRAFTING_RECIPES, DECOMPOSITION_BY_CENTRIFUGING)
                 .components(SiliconDioxide, 1)
-                .opticalCableProperties(32, 16)
                 .build();
 
         Perlite = Material.builder(2001, gregtechId("perlite"))

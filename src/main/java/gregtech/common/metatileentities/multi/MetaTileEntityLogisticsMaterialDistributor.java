@@ -1,7 +1,9 @@
 package gregtech.common.metatileentities.multi;
 
+import gregtech.api.capability.DualHandler;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.impl.FluidTankList;
+import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
@@ -14,6 +16,7 @@ import gregtech.api.pattern.casing.GTStructureChannels;
 import gregtech.api.pattern.element.Elements;
 import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.unification.material.Materials;
+import gregtech.api.util.GTLog;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.blocks.BlockMetalCasing;
@@ -26,6 +29,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundEvent;
+import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fml.relauncher.Side;
@@ -39,17 +43,27 @@ import codechicken.lib.vec.Matrix4;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.function.Function;
 
 import static gregtech.api.util.RelativeDirection.*;
 
+/**
+ * Distributes items and fluids by slot index: the x-th slot of the concatenated input item inventory is sent to the
+ * x-th item export port, and the x-th input fluid tank is sent to the x-th fluid export tank. Slots without a
+ * corresponding output port stay in the input instead of being redirected to another port.
+ * <p>
+ * Ghost circuit slots exposed by item buses and fluid hatches are configuration, not storage, and are therefore
+ * excluded from the input slot sequence.
+ */
 public class MetaTileEntityLogisticsMaterialDistributor extends MultiblockWithDisplayBase {
 
     protected IItemHandlerModifiable inputInventory;
     protected IMultipleTankHandler inputFluidInventory;
 
-    List<IFluidTank> outputFluidTanks;
-    List<IItemHandlerModifiable> outputItemHandlers;
+    List<IFluidTank> outputFluidTanks = Collections.emptyList();
+    List<IItemHandlerModifiable> outputItemHandlers = Collections.emptyList();
 
     public MetaTileEntityLogisticsMaterialDistributor(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -59,62 +73,63 @@ public class MetaTileEntityLogisticsMaterialDistributor extends MultiblockWithDi
         return MetaBlocks.METAL_CASING.getState(BlockMetalCasing.MetalCasingType.STAINLESS_CLEAN);
     }
 
-    protected IMultipleTankHandler getInputTank(IItemHandler items) {
-        List<IMultipleTankHandler.ITankEntry> tanks = new ArrayList<>();
-        if (items instanceof IMultipleTankHandler tankHandler) {
-            tanks.addAll(tankHandler.getFluidTanks());
-        }
-        return new FluidTankList(false, tanks);
-    }
-
     @Override
     protected void updateFormedValid() {
-        if (!isStructureFormed()) return;
+        distributeItems();
+        distributeFluids();
+    }
 
-        // 处理物品转移
-        if (inputInventory != null) {
-            for (int i = 0; i < inputInventory.getSlots(); i++) {
-                ItemStack sourceStack = inputInventory.getStackInSlot(i);
-                if (!sourceStack.isEmpty()) {
-                    // 尝试插入到对应的输出槽
-                    ItemStack remainder = insertItem(outputItemHandlers.get(i), sourceStack.copy(), false);
+    /**
+     * The x-th input slot is only ever sent to the x-th export item port. Slots past the last export port are left
+     * untouched.
+     */
+    private void distributeItems() {
+        if (inputInventory == null || outputItemHandlers.isEmpty()) return;
+        int slotLimit = Math.min(inputInventory.getSlots(), outputItemHandlers.size());
+        for (int slot = 0; slot < slotLimit; slot++) {
+            ItemStack source = inputInventory.getStackInSlot(slot);
+            if (source.isEmpty()) continue;
 
-                    // 计算实际转移的数量
-                    int amountTransferred = sourceStack.getCount() - remainder.getCount();
-                    if (amountTransferred > 0) {
-                        // 实际从输入槽中移除物品
-                        inputInventory.extractItem(i, amountTransferred, false);
-                    }
-                }
+            IItemHandler target = outputItemHandlers.get(slot);
+            ItemStack simulatedRemainder = insertItem(target, source.copy(), true);
+            int movable = source.getCount() - simulatedRemainder.getCount();
+            if (movable <= 0) continue;
+
+            ItemStack extracted = inputInventory.extractItem(slot, movable, false);
+            if (extracted.isEmpty()) continue;
+            ItemStack leftover = insertItem(target, extracted, false);
+            if (!leftover.isEmpty()) {
+                // The simulation promised room, so returning the remainder keeps the items in the input slot.
+                inputInventory.insertItem(slot, leftover, false);
             }
         }
+    }
 
-        // 处理流体转移
-        if (inputFluidInventory != null) {
-            for (int i = 0; i < inputFluidInventory.getTanks(); i++) {
-                IMultipleTankHandler.ITankEntry inputTank = inputFluidInventory.getTankAt(i);
-                FluidStack sourceStack = inputTank.getFluid();
+    /**
+     * The x-th input fluid tank is only ever sent to the x-th export fluid tank.
+     */
+    private void distributeFluids() {
+        if (inputFluidInventory == null || outputFluidTanks.isEmpty()) return;
+        int tankLimit = Math.min(inputFluidInventory.getTanks(), outputFluidTanks.size());
+        for (int index = 0; index < tankLimit; index++) {
+            IMultipleTankHandler.ITankEntry sourceTank = inputFluidInventory.getTankAt(index);
+            FluidStack source = sourceTank.getFluid();
+            if (source == null || source.amount <= 0) continue;
 
-                if (sourceStack != null && sourceStack.getFluid() != null && i < outputFluidTanks.size()) {
-                    IFluidTank outputTank = outputFluidTanks.get(i);
+            IFluidTank targetTank = outputFluidTanks.get(index);
+            int capacity = targetTank.getCapacity() - targetTank.getFluidAmount();
+            if (capacity <= 0) continue;
+            FluidStack targetContents = targetTank.getFluid();
+            if (targetContents != null && !targetContents.isFluidEqual(source)) continue;
 
-                    // 计算可以转移的流体量
-                    int amountToTransfer = Math.min(sourceStack.amount,
-                            outputTank.getCapacity() - outputTank.getFluidAmount());
+            int amount = Math.min(source.amount, capacity);
+            if (amount <= 0) continue;
 
-                    if (amountToTransfer > 0) {
-                        // 创建要转移的流体栈
-                        FluidStack fluidToTransfer = new FluidStack(sourceStack.getFluid(), amountToTransfer);
-
-                        // 实际填充到输出储罐
-                        int filled = outputTank.fill(fluidToTransfer, true);
-
-                        if (filled > 0) {
-                            // 实际从输入储罐中排出
-                            inputTank.drain(filled, true);
-                        }
-                    }
-                }
+            FluidStack drained = sourceTank.drain(amount, true);
+            if (drained == null || drained.amount <= 0) continue;
+            int filled = targetTank.fill(drained, true);
+            if (filled < drained.amount) {
+                sourceTank.fill(new FluidStack(drained.getFluid(), drained.amount - filled), true);
             }
         }
     }
@@ -126,15 +141,78 @@ public class MetaTileEntityLogisticsMaterialDistributor extends MultiblockWithDi
         outputItemHandlers = getAbilities(MultiblockAbility.EXPORT_ITEMS);
 
         List<IItemHandlerModifiable> importItemHandlers = getAbilities(MultiblockAbility.IMPORT_ITEMS);
-        for (IItemHandlerModifiable bus : importItemHandlers) {
-            if (getInputTank(bus) != null) {
-                this.inputFluidInventory = getInputTank(bus);
+        this.inputInventory = new ItemHandlerList(collectItemStorageHandlers(importItemHandlers));
+        this.inputFluidInventory = createInputFluidHandler();
+
+        if (this.inputInventory.getSlots() > outputItemHandlers.size()) {
+            GTLog.logger.warn(
+                    "Logistics Material Distributor at {} has {} input item slots but only {} export item ports; " +
+                            "input slots beyond the last port will not be transferred",
+                    getPos(), this.inputInventory.getSlots(), outputItemHandlers.size());
+        }
+        if (inputFluidInventory.getTanks() > outputFluidTanks.size()) {
+            GTLog.logger.warn(
+                    "Logistics Material Distributor at {} has {} input fluid tanks but only {} export fluid tanks; " +
+                            "input tanks beyond the last tank will not be transferred",
+                    getPos(), inputFluidInventory.getTanks(), outputFluidTanks.size());
+        }
+    }
+
+    /**
+     * Orders parts from the bottom of the structure upwards, so the x-th export port is a stable physical position
+     * instead of depending on {@link BlockPos#hashCode()}.
+     */
+    @Override
+    protected Function<BlockPos, Integer> multiblockPartSorter() {
+        return UP.getSorter(getFrontFacing(), getUpwardsFacing(), isFlipped());
+    }
+
+    /**
+     * Collects the storage handlers behind the import item abilities in port order. Ghost circuit handlers are
+     * dropped so that configuring a circuit never shifts the slot index or ships the circuit item.
+     */
+    @NotNull
+    private static List<IItemHandlerModifiable> collectItemStorageHandlers(
+                                                      @NotNull List<IItemHandlerModifiable> importPorts) {
+        List<IItemHandlerModifiable> storageHandlers = new ArrayList<>(importPorts.size());
+        for (IItemHandlerModifiable port : importPorts) {
+            collectItemStorageHandlers(port, storageHandlers);
+        }
+        return storageHandlers;
+    }
+
+    private static void collectItemStorageHandlers(@NotNull IItemHandler handler,
+                                                   @NotNull List<IItemHandlerModifiable> storageHandlers) {
+        if (handler instanceof GhostCircuitItemStackHandler) {
+            return;
+        }
+        if (handler instanceof ItemHandlerList handlerList) {
+            for (IItemHandler backingHandler : handlerList.getBackingHandlers()) {
+                collectItemStorageHandlers(backingHandler, storageHandlers);
+            }
+            return;
+        }
+        if (handler instanceof DualHandler dualHandler) {
+            collectItemStorageHandlers(dualHandler.getItemDelegate(), storageHandlers);
+            return;
+        }
+        if (handler instanceof IItemHandlerModifiable modifiable) {
+            storageHandlers.add(modifiable);
+        }
+    }
+
+    /**
+     * Combines plain fluid import hatches with the fluid tanks exposed by dual import ports.
+     */
+    @NotNull
+    private IMultipleTankHandler createInputFluidHandler() {
+        List<IFluidTank> inputTanks = new ArrayList<>(getAbilities(MultiblockAbility.IMPORT_FLUIDS));
+        for (IItemHandlerModifiable handler : getAbilities(MultiblockAbility.IMPORT_ITEMS)) {
+            if (handler instanceof IMultipleTankHandler tankHandler) {
+                inputTanks.addAll(tankHandler.getFluidTanks());
             }
         }
-
-        this.inputInventory = new ItemHandlerList(getAbilities(MultiblockAbility.IMPORT_ITEMS));
-        if (inputFluidInventory == null)
-            this.inputFluidInventory = new FluidTankList(false, getAbilities(MultiblockAbility.IMPORT_FLUIDS));
+        return new FluidTankList(false, inputTanks);
     }
 
     private ItemStack insertItem(IItemHandler handler, ItemStack stack, boolean simulate) {

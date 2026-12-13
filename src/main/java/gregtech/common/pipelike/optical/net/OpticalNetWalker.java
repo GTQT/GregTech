@@ -18,9 +18,9 @@ import org.jetbrains.annotations.Nullable;
  * optical capability.
  * <p>
  * A cable material only preserves a signal for {@link OpticalCableProperties#getDecayDistance()}
- * blocks. The walker enforces that budget: the signal is spent once the endpoint would sit farther
- * than the material allows, so the segment simply reads as disconnected until an optical relay
- * regenerates it.
+ * cable blocks. The walker enforces that budget: the signal is spent once the endpoint would sit
+ * farther than the material allows, so the segment simply reads as disconnected until an optical
+ * relay regenerates it.
  */
 public class OpticalNetWalker extends PipeNetWalker<TileEntityOpticalPipe> {
 
@@ -78,9 +78,10 @@ public class OpticalNetWalker extends PipeNetWalker<TileEntityOpticalPipe> {
         OpticalNetWalker root = (OpticalNetWalker) this.root;
         if (root.routePath != null) return;
 
-        // The endpoint sits one block past this pipe, and getWalkedBlocks() is this pipe's
-        // distance from its source, so the signal must still be alive at that distance.
-        if (!isSignalAliveAt(getWalkedBlocks())) return;
+        // getWalkedBlocks() counts pipe-to-pipe steps from the queried pipe, so the signal travels
+        // (walked + 1) cable blocks between the two endpoint machines.
+        int distance = getWalkedBlocks() + 1;
+        if (!isSignalAliveAt(distance)) return;
 
         // Prefer the capability that was asked for, but accept whichever one this segment carries.
         boolean dataFirst = kind != OpticalRoutePath.Kind.COMPUTATION;
@@ -89,17 +90,17 @@ public class OpticalNetWalker extends PipeNetWalker<TileEntityOpticalPipe> {
         boolean foundComputation = neighbourTile.hasCapability(GregtechTileCapabilities.CABABILITY_COMPUTATION_PROVIDER,
                 faceToNeighbour.getOpposite());
         if (dataFirst ? foundData : foundComputation) {
-            root.routePath = new OpticalRoutePath(pipeTile, faceToNeighbour, getWalkedBlocks(),
+            root.routePath = new OpticalRoutePath(pipeTile, faceToNeighbour, distance,
                     foundData ? OpticalRoutePath.Kind.DATA : OpticalRoutePath.Kind.COMPUTATION);
             stop();
         } else if (dataFirst ? foundComputation : foundData) {
-            root.routePath = new OpticalRoutePath(pipeTile, faceToNeighbour, getWalkedBlocks(),
+            root.routePath = new OpticalRoutePath(pipeTile, faceToNeighbour, distance,
                     foundComputation ? OpticalRoutePath.Kind.COMPUTATION : OpticalRoutePath.Kind.DATA);
             stop();
         }
     }
 
-    /** Whether a signal that has travelled {@code distance} blocks from its source is still usable. */
+    /** Whether a signal that has travelled {@code distance} cable blocks from its source is still usable. */
     private boolean isSignalAliveAt(int distance) {
         return distance <= maxDistance;
     }
