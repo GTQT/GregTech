@@ -137,7 +137,7 @@ public final class StructurePreviewModel {
     }
 
     void applyMinimumAbilityCounts() {
-        MultiPiecePattern current = hasWorldController() ? getMultiPiecePattern() : null;
+        MultiPiecePattern current = getMultiPiecePattern();
         if (current == null) return;
         Set<MultiblockAbility<?>> grouped = groupedAbilities(current);
         for (Map.Entry<MultiblockAbility<?>, int[]> entry : current.getAbilityLimits().entrySet()) {
