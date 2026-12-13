@@ -142,9 +142,8 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
             result.add(view);
         }
         view.routes.add(new Route(access, member.offset, guard, layout));
-        if (access instanceof Chest || access instanceof CreativeItemStackHandler) {
-            view.direct = (IItemHandlerModifiable) access;
-        }
+        // A creative chest's setter configures the template. Taking an item must only extract a copy.
+        if (access instanceof Chest chest) view.direct = chest;
     }
 
     public boolean hasMultipleRoutes() { return routes.size() > 1; }
@@ -171,7 +170,7 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
 
     @Override
     public boolean isItemValid(int slot, @NotNull ItemStack stack) {
-        if (slot < 0 || slot >= member.slots) return false;
+        if (member.creative || slot < 0 || slot >= member.slots) return false;
         for (Route route : routes) {
             if (route.live() && route.access.isItemValid(route.offset + slot, stack)) return true;
         }
@@ -230,10 +229,25 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
             private MetaTileEntityQuantumChest.PendingChange change;
 
             @Override
+            public @NotNull ItemStack insert(int slot, @NotNull ItemStack stack, @NotNull TransactionContext tx) {
+                // A returned container may replace the last ingredient. Both slots share the same item type.
+                // Consult the other slot after staged extractions, before reserving the preferred return slot.
+                if (slot == 0 || slot == 1) {
+                    MetaTileEntityQuantumChest chest = member.owner.get();
+                    if (chest == null || !chest.matchesLock(stack)) return stack.copy();
+                    ItemStack other = getStackInSlot(1 - slot);
+                    if (!other.isEmpty() && !MetaTileEntityQuantumChest.areItemStackIdentical(other, stack)) {
+                        return stack.copy();
+                    }
+                }
+                return super.insert(slot, stack, tx);
+            }
+
+            @Override
             protected boolean isReversibleInsertSlot(int slot, @NotNull ItemStack template, int plannedCount) {
-                // This overlay can undo container returns even through a cover. Preserve the voiding guard.
+                // PendingChange snapshots both slots and disables voiding during replay.
                 MetaTileEntityQuantumChest chest = member.owner.get();
-                return chest != null && chest.isQuantumOnline() && (slot == 0 || !chest.isVoiding());
+                return chest != null && chest.isQuantumOnline();
             }
 
             @Override

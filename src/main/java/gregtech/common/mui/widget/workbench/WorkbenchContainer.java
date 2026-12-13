@@ -30,6 +30,7 @@ class WorkbenchContainer extends ModularContainer {
     private boolean dragTouchedViewSlot;
     private boolean quickMoveTouchedViewSlot;
     private boolean inSlotClick;
+    private ItemStack generatedQuickMove = ItemStack.EMPTY;
     private int authoritativeSyncTicksRemaining;
 
     @Override
@@ -60,10 +61,15 @@ class WorkbenchContainer extends ModularContainer {
     public ItemStack slotClick(int slotId, int dragType, @NotNull ClickType clickTypeIn,
                                @NotNull EntityPlayer player) {
         boolean previousInSlotClick = this.inSlotClick;
+        ItemStack previousQuickMove = this.generatedQuickMove;
         this.inSlotClick = true;
+        this.generatedQuickMove = ItemStack.EMPTY;
         try {
-            return handleSlotClick(slotId, dragType, clickTypeIn, player);
+            ItemStack result = handleSlotClick(slotId, dragType, clickTypeIn, player);
+            // The server must acknowledge the moved stack just like the client's finite inventory mirror.
+            return this.generatedQuickMove.isEmpty() ? result : this.generatedQuickMove;
         } finally {
+            this.generatedQuickMove = previousQuickMove;
             this.inSlotClick = previousInSlotClick;
         }
     }
@@ -198,6 +204,20 @@ class WorkbenchContainer extends ModularContainer {
             }
         }
         return result;
+    }
+
+    @Override
+    public @NotNull ItemStack transferStackInSlot(@NotNull EntityPlayer player, int index) {
+        InventoryViewSlot view = inSlotClick ? getInventoryViewSlot(index) : null;
+        int before = view == null ? 0 : view.rawCount();
+        ItemStack moved = super.transferStackInSlot(player, index);
+        // ModularUI repeats a quick move while the same item is visible. A generator never drains.
+        // Compare the real count so an oversized finite stack can still move in several batches.
+        if (view != null && !moved.isEmpty() && before == moved.getCount() && view.rawCount() == before) {
+            generatedQuickMove = moved;
+            return ItemStack.EMPTY;
+        }
+        return moved;
     }
 
     @NotNull
