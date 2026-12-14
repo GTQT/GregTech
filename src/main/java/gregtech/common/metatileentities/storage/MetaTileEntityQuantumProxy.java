@@ -104,6 +104,11 @@ public class MetaTileEntityQuantumProxy extends MetaTileEntityQuantumStorage<Dua
         }
     }
 
+    @Override
+    protected void onCoverPlacementUpdate() {
+        if (cachedItemHandler != null) cachedItemHandler.invalidateWorkbenchRoutes();
+    }
+
     @SuppressWarnings("unchecked")
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {

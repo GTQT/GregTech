@@ -910,6 +910,11 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         this.isPowered = data.getBoolean("isPowered");
     }
 
+    @Override
+    protected void onCoverPlacementUpdate() {
+        itemCapabilityHandler.invalidateWorkbenchRoutes();
+    }
+
     @SuppressWarnings("unchecked")
     @Override
     public <T> T getCapability(@NotNull Capability<T> capability, EnumFacing side) {

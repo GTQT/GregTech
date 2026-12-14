@@ -12,6 +12,7 @@ import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.inventory.handlers.SingleItemStackHandler;
 import gregtech.common.inventory.handlers.ToolItemStackHandler;
+import gregtech.common.metatileentities.storage.QuantumWorkbenchInventory;
 import gregtech.common.mui.widget.workbench.WorkbenchUI;
 
 import net.minecraft.block.SoundType;
@@ -188,6 +189,8 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
     public ItemHandlerList getAvailableHandlers() {
         if (!getWorld().isRemote && inventoryCacheDirty) {
             rebuildInventoryCache();
+        } else if (QuantumWorkbenchInventory.needsRescan(connectedInventory)) {
+            refreshConnectedInventoryAndSync();
         }
         if (this.combinedInventory != null) {
             return this.combinedInventory;
@@ -243,7 +246,8 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
             }
             // 定期重扫描，使用坐标哈希错开执行时机（参考 Tom's Simple Storage）
             long time = getWorld().getTotalWorldTime();
-            if (time % SCAN_INTERVAL == IWorkbenchHolder.scanTickOffset(getPos().hashCode(), SCAN_INTERVAL)) {
+            if (time % SCAN_INTERVAL == IWorkbenchHolder.scanTickOffset(getPos().hashCode(), SCAN_INTERVAL) ||
+                    QuantumWorkbenchInventory.needsRescan(connectedInventory)) {
                 refreshConnectedInventoryAndSync();
             }
         }

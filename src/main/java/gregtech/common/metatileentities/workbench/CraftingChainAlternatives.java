@@ -1,8 +1,10 @@
 package gregtech.common.metatileentities.workbench;
 
+import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.ItemGTToolbelt;
 import gregtech.common.crafting.GTShapedOreRecipe;
 import gregtech.common.crafting.GTShapelessOreRecipe;
+import gregtech.common.items.ToolItems;
 import gregtech.common.metatileentities.workbench.CraftingChainSolver.ChainStep;
 
 import net.minecraft.inventory.InventoryCrafting;
@@ -30,7 +32,7 @@ final class CraftingChainAlternatives {
 
     private CraftingChainAlternatives() {}
 
-    // An upper bound for preview only. Ignore counts and permissions and allow every intermediate output.
+    // Preview only. In execution order, a step can use stock or earlier products. Ignore counts and permissions.
     static boolean missingTargetIngredient(List<ChainStep> steps, Map<ItemStack, IntSet> stock,
                                            ItemStack[] snapshot) {
         if (steps.isEmpty()) return false;
@@ -43,22 +45,24 @@ final class CraftingChainAlternatives {
                     type != ShapedOreRecipe.class && type != ShapelessOreRecipe.class &&
                     type != GTShapedOreRecipe.class && type != GTShapelessOreRecipe.class) return false;
             boolean target = i == steps.size() - 1;
-            if (!target) {
-                var product = recipe.getRecipeOutput();
-                if (product.getItem() instanceof ItemGTToolbelt) return false;
-                products.add(product);
-            }
+            boolean reachable = true;
             for (Ingredient ingredient : recipe.getIngredients()) {
                 if (ingredient == Ingredient.EMPTY) continue;
                 if (ingredient.getClass() != Ingredient.class && ingredient.getClass() != OreIngredient.class) {
                     return false;
                 }
-                if (!target) {
-                    inputs.add(ingredient);
-                } else if (products.stream().noneMatch(ingredient::apply) &&
+                if (!target) inputs.add(ingredient);
+                if (reachable && products.stream().noneMatch(ingredient::apply) &&
                         stock.entrySet().stream().noneMatch(entry -> matches(ingredient, entry, snapshot))) {
-                    return !canReturnContainer(inputs, products, stock, snapshot);
+                    if (target) return !canReturnContainer(inputs, products, stock, snapshot);
+                    // A later step may still use a substitute or an intermediate already in stock.
+                    reachable = false;
                 }
+            }
+            if (!target && reachable) {
+                var product = recipe.getRecipeOutput();
+                if (product.getItem() instanceof ItemGTToolbelt) return false;
+                products.add(product);
             }
         }
         return false;
@@ -74,7 +78,7 @@ final class CraftingChainAlternatives {
         return ingredient.apply(group.getKey());
     }
 
-    // A returned container can itself be the missing ingredient. Check individual tags within each stock group.
+    // A remainder can supply a missing input, even through an intermediate. Check each stack, including every belt.
     private static boolean canReturnContainer(List<Ingredient> inputs, List<ItemStack> products,
                                               Map<ItemStack, IntSet> stock, ItemStack[] snapshot) {
         for (Ingredient input : inputs) {
@@ -83,7 +87,6 @@ final class CraftingChainAlternatives {
             }
             for (var entry : stock.entrySet()) {
                 if (!matches(input, entry, snapshot)) continue;
-                if (entry.getKey().getItem() instanceof ItemGTToolbelt) return true;
                 for (int slot : entry.getValue()) {
                     if (mayReturn(snapshot[slot])) return true;
                 }
@@ -93,9 +96,38 @@ final class CraftingChainAlternatives {
     }
 
     private static boolean mayReturn(ItemStack stack) {
+        if (stack.getItem() instanceof ItemGTToolbelt belt) {
+            if (belt != ToolItems.TOOLBELT) return true;
+            // Ore matching may select a different slot. A broken tool can also leave a new item inside the belt.
+            for (int i = 0, slots = belt.getSlotCount(stack); i < slots; i++) {
+                var tool = belt.getToolInSlot(stack, i);
+                if (!tool.isEmpty() && !onlyWears(tool)) return true;
+            }
+            return false;
+        }
+        if (onlyWears(stack)) return false;
         var single = stack.copy();
         single.setCount(1);
         return single.getItem().hasContainerItem(single);
+    }
+
+    // These built-ins only change durability NBT or disappear. Neither adds a match for Ingredient/OreIngredient.
+    // Even a non-electric add-on can define a broken stack. Never call its supplier to guess the remainder.
+    private static boolean onlyWears(ItemStack stack) {
+        if (!(stack.getItem() instanceof IGTTool tool)) return false;
+        return tool == ToolItems.SAW || tool == ToolItems.HARD_HAMMER || tool == ToolItems.SOFT_MALLET ||
+                tool == ToolItems.WRENCH || tool == ToolItems.FILE || tool == ToolItems.SCREWDRIVER ||
+                tool == ToolItems.WIRE_CUTTER || tool == ToolItems.CROWBAR || tool == ToolItems.MORTAR ||
+                tool == ToolItems.KNIFE || tool == ToolItems.BUTCHERY_KNIFE || tool == ToolItems.SHEARS ||
+                tool == ToolItems.PLUNGER || tool == ToolItems.COMBINATION_WRENCH || tool == ToolItems.PINCERS ||
+                tool == ToolItems.BENDING_CYLINDER || tool == ToolItems.BENDING_CYLINDER_SMALL ||
+                tool == ToolItems.UNIVERSAL_SPADE || tool == ToolItems.FLINT_AND_STEEL || tool == ToolItems.TREE_TAP ||
+                tool == ToolItems.SWORD || tool == ToolItems.PICKAXE || tool == ToolItems.SHOVEL ||
+                tool == ToolItems.AXE || tool == ToolItems.DOUBLE_AXE || tool == ToolItems.HOE ||
+                tool == ToolItems.MINING_HAMMER || tool == ToolItems.SPADE || tool == ToolItems.SCYTHE ||
+                tool == ToolItems.CLUB || tool == ToolItems.MULTITOOL_CLOSED || tool == ToolItems.MULTITOOL_SAW ||
+                tool == ToolItems.MULTITOOL_CUTTER || tool == ToolItems.MULTITOOL_FILE ||
+                tool == ToolItems.MULTITOOL_KNIFE || tool == ToolItems.MULTITOOL_SCREWDRIVER;
     }
 
     /** Only a null result requests a different plan. Rejected output or a failed commit is terminal. */

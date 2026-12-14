@@ -99,8 +99,30 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
         }
 
         boolean live() {
-            return guard == null || guard.hasLayout(layout);
+            return guard == null || guard.activeLayout() == layout;
         }
+    }
+
+    // One route per scanned network entrance, independent of the number of chests behind it.
+    private static final class NetworkScan extends ItemHandlerList {
+
+        final List<Route> entrances;
+
+        NetworkScan(List<IItemHandler> handlers, List<Route> entrances) {
+            super(handlers);
+            this.entrances = entrances;
+        }
+    }
+
+    public static boolean needsRescan(ItemHandlerList inventory) {
+        if (!(inventory instanceof NetworkScan scan)) return false;
+        for (int i = 0; i < scan.entrances.size(); i++) {
+            Route entrance = scan.entrances.get(i);
+            Object current = entrance.guard.activeLayout();
+            // During a power outage or a suspended rebuild, keep the guard but deny access.
+            if (current != null && current != entrance.layout) return true;
+        }
+        return false;
     }
 
     private final Member member;
@@ -113,6 +135,7 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
 
     public static ItemHandlerList combine(List<IItemHandler> scanned) {
         List<IItemHandler> result = new ArrayList<>(scanned.size());
+        List<Route> entrances = new ArrayList<>();
         Map<Object, QuantumWorkbenchInventory> seen = new IdentityHashMap<>();
         for (IItemHandler access : scanned) {
             // Consult slot metadata only. An arbitrary delegate may remap slots or forward to another inventory.
@@ -121,7 +144,10 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
                             access.getClass() == ItemHandlerDelegate.class) ? cover.delegate : access;
             if (CoverItemVoiding.isVoidingHandler(endpoint)) continue;
             if (endpoint instanceof GuardedItemHandler guard &&
-                    guard.visitMembers((layout, member) -> add(result, seen, access, member, guard, layout))) {
+                    guard.visitMembers((layout, member) -> {
+                        Route route = add(result, seen, access, member, guard, layout);
+                        if (member.offset == 0) entrances.add(route);
+                    })) {
                 continue;
             }
             if (endpoint instanceof Chest || endpoint instanceof CreativeItemStackHandler) {
@@ -132,20 +158,22 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
                 result.add(access);
             }
         }
-        return new ItemHandlerList(result);
+        return entrances.isEmpty() ? new ItemHandlerList(result) : new NetworkScan(result, entrances);
     }
 
-    private static void add(List<IItemHandler> result, Map<Object, QuantumWorkbenchInventory> seen,
-                            IItemHandler access, Member member, GuardedItemHandler guard, Object layout) {
+    private static Route add(List<IItemHandler> result, Map<Object, QuantumWorkbenchInventory> seen,
+                             IItemHandler access, Member member, GuardedItemHandler guard, Object layout) {
         QuantumWorkbenchInventory view = seen.get(member.identity);
         if (view == null) {
             view = new QuantumWorkbenchInventory(member);
             seen.put(member.identity, view);
             result.add(view);
         }
-        view.routes.add(new Route(access, member.offset, guard, layout));
+        var route = new Route(access, member.offset, guard, layout);
+        view.routes.add(route);
         // A creative chest's setter configures the template. Taking an item must only extract a copy.
         if (access instanceof Chest chest) view.direct = chest;
+        return route;
     }
 
     @Override public int getSlots() { return member.slots; }
