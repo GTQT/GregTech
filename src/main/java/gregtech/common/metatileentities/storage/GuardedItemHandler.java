@@ -17,6 +17,8 @@ final class GuardedItemHandler implements IItemHandler, ISlotModifiableHandler {
 
     private final BooleanSupplier active;
     private final Supplier<IItemHandler> delegateSupplier;
+    private Object networkLayout;
+    private Object accessIdentity;
 
     GuardedItemHandler(@NotNull BooleanSupplier active,
                        @NotNull Supplier<IItemHandler> delegateSupplier) {
@@ -71,12 +73,27 @@ final class GuardedItemHandler implements IItemHandler, ISlotModifiableHandler {
 
     boolean visitMembers(BiConsumer<Object, QuantumWorkbenchInventory.Member> visitor) {
         if (!(resolve() instanceof QuantumWorkbenchInventory.Network network)) return false;
-        for (QuantumWorkbenchInventory.Member member : network.members) visitor.accept(network.layout, member);
+        Object identity = accessIdentity(network);
+        for (QuantumWorkbenchInventory.Member member : network.members) visitor.accept(identity, member);
         return true;
     }
 
-    boolean hasLayout(Object layout) {
-        return resolve() instanceof QuantumWorkbenchInventory.Network network && network.layout == layout;
+    @Nullable
+    Object activeLayout() {
+        return resolve() instanceof QuantumWorkbenchInventory.Network network ? accessIdentity(network) : null;
+    }
+
+    // A newly installed cover can revoke a cached entrance even if the network itself did not change.
+    void invalidateWorkbenchRoutes() {
+        networkLayout = null;
+    }
+
+    private Object accessIdentity(QuantumWorkbenchInventory.Network network) {
+        if (networkLayout != network.layout) {
+            networkLayout = network.layout;
+            accessIdentity = new Object();
+        }
+        return accessIdentity;
     }
 
     @Override

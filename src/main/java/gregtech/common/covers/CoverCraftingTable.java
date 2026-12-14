@@ -9,6 +9,7 @@ import gregtech.api.cover.CoverableView;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.inventory.handlers.SingleItemStackHandler;
 import gregtech.common.inventory.handlers.ToolItemStackHandler;
+import gregtech.common.metatileentities.storage.QuantumWorkbenchInventory;
 import gregtech.common.metatileentities.workbench.CraftingRecipeLogic;
 import gregtech.common.metatileentities.workbench.CraftingRecipeMemory;
 import gregtech.common.metatileentities.workbench.IWorkbenchHolder;
@@ -133,16 +134,18 @@ public class CoverCraftingTable extends CoverBase
 
         // 定期重扫描，使用坐标哈希错开执行时机
         long time = getWorld().getTotalWorldTime();
-        if (time % SCAN_INTERVAL == IWorkbenchHolder.scanTickOffset(getPos().hashCode(), SCAN_INTERVAL)) {
-            int oldSlots = this.connectedInventory.getSlots();
-            this.inventoryCacheDirty = true;
-            getAvailableHandlers();
-            int newSlots = this.connectedInventory.getSlots();
-            getCraftingRecipeLogic().updateInventory(getAvailableHandlers());
-            // 只在 slot 数量变化时才发包给客户端，避免不必要的网络开销
-            if (newSlots != oldSlots) {
-                writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, buf -> buf.writeVarInt(newSlots));
-            }
+        if (time % SCAN_INTERVAL == IWorkbenchHolder.scanTickOffset(getPos().hashCode(), SCAN_INTERVAL) ||
+                QuantumWorkbenchInventory.needsRescan(connectedInventory)) {
+            refreshConnectedInventoryAndSync();
+        }
+    }
+
+    private void refreshConnectedInventoryAndSync() {
+        int oldSlots = connectedInventory.getSlots();
+        rebuildInventoryCache();
+        int newSlots = connectedInventory.getSlots();
+        if (newSlots != oldSlots) {
+            writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, buf -> buf.writeVarInt(newSlots));
         }
     }
 
@@ -188,6 +191,8 @@ public class CoverCraftingTable extends CoverBase
     public ItemHandlerList getAvailableHandlers() {
         if (!getWorld().isRemote && inventoryCacheDirty) {
             rebuildInventoryCache();
+        } else if (QuantumWorkbenchInventory.needsRescan(connectedInventory)) {
+            refreshConnectedInventoryAndSync();
         }
         return this.combinedInventory;
     }

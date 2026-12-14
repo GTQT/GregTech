@@ -703,7 +703,7 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                     session.inputsMissing = true;
                     return ItemStack.EMPTY;
                 }
-                choice = retryContainers ? containerChoice(realMatrix) : -1;
+                choice = retryContainers ? containerChoice(recipe, realMatrix) : -1;
                 if (choice < 0) plan.commit();
             }
 
@@ -747,17 +747,24 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         }
     }
 
-    private int containerChoice(InventoryCrafting matrix) {
+    private int containerChoice(IRecipe recipe, InventoryCrafting matrix) {
         int choice = -1;
+        int fluid = -1;
         for (int i = 0; i < matrix.getSizeInventory(); i++) {
             ItemStack input = matrix.getStackInSlot(i);
             // Matching selects a tool on the extracted belt. Keep that exact plan and its selected tool.
             if (input.getItem() instanceof ItemGTToolbelt) return -1;
-            if (choice >= 0 || input.isEmpty() || input.getItem().getContainerItem() == null) continue;
+            if (choice >= 0 || input.isEmpty()) continue;
             IntSet sources = stackLookupMap.get(input);
-            if (sources != null && sources.size() > 1) choice = i;
+            if (sources == null || sources.size() < 2) continue;
+            // Keep the original bucket priority. GT fluid recipes can also return a drained stack.
+            if (input.getItem().getContainerItem() != null) {
+                choice = i;
+            } else if (fluid < 0 && GTFluidCraftingIngredient.isReusableInRecipe(recipe, input)) {
+                fluid = i;
+            }
         }
-        return choice;
+        return choice >= 0 ? choice : fluid;
     }
 
     private @Nullable List<ItemStack> placeWithContainerSource(CraftPlacement placement, TransactionContext tx,
