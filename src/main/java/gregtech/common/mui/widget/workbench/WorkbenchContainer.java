@@ -5,6 +5,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.Slot;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.play.server.SPacketSetSlot;
 import net.minecraftforge.items.ItemHandlerHelper;
@@ -19,7 +20,9 @@ import it.unimi.dsi.fastutil.ints.IntList;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 
 class WorkbenchContainer extends ModularContainer {
 
@@ -33,12 +36,14 @@ class WorkbenchContainer extends ModularContainer {
     private ItemStack generatedQuickMove = ItemStack.EMPTY;
     private int authoritativeSyncTicksRemaining;
     private int craftSyncTicksRemaining;
+    private @Nullable Set<Item> craftCursorItems;
 
     @Override
     public void detectAndSendChanges() {
         super.detectAndSendChanges();
         if (!this.inSlotClick && this.authoritativeSyncTicksRemaining > 0 && !isAnyListenerChangingQuantityOnly()) {
             this.authoritativeSyncTicksRemaining--;
+            if (authoritativeSyncTicksRemaining == 0) craftCursorItems = null;
             if (craftSyncTicksRemaining > 0) craftSyncTicksRemaining--;
         }
     }
@@ -64,8 +69,7 @@ class WorkbenchContainer extends ModularContainer {
             // The server must acknowledge the moved stack just like the client's finite inventory mirror.
             return this.generatedQuickMove.isEmpty() ? result : this.generatedQuickMove;
         } finally {
-            // Vanilla resets its drag on every add when the server cursor is already empty.
-            // Keep the client's predicted targets until the end packet or an interrupted gesture.
+            // Keep predicted targets across vanilla drag resets when the server cursor is empty.
             if (clickTypeIn != ClickType.QUICK_CRAFT || Container.getDragEvent(dragType) != 1) {
                 this.dragTouchedViewSlot = false;
                 this.dragSlotIds.clear();
@@ -396,6 +400,8 @@ class WorkbenchContainer extends ModularContainer {
     void armCraftSync(@NotNull EntityPlayer player) {
         craftSyncTicksRemaining = computeAuthoritativeSyncTicks(player);
         authoritativeSyncTicksRemaining = Math.max(authoritativeSyncTicksRemaining, craftSyncTicksRemaining);
+        // Each correction can overtake a later predicted click. Renew only targeted sync until idle.
+        if (craftCursorItems == null) craftCursorItems = new HashSet<>();
     }
 
     void armAuthoritativeSync(@NotNull EntityPlayer player) {
@@ -451,7 +457,7 @@ class WorkbenchContainer extends ModularContainer {
                 sendSlotPacket(player, this.windowId, id, slot.getStack());
             }
         }
-        sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
+        sendCursor(player);
     }
 
     private void sendSwapSync(EntityPlayer player, int slotId, int dragType, ItemStack[] beforePlayerStacks,
@@ -476,7 +482,7 @@ class WorkbenchContainer extends ModularContainer {
         if (beforeOffhand != null) {
             sendOffhandIfChanged(player, beforeOffhand);
         }
-        sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
+        sendCursor(player);
     }
 
     private void sendOffhandIfChanged(@NotNull EntityPlayer player, @NotNull ItemStack beforeOffhand) {
@@ -494,14 +500,19 @@ class WorkbenchContainer extends ModularContainer {
             armAuthoritativeSync(player);
         }
         sendSlotPacket(player, this.windowId, slotId, slot.getStack());
-        sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
+        sendCursor(player);
     }
 
     private void sendCursor(EntityPlayer player) {
         if (!canSendSyncPackets(player)) {
             return;
         }
-        sendSlotPacket(player, -1, -1, player.inventory.getItemStack());
+        ItemStack cursor = player.inventory.getItemStack();
+        if (craftCursorItems != null) {
+            armAuthoritativeSync(player);
+            if (!cursor.isEmpty()) craftCursorItems.add(cursor.getItem());
+        }
+        sendSlotPacket(player, -1, -1, cursor);
     }
 
     private void sendBulkDiffSync(@NotNull EntityPlayer player, int slotId, @NotNull ItemStack[] beforeStacks,
@@ -510,16 +521,14 @@ class WorkbenchContainer extends ModularContainer {
             return;
         }
         int limit = Math.min(this.inventorySlots.size(), beforeStacks.length);
-        // Before the craft reaches the client, its cursor and clicked slot may BOTH hold a different
-        // item. A double click can then collect from any occupied, enabled stack, even a full one.
+        // Before the craft reaches the client, a double click can collect a different item, even from full stacks.
         boolean correctCraft = craftSyncTicksRemaining > 0 && slotId < limit;
-        // Extra slot packets can arrive after a subsequent swap or drag. Cover that round trip
-        // without prolonging the more expensive craft-specific corrections.
-        if (correctCraft) armAuthoritativeSync(player);
+        if (craftCursorItems != null && slotId < limit) armAuthoritativeSync(player);
         for (int i = 0; i < limit; i++) {
             Slot slot = this.inventorySlots.get(i);
             ItemStack after = slot.getStack();
-            boolean predicted = correctCraft && pickupAll && !after.isEmpty() && after.getMaxStackSize() > 1 &&
+            boolean predicted = pickupAll && slotId < limit && !after.isEmpty() && after.getMaxStackSize() > 1 &&
+                    (correctCraft || craftCursorItems != null && craftCursorItems.contains(after.getItem())) &&
                     slot instanceof ModularSlot modular && modular.isEnabled() && !modular.isPhantom();
             if (i == slotId || predicted || !ItemStack.areItemStacksEqual(beforeStacks[i], after)) {
                 sendSlotPacket(player, this.windowId, i, after);
@@ -533,7 +542,7 @@ class WorkbenchContainer extends ModularContainer {
         }
         ItemStack afterCursor = player.inventory.getItemStack();
         if (pickupAll || !ItemStack.areItemStacksEqual(beforeCursor, afterCursor)) {
-            sendSlotPacket(player, -1, -1, afterCursor);
+            sendCursor(player);
         }
     }
 

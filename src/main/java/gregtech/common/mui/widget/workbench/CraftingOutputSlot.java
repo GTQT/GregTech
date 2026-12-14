@@ -190,7 +190,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             if (!recipeLogic.isRecipeValid()) return Collections.emptyMap();
 
             if (this.slot.recipeMemory.getAllRecipes().isEmpty()) return Collections.emptyMap();
-            var result = solveChainResult();
+            var result = solveChainResult(true);
             return result == null ? Collections.emptyMap() : result.missingItems;
         }
 
@@ -215,7 +215,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                         recipeLogic.updateInventory(availableHandlers);
                     }
                     if (!recipeLogic.isRecipeValid() || (!data.shift && !this.slot.canTakeStack(player))) return;
-                    var chainResult = solveChainResult();
+                    var chainResult = solveChainResult(false);
                     if (chainResult == null || !chainResult.canExecute) {
                         return;
                     }
@@ -225,7 +225,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                     if (data.shift) {
                         List<CraftingRecipeLogic.ShiftTransferSlot> shiftSlots = buildShiftTransferSlots();
                         recipeLogic.performShiftCraftChainBatch(chainSteps, shiftSlots, playerHandler, () -> {
-                            var loopChainResult = solveChainResult();
+                            var loopChainResult = solveChainResult(false);
                             if (loopChainResult == null || !loopChainResult.canExecute) {
                                 return null;
                             }
@@ -254,7 +254,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
          * 此方法只做求解，不执行任何合成，结果可在 shift 连续合成中复用。
          */
         @Nullable
-        private CraftingChainSolver.ChainResult solveChainResult() {
+        private CraftingChainSolver.ChainResult solveChainResult(boolean preview) {
             var currentRecipe = createCurrentRecipe();
             if (currentRecipe == null) return null;
             recipeLogic.refreshStackMap();
@@ -264,6 +264,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                     getSyncManager().getPlayer().world,
                     recipeLogic::countItemInInventory);
             if (result.canExecute || result.missingItems.isEmpty()) return result;
+            if (preview && recipeLogic.missingTargetIngredient(result)) return result;
 
             if (result.steps.size() > 1) {
                 var inventory = resolvePlayerInventoryHandler(getSyncManager().getPlayer());

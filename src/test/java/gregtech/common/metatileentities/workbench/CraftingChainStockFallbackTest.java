@@ -90,6 +90,57 @@ class CraftingChainStockFallbackTest {
         assertTrue(inv.getStackInSlot(4).isEmpty());
     }
 
+    @Test
+    void lastLeafCanUseStockAfterPartialProductionAtTheSearchLimit() {
+        var stock = cartStock();
+        var clay = new ItemStack(Items.CLAY_BALL);
+        var brick = new ItemStack(Items.BRICK);
+        var iron = new ItemStack(Items.IRON_INGOT);
+        var cart = new ItemStack(Items.MINECART);
+        var gold = new ItemStack(Items.GOLD_INGOT);
+        var out = new ItemStack(Items.DIAMOND);
+        var smelt = stepOf(shapeless(brick, Ingredient.fromStacks(clay)), brick, clay);
+        var metal = stepOf(shapeless(iron, Collections.nCopies(8, Ingredient.fromStacks(brick)).toArray(new Ingredient[0])),
+                iron, Collections.nCopies(8, brick).toArray(new ItemStack[0]));
+        var makeCart = stepOf(shapeless(cart, Ingredient.fromStacks(gold)), cart, gold);
+        var a = Ingredient.fromStacks(iron);
+        var b = Ingredient.fromItems(Items.MINECART, Items.CHEST_MINECART);
+        var target = shapeless(out, a, a, a, a, a, a, a, b, b);
+        var logic = logicWithCached(stock, matrixOf(iron, iron, iron, iron, iron, iron, iron, cart, cart), target);
+        var memory = Arrays.asList(smelt, metal, makeCart);
+        var plan = new CraftingChainSolver().solve(
+                CraftingRecipeMemory.MemorizedRecipe.createVirtual(logic.getCraftingMatrix(), out),
+                Arrays.asList(smelt.recipe, metal.recipe, makeCart.recipe), stock,
+                grid -> memory.stream().map(step -> step.matchedRecipe).filter(r -> r.matches(grid, null))
+                        .findFirst().orElse(target), logic::countItemInInventory);
+        assertTrue(plan.canExecute);
+        var steps = plan.steps.subList(0, plan.steps.size() - 1);
+        assertEquals(64, steps.stream().mapToInt(step -> step.count).sum());
+        assertEquals(Items.DIAMOND, logic.executeChainCraftRound(steps, null, null).getItem());
+        assertCartStock(stock);
+    }
+
+    private static ItemStackHandler cartStock() {
+        var stock = new ItemStackHandler(6) {
+            @Override public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+                return slot == 5 ? ItemStack.EMPTY : super.extractItem(slot, amount, simulate);
+            }
+        };
+        stock.setStackInSlot(0, new ItemStack(Items.CLAY_BALL, 56));
+        stock.setStackInSlot(1, new ItemStack(Items.BRICK));
+        stock.setStackInSlot(2, new ItemStack(Items.GOLD_INGOT, 3));
+        stock.setStackInSlot(3, new ItemStack(Items.CHEST_MINECART));
+        stock.setStackInSlot(5, new ItemStack(Items.MINECART));
+        return stock;
+    }
+
+    private static void assertCartStock(ItemStackHandler stock) {
+        assertTrue(ItemStack.areItemStacksEqual(new ItemStack(Items.CLAY_BALL), stock.getStackInSlot(0)));
+        assertTrue(ItemStack.areItemStacksEqual(new ItemStack(Items.GOLD_INGOT, 2), stock.getStackInSlot(2)));
+        assertTrue(ItemStack.areItemStacksEqual(new ItemStack(Items.MINECART), stock.getStackInSlot(5)));
+        for (int slot : new int[] { 1, 3, 4 }) assertTrue(stock.getStackInSlot(slot).isEmpty());
+    }
+
     private static ItemStackHandler woodStock(boolean withMilk) {
         var inv = new ItemStackHandler(withMilk ? 5 : 4) {
             @Override public boolean isItemValid(int slot, @NotNull ItemStack stack) { return slot != 4; }
