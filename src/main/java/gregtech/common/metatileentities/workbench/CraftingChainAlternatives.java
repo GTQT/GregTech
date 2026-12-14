@@ -1,15 +1,26 @@
 package gregtech.common.metatileentities.workbench;
 
+import gregtech.api.items.toolitem.ItemGTToolbelt;
+import gregtech.common.crafting.GTShapedOreRecipe;
+import gregtech.common.crafting.GTShapelessOreRecipe;
 import gregtech.common.metatileentities.workbench.CraftingChainSolver.ChainStep;
 
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.Ingredient;
+import net.minecraft.item.crafting.ShapedRecipes;
+import net.minecraft.item.crafting.ShapelessRecipes;
+import net.minecraftforge.oredict.OreIngredient;
+import net.minecraftforge.oredict.ShapedOreRecipe;
+import net.minecraftforge.oredict.ShapelessOreRecipe;
 
+import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 import static gregtech.common.metatileentities.workbench.CraftingRecipeLogic.MAX_SHIFT_CRAFT;
@@ -18,6 +29,74 @@ import static gregtech.common.metatileentities.workbench.CraftingRecipeLogic.MAX
 final class CraftingChainAlternatives {
 
     private CraftingChainAlternatives() {}
+
+    // An upper bound for preview only. Ignore counts and permissions and allow every intermediate output.
+    static boolean missingTargetIngredient(List<ChainStep> steps, Map<ItemStack, IntSet> stock,
+                                           ItemStack[] snapshot) {
+        if (steps.isEmpty()) return false;
+        List<ItemStack> products = new ArrayList<>();
+        List<Ingredient> inputs = new ArrayList<>();
+        for (int i = 0; i < steps.size(); ++i) {
+            var recipe = steps.get(i).matchedRecipe;
+            Class<?> type = recipe.getClass();
+            if (type != ShapedRecipes.class && type != ShapelessRecipes.class &&
+                    type != ShapedOreRecipe.class && type != ShapelessOreRecipe.class &&
+                    type != GTShapedOreRecipe.class && type != GTShapelessOreRecipe.class) return false;
+            boolean target = i == steps.size() - 1;
+            if (!target) {
+                var product = recipe.getRecipeOutput();
+                if (product.getItem() instanceof ItemGTToolbelt) return false;
+                products.add(product);
+            }
+            for (Ingredient ingredient : recipe.getIngredients()) {
+                if (ingredient == Ingredient.EMPTY) continue;
+                if (ingredient.getClass() != Ingredient.class && ingredient.getClass() != OreIngredient.class) {
+                    return false;
+                }
+                if (!target) {
+                    inputs.add(ingredient);
+                } else if (products.stream().noneMatch(ingredient::apply) &&
+                        stock.entrySet().stream().noneMatch(entry -> matches(ingredient, entry, snapshot))) {
+                    return !canReturnContainer(inputs, products, stock, snapshot);
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean matches(Ingredient ingredient, Map.Entry<ItemStack, IntSet> group, ItemStack[] snapshot) {
+        // OreIngredientMixin may select a tool. Check all belts before testing the representative stack.
+        if (ingredient instanceof OreIngredient && group.getKey().getItem() instanceof ItemGTToolbelt belt) {
+            for (int slot : group.getValue()) {
+                if (belt.supportsIngredient(snapshot[slot], ingredient)) return true;
+            }
+        }
+        return ingredient.apply(group.getKey());
+    }
+
+    // A returned container can itself be the missing ingredient. Check individual tags within each stock group.
+    private static boolean canReturnContainer(List<Ingredient> inputs, List<ItemStack> products,
+                                              Map<ItemStack, IntSet> stock, ItemStack[] snapshot) {
+        for (Ingredient input : inputs) {
+            for (ItemStack product : products) {
+                if (input.apply(product) && mayReturn(product)) return true;
+            }
+            for (var entry : stock.entrySet()) {
+                if (!matches(input, entry, snapshot)) continue;
+                if (entry.getKey().getItem() instanceof ItemGTToolbelt) return true;
+                for (int slot : entry.getValue()) {
+                    if (mayReturn(snapshot[slot])) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean mayReturn(ItemStack stack) {
+        var single = stack.copy();
+        single.setCount(1);
+        return single.getItem().hasContainerItem(single);
+    }
 
     /** Only a null result requests a different plan. Rejected output or a failed commit is terminal. */
     static <T> @Nullable T tryReduced(List<ChainStep> steps, InventoryCrafting target, Function<List<ChainStep>, T> retry) {

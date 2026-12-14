@@ -37,6 +37,44 @@ class CraftingChainPreviewTest {
     }
 
     @Test
+    void returnedBucketCanSupplyAnOtherwiseMissingTargetIngredient() {
+        var milk = new ItemStack(Items.MILK_BUCKET);
+        var stick = new ItemStack(Items.STICK);
+        var bucket = new ItemStack(Items.BUCKET);
+        var out = new ItemStack(Items.DIAMOND);
+        var leaf = stepOf(shapeless(stick, Ingredient.fromItem(Items.MILK_BUCKET)), stick, milk);
+        var target = shapeless(out, Ingredient.fromItem(Items.STICK), Ingredient.fromItem(Items.BUCKET));
+        var steps = Arrays.asList(leaf, stepOf(target, out, stick, bucket));
+        var plan = new CraftingChainSolver.ChainResult(steps, Collections.singletonMap(bucket, 1), false);
+        var inventory = matrixOf(milk);
+        var logic = logicWithCached(inventory, matrixOf(stick, bucket), target);
+        logic.refreshStackMap();
+        assertFalse(logic.missingTargetIngredient(plan));
+        assertTrue(logic.trySubstituteChain(plan, null).canExecute);
+        assertTrue(ItemStack.areItemStacksEqual(milk, inventory.getStackInSlot(0)));
+    }
+
+    @Test
+    void refreshedStockCanSupplyAnAlternativeEvenWhenTheDisplayedInputIsAbsent() {
+        var stock = matrixOf(new ItemStack(Items.COAL));
+        var out = new ItemStack(Items.DIAMOND);
+        var iron = new ItemStack(Items.IRON_INGOT);
+        var stick = new ItemStack(Items.STICK);
+        var leaf = stepOf(shapeless(stick, Ingredient.fromItem(Items.COAL)), stick, new ItemStack(Items.COAL));
+        var recipe = shapeless(out, Ingredient.fromItem(Items.STICK),
+                Ingredient.fromItems(Items.IRON_INGOT, Items.GOLD_INGOT));
+        var steps = Arrays.asList(leaf, stepOf(recipe, out, stick, iron));
+        var plan = new CraftingChainSolver.ChainResult(steps, Collections.singletonMap(iron, 1), false);
+        var logic = logicWithCached(stock, matrixOf(stick, iron), recipe);
+        logic.refreshStackMap();
+        assertTrue(logic.missingTargetIngredient(plan));
+        stock.setStackInSlot(1, new ItemStack(Items.GOLD_INGOT));
+        logic.refreshStackMap();
+        assertFalse(logic.missingTargetIngredient(plan));
+        assertTrue(logic.trySubstituteChain(plan, null).canExecute);
+    }
+
+    @Test
     void incompatiblePairAfterMakingStickCanUseReedsInstead() {
         var red = new ItemStack(Items.COAL);
         var blue = new ItemStack(Items.COAL);

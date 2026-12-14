@@ -99,7 +99,6 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
         }
 
         boolean live() {
-            // The same controller can rebuild with a different slot order between scans.
             return guard == null || guard.hasLayout(layout);
         }
     }
@@ -244,8 +243,7 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
     public boolean hasReturnStorage(int slot) {
         if (member.creative || slot < 0 || slot >= member.slots) return false;
         if (member.owner == null) return isSlotInsertReversible(slot);
-        // All routes refer to the same chest slot. A filter can forbid undoing an insert while still
-        // allowing a final return. The slot itself must store items, including when voiding is enabled.
+        // A filtered route may allow a final return even when it forbids undoing the insert.
         for (Route route : routes) {
             if (route.live() && ItemHandlerList.hasReturnStorage(route.access, route.offset + slot)) return true;
         }
@@ -255,7 +253,14 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
     @Override
     public @NotNull TransactionalItemStorage transactionalStorage() {
         if (member.creative) {
-            return new OverlayItemHandlerStorage(this) {
+            // The UI displays the template. A craft may draw the quantity offered by one live route.
+            IItemHandler supply = new ItemHandlerDelegate(this) {
+                @Override
+                public @NotNull ItemStack getStackInSlot(int slot) {
+                    return extractItem(slot, Integer.MAX_VALUE, true);
+                }
+            };
+            return new OverlayItemHandlerStorage(supply) {
                 @Override protected void rollbackFinalCommit() {}
             };
         }
@@ -326,8 +331,7 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
                 change.applying = true;
                 try {
                     if (super.tryFinalExtractCommit()) return true;
-                    // A participant returning false must release its own reservation before earlier
-                    // participants roll back. Replay failures may already have released it.
+                    // Release this reservation before earlier participants roll back.
                     rollbackFinalCommit();
                     return false;
                 } finally {

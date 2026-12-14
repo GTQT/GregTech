@@ -11,6 +11,7 @@ import gregtech.api.metatileentity.MetaTileEntityUIFactory;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.NetworkUtil;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.custom.QuantumStorageRenderer;
@@ -49,7 +50,6 @@ import codechicken.lib.render.pipeline.ColourMultiplier;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
-import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
@@ -62,6 +62,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.util.List;
 
+import static gregtech.api.capability.GregtechDataCodes.LOCK_FILL;
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_ITEM;
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_ITEM_COUNT;
 
@@ -172,13 +173,10 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 this.coolDown--;
             }
             if (shouldTransferImport()) {
-                ItemStack inputStack = importItems.getStackInSlot(0);
-                ItemStack outputStack = exportItems.getStackInSlot(0);
-                if (!inputStack.isEmpty() &&
-                        (virtualItemStack.isEmpty() || areItemStackIdentical(outputStack, inputStack))) {
-                    GTTransferUtils.moveInventoryItems(importItems, combinedInventory);
-
-                    markDirty();
+                if (!importItems.getStackInSlot(0).isEmpty()) {
+                    // Fill the physical slot before the virtual slot can void any matching excess.
+                    GTTransferUtils.moveInventoryItems(importItems, exportItems);
+                    GTTransferUtils.moveInventoryItems(importItems, itemInventory);
                 }
             }
             if (shouldTransferExport()) {
@@ -196,14 +194,10 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 pushItemsIntoNearbyHandlers(currentOutputFacing);
             }
 
-            if (isVoiding() && !importItems.getStackInSlot(0).isEmpty()) {
-                importItems.setStackInSlot(0, ItemStack.EMPTY);
-            }
-
             if (previousStack == null || !areItemStackIdentical(previousStack, virtualItemStack)) {
                 writeCustomData(UPDATE_ITEM, buf -> {
                     virtualItemStack.setCount(1);
-                    NetworkUtils.writeItemStack(buf, this.virtualItemStack);
+                    NetworkUtil.writeItemStack(buf, this.virtualItemStack);
                 });
                 previousStack = virtualItemStack;
             }
@@ -325,7 +319,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     }
 
     protected boolean shouldTransferImport() {
-        return this.importItems.getSlots() > 0 && maxStoredItems > 0 && itemsStoredInside < maxStoredItems;
+        return importItems.getSlots() > 0 && maxStoredItems > 0 && (itemsStoredInside < maxStoredItems || isVoiding());
     }
 
     protected boolean shouldTransferExport() {
@@ -340,7 +334,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
             @Override
             public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
                 if (!isQuantumOnline() || !isItemValid(slot, stack)) return stack;
-                return GTTransferUtils.insertItem(getCombinedInventory(), stack, simulate);
+                return ItemHandlerHelper.insertItem(getCombinedInventory(), stack, simulate);
             }
 
             @Override
@@ -432,7 +426,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
             }
         }
         this.lockedStack = locked ? new ItemStack(data.getCompoundTag("LockedStack")) : ItemStack.EMPTY;
-        // Older saves may have locked a chest after all stock moved to the export slot.
+        // Older saves may lack a lock type when stock is only in a physical slot.
         if (locked && lockedStack.isEmpty()) lockedStack = storedItemForLock();
     }
 
@@ -515,16 +509,16 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     public void writeInitialSyncData(@NotNull PacketBuffer buf) {
         super.writeInitialSyncData(buf);
         this.virtualItemStack.setCount(1);
-        NetworkUtils.writeItemStack(buf, virtualItemStack);
-        NetworkUtils.writeItemStack(buf, lockedStack);
+        NetworkUtil.writeItemStack(buf, virtualItemStack);
+        NetworkUtil.writeItemStack(buf, lockedStack);
         buf.writeLong(itemsStoredInside);
     }
 
     @Override
     public void receiveInitialSyncData(@NotNull PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        this.virtualItemStack = NetworkUtils.readItemStack(buf);
-        this.lockedStack = NetworkUtils.readItemStack(buf);
+        this.virtualItemStack = NetworkUtil.readItemStack(buf);
+        this.lockedStack = NetworkUtil.readItemStack(buf);
         this.itemsStoredInside = buf.readLong();
     }
 
@@ -537,9 +531,16 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
     @Override
     public void receiveCustomData(int dataId, @NotNull PacketBuffer buf) {
+        if (dataId == LOCK_FILL) {
+            // Each custom update has its own buffer. Older chests sent just the flag.
+            this.locked = buf.readBoolean();
+            this.lockedStack = ItemStack.EMPTY;
+            if (locked) lockedStack = buf.isReadable() ? NetworkUtil.readItemStack(buf) : storedItemForLock();
+            return;
+        }
         super.receiveCustomData(dataId, buf);
         if (dataId == UPDATE_ITEM) {
-            this.virtualItemStack = NetworkUtils.readItemStack(buf);
+            this.virtualItemStack = NetworkUtil.readItemStack(buf);
         } else if (dataId == UPDATE_ITEM_COUNT) {
             this.itemsStoredInside = buf.readLong();
         }
@@ -584,26 +585,41 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
     @Override
     protected void setLocked(boolean locked) {
-        super.setLocked(locked);
-        if (locked && lockedStack.isEmpty()) {
-            lockedStack = storedItemForLock();
-        } else if (!locked) {
-            lockedStack = ItemStack.EMPTY;
+        if (this.locked == locked) return;
+        updateLock(locked, locked ? storedItemForLock() : ItemStack.EMPTY);
+    }
+
+    protected void setLocked(ItemStack stack) {
+        boolean lock = !stack.isEmpty();
+        if (this.locked == lock && (!lock || areItemStackIdentical(lockedStack, stack))) return;
+        updateLock(lock, lock ? ItemHandlerHelper.copyStackWithSize(stack, 1) : ItemStack.EMPTY);
+    }
+
+    private void updateLock(boolean locked, ItemStack sample) {
+        this.locked = locked;
+        this.lockedStack = sample;
+        if (getWorld() != null && !getWorld().isRemote) {
+            markDirty();
+            // Trackers may never see the physical slots. Send the flag and sample together, even for an empty lock.
+            writeCustomData(LOCK_FILL, buf -> {
+                buf.writeBoolean(locked);
+                if (locked) NetworkUtil.writeItemStack(buf, sample);
+            });
         }
     }
 
     private ItemStack storedItemForLock() {
         if (!virtualItemStack.isEmpty()) return virtualItemStack.copy();
-        // Loading a disconnected chest must also preserve the type without exposing its contents.
-        if (exportItems instanceof GuardedChestStackHandler guarded) {
-            return guarded.extractStoredUnchecked(0, 1, true).copy();
-        }
-        return exportItems.getStackInSlot(0).copy();
+        ItemStack output = lockSample(exportItems);
+        return output.isEmpty() ? lockSample(importItems) : output;
     }
 
-    protected void setLocked(ItemStack stack) {
-        this.lockedStack = stack;
-        super.setLocked(!stack.isEmpty());
+    private static ItemStack lockSample(IItemHandler handler) {
+        // Loading a disconnected chest must also preserve the type without exposing its contents.
+        if (handler instanceof GuardedChestStackHandler guarded) {
+            return guarded.extractStoredUnchecked(0, 1, true).copy();
+        }
+        return handler.getStackInSlot(0).copy();
     }
 
     @Override

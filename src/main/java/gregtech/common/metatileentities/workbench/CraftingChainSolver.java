@@ -4,6 +4,7 @@ import gregtech.api.block.machines.MachineItemBlock;
 import gregtech.api.items.IDyeableItem;
 import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.ToolHelper.CraftingPreview;
+import gregtech.api.transfer.item.TransactionalItemStorage;
 import gregtech.api.util.DummyContainer;
 import gregtech.api.util.FluidStackHashStrategy;
 import gregtech.api.util.GTUtility;
@@ -475,8 +476,9 @@ public class CraftingChainSolver {
         if (pool == null) {
             pool = new FluidPool();
             if (availableHandlers != null) {
-                for (int slot = 0; slot < availableHandlers.getSlots(); slot++) {
-                    ItemStack stack = availableHandlers.getStackInSlot(slot);
+                var supply = TransactionalItemStorage.of(availableHandlers);
+                for (int slot = 0; slot < supply.getSlots(); slot++) {
+                    ItemStack stack = supply.getStackInSlot(slot);
                     if (stack.isEmpty()) continue;
                     int containerMb = countAvailableFluidMb(requiredFluid, stack);
                     if (containerMb > 0 && !availableHandlers.extractItem(slot, 1, true).isEmpty()) {
