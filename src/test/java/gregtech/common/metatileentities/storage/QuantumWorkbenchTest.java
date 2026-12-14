@@ -6,21 +6,14 @@ import gregtech.common.covers.CoverConveyor.ConveyorMode;
 import gregtech.common.covers.ItemFilterMode;
 import gregtech.common.covers.ManualImportExportMode;
 import gregtech.common.metatileentities.storage.QuantumStorageTestHarness.QuantumTestWorld;
-import gregtech.common.metatileentities.workbench.CraftingRecipeLogic;
 import gregtech.common.metatileentities.workbench.IWorkbenchHolder;
 import gregtech.common.metatileentities.workbench.MetaTileEntityWorkbench;
-import gregtech.common.mui.widget.workbench.CraftingInputSlot;
 import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.ItemHandlerTestSupport;
 
 import net.minecraft.init.Items;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.crafting.IRecipe;
-import net.minecraft.item.crafting.Ingredient;
-import net.minecraft.item.crafting.ShapelessRecipes;
 import net.minecraft.util.EnumFacing;
-import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.items.CapabilityItemHandler;
@@ -34,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import static gregtech.common.metatileentities.storage.QuantumWorkbenchTestSupport.recipe;
 import static gregtech.testutil.ItemHandlerTestSupport.filterCover;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -125,6 +119,22 @@ class QuantumWorkbenchTest {
         assertEquals(0, world.dirtyCount(CHEST));
     }
 
+    @Test
+    void filteredProxyReturnsStillRequireALiveInsertRoute() {
+        controller.addCover(EnumFacing.SOUTH, filterCover(ItemFilterMode.FILTER_INSERT, Items.STICK));
+        westCover = filterCover(ItemFilterMode.FILTER_INSERT, Items.COAL);
+        var path = IWorkbenchHolder.scanConnectedInventories(world, ORIGIN, 24);
+        assertTrue(path.hasReturnStorage(1));
+        assertFalse(path.isSlotInsertReversible(1));
+        var coal = new ItemStack(Items.COAL);
+        assertTrue(path.insertItem(1, coal.copy(), false).isEmpty());
+        proxy.setDisconnected();
+        assertEquals(1, path.insertItem(1, coal, false).getCount());
+        assertEquals(1, chest.getCombinedInventory().getStackInSlot(1).getCount());
+        chest.setVoiding(true);
+        assertFalse(path.hasReturnStorage(1));
+    }
+
     @ParameterizedTest
     @CsvSource({ "false,0", "true,1", "false,1", "true,0" })
     void lateShortageLeavesOneWaySourceAndCursorUntouched(boolean conveyor, int slot) {
@@ -133,9 +143,11 @@ class QuantumWorkbenchTest {
         var internal = bench.getInternalInventory();
         internal.setStackInSlot(4, new ItemStack(Items.STICK));
         var player = ItemHandlerTestSupport.createMinimalPlayer();
-        player.inventory.setItemStack(new ItemStack(Items.GOLD_INGOT, 2));
+        var cursor = new ItemStack(Items.GOLD_INGOT, 2).setStackDisplayName("reserved");
+        player.inventory.setItemStack(cursor.copy());
         var source = chest.getCombinedInventory();
-        source.insertItem(slot, new ItemStack(Items.IRON_INGOT, 3), false);
+        var original = new ItemStack(Items.IRON_INGOT, 3);
+        assertTrue(source.insertItem(slot, original.copy(), false).isEmpty());
         var access = proxy.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.WEST);
         controller.addCover(EnumFacing.SOUTH, filterCover(ItemFilterMode.FILTER_EXTRACT, Items.REDSTONE));
         westCover = conveyor ? ItemHandlerTestSupport.conveyorCover(ConveyorMode.EXPORT,
@@ -148,12 +160,17 @@ class QuantumWorkbenchTest {
         var result = logic.consumeRecipeItemsWithAcceptance(null, player.inventory::setItemStack, null);
         assertTrue(result.isEmpty() && late.attempted);
         assertEquals(1, late.getStackInSlot(0).getCount());
-        assertEquals(Items.GOLD_INGOT, player.inventory.getItemStack().getItem());
+        assertTrue(ItemStack.areItemStacksEqual(cursor, player.inventory.getItemStack()));
         assertEquals(Items.STICK, internal.getStackInSlot(4).getItem());
         assertEquals(7, count(source) + count(internal) + count(late) + player.inventory.getItemStack().getCount());
-        assertAll(() -> assertEquals(3, source.getStackInSlot(slot).getCount()),
-                () -> assertEquals(3, access.getStackInSlot(slot).getCount()), () -> assertEquals(1, count(internal)),
-                () -> assertEquals(2, player.inventory.getItemStack().getCount()),
+        assertTrue(ItemStack.areItemStacksEqual(original, source.getStackInSlot(slot)));
+        assertTrue(ItemStack.areItemStacksEqual(original, access.getStackInSlot(slot)));
+        assertWorkbenchClean(internal);
+    }
+
+    private void assertWorkbenchClean(IItemHandler internal) {
+        assertEquals(1, count(internal));
+        assertAll(
                 () -> assertEquals(0, world.dirtyCount(CHEST)), () -> assertEquals(0, world.dirtyCount(ORIGIN)),
                 () -> assertEquals(0, world.dirtyCount(CTRL)), () -> assertEquals(0, world.dirtyCount(CTRL.east())));
     }
@@ -178,21 +195,5 @@ class QuantumWorkbenchTest {
         int total = 0;
         for (int i = 0; i < handler.getSlots(); i++) total += handler.getStackInSlot(i).getCount();
         return total;
-    }
-
-    private static CraftingRecipeLogic recipe(ItemHandlerList inventory, Item... inputs) {
-        var matrix = new ItemStackHandler(9);
-        NonNullList<Ingredient> ingredients = NonNullList.create();
-        for (int i = 0; i < inputs.length; i++) {
-            matrix.setStackInSlot(i, new ItemStack(inputs[i]));
-            ingredients.add(Ingredient.fromItem(inputs[i]));
-        }
-        var recipe = new ShapelessRecipes("", new ItemStack(Items.GOLD_INGOT), ingredients);
-        var logic = new CraftingRecipeLogic(null, inventory, matrix) {
-            @Override public IRecipe getCachedRecipe() { return recipe; }
-            @Override public boolean isRecipeValid() { return recipe.matches(getCraftingMatrix(), null); }
-        };
-        for (int i = 0; i < inputs.length; i++) CraftingInputSlot.create(logic, matrix, i);
-        return logic;
     }
 }

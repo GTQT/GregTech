@@ -7,6 +7,7 @@ import gregtech.common.covers.ItemFilterMode;
 import gregtech.common.items.MetaItems;
 import gregtech.common.metatileentities.MetaTileEntities;
 import gregtech.common.metatileentities.workbench.MetaTileEntityWorkbench;
+import gregtech.gametest.WorkbenchBackpackChecks.Backpack;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
@@ -21,6 +22,7 @@ import static gregtech.gametest.QuantumWorkbenchGameTests.CONTROLLER;
 import static gregtech.gametest.QuantumWorkbenchGameTests.checkTemplate;
 import static gregtech.gametest.QuantumWorkbenchGameTests.enableCreative;
 import static gregtech.gametest.QuantumWorkbenchGameTests.filter;
+import static gregtech.gametest.WorkbenchBackpackChecks.checkBackpack;
 import static gregtech.gametest.WorkbenchGameTests.withWorkbench;
 
 public final class QuantumWorkbenchReturnGameTests {
@@ -33,30 +35,55 @@ public final class QuantumWorkbenchReturnGameTests {
 
     @GTGameTest(batch = "world")
     public static void lockedChestReturnsThreeBucketsFromCake(GTGameTestHelper test) {
-        checkReturns(test, Supply.LOCKED_BOTH, false);
+        checkReturns(test, Supply.LOCKED_BOTH, false, Backpack.UNUSED);
     }
 
     @GTGameTest(batch = "world")
     public static void creativeMilkReturnsBucketFromChocolateCoin(GTGameTestHelper test) {
-        checkReturns(test, Supply.CREATIVE, false);
+        checkReturns(test, Supply.CREATIVE, false, Backpack.UNUSED);
     }
 
     @GTGameTest(batch = "world")
     public static void lastLockedVirtualBucketViaProxy(GTGameTestHelper test) {
-        checkReturns(test, Supply.LOCKED_VIRTUAL, false);
+        checkReturns(test, Supply.LOCKED_VIRTUAL, false, Backpack.UNUSED);
     }
 
     @GTGameTest(batch = "world")
     public static void lastLockedVirtualBucketViaDirectChest(GTGameTestHelper test) {
-        checkReturns(test, Supply.LOCKED_VIRTUAL, true);
+        checkReturns(test, Supply.LOCKED_VIRTUAL, true, Backpack.UNUSED);
     }
 
     @GTGameTest(batch = "world")
     public static void creativeMilkViaDirectChest(GTGameTestHelper test) {
-        checkReturns(test, Supply.CREATIVE, true);
+        checkReturns(test, Supply.CREATIVE, true, Backpack.UNUSED);
     }
 
-    private static void checkReturns(GTGameTestHelper test, Supply supply, boolean direct) {
+    @GTGameTest(batch = "world.workbench")
+    public static void shiftReturnsBucketBeforeHotbarSwap(GTGameTestHelper test) {
+        checkReturns(test, Supply.LOCKED_VIRTUAL, true, Backpack.SHIFT_SWAP);
+    }
+
+    @GTGameTest(batch = "world.workbench")
+    public static void shiftThenSwapReturnedBucketCorrectsBothSlots(GTGameTestHelper test) {
+        checkReturns(test, Supply.LOCKED_VIRTUAL, true, Backpack.SWAP_BUCKET);
+    }
+
+    @GTGameTest(batch = "world.workbench")
+    public static void returnBucketIntoEmptyBackpack(GTGameTestHelper test) {
+        checkReturns(test, Supply.LOCKED_VIRTUAL, true, Backpack.EMPTY);
+    }
+
+    @GTGameTest(batch = "world.workbench")
+    public static void mergeBucketInLastBackpackSlot(GTGameTestHelper test) {
+        checkReturns(test, Supply.LOCKED_VIRTUAL, true, Backpack.MERGE);
+    }
+
+    @GTGameTest(batch = "world.workbench")
+    public static void fullBackpackKeepsMilkAndIngredients(GTGameTestHelper test) {
+        checkReturns(test, Supply.LOCKED_VIRTUAL, true, Backpack.FULL);
+    }
+
+    private static void checkReturns(GTGameTestHelper test, Supply supply, boolean direct, Backpack backpack) {
         boolean creative = supply == Supply.CREATIVE;
         boolean cake = supply == Supply.LOCKED_BOTH;
         var controller = test.placeMTE(CONTROLLER, MetaTileEntities.QUANTUM_STORAGE_CONTROLLER, EnumFacing.NORTH);
@@ -99,12 +126,19 @@ public final class QuantumWorkbenchReturnGameTests {
                 }
             }
             try {
-                checkCraft(test, bench, cake ? new ItemStack(Items.CAKE) : MetaItems.COIN_CHOCOLATE.getStackForm(),
-                        cake ? 3 : 1);
+                if (backpack != Backpack.UNUSED) {
+                    checkBackpack(test, bench, backpack);
+                } else {
+                    checkCraft(test, bench, cake ? new ItemStack(Items.CAKE) : MetaItems.COIN_CHOCOLATE.getStackForm(),
+                            cake ? 3 : 1);
+                }
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            if (creative) checkTemplate(test, chest, milk);
+            if (backpack == Backpack.FULL) {
+                test.assertTrue(ItemStack.areItemStacksEqual(milk, chest.getTypeValue().getStackInSlot(1)), "Milk");
+                test.assertTrue(chest.getTypeValue().getStackInSlot(0).isEmpty(), "Changed export slot");
+            } else if (creative) checkTemplate(test, chest, milk);
             else {
                 test.assertTrue(chest.getTypeValue().getStackInSlot(0).isEmpty(), "Export not consumed");
                 test.assertTrue(chest.getTypeValue().getStackInSlot(1).isEmpty(), "Virtual milk not consumed");

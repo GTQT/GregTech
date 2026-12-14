@@ -39,23 +39,55 @@ public final class QuantumWorkbenchGameTests {
 
     @GTGameTest(batch = "world")
     public static void filteredNetworkCraftsWithPermittedSubstitute(GTGameTestHelper test) {
-        checkFilteredCraft(test, false, 2);
+        checkFilteredCraft(test, false, 2, true);
     }
 
     @GTGameTest(batch = "world")
     public static void fullWorkbenchUsesStockBeforeMakingBlockedIntermediate(GTGameTestHelper test) {
-        checkFilteredCraft(test, true, 2);
+        checkFilteredCraft(test, true, 2, true);
     }
 
     @GTGameTest(batch = "world")
     public static void sharedSubstituteStillWorksWhenTheBlockedStackDisappears(GTGameTestHelper test) {
-        checkFilteredCraft(test, true, 0);
+        checkFilteredCraft(test, true, 0, true);
     }
 
-    private static void checkFilteredCraft(GTGameTestHelper test, boolean full, int oakCount) {
+    @GTGameTest(batch = "world.workbench")
+    public static void singleFilterAllowsSubstituteWithoutExactStock(GTGameTestHelper test) {
+        checkFilteredCraft(test, false, 0, false);
+    }
+
+    @GTGameTest(batch = "world.workbench")
+    public static void singleFilterAllowsSubstituteWhenIntermediateCannotFit(GTGameTestHelper test) {
+        checkFilteredCraft(test, true, 0, false);
+    }
+
+    private static void checkFilteredCraft(GTGameTestHelper test, boolean full, int oakCount, boolean shared) {
+        withNetwork(test, shared, (controller, proxy, oak, birch) -> {
+            filter(controller, EnumFacing.SOUTH, ItemFilterMode.FILTER_EXTRACT, new ItemStack(Blocks.PLANKS, 1, 2));
+            if (proxy != null) {
+                filter(proxy, EnumFacing.WEST, ItemFilterMode.FILTER_EXTRACT, new ItemStack(Blocks.PLANKS, 1, 2));
+            }
+            if (oakCount > 0) oak.getExportItems().setStackInSlot(0, new ItemStack(Blocks.PLANKS, oakCount));
+            birch.getExportItems().setStackInSlot(0, new ItemStack(Blocks.PLANKS, 2, 2));
+            var bench = test.placeMTE(BENCH, MetaTileEntities.WORKBENCH, EnumFacing.NORTH);
+            if (full) fillWithMemorizedAlternative(test, bench);
+            WorkbenchGameTests.checkStickCraft(test, BENCH, bench, () -> birch.getExportItems().getStackInSlot(0));
+            if (full) test.assertEquals(2, bench.getInternalInventory().getStackInSlot(0).getCount(), "Used logs");
+            test.assertEquals(oakCount, oak.getExportItems().getStackInSlot(0).getCount(), "Changed blocked stock");
+        });
+    }
+
+    @FunctionalInterface
+    interface NetworkAction {
+        void run(MetaTileEntity controller, MetaTileEntity proxy, MetaTileEntityQuantumChest oak,
+                 MetaTileEntityQuantumChest birch) throws IOException;
+    }
+
+    static void withNetwork(GTGameTestHelper test, boolean shared, NetworkAction action) {
         BlockPos pos = CONTROLLER;
         var controller = test.placeMTE(pos, MetaTileEntities.QUANTUM_STORAGE_CONTROLLER, EnumFacing.NORTH);
-        var proxy = test.placeMTE(pos.east(), MetaTileEntities.QUANTUM_STORAGE_PROXY, EnumFacing.NORTH);
+        var proxy = shared ? test.placeMTE(pos.east(), MetaTileEntities.QUANTUM_STORAGE_PROXY, EnumFacing.NORTH) : null;
         var power = test.placeMTE(pos.west(), MetaTileEntities.ENERGY_INPUT_HATCH[2], EnumFacing.NORTH);
         power.getEnergyContainer().setEnergyStored(10_000);
         test.placeMTE(pos.up(), MetaTileEntities.QUANTUM_STORAGE_EXTENDER, EnumFacing.NORTH);
@@ -64,25 +96,16 @@ public final class QuantumWorkbenchGameTests {
         controller.rebuildNetwork();
         test.succeedWhen(() -> {
             if (!controller.isPowered()) return false;
-            filter(controller, EnumFacing.SOUTH, ItemFilterMode.FILTER_EXTRACT, new ItemStack(Blocks.PLANKS, 1, 2));
-            filter(proxy, EnumFacing.WEST, ItemFilterMode.FILTER_EXTRACT, new ItemStack(Blocks.PLANKS, 1, 2));
-            if (oakCount > 0) oak.getExportItems().setStackInSlot(0, new ItemStack(Blocks.PLANKS, oakCount));
-            birch.getExportItems().setStackInSlot(0, new ItemStack(Blocks.PLANKS, 2, 2));
-            var bench = test.placeMTE(pos.south(), MetaTileEntities.WORKBENCH, EnumFacing.NORTH);
-            if (full) fillWithMemorizedAlternative(test, bench);
             try {
-                WorkbenchGameTests.checkStickCraft(test, pos.south(), bench,
-                        () -> birch.getExportItems().getStackInSlot(0));
+                action.run(controller, proxy, oak, birch);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            if (full) test.assertEquals(2, bench.getInternalInventory().getStackInSlot(0).getCount(), "Used logs");
-            test.assertEquals(oakCount, oak.getExportItems().getStackInSlot(0).getCount(), "Changed blocked stock");
             return true;
         });
     }
 
-    private static void fillWithMemorizedAlternative(GTGameTestHelper test, MetaTileEntityWorkbench bench) {
+    static void fillWithMemorizedAlternative(GTGameTestHelper test, MetaTileEntityWorkbench bench) {
         InventoryCrafting grid = new InventoryCrafting(new DummyContainer(), 3, 3);
         grid.setInventorySlotContents(0, new ItemStack(Blocks.LOG));
         var recipe = CraftingManager.findMatchingRecipe(grid, test.world());

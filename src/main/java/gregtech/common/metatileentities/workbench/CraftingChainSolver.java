@@ -3,6 +3,7 @@ package gregtech.common.metatileentities.workbench;
 import gregtech.api.block.machines.MachineItemBlock;
 import gregtech.api.items.IDyeableItem;
 import gregtech.api.items.toolitem.IGTTool;
+import gregtech.api.items.toolitem.ToolHelper.CraftingPreview;
 import gregtech.api.util.DummyContainer;
 import gregtech.api.util.FluidStackHashStrategy;
 import gregtech.api.util.GTUtility;
@@ -12,7 +13,6 @@ import gregtech.common.crafting.GTFluidCraftingIngredient;
 import gregtech.common.crafting.ToolHeadReplaceRecipe;
 import gregtech.common.metatileentities.workbench.CraftingRecipeMemory.MemorizedRecipe;
 
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
@@ -103,6 +103,10 @@ public class CraftingChainSolver {
         public final IRecipe matchedRecipe;
         /** 需要执行的次数 */
         public int count;
+        /** True when earlier steps were planned specifically to supply this step. */
+        boolean hasDependencies;
+        boolean hasConsumableDependencies;
+        int depth;
 
         public ChainStep(MemorizedRecipe recipe, IRecipe matchedRecipe, int count) {
             this.recipe = recipe;
@@ -215,6 +219,7 @@ public class CraftingChainSolver {
 
         visiting.add(recipe);
         try {
+            int start = steps.size();
             int outputCount = output.getCount();
             int timesToCraft = 1 + (requiredCount - 1) / outputCount;
             NonNullList<ItemStack> remainingItems = null;
@@ -292,6 +297,7 @@ public class CraftingChainSolver {
                 }
             }
 
+            boolean hasConsumableDependencies = steps.size() > start;
             if (reusableTools != null) {
                 for (var tool : reusableTools.object2IntEntrySet()) {
                     ItemStack ingredient = tool.getKey();
@@ -316,7 +322,11 @@ public class CraftingChainSolver {
             }
 
             // 后序添加（子配方在前，父配方在后 → 拓扑序）
-            steps.add(new ChainStep(recipe, matchedRecipe, timesToCraft));
+            var step = new ChainStep(recipe, matchedRecipe, timesToCraft);
+            step.hasDependencies = steps.size() > start;
+            step.hasConsumableDependencies = hasConsumableDependencies;
+            step.depth = visiting.size() - 2; // Direct inputs have depth zero.
+            steps.add(step);
             return true;
         } finally {
             visiting.remove(recipe);
@@ -373,13 +383,7 @@ public class CraftingChainSolver {
 
     static @NotNull NonNullList<ItemStack> remainingItemsWithoutPlayer(@NotNull IRecipe matchedRecipe,
                                                                        @NotNull InventoryCrafting tempMatrix) {
-        EntityPlayer savedPlayer = ForgeHooks.getCraftingPlayer();
-        ForgeHooks.setCraftingPlayer(null);
-        try {
-            return matchedRecipe.getRemainingItems(tempMatrix);
-        } finally {
-            ForgeHooks.setCraftingPlayer(savedPlayer);
-        }
+        return CraftingPreview.forPlayer(ForgeHooks.getCraftingPlayer()).remainingItems(matchedRecipe, tempMatrix);
     }
 
     static boolean isReusableLeftover(@NotNull ItemStack ingredient, @NotNull ItemStack leftover) {

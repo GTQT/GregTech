@@ -151,4 +151,49 @@ class WorkbenchTargetedSyncAndExpiryTest {
         server.slotClick(-999, 2, ClickType.QUICK_CRAFT, player);
         assertTrue(packets.isEmpty());
     }
+
+    @Test
+    void pickupAllAfterCraftRestoresTheFullStackTheClientPartiallyCollected() {
+        EntityPlayer clientPlayer = createPlayer(true);
+        EntityPlayer serverPlayer = createPlayer(false);
+        List<Packet<?>> packets = new ArrayList<>();
+        WorkbenchContainer client = stickStacks(clientPlayer, new ArrayList<>(), 60);
+        WorkbenchContainer server = stickStacks(serverPlayer, packets, 62);
+        server.armCraftSync(serverPlayer);
+
+        // Shift crafting has just added two sticks. The earlier client view still needs two from the full stack.
+        client.slotClick(3, 0, ClickType.PICKUP_ALL, clientPlayer);
+        server.slotClick(3, 0, ClickType.PICKUP_ALL, serverPlayer);
+        assertEquals(64, clientPlayer.inventory.getItemStack().getCount());
+        assertEquals(64, serverPlayer.inventory.getItemStack().getCount());
+        assertEquals(62, client.getSlot(2).getStack().getCount());
+        assertEquals(64, server.getSlot(2).getStack().getCount());
+        WorkbenchTestHarness.applyPackets(client, clientPlayer.inventory, packets);
+        assertEquals(64, client.getSlot(2).getStack().getCount());
+        assertTargetedSetSlots(packets, 1, 2, 3, -1);
+    }
+
+    @Test
+    void pickupAllAfterPuttingCraftedSticksBackStillCorrectsTheClient() {
+        EntityPlayer player = createPlayer(false);
+        List<Packet<?>> packets = new ArrayList<>();
+        WorkbenchContainer server = stickStacks(player, packets, 60);
+        server.armCraftSync(player);
+        player.inventory.setInventorySlotContents(0, new ItemStack(Items.STICK, 2));
+        server.slotClick(3, 0, ClickType.PICKUP, player);
+        assertTrue(player.inventory.getItemStack().isEmpty());
+        assertEquals(4, player.inventory.getStackInSlot(0).getCount());
+        packets.clear();
+        server.slotClick(3, 0, ClickType.PICKUP_ALL, player);
+        assertTargetedSetSlots(packets, 1, 2, 3, -1);
+    }
+
+    private static WorkbenchContainer stickStacks(EntityPlayer player, List<Packet<?>> packets, int partial) {
+        ItemStackHandler internal = new ItemStackHandler(2);
+        internal.setStackInSlot(0, new ItemStack(Items.STICK, partial));
+        internal.setStackInSlot(1, new ItemStack(Items.STICK, 64));
+        player.inventory.setItemStack(new ItemStack(Items.STICK, 2));
+        return createContainer(player, packets, viewSlot(new ItemStackHandler(1)),
+                new ModularSlot(internal, 0), new ModularSlot(internal, 1));
+    }
 }

@@ -105,6 +105,8 @@ public final class GTGameTestRunner {
                 // Keep fixtures outside the spawn chunks so a test can freely unload either half of its plot.
                 BlockPos origin = new BlockPos(1024 + 32 * (index % 32), 64, 1024 + 32 * (index / 32));
                 helper = new GTGameTestHelper(server.getWorld(0), origin);
+                // WorldServer stops ticking tile entities after 300 ticks without a player.
+                helper.world().resetUpdateEntityTick();
                 method.invoke(null, helper);
             }
             helper.advance();

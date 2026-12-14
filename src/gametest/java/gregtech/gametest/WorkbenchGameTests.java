@@ -124,10 +124,14 @@ public final class WorkbenchGameTests {
     }
 
     static void clickOutput(CraftingOutputSlot output, int networkId, NetHandlerPlayServer connection) {
+        clickOutput(output, networkId, connection, false);
+    }
+
+    static void clickOutput(CraftingOutputSlot output, int networkId, NetHandlerPlayServer connection, boolean shift) {
         PacketBuffer payload = new PacketBuffer(Unpooled.buffer());
         try {
             payload.writeVarInt(2); // CraftingOutputSlot's mouse-click message discriminator.
-            new MouseData(Side.CLIENT, 0, false, false, false).writeToPacket(payload);
+            new MouseData(Side.CLIENT, 0, shift, false, false).writeToPacket(payload);
             SyncHandler sync = output.getSyncHandler();
             new PacketSyncHandler(networkId, sync.getSyncManager().getPanelName(), sync.getKey(), false, payload)
                     .executeServer(connection);
@@ -149,16 +153,25 @@ public final class WorkbenchGameTests {
 
     private static ItemStack readCursorUpdate(EmbeddedChannel channel, int networkId, String cursorKey)
                                               throws IOException {
+        PacketBuffer update = readUpdate(channel, networkId, cursorKey, 0);
+        if (update == null) return ItemStack.EMPTY;
+        try {
+            return update.readItemStack();
+        } finally {
+            update.release();
+        }
+    }
+
+    static PacketBuffer readUpdate(EmbeddedChannel channel, int networkId, String key, int type) throws IOException {
         PacketBuffer payload;
         while ((payload = nextPacket(channel, WIDGET_UPDATE_PACKET)) != null) {
             try {
                 PacketSyncHandler packet = new PacketSyncHandler();
                 packet.read(payload);
                 try {
-                    if (packet.networkId == networkId && !packet.action &&
-                            cursorKey.equals(packet.key) &&
-                            packet.packet.readVarInt() == 0) {
-                        return packet.packet.readItemStack();
+                    if (packet.networkId == networkId && !packet.action && key.equals(packet.key) &&
+                            packet.packet.readVarInt() == type) {
+                        return new PacketBuffer(packet.packet.copy());
                     }
                 } finally {
                     packet.packet.release();
@@ -167,7 +180,7 @@ public final class WorkbenchGameTests {
                 payload.release();
             }
         }
-        return ItemStack.EMPTY;
+        return null;
     }
 
     private static PacketBuffer nextPacket(EmbeddedChannel channel, int discriminator) {

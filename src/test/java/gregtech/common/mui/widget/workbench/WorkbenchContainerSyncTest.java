@@ -6,6 +6,7 @@ import gregtech.testutil.ItemHandlerTestSupport;
 import gregtech.testutil.ItemHandlerTestSupport.OversizedChestStub;
 
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.ClickType;
 import net.minecraft.item.ItemStack;
@@ -17,6 +18,7 @@ import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 
 import com.cleanroommc.modularui.screen.ModularContainer;
+import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -46,6 +48,35 @@ class WorkbenchContainerSyncTest {
     @AfterAll
     static void tearDown() {
         ItemHandlerTestSupport.restoreItemHandlerCapability(previousItemCap);
+    }
+
+    @Test
+    void doubleClickOnConsumedPlankCorrectsClientEvenAfterServerPutsSticksInItsPlace() {
+        EntityPlayer clientPlayer = createPlayer(true);
+        EntityPlayer serverPlayer = createPlayer(false);
+        List<Packet<?>> packets = new ArrayList<>();
+        ItemStackHandler old = new ItemStackHandler(1);
+        old.setStackInSlot(0, new ItemStack(Blocks.PLANKS));
+        var client = createContainer(clientPlayer, viewSlot(new ItemStackHandler(1)), new ModularSlot(old, 0));
+        var server = createContainer(serverPlayer, packets, viewSlot(new ItemStackHandler(1)),
+                new ModularSlot(new ItemStackHandler(1), 0));
+        clientPlayer.inventory.setInventorySlotContents(0, new ItemStack(Blocks.PLANKS, 5));
+        serverPlayer.inventory.setInventorySlotContents(0, new ItemStack(Blocks.PLANKS, 5));
+        serverPlayer.inventory.setItemStack(new ItemStack(Items.STICK, 2));
+        server.armCraftSync(serverPlayer);
+
+        for (ClickType click : new ClickType[] { ClickType.PICKUP, ClickType.PICKUP_ALL }) {
+            assertTrue(client.slotClick(1, 0, click, clientPlayer).isEmpty());
+            assertTrue(server.slotClick(1, 0, click, serverPlayer).isEmpty());
+        }
+        assertEquals(6, clientPlayer.inventory.getItemStack().getCount());
+        assertTrue(clientPlayer.inventory.getStackInSlot(0).isEmpty());
+        assertEquals(5, serverPlayer.inventory.getStackInSlot(0).getCount());
+        applyPackets(client, clientPlayer.inventory, packets);
+        assertEquals(5, clientPlayer.inventory.getStackInSlot(0).getCount());
+        assertTrue(clientPlayer.inventory.getItemStack().isEmpty());
+        assertEquals(Items.STICK, old.getStackInSlot(0).getItem());
+        assertTargetedSetSlots(packets, 1, -1, 1, 2, -1);
     }
 
     @Test

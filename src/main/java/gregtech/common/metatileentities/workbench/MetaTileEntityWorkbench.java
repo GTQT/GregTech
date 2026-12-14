@@ -199,7 +199,8 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
     @Override
     public void refreshInventoryCache() {
         this.inventoryCacheDirty = true;
-        getAvailableHandlers();
+        var handlers = getAvailableHandlers();
+        if (this.recipeLogic != null) this.recipeLogic.updateInventory(handlers);
     }
 
     /**

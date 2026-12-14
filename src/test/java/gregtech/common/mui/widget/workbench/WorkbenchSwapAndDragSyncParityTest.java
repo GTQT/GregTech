@@ -44,6 +44,25 @@ class WorkbenchSwapAndDragSyncParityTest {
     }
 
     @Test
+    void predictedDragAfterServerEmptiedCraftCursorCorrectsBothDestinations() {
+        EntityPlayer clientPlayer = createPlayer(true);
+        EntityPlayer serverPlayer = createPlayer(false);
+        List<Packet<?>> packets = new ArrayList<>();
+        var client = clientMirror(clientPlayer, 0);
+        var server = createContainer(serverPlayer, packets, viewSlot(new SingleItemStackHandler(1)));
+        server.armCraftSync(serverPlayer);
+        clientPlayer.inventory.setItemStack(new ItemStack(Items.STICK, 2));
+        dragSlots(client, clientPlayer, 3, 4);
+        dragSlots(server, serverPlayer, 3, 4);
+        assertEquals(1, client.getSlot(3).getStack().getCount());
+        assertEquals(1, client.getSlot(4).getStack().getCount());
+        applyPackets(client, clientPlayer.inventory, packets);
+        assertTrue(client.getSlot(3).getStack().isEmpty());
+        assertTrue(client.getSlot(4).getStack().isEmpty());
+        assertTargetedSetSlots(packets, 3, 4, -1);
+    }
+
+    @Test
     void pipelinedQuickMoveThenSwapOnNormalSlotHealsDesyncWithoutWindowItems() {
         List<Packet<?>> packets = new ArrayList<>();
         EntityPlayer player = createPlayer(false);

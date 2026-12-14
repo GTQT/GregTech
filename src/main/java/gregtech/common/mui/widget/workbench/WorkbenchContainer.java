@@ -32,12 +32,14 @@ class WorkbenchContainer extends ModularContainer {
     private boolean inSlotClick;
     private ItemStack generatedQuickMove = ItemStack.EMPTY;
     private int authoritativeSyncTicksRemaining;
+    private int craftSyncTicksRemaining;
 
     @Override
     public void detectAndSendChanges() {
         super.detectAndSendChanges();
         if (!this.inSlotClick && this.authoritativeSyncTicksRemaining > 0 && !isAnyListenerChangingQuantityOnly()) {
             this.authoritativeSyncTicksRemaining--;
+            if (craftSyncTicksRemaining > 0) craftSyncTicksRemaining--;
         }
     }
 
@@ -47,13 +49,6 @@ class WorkbenchContainer extends ModularContainer {
             return false;
         }
         return super.canMergeSlot(stack, slotIn);
-    }
-
-    @Override
-    protected void resetDrag() {
-        super.resetDrag();
-        this.dragTouchedViewSlot = false;
-        this.dragSlotIds.clear();
     }
 
     @NotNull
@@ -69,6 +64,12 @@ class WorkbenchContainer extends ModularContainer {
             // The server must acknowledge the moved stack just like the client's finite inventory mirror.
             return this.generatedQuickMove.isEmpty() ? result : this.generatedQuickMove;
         } finally {
+            // Vanilla resets its drag on every add when the server cursor is already empty.
+            // Keep the client's predicted targets until the end packet or an interrupted gesture.
+            if (clickTypeIn != ClickType.QUICK_CRAFT || Container.getDragEvent(dragType) != 1) {
+                this.dragTouchedViewSlot = false;
+                this.dragSlotIds.clear();
+            }
             this.generatedQuickMove = previousQuickMove;
             this.inSlotClick = previousInSlotClick;
         }
@@ -79,10 +80,7 @@ class WorkbenchContainer extends ModularContainer {
                                       @NotNull EntityPlayer player) {
         if (clickTypeIn == ClickType.QUICK_CRAFT) {
             int dragEvent = Container.getDragEvent(dragType);
-            if (dragEvent == 0) {
-                this.dragTouchedViewSlot = false;
-                this.dragSlotIds.clear();
-            } else if (dragEvent == 1 && getSlotOrNull(slotId) != null) {
+            if (dragEvent == 1 && getSlotOrNull(slotId) != null) {
                 if (!this.dragSlotIds.contains(slotId)) {
                     this.dragSlotIds.add(slotId);
                 }
@@ -213,7 +211,7 @@ class WorkbenchContainer extends ModularContainer {
         ItemStack moved = super.transferStackInSlot(player, index);
         // ModularUI repeats a quick move while the same item is visible. A generator never drains.
         // Compare the real count so an oversized finite stack can still move in several batches.
-        if (view != null && !moved.isEmpty() && before == moved.getCount() && view.rawCount() == before) {
+        if (view != null && !moved.isEmpty() && view.rawCount() == before) {
             generatedQuickMove = moved;
             return ItemStack.EMPTY;
         }
@@ -395,7 +393,12 @@ class WorkbenchContainer extends ModularContainer {
         return this.authoritativeSyncTicksRemaining > 0;
     }
 
-    private void armAuthoritativeSync(@NotNull EntityPlayer player) {
+    void armCraftSync(@NotNull EntityPlayer player) {
+        craftSyncTicksRemaining = computeAuthoritativeSyncTicks(player);
+        authoritativeSyncTicksRemaining = Math.max(authoritativeSyncTicksRemaining, craftSyncTicksRemaining);
+    }
+
+    void armAuthoritativeSync(@NotNull EntityPlayer player) {
         int ticks = computeAuthoritativeSyncTicks(player);
         if (ticks > this.authoritativeSyncTicksRemaining) {
             this.authoritativeSyncTicksRemaining = ticks;
@@ -502,23 +505,49 @@ class WorkbenchContainer extends ModularContainer {
     }
 
     private void sendBulkDiffSync(@NotNull EntityPlayer player, int slotId, @NotNull ItemStack[] beforeStacks,
-                                  @NotNull ItemStack beforeCursor, boolean forceCursor) {
+                                  @NotNull ItemStack beforeCursor, boolean pickupAll) {
         if (!canSendSyncPackets(player)) {
             return;
         }
         int limit = Math.min(this.inventorySlots.size(), beforeStacks.length);
+        // Before the craft reaches the client, its cursor and clicked slot may BOTH hold a different
+        // item. A double click can then collect from any occupied, enabled stack, even a full one.
+        boolean correctCraft = craftSyncTicksRemaining > 0 && slotId < limit;
+        // Extra slot packets can arrive after a subsequent swap or drag. Cover that round trip
+        // without prolonging the more expensive craft-specific corrections.
+        if (correctCraft) armAuthoritativeSync(player);
         for (int i = 0; i < limit; i++) {
-            ItemStack after = this.inventorySlots.get(i).getStack();
-            if (i == slotId || !ItemStack.areItemStacksEqual(beforeStacks[i], after)) {
+            Slot slot = this.inventorySlots.get(i);
+            ItemStack after = slot.getStack();
+            boolean predicted = correctCraft && pickupAll && !after.isEmpty() && after.getMaxStackSize() > 1 &&
+                    slot instanceof ModularSlot modular && modular.isEnabled() && !modular.isPhantom();
+            if (i == slotId || predicted || !ItemStack.areItemStacksEqual(beforeStacks[i], after)) {
                 sendSlotPacket(player, this.windowId, i, after);
             }
         }
         for (int i = limit; i < this.inventorySlots.size(); i++) {
             sendSlotPacket(player, this.windowId, i, this.inventorySlots.get(i).getStack());
         }
+        if (correctCraft && !pickupAll && getSlotOrNull(slotId) instanceof ModularSlot source) {
+            correctPredictedDestinations(player, source.getSlotGroup(), beforeStacks);
+        }
         ItemStack afterCursor = player.inventory.getItemStack();
-        if (forceCursor || !ItemStack.areItemStacksEqual(beforeCursor, afterCursor)) {
+        if (pickupAll || !ItemStack.areItemStacksEqual(beforeCursor, afterCursor)) {
             sendSlotPacket(player, -1, -1, afterCursor);
+        }
+    }
+
+    // A partial client move and an already consumed server source can both return EMPTY. The server
+    // no longer knows the predicted item. Check available space without invoking Forge slot validators,
+    // which can temporarily clear a slot even for a validity check.
+    private void correctPredictedDestinations(EntityPlayer player, SlotGroup sourceGroup, ItemStack[] before) {
+        for (ModularSlot slot : getShiftClickSlots()) {
+            if (slot.getSlotGroup() == sourceGroup || !slot.isEnabled() || slot.isPhantom()) continue;
+            int id = slot.slotNumber;
+            if (id < 0 || id >= before.length) continue;
+            ItemStack stack = slot.getStack();
+            if (!stack.isEmpty() && stack.getCount() >= stack.getMaxStackSize()) continue;
+            if (ItemStack.areItemStacksEqual(before[id], stack)) sendSlotPacket(player, windowId, id, stack);
         }
     }
 
