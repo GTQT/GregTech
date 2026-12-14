@@ -449,7 +449,6 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         return canCraftDirectlyInstead() ? craftTarget.get() : ItemStack.EMPTY;
     }
 
-    /** Only a discarded plan may return null. Never retry a rejected result or a failed commit. */
     private @Nullable ItemStack tryRound(List<CraftingChainSolver.ChainStep> chainSteps,
                                         @Nullable IItemHandler overflow, Supplier<ItemStack> craftTarget,
                                         boolean allowStockFallback) {

@@ -27,7 +27,6 @@ import java.util.function.Function;
 
 import static gregtech.common.metatileentities.workbench.CraftingRecipeLogic.MAX_SHIFT_CRAFT;
 
-/** Bounded alternatives for both the missing-item preview and an actual crafting round. */
 final class CraftingChainAlternatives {
 
     private CraftingChainAlternatives() {}
@@ -111,8 +110,7 @@ final class CraftingChainAlternatives {
         return single.getItem().hasContainerItem(single);
     }
 
-    // These built-ins only change durability NBT or disappear. Neither adds a match for Ingredient/OreIngredient.
-    // Even a non-electric add-on can define a broken stack. Never call its supplier to guess the remainder.
+    // Only known wear-only tools qualify. Add-ons can return items on breakage even without a motor.
     private static boolean onlyWears(ItemStack stack) {
         if (!(stack.getItem() instanceof IGTTool tool)) return false;
         return tool == ToolItems.SAW || tool == ToolItems.HARD_HAMMER || tool == ToolItems.SOFT_MALLET ||
@@ -163,7 +161,6 @@ final class CraftingChainAlternatives {
                 boolean rootsOnly = nested;
                 for (int i = 0; i < n; i++) {
                     work += counts[i];
-                    // At most nine counts, each smaller than the 64-step budget.
                     key = (key << 6) | counts[i];
                     if (counts[i] != (steps.get(i).depth == 0 ? steps.get(i).count : 0)) rootsOnly = false;
                 }
