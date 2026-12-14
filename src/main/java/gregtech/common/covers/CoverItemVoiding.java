@@ -36,6 +36,10 @@ public class CoverItemVoiding extends CoverConveyor {
 
     protected final NullItemHandler nullItemHandler = new NullItemHandler();
 
+    public static boolean isVoidingHandler(IItemHandler handler) {
+        return handler instanceof NullItemHandler;
+    }
+
     public CoverItemVoiding(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
                             @NotNull EnumFacing attachedSide) {
         super(definition, coverableView, attachedSide, 0, Integer.MAX_VALUE);

@@ -166,6 +166,7 @@ class QuantumWorkbenchRoutingTest {
         controller.update();
         var inventory = IWorkbenchHolder.scanConnectedInventories(world, CTRL.south(), 24);
         assertEquals(3, inventory.getSlots());
+        assertFalse(inventory.hasReturnStorage(find(inventory, Items.PAPER)));
         var storage = TransactionalItemStorage.of(inventory);
         var failing = TransactionalItemStorage.of(rejectingTarget());
         try (var tx = Transaction.openOuter()) {

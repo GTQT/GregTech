@@ -29,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ExtendWith(HeadlessMteTestExtension.class)
 class QuantumWorkbenchContainerTest {
 
+    private static final BlockPos POS = new BlockPos(6, 64, 6);
+
     @ParameterizedTest
     @CsvSource({
             "true,  false, false, false", // Locked to milk even after the last bucket leaves.
@@ -40,7 +42,7 @@ class QuantumWorkbenchContainerTest {
                                                  boolean acceptsBucket) {
         try (var world = new QuantumTestWorld()) {
             var chest = QuantumStorageTestHarness.newChest();
-            world.place(new BlockPos(6, 64, 6), chest);
+            world.place(POS, chest);
             var source = chest.getCombinedInventory();
             assertTrue(source.insertItem(1, new ItemStack(Items.MILK_BUCKET), false).isEmpty());
             if (hasExport) chest.getExportItems().setStackInSlot(0, new ItemStack(Items.MILK_BUCKET));
@@ -59,14 +61,63 @@ class QuantumWorkbenchContainerTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1 })
+    void unstackableReturnsCanOverflowIntoTheOriginallyEmptySlot(int sourceSlot) {
+        try (var world = new QuantumTestWorld()) {
+            var chest = QuantumStorageTestHarness.newChest();
+            world.place(POS, chest);
+            var source = chest.getCombinedInventory();
+            assertTrue(source.insertItem(sourceSlot, new ItemStack(Items.MILK_BUCKET), false).isEmpty());
+            var view = QuantumWorkbenchInventory.combine(Collections.singletonList(source));
+            var storage = TransactionalItemStorage.of(view);
+            world.resetDirtyCounts();
+            try (var tx = Transaction.openOuter()) {
+                assertEquals(Items.MILK_BUCKET, storage.extract(sourceSlot, 1, tx).getItem());
+                for (int slot = 0; slot < 2; slot++) {
+                    assertTrue(storage.insert(slot, new ItemStack(Items.WATER_BUCKET), tx).isEmpty());
+                }
+                assertEquals(Items.MILK_BUCKET, source.getStackInSlot(sourceSlot).getItem());
+                assertEquals(0, world.dirtyCount(POS));
+                assertTrue(tx.tryCommit());
+            }
+            for (int slot = 0; slot < 2; slot++) {
+                assertEquals(Items.WATER_BUCKET, source.getStackInSlot(slot).getItem());
+                assertEquals(1, source.getStackInSlot(slot).getCount());
+            }
+            assertTrue(storage.drainRollbackOverflow().isEmpty());
+        }
+    }
+
+    @Test
+    void changedLockRejectsStagedReturnWithoutLosingTheOriginalExport() {
+        try (var world = new QuantumTestWorld()) {
+            var chest = QuantumStorageTestHarness.newChest();
+            world.place(POS, chest);
+            var view = QuantumWorkbenchInventory.combine(Collections.singletonList(chest.getCombinedInventory()));
+            view.setStackInSlot(0, new ItemStack(Items.MILK_BUCKET));
+            var storage = TransactionalItemStorage.of(view);
+            try (var tx = Transaction.openOuter()) {
+                assertEquals(Items.MILK_BUCKET, storage.extract(0, 1, tx).getItem());
+                assertTrue(storage.insert(1, new ItemStack(Items.BUCKET), tx).isEmpty());
+                chest.setLocked(true);
+                world.resetDirtyCounts();
+                assertFalse(tx.tryCommit());
+            }
+            assertEquals(0, world.dirtyCount(POS));
+            assertEquals(Items.MILK_BUCKET, view.getStackInSlot(0).getItem());
+            assertTrue(view.getStackInSlot(1).isEmpty());
+            assertTrue(storage.drainRollbackOverflow().isEmpty());
+        }
+    }
+
     @Test
     void emptyVirtualSlotsCanEachReceiveABucketWithVoidingEnabled() {
         try (var world = new QuantumTestWorld()) {
             var first = QuantumStorageTestHarness.newChest();
             var second = QuantumStorageTestHarness.newChest();
-            var pos = new BlockPos(6, 64, 6);
-            world.place(pos, first);
-            world.place(pos.east(), second);
+            world.place(POS, first);
+            world.place(POS.east(), second);
             for (var chest : Arrays.asList(first, second)) {
                 chest.setVoiding(true);
                 assertTrue(chest.getTypeValue().insertItem(1, new ItemStack(Items.MILK_BUCKET), false).isEmpty());
@@ -89,8 +140,7 @@ class QuantumWorkbenchContainerTest {
     void voidingCannotConsumeAPendingReturnWhenAnotherWriterFillsTheLastSpace() {
         try (var world = new QuantumTestWorld()) {
             var chest = QuantumStorageTestHarness.newChest();
-            var pos = new BlockPos(6, 64, 6);
-            world.place(pos, chest);
+            world.place(POS, chest);
             chest.setVoiding(true);
             var source = chest.getTypeValue();
             int capacity = source.getSlotLimit(1);
@@ -103,7 +153,7 @@ class QuantumWorkbenchContainerTest {
                 world.resetDirtyCounts();
                 assertFalse(tx.tryCommit());
             }
-            assertEquals(0, world.dirtyCount(pos));
+            assertEquals(0, world.dirtyCount(POS));
             assertEquals(capacity, source.getStackInSlot(1).getCount());
             assertTrue(storage.drainRollbackOverflow().isEmpty());
             assertTrue(source.insertItem(1, new ItemStack(Items.BUCKET), false).isEmpty());
@@ -116,25 +166,25 @@ class QuantumWorkbenchContainerTest {
     void multipleContainerReturnsStillRequireAValidInsertRoute(boolean allowInsert) {
         try (var world = new QuantumTestWorld()) {
             var controller = QuantumStorageTestHarness.newController();
-            var pos = new BlockPos(6, 64, 6);
-            world.place(pos, controller);
-            world.place(pos.west(), QuantumStorageTestHarness.newEnergyHatch(10_000L));
+            world.place(POS, controller);
+            world.place(POS.west(), QuantumStorageTestHarness.newEnergyHatch(10_000L));
             for (int i = 1; i <= 2; i++) {
                 var chest = QuantumStorageTestHarness.newChest();
-                world.place(pos.east(i), chest);
+                world.place(POS.east(i), chest);
                 chest.getExportItems().setStackInSlot(0, new ItemStack(Items.MILK_BUCKET));
             }
             controller.onPlacement(null);
             controller.update();
             var access = controller.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
-            var cover = ItemHandlerTestSupport.wrapWithConveyorCover(access, ConveyorMode.EXPORT, allowInsert ?
-                    ManualImportExportMode.UNFILTERED : ManualImportExportMode.DISABLED, null);
+            var mode = allowInsert ? ManualImportExportMode.UNFILTERED : ManualImportExportMode.DISABLED;
+            var cover = ItemHandlerTestSupport.wrapWithConveyorCover(access, ConveyorMode.EXPORT, mode, null);
             var view = QuantumWorkbenchInventory.combine(Collections.singletonList(cover));
             var storage = TransactionalItemStorage.of(view);
             try (var tx = Transaction.openOuter()) {
                 for (int i = 0; i <= 2; i += 2) {
                     assertEquals(Items.MILK_BUCKET, storage.extract(i, 1, tx).getItem());
                     assertEquals(allowInsert, storage.insert(i, new ItemStack(Items.BUCKET), tx).isEmpty());
+                    assertEquals(allowInsert, storage.insert(i + 1, new ItemStack(Items.BUCKET), tx).isEmpty());
                 }
                 if (allowInsert) assertTrue(tx.tryCommit());
             }

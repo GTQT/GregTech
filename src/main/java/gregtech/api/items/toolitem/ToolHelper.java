@@ -6,6 +6,7 @@ import gregtech.api.capability.IElectricItem;
 import gregtech.api.items.toolitem.aoe.AoESymmetrical;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMaps;
+import gregtech.api.transfer.transaction.Transaction;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.properties.MaterialToolProperty;
@@ -35,9 +36,11 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Enchantments;
+import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemTool;
+import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.play.server.SPacketBlockChange;
 import net.minecraft.stats.StatBase;
@@ -45,6 +48,7 @@ import net.minecraft.stats.StatList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
+import net.minecraft.util.NonNullList;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.RayTraceResult;
@@ -60,6 +64,7 @@ import com.google.common.collect.HashBiMap;
 import com.google.common.collect.ImmutableSet;
 import it.unimi.dsi.fastutil.objects.ObjectArraySet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -240,6 +245,31 @@ public final class ToolHelper {
         return stack;
     }
 
+    @ApiStatus.Internal
+    public enum CraftingPreview {
+        SURVIVAL, CREATIVE;
+
+        private static final ThreadLocal<CraftingPreview> ACTIVE = new ThreadLocal<>();
+
+        public static CraftingPreview forPlayer(@Nullable EntityPlayer player) {
+            return player != null && player.capabilities.isCreativeMode ? CREATIVE : SURVIVAL;
+        }
+
+        public NonNullList<ItemStack> remainingItems(IRecipe recipe, InventoryCrafting matrix) {
+            EntityPlayer player = ForgeHooks.getCraftingPlayer();
+            CraftingPreview previous = ACTIVE.get();
+            ForgeHooks.setCraftingPlayer(null);
+            ACTIVE.set(this);
+            try {
+                return recipe.getRemainingItems(matrix);
+            } finally {
+                if (previous == null) ACTIVE.remove();
+                else ACTIVE.set(previous);
+                ForgeHooks.setCraftingPlayer(player);
+            }
+        }
+    }
+
     /**
      * Damages tools in a context where the tool had been used to craft something.
      * This supports both vanilla-esque and GT tools in case it does get called on a vanilla-esque tool
@@ -302,6 +332,8 @@ public final class ToolHelper {
         if (stack.getTagCompound() != null && stack.getTagCompound().getBoolean(UNBREAKABLE_KEY)) {
             return;
         }
+        CraftingPreview preview = entity == null ? CraftingPreview.ACTIVE.get() : null;
+        if (preview == CraftingPreview.CREATIVE) return;
         if (!(entity instanceof EntityPlayer) || !((EntityPlayer) entity).capabilities.isCreativeMode) {
             Random random = entity == null ? GTValues.RNG : entity.getRNG();
             if (tool.isElectric()) {
@@ -310,8 +342,9 @@ public final class ToolHelper {
                         null);
                 if (electricItem != null) {
                     electricItem.discharge(electricDamage, tool.getElectricTier(), true, false, false);
-                    if (electricItem.getCharge() > 0 &&
-                            random.nextInt(100) >= ConfigHolder.tools.rngDamageElectricTools) {
+                    // Plan for guaranteed uses only. A real craft still rolls for reduced wear.
+                    if (electricItem.getCharge() > 0 && (preview != null ? 0 : random.nextInt(100)) >=
+                            ConfigHolder.tools.rngDamageElectricTools) {
                         return;
                     }
                 } else {
@@ -319,7 +352,8 @@ public final class ToolHelper {
                             "Electric tool does not have an attached electric item capability.");
                 }
             }
-            int unbreakingLevel = EnchantmentHelper.getEnchantmentLevel(Enchantments.UNBREAKING, stack);
+            int unbreakingLevel = preview != null ? 0 :
+                    EnchantmentHelper.getEnchantmentLevel(Enchantments.UNBREAKING, stack);
             int negated = 0;
             for (int k = 0; unbreakingLevel > 0 && k < damage; k++) {
                 if (EnchantmentDurability.negateDamage(stack, unbreakingLevel, random)) {
@@ -331,22 +365,39 @@ public final class ToolHelper {
                 return;
             }
             int newDurability = stack.getItemDamage() + damage;
-            if (entity instanceof EntityPlayerMP) {
-                CriteriaTriggers.ITEM_DURABILITY_CHANGED.trigger((EntityPlayerMP) entity, stack, newDurability);
-            }
-            stack.setItemDamage(newDurability);
-            if (newDurability > stack.getMaxDamage()) {
-                if (entity instanceof EntityPlayer) {
-                    StatBase stat = StatList.getObjectBreakStats(stack.getItem());
-                    if (stat != null) {
-                        ((EntityPlayer) entity).addStat(stat);
-                    }
+            // A workbench may still roll back this tool use after computing recipe remainders.
+            // Keep the actual damage roll, but only notify the crafting player after commit.
+            if (entity instanceof EntityPlayer && entity == ForgeHooks.getCraftingPlayer()) {
+                var transaction = Transaction.getCurrentUnsafe();
+                if (transaction != null) {
+                    ItemStack before = stack.copy();
+                    transaction.addOuterCloseCallback(result -> {
+                        if (result.wasCommitted()) applyToolDamage(before, entity, newDurability);
+                    });
+                    applyToolDamage(stack, null, newDurability);
+                    return;
                 }
-                if (entity != null) {
-                    entity.renderBrokenItemStack(stack);
-                }
-                stack.shrink(1);
             }
+            applyToolDamage(stack, entity, newDurability);
+        }
+    }
+
+    private static void applyToolDamage(ItemStack stack, @Nullable EntityLivingBase entity, int newDurability) {
+        if (entity instanceof EntityPlayerMP) {
+            CriteriaTriggers.ITEM_DURABILITY_CHANGED.trigger((EntityPlayerMP) entity, stack, newDurability);
+        }
+        stack.setItemDamage(newDurability);
+        if (newDurability > stack.getMaxDamage()) {
+            if (entity instanceof EntityPlayer) {
+                StatBase stat = StatList.getObjectBreakStats(stack.getItem());
+                if (stat != null) {
+                    ((EntityPlayer) entity).addStat(stat);
+                }
+            }
+            if (entity != null) {
+                entity.renderBrokenItemStack(stack);
+            }
+            stack.shrink(1);
         }
     }
 

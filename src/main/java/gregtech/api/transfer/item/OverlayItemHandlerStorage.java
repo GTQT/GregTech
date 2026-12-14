@@ -132,7 +132,7 @@ public class OverlayItemHandlerStorage
 
         int toExtract = Math.min(amount, currCount);
         boolean sameAsOrig = !origStack.isEmpty() &&
-                ItemStackHashStrategy.comparingAllButCount().equals(currStack, origStack);
+                sameStack(currStack, origStack);
         int effectiveOrigCount = sameAsOrig ? origCount : 0;
         int virtualBonus = Math.max(0, currCount - effectiveOrigCount);
         int needFromBacking = toExtract - virtualBonus;
@@ -181,6 +181,7 @@ public class OverlayItemHandlerStorage
         SlotMirror mirror = existingMirror != null ? existingMirror :
                 createAndStoreMirror(slot, origStack, origCount, slotLimit);
         mirror.shrink(toExtract);
+        if (sameAsOrig) mirror.peakBorrowed = Math.max(mirror.peakBorrowed, origCount - mirror.currCount);
         return extracted;
     }
 
@@ -216,7 +217,7 @@ public class OverlayItemHandlerStorage
             currCount = origCount;
         }
 
-        if (!currStack.isEmpty() && !ItemStackHashStrategy.comparingAllButCount().equals(currStack, stack)) {
+        if (!currStack.isEmpty() && !sameStack(currStack, stack)) {
             return stack.copy();
         }
         if (!backing.isItemValid(slot, stack)) {
@@ -229,7 +230,7 @@ public class OverlayItemHandlerStorage
         }
         int want = Math.min(stack.getCount(), maxRoom);
         boolean sameAsOrig = !origStack.isEmpty() &&
-                ItemStackHashStrategy.comparingAllButCount().equals(origStack, stack);
+                sameStack(origStack, stack);
         int toInsert;
 
         if (origStack.isEmpty() || (sameAsOrig && currCount >= origCount)) {
@@ -327,9 +328,12 @@ public class OverlayItemHandlerStorage
             }
             SlotMirror mirror = modifiedSlots.get(slot);
             boolean sameAsOrig = !mirror.origStack.isEmpty() && !mirror.currStack.isEmpty() &&
-                    ItemStackHashStrategy.comparingAllButCount().equals(mirror.origStack, mirror.currStack);
+                    sameStack(mirror.origStack, mirror.currStack);
             if (sameAsOrig) {
                 int delta = mirror.currCount - mirror.origCount;
+                // Replay only sees the net change. Validate real stock borrowed and returned in this round.
+                if (mirror.peakBorrowed > Math.max(0, -delta) &&
+                        !validateReturnedStock(slot, mirror.origStack, mirror.peakBorrowed)) return false;
                 if (delta < 0) {
                     if (extractions == null) extractions = new ArrayList<>();
                     extractions.add(new PlannedOp(slot, mirror.origStack, -delta));
@@ -366,7 +370,7 @@ public class OverlayItemHandlerStorage
                     }
                     committedExtractions.add(new ExtractedRecord(op.slot, extracted.copy()));
                     if (extracted.getCount() > remaining ||
-                            !ItemStackHashStrategy.comparingAllButCount().equals(extracted, op.template)) {
+                            !sameStack(extracted, op.template)) {
                         rollbackFinalCommit();
                         return false;
                     }
@@ -376,6 +380,11 @@ public class OverlayItemHandlerStorage
         }
 
         pendingInsertions = insertions;
+        return true;
+    }
+
+    /** Recheck a reservation even when the returned part requires no replay. */
+    protected boolean validateReturnedStock(int slot, @NotNull ItemStack original, int amount) {
         return true;
     }
 
@@ -515,7 +524,7 @@ public class OverlayItemHandlerStorage
 
     private static int plannedInsertionCount(@NotNull SlotMirror mirror) {
         boolean sameAsOrig = !mirror.origStack.isEmpty() && !mirror.currStack.isEmpty() &&
-                ItemStackHashStrategy.comparingAllButCount().equals(mirror.origStack, mirror.currStack);
+                sameStack(mirror.origStack, mirror.currStack);
         if (sameAsOrig) {
             return Math.max(0, mirror.currCount - mirror.origCount);
         }
@@ -566,11 +575,11 @@ public class OverlayItemHandlerStorage
                 }
                 ItemStack live = current.getStackInSlot(currentSlot);
                 if (!live.isEmpty()
-                        && ItemStackHashStrategy.comparingAllButCount().equals(live, template)
+                        && sameStack(live, template)
                         && (long) live.getCount() + plannedCount <= current.getSlotLimit(currentSlot)) {
                     ItemStack simExtract = current.extractItem(currentSlot, 1, true);
                     if (!simExtract.isEmpty()
-                            && ItemStackHashStrategy.comparingAllButCount().equals(simExtract, template)) {
+                            && sameStack(simExtract, template)) {
                         return true;
                     }
                 }
@@ -588,7 +597,7 @@ public class OverlayItemHandlerStorage
     private void rollbackInsertedRecord(@NotNull InsertedRecord rec) {
         int remaining = rec.count;
         int preCount = !rec.preInsertStack.isEmpty()
-                && ItemStackHashStrategy.comparingAllButCount().equals(rec.preInsertStack, rec.template)
+                && sameStack(rec.preInsertStack, rec.template)
                 ? rec.preInsertStack.getCount()
                 : 0;
         IItemHandler current = backing;
@@ -619,7 +628,7 @@ public class OverlayItemHandlerStorage
                 && fallbackSlot < fallbackModifiable.getSlots()) {
             ItemStack live = fallbackModifiable.getStackInSlot(fallbackSlot);
             if (!live.isEmpty()
-                    && ItemStackHashStrategy.comparingAllButCount().equals(live, rec.template)
+                    && sameStack(live, rec.template)
                     && live.getCount() > preCount) {
                 int targetCount = Math.max(preCount, live.getCount() - remaining);
                 ItemStack restored = targetCount == preCount
@@ -641,7 +650,7 @@ public class OverlayItemHandlerStorage
                                                 @NotNull ItemStack template, int preCount, int remaining) {
         while (remaining > 0 && slot >= 0 && slot < handler.getSlots()) {
             ItemStack live = handler.getStackInSlot(slot);
-            if (live.isEmpty() || !ItemStackHashStrategy.comparingAllButCount().equals(live, template)) {
+            if (live.isEmpty() || !sameStack(live, template)) {
                 break;
             }
             int available = live.getCount() - preCount;
@@ -653,7 +662,7 @@ public class OverlayItemHandlerStorage
             if (pulled.isEmpty() || pulled.getCount() <= 0) {
                 break;
             }
-            if (!ItemStackHashStrategy.comparingAllButCount().equals(pulled, template)) {
+            if (!sameStack(pulled, template)) {
                 handler.insertItem(slot, pulled, false);
                 break;
             }
@@ -741,6 +750,10 @@ public class OverlayItemHandlerStorage
         }
     }
 
+    private static boolean sameStack(ItemStack a, ItemStack b) {
+        return ItemStackHashStrategy.comparingAllButCount().equals(a, b) && a.areCapsCompatible(b);
+    }
+
     static final class SlotMirror {
 
         final ItemStack origStack;
@@ -748,6 +761,7 @@ public class OverlayItemHandlerStorage
         final int slotLimit;
         ItemStack currStack;
         int currCount;
+        int peakBorrowed;
 
         SlotMirror(@NotNull ItemStack origRaw, int origCount, int slotLimit) {
             this.origStack = origRaw.isEmpty() || origCount <= 0 ? ItemStack.EMPTY : origRaw.copy();
@@ -758,12 +772,13 @@ public class OverlayItemHandlerStorage
         }
 
         private SlotMirror(@NotNull ItemStack origStack, int origCount, int slotLimit,
-                           @NotNull ItemStack currStack, int currCount) {
+                           @NotNull ItemStack currStack, int currCount, int peakBorrowed) {
             this.origStack = origStack;
             this.origCount = origCount;
             this.slotLimit = slotLimit;
             this.currStack = currStack;
             this.currCount = currCount;
+            this.peakBorrowed = peakBorrowed;
         }
 
         @NotNull
@@ -791,7 +806,7 @@ public class OverlayItemHandlerStorage
         @NotNull
         SlotMirror copy() {
             return new SlotMirror(origStack, origCount, slotLimit,
-                    currStack.isEmpty() ? ItemStack.EMPTY : currStack.copy(), currCount);
+                    currStack.isEmpty() ? ItemStack.EMPTY : currStack.copy(), currCount, peakBorrowed);
         }
     }
 

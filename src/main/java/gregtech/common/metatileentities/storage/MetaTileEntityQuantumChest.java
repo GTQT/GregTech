@@ -100,6 +100,11 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         return !locked || areItemStackIdentical(lockedStack, stack);
     }
 
+    boolean acceptsExport(ItemStack stack) {
+        return matchesLock(stack) && (itemsStoredInside == 0 || virtualItemStack.isEmpty() ||
+                areItemStackIdentical(virtualItemStack, stack));
+    }
+
     public long getMaxStoredItems() {
         return maxStoredItems;
     }
@@ -373,10 +378,28 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
         @Override public @NotNull ItemStack getStackInSlot(int slot) { return isQuantumOnline() ? super.getStackInSlot(slot) : ItemStack.EMPTY; }
         @Override public void setStackInSlot(int slot, @NotNull ItemStack stack) { if (canWriteInventory()) super.setStackInSlot(slot, stack); }
-        @Override public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) { return canWriteInventory() ? super.insertItem(slot, stack, simulate) : stack; }
+        @Override
+        public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+            return canWriteInventory() && acceptsExport(stack) ? super.insertItem(slot, stack, simulate) : stack;
+        }
+
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            // Route permissions are independent of occupancy. A transaction may have emptied the other slot.
+            return isSlotModifiable(slot) && matchesLock(stack);
+        }
+
+        // Raw validity checks permission only. Auto-transfer must still simulate insertItem against live stock.
+        @Override
+        public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
+            if (!isSlotModifiable(slot)) return 0;
+            if (this != exportItems) return -1;
+            return acceptsExport(stack) ? 1 : 0;
+        }
+
         @Override public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) { return canWriteInventory() ? super.extractItem(slot, amount, simulate) : ItemStack.EMPTY; }
         @Override public void onContentsChanged(int slot) { if (pendingChange == null) super.onContentsChanged(slot); }
-        @Override public boolean isSlotModifiable(int slot) { return slot == 0 && isQuantumOnline(); }
+        @Override public boolean isSlotModifiable(int slot) { return slot == 0 && canWriteInventory(); }
     }
 
     @Override
@@ -408,7 +431,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 this.itemsStoredInside = data.getLong(NBT_ITEMCOUNT);
             }
         }
-        if (locked) this.lockedStack = new ItemStack(data.getCompoundTag("LockedStack"));
+        this.lockedStack = locked ? new ItemStack(data.getCompoundTag("LockedStack")) : ItemStack.EMPTY;
+        // Older saves may have locked a chest after all stock moved to the export slot.
+        if (locked && lockedStack.isEmpty()) lockedStack = storedItemForLock();
     }
 
     @Override
@@ -560,11 +585,20 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     @Override
     protected void setLocked(boolean locked) {
         super.setLocked(locked);
-        if (locked && !this.virtualItemStack.isEmpty() && this.lockedStack.isEmpty()) {
-            this.lockedStack = this.virtualItemStack.copy();
+        if (locked && lockedStack.isEmpty()) {
+            lockedStack = storedItemForLock();
         } else if (!locked) {
-            this.lockedStack = ItemStack.EMPTY;
+            lockedStack = ItemStack.EMPTY;
         }
+    }
+
+    private ItemStack storedItemForLock() {
+        if (!virtualItemStack.isEmpty()) return virtualItemStack.copy();
+        // Loading a disconnected chest must also preserve the type without exposing its contents.
+        if (exportItems instanceof GuardedChestStackHandler guarded) {
+            return guarded.extractStoredUnchecked(0, 1, true).copy();
+        }
+        return exportItems.getStackInSlot(0).copy();
     }
 
     protected void setLocked(ItemStack stack) {

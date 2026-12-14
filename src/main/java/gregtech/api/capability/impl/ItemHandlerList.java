@@ -145,6 +145,17 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         return handler instanceof IItemHandlerModifiable;
     }
 
+    /** A return can use a one-way filter onto real storage. All writes still go through the original handler. */
+    public static boolean hasReturnStorage(@NotNull IItemHandler handler, int slot) {
+        if (handler instanceof ItemHandlerDelegate cover &&
+                handler instanceof ItemHandlerDelegate.SlotPreservingFilter) {
+            return isSlotInsertReversible(cover.delegate, slot);
+        }
+        if (slot < 0 || slot >= handler.getSlots()) return false;
+        if (handler instanceof ISlotModifiableHandler modifiable) return modifiable.hasReturnStorage(slot);
+        return handler instanceof IItemHandlerModifiable;
+    }
+
     private enum HandlerValidityKind {
         UNKNOWN,
         STANDARD,
@@ -241,6 +252,13 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         IItemHandler itemHandler = resolveChildHandler(slot);
         if (itemHandler == null) return false;
         return isSlotInsertReversible(itemHandler, slot - offsetOf(itemHandler));
+    }
+
+    @Override
+    public boolean hasReturnStorage(int slot) {
+        IItemHandler itemHandler = resolveChildHandler(slot);
+        if (itemHandler == null) return false;
+        return hasReturnStorage(itemHandler, slot - offsetOf(itemHandler));
     }
 
     @Override

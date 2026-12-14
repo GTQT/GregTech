@@ -19,4 +19,9 @@ public interface ISlotModifiableHandler {
     default boolean isSlotInsertReversible(int slot) {
         return isSlotModifiable(slot);
     }
+
+    /** Whether this slot can store rollback overflow. Actual insertion must still use the original handler. */
+    default boolean hasReturnStorage(int slot) {
+        return isSlotInsertReversible(slot);
+    }
 }

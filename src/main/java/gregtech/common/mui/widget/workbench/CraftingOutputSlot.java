@@ -214,35 +214,37 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                     if (recipeLogic.getAvailableHandlers() != availableHandlers) {
                         recipeLogic.updateInventory(availableHandlers);
                     }
-                    if (recipeLogic.isRecipeValid()) {
-                        if (data.shift || this.slot.canTakeStack(player)) {
-                            var chainResult = solveChainResult();
-                            if (chainResult == null || !chainResult.canExecute) {
-                                return;
-                            }
+                    if (!recipeLogic.isRecipeValid() || (!data.shift && !this.slot.canTakeStack(player))) return;
+                    var chainResult = solveChainResult();
+                    if (chainResult == null || !chainResult.canExecute) {
+                        return;
+                    }
 
-                            var chainSteps = solveChainDependencies(chainResult);
-                            IItemHandler playerHandler = resolvePlayerInventoryHandler(player);
-                            if (data.shift) {
-                                List<CraftingRecipeLogic.ShiftTransferSlot> shiftSlots = buildShiftTransferSlots();
-                                recipeLogic.performShiftCraftChainBatch(chainSteps, shiftSlots, playerHandler, () -> {
-                                    var loopChainResult = solveChainResult();
-                                    if (loopChainResult == null || !loopChainResult.canExecute) {
-                                        return null;
-                                    }
-                                    return solveChainDependencies(loopChainResult);
-                                }, crafted -> handleItemCraft(crafted, player));
-                            } else {
-                                ItemStack craftedResult = recipeLogic.executeChainCraftRound(
-                                        chainSteps, playerHandler, res -> canTakeResultOnCursor(player, res));
-                                if (!craftedResult.isEmpty()) {
-                                    handleItemCraft(craftedResult, player, true);
-                                }
+                    var chainSteps = solveChainDependencies(chainResult);
+                    IItemHandler playerHandler = resolvePlayerInventoryHandler(player);
+                    if (data.shift) {
+                        List<CraftingRecipeLogic.ShiftTransferSlot> shiftSlots = buildShiftTransferSlots();
+                        recipeLogic.performShiftCraftChainBatch(chainSteps, shiftSlots, playerHandler, () -> {
+                            var loopChainResult = solveChainResult();
+                            if (loopChainResult == null || !loopChainResult.canExecute) {
+                                return null;
                             }
+                            return solveChainDependencies(loopChainResult);
+                        }, crafted -> handleItemCraft(crafted, player));
+                    } else {
+                        ItemStack craftedResult = recipeLogic.executeChainCraftRound(
+                                chainSteps, playerHandler, res -> canTakeResultOnCursor(player, res));
+                        if (!craftedResult.isEmpty()) {
+                            handleItemCraft(craftedResult, player, true);
                         }
                     }
                 } finally {
                     ForgeHooks.setCraftingPlayer(null);
+                }
+                // A following vanilla click can update the slot cache with set-slot packets suppressed.
+                player.openContainer.detectAndSendChanges();
+                if (player.openContainer instanceof WorkbenchContainer container) {
+                    container.armCraftSync(player);
                 }
             }
         }
@@ -261,9 +263,14 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                     recipeLogic.getAvailableHandlers(),
                     getSyncManager().getPlayer().world,
                     recipeLogic::countItemInInventory);
-            // A filter can make an exact input appear missing or require a memorized intermediate.
-            // Prefer the permitted direct plan shown in the preview before making that intermediate.
-            if (recipeLogic.canCraftDirectlyInstead(result, workbench.getConnectedInventory())) {
+            if (result.canExecute || result.missingItems.isEmpty()) return result;
+
+            if (result.steps.size() > 1) {
+                var inventory = resolvePlayerInventoryHandler(getSyncManager().getPlayer());
+                var chain = recipeLogic.trySubstituteChain(result, inventory);
+                if (chain.canExecute) return chain;
+            }
+            if (recipeLogic.canCraftDirectlyInstead()) {
                 return new CraftingChainSolver.ChainResult(Collections.emptyList(), Collections.emptyMap(), true);
             }
             return result;

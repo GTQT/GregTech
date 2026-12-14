@@ -45,6 +45,33 @@ class WorkbenchSwapOffhandSyncTest {
     }
 
     @Test
+    void delayedQuickMoveCorrectionsDoNotOverwriteTheNextHotbarSwapAtCraftExpiry() {
+        List<Packet<?>> packets = new ArrayList<>();
+        EntityPlayer player = createPlayer(false);
+        EntityPlayer mirror = createPlayer(true);
+        var client = createContainer(mirror, viewSlot(new SingleItemStackHandler(1)),
+                new ModularSlot(new SingleItemStackHandler(new ItemStack(Items.APPLE)), 0));
+        var server = createContainer(player, packets, viewSlot(new SingleItemStackHandler(1)),
+                new ModularSlot(new SingleItemStackHandler(new ItemStack(Items.APPLE)), 0));
+        for (EntityPlayer p : new EntityPlayer[] { player, mirror }) {
+            p.inventory.setInventorySlotContents(0, new ItemStack(Items.STICK, 64));
+            p.inventory.setInventorySlotContents(10, new ItemStack(Items.GOLD_INGOT, 5));
+        }
+        server.armCraftSync(player);
+        for (int i = 0; i < 3; i++) server.detectAndSendChanges();
+        client.slotClick(1, 0, ClickType.QUICK_MOVE, mirror);
+        server.slotClick(1, 0, ClickType.QUICK_MOVE, player);
+        server.detectAndSendChanges();
+        client.slotClick(12, 0, ClickType.SWAP, mirror);
+        server.slotClick(12, 0, ClickType.SWAP, player);
+        assertEquals(64, player.inventory.getStackInSlot(10).getCount());
+        WorkbenchTestHarness.applyPackets(client, mirror.inventory, packets);
+        assertEquals(64, mirror.inventory.getStackInSlot(10).getCount());
+        assertEquals(5, mirror.inventory.getStackInSlot(0).getCount());
+        assertFalse(packets.stream().anyMatch(SPacketWindowItems.class::isInstance));
+    }
+
+    @Test
     void swapOverflowMergingIntoOffhandEmitsWindowMinus2Slot40AndUpdatesClient() {
         List<Packet<?>> packets = new ArrayList<>();
         EntityPlayer serverPlayer = createPlayer(false);
