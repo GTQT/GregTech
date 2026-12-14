@@ -4,6 +4,7 @@ import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.util.RedstoneUtil;
 import gregtech.client.renderer.texture.Textures;
+import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityPassthroughHatchFluid;
 import gregtech.common.metatileentities.storage.MetaTileEntityCreativeChest;
 
 import net.minecraft.util.BlockRenderLayer;
@@ -36,13 +37,25 @@ public class CoverDetectorItem extends CoverDetectorBase implements ITickable {
         Textures.DETECTOR_ITEM.renderSided(getAttachedSide(), plateBox, renderState, pipeline, translation);
     }
 
+    protected boolean isLegacyFluidPassthroughHost() {
+        return getCoverableView() instanceof MetaTileEntityPassthroughHatchFluid;
+    }
+
     @Override
     public void update() {
         if (getOffsetTimer() % 20 != 0) return;
 
         IItemHandler itemHandler = getCoverableView().getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
                 null);
-        if (itemHandler == null) return;
+        if (itemHandler == null) {
+            if (isLegacyFluidPassthroughHost()) {
+                int emptySignal = isInverted() ? 15 : 0;
+                if (getRedstoneSignalOutput() != emptySignal) {
+                    setRedstoneSignalOutput(emptySignal);
+                }
+            }
+            return;
+        }
 
         int storedItems = 0;
         int itemCapacity = itemHandler.getSlots() * itemHandler.getSlotLimit(0);
