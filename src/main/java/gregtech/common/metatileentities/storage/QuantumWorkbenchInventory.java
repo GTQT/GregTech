@@ -103,7 +103,6 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
         }
     }
 
-    // One route per scanned network entrance, independent of the number of chests behind it.
     private static final class NetworkScan extends ItemHandlerList {
 
         final List<Route> entrances;
@@ -293,7 +292,6 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
             };
         }
         if (member.owner == null) return new OverlayItemHandlerStorage(this);
-        // Validate routes here and the two slots' shared item type against staged contents below.
         IItemHandler backing = new ItemHandlerDelegate(this) {
             @Override
             public boolean isItemValid(int slot, @NotNull ItemStack stack) {
