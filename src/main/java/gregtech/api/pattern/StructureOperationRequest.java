@@ -129,12 +129,8 @@ public final class StructureOperationRequest {
     }
 
     private StructureOperationRequest(@NotNull StructureOperationRequest source,
-                                      @Nullable Map<BlockPos, ItemStack> cellOverrides) {
-        this(source, cellOverrides, source.networkStock);
-    }
-
-    private StructureOperationRequest(@NotNull StructureOperationRequest source,
-                                      @Nullable Map<BlockPos, ItemStack> cellOverrides,
+                                      @Nullable Map<String, Integer> channelValues,
+                                      @NotNull Map<BlockPos, ItemStack> cellOverrides,
                                       boolean networkStock) {
         this.kind = source.kind;
         this.world = source.world;
@@ -143,26 +139,30 @@ public final class StructureOperationRequest {
         this.orientation = source.orientation;
         this.controller = source.controller;
         this.player = source.player;
-        this.channelValues = source.channelValues;
+        this.channelValues = channelValues;
         this.repetitions = source.repetitions;
         this.abilityTracker = source.abilityTracker;
         this.triggerStack = source.triggerStack;
         this.doRandomCheck = source.doRandomCheck;
         this.pieceIndex = source.pieceIndex;
         this.cumulativeToolingPieceSelection = source.cumulativeToolingPieceSelection;
-        if (cellOverrides == null || cellOverrides.isEmpty()) {
-            this.cellOverrides = Collections.emptyMap();
-        } else {
-            Map<BlockPos, ItemStack> copy = new HashMap<>();
-            for (Map.Entry<BlockPos, ItemStack> entry : cellOverrides.entrySet()) {
-                ItemStack stack = StructureCellOverrides.normalize(entry.getValue());
-                if (entry.getKey() != null && !stack.isEmpty()) {
-                    copy.put(entry.getKey(), stack);
-                }
-            }
-            this.cellOverrides = Collections.unmodifiableMap(copy);
-        }
+        this.cellOverrides = cellOverrides;
         this.networkStock = networkStock;
+    }
+
+    @NotNull
+    private static Map<BlockPos, ItemStack> copyCellOverrides(@Nullable Map<BlockPos, ItemStack> cellOverrides) {
+        if (cellOverrides == null || cellOverrides.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<BlockPos, ItemStack> copy = new HashMap<>(cellOverrides.size());
+        for (Map.Entry<BlockPos, ItemStack> entry : cellOverrides.entrySet()) {
+            ItemStack stack = StructureCellOverrides.normalize(entry.getValue());
+            if (entry.getKey() != null && !stack.isEmpty()) {
+                copy.put(entry.getKey().toImmutable(), stack);
+            }
+        }
+        return copy.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(copy);
     }
 
     /**
@@ -170,7 +170,7 @@ public final class StructureOperationRequest {
      */
     @NotNull
     public StructureOperationRequest withNetworkStock(boolean enabled) {
-        return new StructureOperationRequest(this, this.cellOverrides, enabled);
+        return new StructureOperationRequest(this, this.channelValues, this.cellOverrides, enabled);
     }
 
     /** @return whether external item sources (ME networks, etc.) may supply blocks for this request. */
@@ -183,7 +183,7 @@ public final class StructureOperationRequest {
      */
     @NotNull
     public StructureOperationRequest withCellOverrides(@Nullable Map<BlockPos, ItemStack> overrides) {
-        return new StructureOperationRequest(this, overrides);
+        return new StructureOperationRequest(this, this.channelValues, copyCellOverrides(overrides), this.networkStock);
     }
 
     /**
@@ -191,6 +191,11 @@ public final class StructureOperationRequest {
      */
     @NotNull
     public Map<BlockPos, ItemStack> getCellOverrides() {
+        return copyCellOverrides(cellOverrides);
+    }
+
+    @NotNull
+    Map<BlockPos, ItemStack> getCellOverridesInternal() {
         return cellOverrides;
     }
 
@@ -383,10 +388,10 @@ public final class StructureOperationRequest {
 
     @NotNull
     public StructureOperationRequest withChannelValues(@Nullable Map<String, Integer> channelValues) {
-        return new StructureOperationRequest(
-                kind, world, snapshot, controllerPos, orientation, controller, player,
-                channelValues, repetitions, abilityTracker, triggerStack, doRandomCheck, pieceIndex,
-                cumulativeToolingPieceSelection);
+        Map<String, Integer> copiedChannels = channelValues == null
+                ? null
+                : Collections.unmodifiableMap(new HashMap<>(channelValues));
+        return new StructureOperationRequest(this, copiedChannels, this.cellOverrides, this.networkStock);
     }
 
     @NotNull

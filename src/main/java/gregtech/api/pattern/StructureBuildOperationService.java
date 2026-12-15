@@ -112,7 +112,7 @@ final class StructureBuildOperationService {
     StructureBuildResult creativeBuildAllPieces(@NotNull StructureOperationRequest request) {
         request.requireKind(StructureOperationRequest.Kind.CREATIVE_BUILD);
         MultiPiecePattern pattern = context.pattern();
-        AbilityPlacementTracker abilityTracker = pattern.createAbilityPlacementTracker(request.getChannelValues());
+        AbilityPlacementTracker abilityTracker = resolveAbilityTracker(request);
         int pieceCount = pattern.getToolingPieceCount();
         StructureBuildResult.Builder result = StructureBuildResult.builder();
         for (int pieceIndex = 1; pieceIndex <= pieceCount; pieceIndex++) {
@@ -124,9 +124,11 @@ final class StructureBuildOperationService {
                 result.merge(StructureBuildResult.builder().recordInvalidPieceRequest().build());
                 continue;
             }
-            result.merge(creativeBuildPiece(StructureOperationRequest.creativeBuildPiece(
-                    compiledPieceIndex, request.requirePlayer(), request.requireController(),
-                    request.requireOrientation(), request.getChannelValues(), abilityTracker)));
+            StructureBuildResult pieceResult = buildPieceThroughRuntime(
+                    request, compiledPieceIndex, abilityTracker, ItemStack.EMPTY);
+            StructureTrace.debug(request.requireController(), "creative-build-piece-result",
+                    "pieceIndex=" + compiledPieceIndex + ", " + pieceResult.describeCounts());
+            result.merge(pieceResult);
         }
         StructureBuildResult buildResult = result.build();
         StructureTrace.debug(request.requireController(), "creative-build-all-pieces-result",
@@ -195,7 +197,7 @@ final class StructureBuildOperationService {
                 "path=v3-typed-pattern, operation=" + request.getEvaluationOperation()
                         + ", noHatch=" + request.isNoHatch());
         MultiPiecePattern pattern = context.pattern();
-        AbilityPlacementTracker abilityTracker = pattern.createAbilityPlacementTracker(request.getChannelValues());
+        AbilityPlacementTracker abilityTracker = resolveAbilityTracker(request);
         int pieceCount = pattern.getToolingPieceCount();
         StructureBuildResult.Builder result = StructureBuildResult.builder();
         for (int pieceIndex = 1; pieceIndex <= pieceCount; pieceIndex++) {
@@ -207,10 +209,15 @@ final class StructureBuildOperationService {
                 result.merge(StructureBuildResult.builder().recordInvalidPieceRequest().build());
                 continue;
             }
-            result.merge(survivalBuildPiece(StructureOperationRequest.survivalBuildPiece(
-                    compiledPieceIndex, request.requirePlayer(), request.requireController(),
-                    request.requireOrientation(), request.getChannelValues(),
-                    abilityTracker, request.requireTriggerStack())));
+            StructureTrace.debug(request.requireController(), "survival-build-piece",
+                    "path=v3-typed-pattern, pieceIndex=" + compiledPieceIndex
+                            + ", operation=" + request.getEvaluationOperation()
+                            + ", noHatch=" + request.isNoHatch());
+            StructureBuildResult pieceResult = buildPieceThroughRuntime(
+                    request, compiledPieceIndex, abilityTracker, request.requireTriggerStack());
+            StructureTrace.debug(request.requireController(), "survival-build-piece-result",
+                    "pieceIndex=" + compiledPieceIndex + ", " + pieceResult.describeCounts());
+            result.merge(pieceResult);
         }
         StructureBuildResult buildResult = result.build();
         StructureTrace.debug(request.requireController(), "survival-build-all-pieces-result",
@@ -237,17 +244,30 @@ final class StructureBuildOperationService {
             @NotNull StructureOperationRequest request,
             int pieceIndex,
             @NotNull ItemStack triggerStack) {
-        AbilityPlacementTracker abilityTracker = request.getAbilityTracker();
-        if (abilityTracker == null) {
-            abilityTracker = context.pattern().createAbilityPlacementTracker(request.getChannelValues());
-        }
+        return buildPieceThroughRuntime(request, pieceIndex, resolveAbilityTracker(request), triggerStack);
+    }
+
+    @NotNull
+    private StructureBuildResult buildPieceThroughRuntime(
+            @NotNull StructureOperationRequest request,
+            int pieceIndex,
+            @NotNull AbilityPlacementTracker abilityTracker,
+            @NotNull ItemStack triggerStack) {
         return context.pattern().autoBuildPieceWithResult(
                 pieceIndex, request.requirePlayer(), request.requireController(),
                 request.requireOrientation(), request.getChannelValues(),
                 context.runtimes(), abilityTracker,
-                request.getEvaluationOperation(), triggerStack, request.getCellOverrides(),
+                request.getEvaluationOperation(), triggerStack, request.getCellOverridesInternal(),
                 request.isNetworkStock())
                 .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
+    }
+
+    @NotNull
+    private AbilityPlacementTracker resolveAbilityTracker(@NotNull StructureOperationRequest request) {
+        AbilityPlacementTracker abilityTracker = request.getAbilityTracker();
+        return abilityTracker != null
+                ? abilityTracker
+                : context.pattern().createAbilityPlacementTracker(request.getChannelValues());
     }
 
     @NotNull

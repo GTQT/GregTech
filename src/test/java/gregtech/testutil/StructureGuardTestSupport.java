@@ -145,7 +145,7 @@ public final class StructureGuardTestSupport {
     }
 
     public static final class TestAbilityPart extends MetaTileEntity implements IMultiblockAbilityPart<Object> {
-        private TestAbilityPart() { super(new ResourceLocation("gregtech", "guard_test_ability")); }
+        public TestAbilityPart() { super(new ResourceLocation("gregtech", "guard_test_ability")); }
         @Override public MetaTileEntity createMetaTileEntity(IGregTechTileEntity holder) { return new TestAbilityPart(); }
         @Override public ItemStack getStackForm(int amount) { return new ItemStack(Blocks.CHEST, amount); }
         @Override public boolean isAttachedToMultiBlock() { return false; }
