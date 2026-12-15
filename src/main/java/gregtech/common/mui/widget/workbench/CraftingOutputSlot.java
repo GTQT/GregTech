@@ -50,7 +50,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
-import java.util.stream.Collectors;
 
 public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements Interactable,
                                                                               RecipeViewerIngredientProvider {
@@ -124,6 +123,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         private final CraftingChainSolver chainSolver = new CraftingChainSolver();
 
         private final List<ModularSlot> shiftClickSlots = new ArrayList<>();
+        private boolean shiftSlotsCollected;
 
         // ==================== 合成链缺失材料同步 ====================
         private static final int CHAIN_SOLVE_INTERVAL = 10;
@@ -146,10 +146,22 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         @Override
         public void init(String key, PanelSyncManager syncManager) {
             super.init(key, syncManager);
-            getSyncManager().getSlotGroups().stream()
+            this.shiftClickSlots.clear();
+            this.shiftSlotsCollected = false;
+        }
+
+        private void ensureShiftClickSlotsCollected() {
+            if (this.shiftSlotsCollected) {
+                return;
+            }
+            PanelSyncManager syncManager = getSyncManager();
+            if (syncManager == null) {
+                return;
+            }
+            this.shiftSlotsCollected = true;
+            syncManager.getSlotGroups().stream()
                     .filter(SlotGroup::allowShiftTransfer)
                     .sorted(Comparator.comparingInt(SlotGroup::getShiftClickPriority))
-                    .collect(Collectors.toList())
                     .forEach(slotGroup -> {
                         for (Slot slot : slotGroup.getSlots()) {
                             if (slot instanceof ModularSlot modularSlot) {
@@ -216,6 +228,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                     if (!workbench.refreshConnectedInventoryForClick()) {
                         return;
                     }
+                    ensureShiftClickSlotsCollected();
                     refreshShiftViewHandlers();
                     var availableHandlers = workbench.getAvailableHandlers();
                     if (recipeLogic.getAvailableHandlers() != availableHandlers) {
@@ -376,6 +389,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
 
         public boolean quickTransfer(ItemStack fromStack, boolean simulate) {
             if (fromStack.isEmpty()) return true;
+            ensureShiftClickSlotsCollected();
             ItemStack target = simulate ? fromStack.copy() : fromStack;
             List<ModularSlot> emptySlots = new ArrayList<>();
             for (ModularSlot toSlot : this.shiftClickSlots) {
