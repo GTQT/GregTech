@@ -32,6 +32,17 @@ public final class StructureItemSourceRegistry {
         SOURCES.add(Objects.requireNonNull(source));
     }
 
+    public static boolean unregister(@NotNull StructureItemSource source) {
+        Objects.requireNonNull(source);
+        for (int i = 0; i < SOURCES.size(); i++) {
+            if (SOURCES.get(i) == source) {
+                SOURCES.remove(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
     static List<StructureItemSource> getSources() {
         return Collections.unmodifiableList(SOURCES);
     }

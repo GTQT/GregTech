@@ -62,7 +62,8 @@ final class PieceAutoBuilder {
                         cell, layerCounts, player, controllerBase, channelValues,
                         abilityTracker, buildState, operation));
 
-        if (operation.isCreativeBuild() && abilityTracker != null) {
+        if (operation.isCreativeBuild() && abilityTracker != null
+                && !StructureOperationRequest.isNoHatch(channelValues)) {
             upgradeRequiredAbilities(state, player, controllerBase, abilityTracker, buildState, operation,
                     repetitions, traversal);
         }
@@ -305,7 +306,7 @@ final class PieceAutoBuilder {
                 if (StructureCellOverrides.matches(
                         StructurePlacementDecision.getStackForBlockInfo(info), cellOverride)) {
                     infos = new BlockInfo[]{info};
-                    candidates = Collections.singletonList(cellOverride);
+                    candidates = Collections.singletonList(cellOverride.copy());
                     break;
                 }
             }
