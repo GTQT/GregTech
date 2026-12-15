@@ -29,6 +29,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * Auto-build and hint traversal collaborator extracted from {@link PieceRuntimeState}.
@@ -82,11 +83,14 @@ final class PieceAutoBuilder {
                                                  @NotNull StructureEvaluationContext.Operation operation,
                                                  int[] repetitions,
                                                  @NotNull StructureCellTraversal traversal) {
+        if (player.isSpectator() || !player.capabilities.allowEdit) {
+            return;
+        }
         World world = player.world;
         state.visitFixedStructureCells(repetitions, traversal.getCenterPos(), traversal.getOrientation(),
                 traversal.getXOffset(), traversal.getYOffset(), traversal.getZOffset(), (cell, layerCounts) -> {
                     BlockPos pos = cell.worldPos;
-                    if (!world.isBlockLoaded(pos, false)) return;
+                    if (!world.isBlockLoaded(pos, false) || !canEditBuildCell(operation, player, world, pos)) return;
                     buildState.worldState.update(world, pos, null);
                     buildState.evaluationContext.update(controllerBase, null, buildState.worldState, operation);
                     if (!buildState.evaluationContext.probe(eval -> elementMatches(cell.element, eval))) {
@@ -204,6 +208,11 @@ final class PieceAutoBuilder {
             if (abilityTracker != null) {
                 abilityTracker.recordWorldTile(pos, world.getTileEntity(pos));
             }
+            return;
+        }
+        if (!canEditBuildCell(operation, player, world, pos)) {
+            buildState.result.recordPlacementBudget();
+            buildState.result.recordPlacementFailureCell();
             return;
         }
         IBlockState existingState = world.getBlockState(pos);
@@ -565,6 +574,21 @@ final class PieceAutoBuilder {
         }
         IBlockState targetState = targetInfo.getBlockState();
         return targetState.getBlock() != Blocks.AIR && existingState.getBlock() == targetState.getBlock();
+    }
+
+    static boolean canEditBuildCell(@NotNull StructureEvaluationContext.Operation operation,
+                                    boolean spectator,
+                                    boolean allowEdit,
+                                    @NotNull BooleanSupplier blockModifiable) {
+        return operation.isDryRun() || (!spectator && allowEdit && blockModifiable.getAsBoolean());
+    }
+
+    private static boolean canEditBuildCell(@NotNull StructureEvaluationContext.Operation operation,
+                                            @NotNull EntityPlayer player,
+                                            @NotNull World world,
+                                            @NotNull BlockPos pos) {
+        return canEditBuildCell(operation, player.isSpectator(), player.capabilities.allowEdit,
+                () -> world.isBlockModifiable(player, pos));
     }
 
     private static boolean hasPlaceableCandidate(@Nullable BlockInfo[] infos,

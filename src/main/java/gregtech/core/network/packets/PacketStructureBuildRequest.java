@@ -19,6 +19,7 @@ import gregtech.api.pattern.StructureOrientation;
 import gregtech.api.pattern.StructureRuntime;
 import gregtech.api.pattern.casing.GTStructureChannels;
 import gregtech.api.pattern.casing.StructureChannel;
+import gregtech.api.util.GTLog;
 import gregtech.common.items.MetaItems;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -42,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * Unified Client -> Server packet for structure build wizard actions (evaluate bill, execute build, encode pattern,
@@ -260,9 +262,16 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
         }
     }
 
-    private static void executeDismantle(@NotNull EntityPlayerMP player,
-                                         @NotNull MultiblockControllerBase controller) {
+    private void executeDismantle(@NotNull EntityPlayerMP player,
+                                  @NotNull MultiblockControllerBase controller) {
         if (heldBuildTool(player).isEmpty()) {
+            return;
+        }
+        if (!canEditBlock(player, pos)) {
+            GTLog.logger.warn("[StructureBuild] Rejected dismantle from {} at {}: player cannot edit target",
+                    player.getName(), pos);
+            player.sendStatusMessage(
+                    new TextComponentTranslation("gregtech.multiblock.build_wizard.demolish_failed"), true);
             return;
         }
         boolean removed = controller.dismantleStructure(player);
@@ -274,7 +283,7 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
     private void executeEvaluate(@NotNull EntityPlayerMP player, @NotNull MultiblockControllerBase controller) {
         StructureBuildResult result = StructureBuildPlanner.evaluate(
                 player, controller, StructureOrientation.fromController(controller),
-                normalizeNoHatch(channels), sanitizeOverrides(cellOverrides), useNetworkStock);
+                resolveChannels(controller), sanitizeOverrides(cellOverrides), useNetworkStock);
         GregTechAPI.networkHandler.sendTo(PacketStructureBuildResponse.bill(
                 requestId, result, StructureItemSourceRegistry.hasLinkedSource(player)), player);
     }
@@ -284,11 +293,20 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
         if (held.isEmpty()) {
             return;
         }
+        if (!canEditBlock(player, pos)) {
+            GTLog.logger.warn("[StructureBuild] Rejected build from {} at {}: player cannot edit target",
+                    player.getName(), pos);
+            GregTechAPI.networkHandler.sendTo(
+                    PacketStructureBuildResponse.result(StructureBuildResult.empty(), false), player);
+            player.sendStatusMessage(
+                    new TextComponentTranslation("gregtech.multiblock.build_wizard.build_denied"), true);
+            return;
+        }
         if (!readyForNextBuild(player)) {
             player.sendStatusMessage(new TextComponentTranslation("gregtech.multiblock.build_wizard.cooldown"), true);
             return;
         }
-        Map<String, Integer> sanitizedChannels = sanitizeChannels(controller, channels);
+        Map<String, Integer> sanitizedChannels = resolveChannels(controller);
         Map<BlockPos, ItemStack> overrides = sanitizeOverrides(cellOverrides);
         StructureOperationRequest request = StructureOperationRequest.build(
                 player, controller, StructureOrientation.fromController(controller),
@@ -314,7 +332,7 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
     private void executeEncode(@NotNull EntityPlayerMP player, @NotNull MultiblockControllerBase controller) {
         StructureBuildResult result = StructureBuildPlanner.evaluate(
                 player, controller, StructureOrientation.fromController(controller),
-                normalizeNoHatch(channels), sanitizeOverrides(cellOverrides), useNetworkStock);
+                resolveChannels(controller), sanitizeOverrides(cellOverrides), useNetworkStock);
         List<ItemStack> required = new ArrayList<>(result.getRequiredItems().size());
         for (StructureBuildResult.ItemAmount amount : result.getRequiredItems()) {
             ItemStack stack = amount.getStack().copy();
@@ -372,22 +390,24 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
         return sanitized;
     }
 
-    @NotNull
-    private static Map<String, Integer> normalizeNoHatch(@NotNull Map<String, Integer> raw) {
-        if (raw.isEmpty()) return raw;
-        Map<String, Integer> normalized = new HashMap<>(raw);
-        Integer noHatch = normalized.get(GTStructureChannels.NO_HATCH.getName());
-        if (noHatch != null) {
-            normalized.put(GTStructureChannels.NO_HATCH.getName(), noHatch == 0 ? 0 : 1);
-        }
-        return normalized;
+    static boolean canEditBlock(boolean spectator, boolean allowEdit, @NotNull BooleanSupplier blockModifiable) {
+        return !spectator && allowEdit && blockModifiable.getAsBoolean();
+    }
+
+    private static boolean canEditBlock(@NotNull EntityPlayerMP player, @NotNull BlockPos targetPos) {
+        return canEditBlock(player.isSpectator(), player.capabilities.allowEdit,
+                () -> player.world.isBlockModifiable(player, targetPos));
     }
 
     @NotNull
-    private static Map<String, Integer> sanitizeChannels(@NotNull MultiblockControllerBase controller,
-                                                         @NotNull Map<String, Integer> requested) {
-        Map<String, Integer> sanitized = new TreeMap<>();
-        if (requested.isEmpty()) return sanitized;
+    Map<String, Integer> resolveChannels(@NotNull MultiblockControllerBase controller) {
+        return sanitizeChannels(controller, channels);
+    }
+
+    @NotNull
+    static Map<String, Integer> sanitizeChannels(@NotNull MultiblockControllerBase controller,
+                                                 @NotNull Map<String, Integer> requested) {
+        if (requested.isEmpty()) return new TreeMap<>();
 
         Map<String, int[]> ranges = new HashMap<>();
         for (StructureChannel channel : controller.getSupportedChannels()) {
@@ -395,13 +415,24 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
             int[] range = controller.getChannelRange(channel);
             ranges.put(channel.getName(), range != null && range.length >= 2 ? range : new int[] { 0, 0 });
         }
+        return sanitizeChannels(ranges, requested);
+    }
+
+    @NotNull
+    static Map<String, Integer> sanitizeChannels(@NotNull Map<String, int[]> ranges,
+                                                 @NotNull Map<String, Integer> requested) {
+        Map<String, Integer> sanitized = new TreeMap<>();
+        if (requested.isEmpty()) return sanitized;
+
         for (Map.Entry<String, Integer> entry : requested.entrySet()) {
             if (sanitized.size() >= MAX_CHANNEL_ENTRIES) break;
             String key = entry.getKey();
             if (key == null || key.isEmpty() || key.length() > MAX_CHANNEL_KEY_LENGTH) continue;
             int value = entry.getValue() == null ? 0 : entry.getValue();
             if (key.startsWith(AbilityPlacementTracker.ABILITY_COUNT_PREFIX)) {
-                sanitized.put(key, Math.max(0, Math.min(MAX_ABILITY_COUNT, value)));
+                if (key.length() > AbilityPlacementTracker.ABILITY_COUNT_PREFIX.length()) {
+                    sanitized.put(key, Math.max(0, Math.min(MAX_ABILITY_COUNT, value)));
+                }
                 continue;
             }
             if (StructureExclusions.isExclusionKey(key)) {
@@ -416,10 +447,13 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
                 continue;
             }
             int[] range = ranges.get(key);
-            if (range == null) continue;
+            if (range == null || value <= 0) continue;
             int min = Math.min(range[0], range[1]);
             int max = Math.max(range[0], range[1]);
-            sanitized.put(key, Math.max(min, Math.min(max, value)));
+            int clamped = Math.max(min, Math.min(max, value));
+            if (clamped > 0) {
+                sanitized.put(key, clamped);
+            }
         }
         return sanitized;
     }

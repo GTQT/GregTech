@@ -9184,6 +9184,7 @@ gregtech.multiblock.build_wizard.demolish=拆除
 gregtech.multiblock.build_wizard.demolish_pending=正在拆除…
 gregtech.multiblock.build_wizard.demolish_done=结构已拆除，物品已返还
 gregtech.multiblock.build_wizard.demolish_failed=没有可拆除的结构方块
+gregtech.multiblock.build_wizard.build_denied=无法编辑此位置的结构
 gregtech.multiblock.preview.fullscreen.candidate_pick=该组所有方块均使用此替代项
 gregtech.multiblock.preview.fullscreen.exclude=跳过该可选组件
 gregtech.multiblock.preview.fullscreen.cell_variants=该格的方块
