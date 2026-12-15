@@ -19,6 +19,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemHandlerHelper;
+import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
@@ -456,6 +457,20 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
         }
     }
 
+    private static final class DefaultSlotFilterHolder {
+
+        static final Predicate<ItemStack> DEFAULT = new ModularSlot(new ItemStackHandler(1), 0).getFilter();
+        static final Predicate<ItemStack> RESET = new ModularSlot(new ItemStackHandler(1), 0).filter(null).getFilter();
+    }
+
+    private static boolean hasNoCustomFilter(@NotNull ModularSlot toSlot) {
+        if (!toSlot.isCanPut()) {
+            return false;
+        }
+        Predicate<ItemStack> filter = toSlot.getFilter();
+        return filter == DefaultSlotFilterHolder.DEFAULT || filter == DefaultSlotFilterHolder.RESET;
+    }
+
     public static List<CraftingRecipeLogic.ShiftTransferSlot> buildShiftTransferSlots(
             @NotNull List<ModularSlot> shiftClickSlots,
             @Nullable IItemHandler connected) {
@@ -471,6 +486,9 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                 if (backingSlot < 0 || connected == null || backingSlot >= connected.getSlots()) {
                     continue;
                 }
+                boolean unconditional = !viewHandler.isInteractionLocked() &&
+                        (toSlot.getClass() == InventoryViewSlot.class || toSlot.getClass() == ModularSlot.class) &&
+                        hasNoCustomFilter(toSlot);
                 targets.add(new CraftingRecipeLogic.ShiftTransferSlot(
                         connected,
                         backingSlot,
@@ -480,7 +498,8 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                                 toSlot.getFilter().test(stack) &&
                                 backingSlot < connected.getSlots() &&
                                 connected.isItemValid(backingSlot, stack),
-                        toSlot::putStack));
+                        toSlot::putStack,
+                        unconditional));
                 continue;
             }
             if (handler == null || slotIndex < 0 || slotIndex >= handler.getSlots()) {
@@ -502,7 +521,7 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                     toSlot::isItemValid;
             targets.add(new CraftingRecipeLogic.ShiftTransferSlot(
                     handler, slotIndex, toSlot.getSlotStackLimit(), limitFunc,
-                    validator, toSlot::putStack));
+                    validator, toSlot::putStack, plainModularSlot && hasNoCustomFilter(toSlot)));
         }
         return targets;
     }

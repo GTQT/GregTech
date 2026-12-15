@@ -10,6 +10,8 @@ import gregtech.api.transfer.item.TransactionalItemStorage;
 import gregtech.api.transfer.transaction.Transaction;
 import gregtech.api.transfer.transaction.TransactionContext;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.ItemContainerSwitchShim;
+import gregtech.api.util.ItemStackHashStrategy;
 import gregtech.common.covers.CoverItemVoiding;
 import gregtech.common.metatileentities.storage.MetaTileEntityCreativeChest.CreativeItemStackHandler;
 import gregtech.common.pipelike.itempipe.longdistance.MetaTileEntityLDItemEndpoint;
@@ -20,9 +22,11 @@ import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,15 +42,26 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
         private final int slots;
         private final WeakReference<MetaTileEntityQuantumChest> owner;
         private final boolean creative;
+        private final boolean sharedShim;
 
         Member(IItemHandler handler, int offset) {
             Chest chest = handler instanceof Chest c ? c : null;
             this.creative = handler instanceof CreativeItemStackHandler;
+            this.sharedShim = false;
             this.identity = chest != null ? chest.identity :
                     creative ? ((CreativeItemStackHandler) handler).inventoryIdentity : new Object();
             this.offset = offset;
             this.slots = handler.getSlots();
             this.owner = chest == null ? null : chest.owner;
+        }
+
+        Member(ItemContainerSwitchShim shim, Object identity) {
+            this.identity = identity;
+            this.offset = 0;
+            this.slots = shim.getSlots();
+            this.owner = null;
+            this.creative = false;
+            this.sharedShim = true;
         }
     }
 
@@ -92,17 +107,36 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
         final IItemHandler access;
         final int offset;
         final GuardedItemHandler guard;
+        final ItemContainerSwitchShim shim;
         final Object layout;
+        final int expectedSlots;
 
         Route(IItemHandler access, int offset, GuardedItemHandler guard, Object layout) {
+            this(access, offset, guard, null, layout, 0);
+        }
+
+        Route(IItemHandler access, int offset, GuardedItemHandler guard, ItemContainerSwitchShim shim, Object layout,
+              int expectedSlots) {
             this.access = access;
             this.offset = offset;
             this.guard = guard;
+            this.shim = shim;
             this.layout = layout;
+            this.expectedSlots = expectedSlots;
         }
 
         boolean live() {
-            return guard == null || guard.activeLayout() == layout;
+            if (guard != null && guard.activeLayout() != layout) return false;
+            return shim == null || (shim.getInventoryIdentity() == layout && shim.getSlots() == expectedSlots);
+        }
+
+        boolean changed() {
+            if (guard != null) {
+                Object current = guard.activeLayout();
+                // During a power outage or a suspended rebuild, keep the guard but deny access.
+                return current != null && current != layout;
+            }
+            return shim != null && (shim.getInventoryIdentity() != layout || shim.getSlots() != expectedSlots);
         }
     }
 
@@ -140,12 +174,13 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
     public static boolean needsRescan(ItemHandlerList inventory) {
         if (!(inventory instanceof NetworkScan scan)) return false;
         for (int i = 0; i < scan.entrances.size(); i++) {
-            Route entrance = scan.entrances.get(i);
-            Object current = entrance.guard.activeLayout();
-            // During a power outage or a suspended rebuild, keep the guard but deny access.
-            if (current != null && current != entrance.layout) return true;
+            if (scan.entrances.get(i).changed()) return true;
         }
         return false;
+    }
+
+    public static boolean isStaticScanList(@Nullable IItemHandler handler) {
+        return handler instanceof NetworkScan;
     }
 
     private final Member member;
@@ -183,6 +218,13 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
                 add(result, seen, access, new Member(endpoint, 0), null, null);
             } else if (endpoint instanceof Output output) {
                 add(result, seen, access, output.member, null, null);
+            } else if (endpoint instanceof ItemContainerSwitchShim shim) {
+                Object identity = shim.getInventoryIdentity();
+                if (identity != null) {
+                    entrances.add(add(result, seen, access, new Member(shim, identity), null, shim, identity));
+                } else {
+                    result.add(access);
+                }
             } else {
                 result.add(access);
             }
@@ -192,13 +234,19 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
 
     private static Route add(List<IItemHandler> result, Map<Object, QuantumWorkbenchInventory> seen,
                              IItemHandler access, Member member, GuardedItemHandler guard, Object layout) {
+        return add(result, seen, access, member, guard, null, layout);
+    }
+
+    private static Route add(List<IItemHandler> result, Map<Object, QuantumWorkbenchInventory> seen,
+                             IItemHandler access, Member member, GuardedItemHandler guard,
+                             ItemContainerSwitchShim shim, Object layout) {
         QuantumWorkbenchInventory view = seen.get(member.identity);
         if (view == null) {
             view = new QuantumWorkbenchInventory(member);
             seen.put(member.identity, view);
             result.add(view);
         }
-        var route = new Route(access, member.offset, guard, layout);
+        var route = new Route(access, member.offset, guard, shim, layout, shim != null ? view.member.slots : 0);
         view.routes.add(route);
         // A creative chest's setter configures the template. Taking an item must only extract a copy.
         if (access instanceof Chest chest) view.direct = chest;
@@ -264,27 +312,60 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
         return ItemStack.EMPTY;
     }
 
-    @Override public boolean isSlotModifiable(int slot) { return ItemHandlerList.isSlotModifiable(direct, slot); }
+    private IItemHandlerModifiable liveDirect() {
+        if (direct != null) return direct;
+        if (!member.sharedShim) return null;
+        for (Route route : routes) {
+            if (route.live() && route.access instanceof ItemContainerSwitchShim shim) return shim;
+        }
+        return null;
+    }
+
+    private @Nullable IItemHandlerModifiable liveRollbackBacking(int slot) {
+        if (!member.sharedShim || slot < 0 || slot >= member.slots) return null;
+        for (Route route : routes) {
+            if (route.live() && route.shim != null) {
+                IItemHandlerModifiable backing = unwrapSwitchShim(route.shim);
+                if (backing != null && ItemHandlerList.isSlotModifiable(backing, slot)) {
+                    return backing;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable IItemHandlerModifiable unwrapSwitchShim(@Nullable ItemContainerSwitchShim shim) {
+        IItemHandlerModifiable current = shim;
+        for (int depth = 0; depth < 8 && current instanceof ItemContainerSwitchShim switchShim; depth++) {
+            current = switchShim.getBackingContainer();
+        }
+        return current instanceof ItemContainerSwitchShim ? null : current;
+    }
+
+    @Override public boolean isSlotModifiable(int slot) { return ItemHandlerList.isSlotModifiable(liveDirect(), slot); }
 
     @Override
     public boolean hasReadOnlyItemValidity(int slot) {
-        return slot == 0 && direct != null && isSlotModifiable(slot);
+        IItemHandlerModifiable target = liveDirect();
+        if (target == null || !ItemHandlerList.isSlotModifiable(target, slot)) return false;
+        return member.sharedShim ? ItemHandlerList.hasReadOnlyItemValidity(target, slot) : slot == 0;
     }
 
     @Override
     public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
-        return ItemHandlerList.checkEmptiedSlotValidity(direct, slot, stack);
+        return ItemHandlerList.checkEmptiedSlotValidity(liveDirect(), slot, stack);
     }
 
     @Override
     public void setStackInSlot(int slot, @NotNull ItemStack stack) {
-        if (!isSlotModifiable(slot)) return;
+        IItemHandlerModifiable target = liveDirect();
+        if (target == null || !ItemHandlerList.isSlotModifiable(target, slot)) return;
         // A legacy mixed chest must still allow the old export stack to be taken out.
         if (!stack.isEmpty() && !isItemValid(slot, stack)) {
-            ItemStack old = direct.getStackInSlot(slot);
+            ItemStack old = target.getStackInSlot(slot);
             if (stack.getCount() >= old.getCount() || !MetaTileEntityQuantumChest.areItemStackIdentical(old, stack)) return;
         }
-        direct.setStackInSlot(slot, stack);
+        target.setStackInSlot(slot, stack);
     }
 
     @Override
@@ -299,7 +380,7 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
     @Override
     public boolean hasReturnStorage(int slot) {
         if (member.creative || slot < 0 || slot >= member.slots) return false;
-        if (member.owner == null) return isSlotInsertReversible(slot);
+        if (member.owner == null && !member.sharedShim) return isSlotInsertReversible(slot);
         // A filtered route may allow a final return even when it forbids undoing the insert.
         for (Route route : routes) {
             if (route.live() && ItemHandlerList.hasReturnStorage(route.access, route.offset + slot)) return true;
@@ -319,6 +400,70 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
             };
             return new OverlayItemHandlerStorage(supply) {
                 @Override protected void rollbackFinalCommit() {}
+            };
+        }
+        if (member.sharedShim) {
+            return new OverlayItemHandlerStorage(this) {
+
+                private final IItemHandlerModifiable[] rollbackTargets = new IItemHandlerModifiable[member.slots];
+
+                @Override
+                protected boolean isReversibleInsertSlot(int slot, @NotNull ItemStack template, int plannedCount) {
+                    return liveRollbackBacking(slot) != null ||
+                            super.isReversibleInsertSlot(slot, template, plannedCount);
+                }
+
+                @Override
+                protected @NotNull ItemStack commitInsert(int slot, @NotNull ItemStack stack, boolean simulate,
+                                                          boolean opaque) {
+                    IItemHandlerModifiable target = simulate ? null : liveRollbackBacking(slot);
+                    ItemStack remainder = super.commitInsert(slot, stack, simulate, opaque);
+                    if (!simulate && target != null && slot >= 0 && slot < rollbackTargets.length &&
+                            remainder.getCount() < stack.getCount()) {
+                        rollbackTargets[slot] = target;
+                    }
+                    return remainder;
+                }
+
+                @Override
+                protected @NotNull IItemHandler resolveRollbackHandler(int slot) {
+                    if (slot >= 0 && slot < rollbackTargets.length && rollbackTargets[slot] != null) {
+                        return rollbackTargets[slot];
+                    }
+                    IItemHandler rollback = liveRollbackBacking(slot);
+                    return rollback != null ? rollback : super.resolveRollbackHandler(slot);
+                }
+
+                @Override
+                protected void rollbackFinalCommit() {
+                    try {
+                        super.rollbackFinalCommit();
+                    } finally {
+                        Arrays.fill(rollbackTargets, null);
+                    }
+                }
+
+                @Override
+                protected void onOuterClose(TransactionContext.Result result) {
+                    try {
+                        super.onOuterClose(result);
+                    } finally {
+                        Arrays.fill(rollbackTargets, null);
+                    }
+                }
+
+                @Override
+                protected boolean validateReturnedStock(int slot, @NotNull ItemStack original, int amount) {
+                    int probe = Math.min(amount, Math.max(1, original.getMaxStackSize()));
+                    ItemStack live = getBacking().getStackInSlot(slot);
+                    if (live.getCount() < amount || !sameStack(original, live)) return false;
+                    ItemStack available = getBacking().extractItem(slot, probe, true);
+                    if (available.getCount() < probe || !sameStack(original, available)) return false;
+                    if (!hasInsertRoute(slot, available)) return false;
+                    int cap = Math.min(getBacking().getSlotLimit(slot), Math.max(1, available.getMaxStackSize()));
+                    return live.getCount() >= cap ||
+                            getBacking().insertItem(slot, GTUtility.copy(1, available), true).isEmpty();
+                }
             };
         }
         if (member.owner == null) return new OverlayItemHandlerStorage(this);
@@ -422,5 +567,9 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
                 }
             }
         };
+    }
+
+    private static boolean sameStack(ItemStack a, ItemStack b) {
+        return ItemStackHashStrategy.comparingAllButCount().equals(a, b) && a.areCapsCompatible(b);
     }
 }

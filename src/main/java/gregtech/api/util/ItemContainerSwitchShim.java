@@ -2,11 +2,14 @@ package gregtech.api.util;
 
 import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.util.virtualregistry.VirtualContainerRegistry;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 
 public class ItemContainerSwitchShim implements IItemHandlerModifiable, ISlotModifiableHandler {
@@ -18,6 +21,16 @@ public class ItemContainerSwitchShim implements IItemHandlerModifiable, ISlotMod
 
     public void changeInventory(IItemHandlerModifiable container) {
         this.container = container;
+    }
+
+    public @Nullable Object getInventoryIdentity() {
+        Object virtualId = VirtualContainerRegistry.getContainerIdentity(this.container);
+        return virtualId != null ? virtualId : this.container;
+    }
+
+    @ApiStatus.Internal
+    public @Nullable IItemHandlerModifiable getBackingContainer() {
+        return this.container;
     }
 
     @Override

@@ -17,6 +17,7 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemHandlerHelper;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -213,9 +214,14 @@ public class VirtualContainerRegistry extends WorldSavedData {
         return true;
     }
 
+    public static @Nullable Object getContainerIdentity(@Nullable IItemHandler handler) {
+        return handler instanceof VirtualContainer virtual ? virtual.identity : null;
+    }
+
     protected static class VirtualContainer
             implements IItemHandlerModifiable, IItemHandler, INBTSerializable<NBTTagCompound> {
 
+        private final Object identity = new Object();
         private NonNullList<ItemStack> stacks;
 
         public VirtualContainer(int size) {
