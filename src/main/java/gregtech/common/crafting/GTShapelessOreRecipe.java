@@ -1,5 +1,7 @@
 package gregtech.common.crafting;
 
+import gregtech.api.items.toolitem.ItemGTToolbelt;
+
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.Ingredient;
@@ -71,6 +73,9 @@ public class GTShapelessOreRecipe extends ShapelessOreRecipe {
             if (target instanceof GTFluidCraftingIngredient fluidIng) {
                 ret.set(slotIndex, fluidIng.drainMatchedContainer(stack));
             } else {
+                if (stack.getItem() instanceof ItemGTToolbelt toolbelt) {
+                    toolbelt.setOnCraftIngredient(stack, target);
+                }
                 ret.set(slotIndex, ForgeHooks.getContainerItem(stack));
             }
         }
