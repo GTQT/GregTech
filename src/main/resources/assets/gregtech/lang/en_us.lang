@@ -9188,6 +9188,7 @@ gregtech.multiblock.build_wizard.demolish=Demolish
 gregtech.multiblock.build_wizard.demolish_pending=Dismantling...
 gregtech.multiblock.build_wizard.demolish_done=Structure dismantled; items returned to you
 gregtech.multiblock.build_wizard.demolish_failed=Nothing could be dismantled
+gregtech.multiblock.build_wizard.build_denied=Cannot edit structure at this position
 gregtech.multiblock.preview.fullscreen.candidate_pick=Use this alternative for all blocks of this group
 gregtech.multiblock.preview.fullscreen.exclude=Skip this optional piece
 gregtech.multiblock.preview.fullscreen.cell_variants=Block for this cell

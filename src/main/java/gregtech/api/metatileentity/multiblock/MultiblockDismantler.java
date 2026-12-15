@@ -24,12 +24,14 @@ import net.minecraft.world.World;
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Dismantles formed multiblock structures and collects canonical formed block positions.
@@ -54,6 +56,11 @@ public final class MultiblockDismantler {
         if (world == null || world.isRemote || !controller.isStructureFormed()) {
             return false;
         }
+        if (!canPlayerEditWorld(player.isSpectator(), player.capabilities.allowEdit)) {
+            GTLog.logger.warn("[Dismantle] Player {} cannot edit world for {} at {}; aborting",
+                    player.getName(), controller.getMetaName(), controller.getPos());
+            return false;
+        }
 
         BlockPos controllerPos = controller.getPos().toImmutable();
         Set<BlockPos> rawPositions = collectFormedPositions(world, controller);
@@ -76,6 +83,13 @@ public final class MultiblockDismantler {
                         pos, controller.getMetaName());
                 return false;
             }
+        }
+        BlockPos unmodifiablePos = findUnmodifiablePosition(
+                controllerPos, removalOrder, pos -> world.isBlockModifiable(player, pos));
+        if (unmodifiablePos != null) {
+            GTLog.logger.warn("[Dismantle] Player {} cannot modify position {} of {} at {}; aborting",
+                    player.getName(), unmodifiablePos, controller.getMetaName(), controllerPos);
+            return false;
         }
 
         // Invalidate before removing blocks so block updates never re-check a half-dismantled structure.
@@ -165,6 +179,25 @@ public final class MultiblockDismantler {
             }
         }
         return order;
+    }
+
+    static boolean canPlayerEditWorld(boolean spectator, boolean allowEdit) {
+        return !spectator && allowEdit;
+    }
+
+    @Nullable
+    static BlockPos findUnmodifiablePosition(@NotNull BlockPos controllerPos,
+                                             @NotNull List<BlockPos> removalOrder,
+                                             @NotNull Predicate<BlockPos> blockModifiable) {
+        if (!blockModifiable.test(controllerPos)) {
+            return controllerPos;
+        }
+        for (BlockPos pos : removalOrder) {
+            if (!blockModifiable.test(pos)) {
+                return pos;
+            }
+        }
+        return null;
     }
 
     private static int removeBlock(@NotNull World world, @NotNull BlockPos pos,
