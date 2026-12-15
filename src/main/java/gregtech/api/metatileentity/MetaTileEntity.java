@@ -77,8 +77,6 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.common.util.Constants.NBT;
-import net.minecraftforge.fluids.FluidActionResult;
-import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fml.relauncher.Side;
@@ -1441,25 +1439,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     public void fillInternalTankFromFluidContainer(IFluidHandler fluidHandler) {
-        for (int i = 0; i < importItems.getSlots(); i++) {
-            ItemStack inputContainerStack = importItems.extractItem(i, 1, true);
-            if (inputContainerStack.isEmpty() ||
-                    !inputContainerStack.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)) {
-                continue;
-            }
-            FluidActionResult result = FluidUtil.tryEmptyContainer(inputContainerStack, fluidHandler, Integer.MAX_VALUE,
-                    null, false);
-            if (result.isSuccess()) {
-                ItemStack remainingItem = result.getResult();
-                if (ItemStack.areItemStacksEqual(inputContainerStack, remainingItem))
-                    continue; // do not fill if item stacks match
-                if (!remainingItem.isEmpty() && !GTTransferUtils.insertItem(exportItems, remainingItem, true).isEmpty())
-                    continue; // do not fill if can't put remaining item
-                FluidUtil.tryEmptyContainer(inputContainerStack, fluidHandler, Integer.MAX_VALUE, null, true);
-                importItems.extractItem(i, 1, false);
-                GTTransferUtils.insertItem(exportItems, remainingItem, false);
-            }
-        }
+        GTTransferUtils.fillInternalTankFromFluidContainer(fluidHandler, importItems, exportItems);
     }
 
     public void fillContainerFromInternalTank() {
@@ -1467,23 +1447,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     }
 
     public void fillContainerFromInternalTank(IFluidHandler fluidHandler) {
-        for (int i = 0; i < importItems.getSlots(); i++) {
-            ItemStack emptyContainer = importItems.extractItem(i, 1, true);
-            if (emptyContainer.isEmpty() ||
-                    !emptyContainer.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)) {
-                continue;
-            }
-            FluidActionResult result = FluidUtil.tryFillContainer(emptyContainer, fluidHandler, Integer.MAX_VALUE, null,
-                    false);
-            if (result.isSuccess()) {
-                ItemStack remainingItem = result.getResult();
-                if (!remainingItem.isEmpty() && !GTTransferUtils.insertItem(exportItems, remainingItem, true).isEmpty())
-                    continue;
-                FluidUtil.tryFillContainer(emptyContainer, fluidHandler, Integer.MAX_VALUE, null, true);
-                importItems.extractItem(i, 1, false);
-                GTTransferUtils.insertItem(exportItems, remainingItem, false);
-            }
-        }
+        GTTransferUtils.fillContainerFromInternalTank(fluidHandler, importItems, exportItems);
     }
 
     public void pushFluidsIntoNearbyHandlers(EnumFacing... allowedFaces) {

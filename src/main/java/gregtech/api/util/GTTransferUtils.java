@@ -16,6 +16,7 @@ import net.minecraftforge.fluids.FluidActionResult;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.IFluidTank;
+import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.fluids.capability.IFluidTankProperties;
@@ -680,15 +681,52 @@ public class GTTransferUtils {
         return stack;
     }
 
-    // TODO try to remove this one day
     public static void fillInternalTankFromFluidContainer(IFluidHandler fluidHandler,
                                                           IItemHandlerModifiable itemHandler, int inputSlot,
                                                           int outputSlot) {
         if (fluidHandler == null || itemHandler == null) {
             return;
         }
-        ItemStack inputContainerStack = itemHandler.extractItem(inputSlot, 1, true);
-        if (inputContainerStack.isEmpty()) {
+        fillInternalTankFromFluidContainerSlot(fluidHandler, itemHandler, inputSlot, itemHandler, outputSlot);
+    }
+
+    public static void fillInternalTankFromFluidContainer(IFluidHandler fluidHandler,
+                                                          IItemHandlerModifiable importItems,
+                                                          IItemHandlerModifiable exportItems) {
+        if (fluidHandler == null || importItems == null || exportItems == null) {
+            return;
+        }
+        int slots = importItems.getSlots();
+        for (int i = 0; i < slots; i++) {
+            fillInternalTankFromFluidContainerSlot(fluidHandler, importItems, i, exportItems, -1);
+        }
+    }
+
+    public static void fillContainerFromInternalTank(IFluidHandler fluidHandler,
+                                                     IItemHandlerModifiable importItems,
+                                                     IItemHandlerModifiable exportItems) {
+        if (fluidHandler == null || importItems == null || exportItems == null) {
+            return;
+        }
+        int slots = importItems.getSlots();
+        for (int i = 0; i < slots; i++) {
+            fillContainerFromInternalTankSlot(fluidHandler, importItems, i, exportItems);
+        }
+    }
+
+    private static void fillInternalTankFromFluidContainerSlot(@NotNull IFluidHandler fluidHandler,
+                                                               @NotNull IItemHandlerModifiable importItems,
+                                                               int inputSlot,
+                                                               @NotNull IItemHandlerModifiable exportItems,
+                                                               int fixedOutputSlot) {
+        ItemStack inputContainerStack = importItems.extractItem(inputSlot, 1, true);
+        if (inputContainerStack.isEmpty() || !safeHasFluidCapability(inputContainerStack)) {
+            return;
+        }
+        if (inputContainerStack.getCount() != 1) {
+            GTLog.logger.error(
+                    "Input slot {} simulated extraction returned {} items (expected 1) before filling {}",
+                    inputSlot, inputContainerStack.getCount(), fluidHandler);
             return;
         }
         FluidActionResult preSimResult = safeTryEmptyContainer(inputContainerStack, fluidHandler, false);
@@ -699,19 +737,17 @@ public class GTTransferUtils {
         if (ItemStack.areItemStacksEqual(inputContainerStack, preSimRemaining)) {
             return;
         }
-        if (!preSimRemaining.isEmpty()) {
-            ItemStack preSimCopy = safeCopyStack(preSimRemaining);
-            if (preSimCopy == null || !itemHandler.insertItem(outputSlot, preSimCopy, true).isEmpty()) {
-                return;
-            }
+        if (!canAcceptContainerOutput(exportItems, fixedOutputSlot, preSimRemaining)) {
+            return;
         }
 
-        ItemStack extracted = itemHandler.extractItem(inputSlot, 1, false);
+        boolean multiSlotExport = fixedOutputSlot < 0;
+        ItemStack extracted = importItems.extractItem(inputSlot, 1, false);
         if (extracted.isEmpty()) {
             return;
         }
         if (!ItemStack.areItemStacksEqual(inputContainerStack, extracted)) {
-            restoreItemToSlot(itemHandler, inputSlot, extracted);
+            restoreExtractedItem(importItems, inputSlot, extracted, multiSlotExport);
             GTLog.logger.error(
                     "Input slot {} extracted unexpected container {} (expected {}) before filling {}",
                     inputSlot, extracted, inputContainerStack, fluidHandler);
@@ -723,21 +759,18 @@ public class GTTransferUtils {
         ItemStack postSimRemaining = postSimResult.isSuccess() ? postSimResult.getResult() : ItemStack.EMPTY;
         if (!postSimResult.isSuccess() || postSimTracker.simulatedAmount <= 0 ||
                 postSimTracker.simulatedFluid == null || ItemStack.areItemStacksEqual(extracted, postSimRemaining)) {
-            restoreItemToSlot(itemHandler, inputSlot, extracted);
+            restoreExtractedItem(importItems, inputSlot, extracted, multiSlotExport);
             return;
         }
-        if (!postSimRemaining.isEmpty()) {
-            ItemStack postSimCopy = safeCopyStack(postSimRemaining);
-            if (postSimCopy == null || !itemHandler.insertItem(outputSlot, postSimCopy, true).isEmpty()) {
-                restoreItemToSlot(itemHandler, inputSlot, extracted);
-                return;
-            }
+        if (!canAcceptContainerOutput(exportItems, fixedOutputSlot, postSimRemaining)) {
+            restoreExtractedItem(importItems, inputSlot, extracted, multiSlotExport);
+            return;
         }
         int simAmount = postSimTracker.simulatedAmount;
         FluidStack simFluid = postSimTracker.simulatedFluid;
-        ItemStack verifiedByInt = probeDrainExactByInt(extracted, simFluid, simAmount, itemHandler, outputSlot);
+        ItemStack verifiedByInt = probeDrainExactByInt(extracted, simFluid, simAmount, exportItems, fixedOutputSlot);
         if (verifiedByInt == null) {
-            restoreItemToSlot(itemHandler, inputSlot, extracted);
+            restoreExtractedItem(importItems, inputSlot, extracted, multiSlotExport);
             return;
         }
 
@@ -747,13 +780,13 @@ public class GTTransferUtils {
             if (realResult.isSuccess()) {
                 ItemStack fallback = realResult.getResult();
                 if (!fallback.isEmpty() && !ItemStack.areItemStacksEqual(extracted, fallback)) {
-                    deliverContainerOrRestoreInput(itemHandler, inputSlot, outputSlot, fallback);
+                    deliverContainerOrRestoreInput(importItems, inputSlot, exportItems, fixedOutputSlot, fallback);
                 }
             }
             return;
         }
         if (trackingHandler.actualFilled <= 0 || trackingHandler.filledFluid == null) {
-            restoreItemToSlot(itemHandler, inputSlot, extracted);
+            restoreExtractedItem(importItems, inputSlot, extracted, multiSlotExport);
             if (realResult.isSuccess()) {
                 GTLog.logger.error(
                         "Fluid container empty of {} reported success but filled 0 mB into {}",
@@ -764,7 +797,7 @@ public class GTTransferUtils {
         if (!realResult.isSuccess()) {
             int rolledBack = rollbackTrackedFill(trackingHandler);
             if (rolledBack == trackingHandler.actualFilled) {
-                restoreItemToSlot(itemHandler, inputSlot, extracted);
+                restoreExtractedItem(importItems, inputSlot, extracted, multiSlotExport);
             } else {
                 ItemStack fallback = drainExactFromContainerCopy(
                         extracted, trackingHandler.filledFluid, trackingHandler.actualFilled);
@@ -775,7 +808,7 @@ public class GTTransferUtils {
                     fallback = verifiedByInt;
                 }
                 if (fallback != null && !fallback.isEmpty() && !ItemStack.areItemStacksEqual(extracted, fallback)) {
-                    deliverContainerOrRestoreInput(itemHandler, inputSlot, outputSlot, fallback);
+                    deliverContainerOrRestoreInput(importItems, inputSlot, exportItems, fixedOutputSlot, fallback);
                 }
             }
             GTLog.logger.error(
@@ -792,9 +825,9 @@ public class GTTransferUtils {
             if (partialRemaining == null) {
                 int rolledBack = rollbackTrackedFill(trackingHandler);
                 if (rolledBack == trackingHandler.actualFilled) {
-                    restoreItemToSlot(itemHandler, inputSlot, extracted);
+                    restoreExtractedItem(importItems, inputSlot, extracted, multiSlotExport);
                 } else if (!remainingItem.isEmpty() && !ItemStack.areItemStacksEqual(extracted, remainingItem)) {
-                    deliverContainerOrRestoreInput(itemHandler, inputSlot, outputSlot, remainingItem);
+                    deliverContainerOrRestoreInput(importItems, inputSlot, exportItems, fixedOutputSlot, remainingItem);
                 }
                 GTLog.logger.error(
                         "Fluid container {} drained {} mB of {} but {} accepted {} mB; rolled back {} mB",
@@ -809,7 +842,7 @@ public class GTTransferUtils {
         if (ItemStack.areItemStacksEqual(extracted, remainingItem)) {
             int rolledBack = rollbackTrackedFill(trackingHandler);
             if (rolledBack == trackingHandler.actualFilled) {
-                restoreItemToSlot(itemHandler, inputSlot, extracted);
+                restoreExtractedItem(importItems, inputSlot, extracted, multiSlotExport);
             }
             GTLog.logger.error(
                     "Fluid container {} did not change after filling {} mB into {}; rolled back {} mB",
@@ -820,41 +853,369 @@ public class GTTransferUtils {
         if (remainingItem.isEmpty()) {
             return;
         }
-        if (!ItemStack.areItemStacksEqual(verifiedByInt, remainingItem)) {
-            ItemStack probeCopy = safeCopyStack(remainingItem);
-            if (!itemHandler.insertItem(outputSlot, probeCopy != null ? probeCopy : remainingItem, true).isEmpty()) {
-                settleRefusedContainerOutput(trackingHandler, itemHandler, inputSlot, outputSlot, extracted,
-                        remainingItem);
-                return;
-            }
+        if (!ItemStack.areItemStacksEqual(verifiedByInt, remainingItem) &&
+                !canAcceptContainerOutput(exportItems, fixedOutputSlot, remainingItem)) {
+            settleRefusedContainerOutput(trackingHandler, importItems, inputSlot, exportItems, fixedOutputSlot,
+                    extracted, remainingItem);
+            return;
         }
-        ItemStack outputBefore = safeCopyStack(itemHandler.getStackInSlot(outputSlot));
-        ItemStack toInsert = safeCopyStack(remainingItem);
-        ItemStack leftover = itemHandler.insertItem(outputSlot, toInsert != null ? toInsert : remainingItem, false);
-        if (!leftover.isEmpty()) {
-            if (outputBefore != null &&
-                    !ItemStack.areItemStacksEqual(outputBefore, itemHandler.getStackInSlot(outputSlot))) {
-                itemHandler.setStackInSlot(outputSlot, outputBefore);
+
+        if (fixedOutputSlot >= 0) {
+            ItemStack outputBefore = safeCopyStack(exportItems.getStackInSlot(fixedOutputSlot));
+            ItemStack toInsert = safeCopyStack(remainingItem);
+            ItemStack leftover = exportItems.insertItem(fixedOutputSlot, toInsert != null ? toInsert : remainingItem,
+                    false);
+            if (!leftover.isEmpty()) {
+                if (outputBefore != null &&
+                        !ItemStack.areItemStacksEqual(outputBefore, exportItems.getStackInSlot(fixedOutputSlot))) {
+                    exportItems.setStackInSlot(fixedOutputSlot, outputBefore);
+                }
+                settleRefusedContainerOutput(trackingHandler, importItems, inputSlot, exportItems, fixedOutputSlot,
+                        extracted, remainingItem);
             }
-            settleRefusedContainerOutput(trackingHandler, itemHandler, inputSlot, outputSlot, extracted,
-                    remainingItem);
+            return;
+        }
+
+        ItemStack toInsert = safeCopyStack(remainingItem);
+        ItemInsertResult insertResult = insertItemDetailed(exportItems, toInsert != null ? toInsert : remainingItem,
+                false);
+        if (insertResult.contractViolated) {
+            if (insertResult.confirmedInserted == 0 && !insertResult.remainder.isEmpty()) {
+                settleRefusedContainerOutput(trackingHandler, importItems, inputSlot, exportItems, fixedOutputSlot,
+                        extracted, remainingItem);
+            } else {
+                GTLog.logger.error(
+                        "Export inventory {} violated contract on emptied container {} after filling {} mB of {} into {}",
+                        exportItems, remainingItem, trackingHandler.actualFilled,
+                        trackingHandler.filledFluid.getFluid().getName(), fluidHandler);
+            }
+        } else if (!insertResult.remainder.isEmpty()) {
+            if (insertResult.confirmedInserted == 0) {
+                settleRefusedContainerOutput(trackingHandler, importItems, inputSlot, exportItems, fixedOutputSlot,
+                        extracted, remainingItem);
+            } else {
+                ItemStack unsettled = trySettleTransformedContainer(importItems, inputSlot, insertResult.remainder);
+                if (!unsettled.isEmpty()) {
+                    GTLog.logger.error(
+                            "Export inventory {} partially refused emptied container {}; unsettled remainder {} after filling {} mB of {} into {}",
+                            exportItems, remainingItem, unsettled, trackingHandler.actualFilled,
+                            trackingHandler.filledFluid.getFluid().getName(), fluidHandler);
+                }
+            }
         }
     }
 
-    private static void deliverContainerOrRestoreInput(@NotNull IItemHandlerModifiable itemHandler,
-                                                       int inputSlot, int outputSlot,
+    private static void fillContainerFromInternalTankSlot(@NotNull IFluidHandler fluidHandler,
+                                                          @NotNull IItemHandlerModifiable importItems,
+                                                          int inputSlot,
+                                                          @NotNull IItemHandlerModifiable exportItems) {
+        ItemStack inputSnapshot = importItems.extractItem(inputSlot, 1, true);
+        if (inputSnapshot.isEmpty() || !safeHasFluidCapability(inputSnapshot)) {
+            return;
+        }
+        if (inputSnapshot.getCount() != 1) {
+            GTLog.logger.error(
+                    "Input slot {} simulated extraction returned {} items (expected 1) before draining {}",
+                    inputSlot, inputSnapshot.getCount(), fluidHandler);
+            return;
+        }
+        FluidStack preDrainable = safeDrainFluid(fluidHandler, Integer.MAX_VALUE, false);
+        if (GTUtility.isEmpty(preDrainable)) {
+            return;
+        }
+        ContainerFillPlan prePlan = planContainerFill(inputSnapshot, fluidHandler, preDrainable);
+        if (prePlan == null || !canAcceptContainerOutput(exportItems, -1, prePlan.product)) {
+            return;
+        }
+
+        ItemStack extracted = importItems.extractItem(inputSlot, 1, false);
+        if (extracted.isEmpty()) {
+            return;
+        }
+        if (!ItemStack.areItemStacksEqual(inputSnapshot, extracted)) {
+            restoreExtractedItem(importItems, inputSlot, extracted, true);
+            GTLog.logger.error(
+                    "Input slot {} extracted unexpected container {} (expected {}) before draining {}",
+                    inputSlot, extracted, inputSnapshot, fluidHandler);
+            return;
+        }
+
+        FluidStack postDrainable = safeDrainFluid(fluidHandler, Integer.MAX_VALUE, false);
+        if (GTUtility.isEmpty(postDrainable)) {
+            restoreExtractedItem(importItems, inputSlot, extracted, true);
+            return;
+        }
+        ContainerFillPlan commitPlan = planContainerFill(extracted, fluidHandler, postDrainable);
+        if (commitPlan == null || !canAcceptContainerOutput(exportItems, -1, commitPlan.product)) {
+            restoreExtractedItem(importItems, inputSlot, extracted, true);
+            return;
+        }
+
+        FluidStack drainRequest = commitPlan.fluid.copy();
+        FluidStack actualDrained = safeDrainFluid(fluidHandler, drainRequest.copy(), true);
+        if (GTUtility.isEmpty(actualDrained)) {
+            restoreExtractedItem(importItems, inputSlot, extracted, true);
+            GTLog.logger.error(
+                    "Fluid handler {} drained empty for {} mB {} into container {} after simulation",
+                    fluidHandler, drainRequest.amount, drainRequest.getFluid().getName(), extracted);
+            return;
+        }
+        if (!drainRequest.isFluidEqual(actualDrained)) {
+            int rolledBack = rollbackFluidToSource(fluidHandler, actualDrained, actualDrained.amount);
+            restoreExtractedItem(importItems, inputSlot, extracted, true);
+            GTLog.logger.error(
+                    "Fluid handler {} drained unexpected fluid {} (expected {}) for container {}; rolled back {} of {} mB",
+                    fluidHandler, actualDrained.getFluid().getName(), drainRequest.getFluid().getName(),
+                    extracted, rolledBack, actualDrained.amount);
+            return;
+        }
+
+        ItemStack productToDeliver;
+        FluidStack committedFluid;
+        if (actualDrained.amount == drainRequest.amount) {
+            productToDeliver = commitPlan.product;
+            committedFluid = new FluidStack(actualDrained, drainRequest.amount);
+        } else if (actualDrained.amount > drainRequest.amount) {
+            int excess = actualDrained.amount - drainRequest.amount;
+            int rolledBackExcess = rollbackFluidToSource(fluidHandler, actualDrained, excess);
+            GTLog.logger.error(
+                    "Fluid handler {} over-drained {} mB of {} (requested {} mB) for container {}; rolled back {} of {} mB excess",
+                    fluidHandler, actualDrained.amount, actualDrained.getFluid().getName(),
+                    drainRequest.amount, extracted, rolledBackExcess, excess);
+            productToDeliver = commitPlan.product;
+            committedFluid = new FluidStack(actualDrained, drainRequest.amount);
+        } else {
+            ItemStack partialProduct = fillExactIntoContainerCopy(extracted, actualDrained);
+            if (partialProduct == null) {
+                int rolledBack = rollbackFluidToSource(fluidHandler, actualDrained, actualDrained.amount);
+                restoreExtractedItem(importItems, inputSlot, extracted, true);
+                GTLog.logger.error(
+                        "Fluid handler {} partially drained {} of {} mB {} which container {} cannot accept; rolled back {} mB",
+                        fluidHandler, actualDrained.amount, drainRequest.amount,
+                        actualDrained.getFluid().getName(), extracted, rolledBack);
+                return;
+            }
+            if (!canAcceptContainerOutput(exportItems, -1, partialProduct)) {
+                settleRefusedFillOutput(fluidHandler, importItems, inputSlot, exportItems, extracted,
+                        partialProduct, actualDrained.copy());
+                return;
+            }
+            productToDeliver = partialProduct;
+            committedFluid = actualDrained.copy();
+        }
+
+        if (productToDeliver.isEmpty()) {
+            return;
+        }
+        ItemStack toInsert = safeCopyStack(productToDeliver);
+        ItemInsertResult insertResult = insertItemDetailed(exportItems, toInsert != null ? toInsert : productToDeliver,
+                false);
+        if (insertResult.contractViolated) {
+            if (insertResult.confirmedInserted == 0 && !insertResult.remainder.isEmpty()) {
+                settleRefusedFillOutput(fluidHandler, importItems, inputSlot, exportItems, extracted,
+                        productToDeliver, committedFluid);
+            } else {
+                GTLog.logger.error(
+                        "Export inventory {} violated contract on filled container {} ({} mB of {} from {})",
+                        exportItems, productToDeliver, committedFluid.amount,
+                        committedFluid.getFluid().getName(), fluidHandler);
+            }
+        } else if (!insertResult.remainder.isEmpty()) {
+            if (insertResult.confirmedInserted == 0) {
+                settleRefusedFillOutput(fluidHandler, importItems, inputSlot, exportItems, extracted,
+                        productToDeliver, committedFluid);
+            } else {
+                ItemStack unsettled = trySettleTransformedContainer(importItems, inputSlot, insertResult.remainder);
+                if (!unsettled.isEmpty()) {
+                    GTLog.logger.error(
+                            "Export inventory {} partially refused filled container {}; unsettled remainder {} ({} mB of {} from {})",
+                            exportItems, productToDeliver, unsettled, committedFluid.amount,
+                            committedFluid.getFluid().getName(), fluidHandler);
+                }
+            }
+        }
+    }
+
+    @Nullable
+    private static ContainerFillPlan planContainerFill(@NotNull ItemStack containerInput,
+                                                       @NotNull IFluidHandler fluidHandler,
+                                                       @NotNull FluidStack available) {
+        ItemStack copy = safeCopySingle(containerInput);
+        if (copy == null) {
+            return null;
+        }
+        IFluidHandlerItem containerHandler = safeGetFluidHandler(copy);
+        if (containerHandler == null) {
+            return null;
+        }
+        int simFill = safeFillHandler(containerHandler, available.copy(), false);
+        if (simFill <= 0) {
+            return null;
+        }
+        int targetAmount = Math.min(simFill, available.amount);
+        FluidStack exactSimDrain = safeDrainFluid(fluidHandler, new FluidStack(available, targetAmount), false);
+        if (GTUtility.isEmpty(exactSimDrain) || !available.isFluidEqual(exactSimDrain)) {
+            return null;
+        }
+        if (exactSimDrain.amount < targetAmount) {
+            int adjustedSim = safeFillHandler(containerHandler, exactSimDrain.copy(), false);
+            if (adjustedSim <= 0) {
+                return null;
+            }
+            targetAmount = Math.min(adjustedSim, exactSimDrain.amount);
+        }
+        FluidStack planned = new FluidStack(available, targetAmount);
+        int filledOnCopy = safeFillHandler(containerHandler, planned.copy(), true);
+        if (filledOnCopy <= 0) {
+            return null;
+        }
+        if (filledOnCopy > targetAmount) {
+            GTLog.logger.error(
+                    "Fluid container {} returned out-of-range fill {} for {} mB of {}",
+                    containerInput, filledOnCopy, targetAmount, planned.getFluid().getName());
+            return null;
+        }
+        if (filledOnCopy < targetAmount) {
+            FluidStack shrunkDrain = safeDrainFluid(fluidHandler, new FluidStack(planned, filledOnCopy), false);
+            if (GTUtility.isEmpty(shrunkDrain) || !planned.isFluidEqual(shrunkDrain) ||
+                    shrunkDrain.amount != filledOnCopy) {
+                return null;
+            }
+            planned = new FluidStack(planned, filledOnCopy);
+        }
+        ItemStack product = safeGetContainer(containerHandler);
+        if (product == null) {
+            return null;
+        }
+        return new ContainerFillPlan(planned, product);
+    }
+
+    private static boolean canContainerAcceptExact(@NotNull ItemStack untouchedInput, @NotNull FluidStack exactFluid) {
+        ItemStack copy = safeCopySingle(untouchedInput);
+        if (copy == null) {
+            return false;
+        }
+        IFluidHandlerItem handler = safeGetFluidHandler(copy);
+        if (handler == null) {
+            return false;
+        }
+        return safeFillHandler(handler, exactFluid.copy(), false) == exactFluid.amount;
+    }
+
+    @Nullable
+    private static ItemStack fillExactIntoContainerCopy(@NotNull ItemStack untouchedInput,
+                                                        @NotNull FluidStack exactFluid) {
+        ItemStack copy = safeCopySingle(untouchedInput);
+        if (copy == null) {
+            return null;
+        }
+        IFluidHandlerItem handler = safeGetFluidHandler(copy);
+        if (handler == null) {
+            return null;
+        }
+        if (safeFillHandler(handler, exactFluid.copy(), false) != exactFluid.amount) {
+            return null;
+        }
+        if (safeFillHandler(handler, exactFluid.copy(), true) != exactFluid.amount) {
+            return null;
+        }
+        return safeGetContainer(handler);
+    }
+
+    private static void settleRefusedFillOutput(@NotNull IFluidHandler fluidHandler,
+                                                @NotNull IItemHandlerModifiable importItems,
+                                                int inputSlot,
+                                                @NotNull IItemHandlerModifiable exportItems,
+                                                @NotNull ItemStack extracted,
+                                                @NotNull ItemStack productToDeliver,
+                                                @NotNull FluidStack committedFluid) {
+        int rolledBack = 0;
+        IFluidHandler rollbackTarget = resolveSourceRollbackTarget(fluidHandler);
+        if (rollbackTarget != null) {
+            int simRollback = safeFillHandler(rollbackTarget, committedFluid.copy(), false);
+            if (simRollback >= committedFluid.amount) {
+                rolledBack = rollbackFluidToSource(fluidHandler, committedFluid, committedFluid.amount);
+            } else if (simRollback > 0) {
+                int remaining = committedFluid.amount - simRollback;
+                if (canContainerAcceptExact(extracted, new FluidStack(committedFluid, remaining))) {
+                    rolledBack = rollbackFluidToSource(fluidHandler, committedFluid, simRollback);
+                }
+            }
+        }
+        if (rolledBack == committedFluid.amount) {
+            restoreExtractedItem(importItems, inputSlot, extracted, true);
+            GTLog.logger.error(
+                    "Export inventory {} refused filled container {} ({} mB of {} from {}); rolled back {} mB and restored input",
+                    exportItems, productToDeliver, committedFluid.amount,
+                    committedFluid.getFluid().getName(), fluidHandler, rolledBack);
+            return;
+        }
+        int unreturnedFluid = committedFluid.amount - rolledBack;
+        ItemStack settledContainer = rolledBack == 0 ? productToDeliver :
+                fillExactIntoContainerCopy(extracted, new FluidStack(committedFluid, unreturnedFluid));
+        if (settledContainer == null) {
+            settledContainer = extracted;
+        }
+        ItemStack unsettled = trySettleTransformedContainer(importItems, inputSlot, settledContainer);
+        if (!unsettled.isEmpty()) {
+            GTLog.logger.error(
+                    "Export inventory {} refused filled container {} ({} mB of {} from {}); rolled back {} of {} mB; unsettled container {} could not return to import {} (slot {})",
+                    exportItems, productToDeliver, committedFluid.amount,
+                    committedFluid.getFluid().getName(), fluidHandler, rolledBack, committedFluid.amount,
+                    unsettled, importItems, inputSlot);
+        } else {
+            GTLog.logger.error(
+                    "Export inventory {} refused filled container {} ({} mB of {} from {}); rolled back {} of {} mB and settled {} into import {}",
+                    exportItems, productToDeliver, committedFluid.amount,
+                    committedFluid.getFluid().getName(), fluidHandler, rolledBack, committedFluid.amount,
+                    settledContainer, importItems);
+        }
+    }
+
+    private static boolean canAcceptContainerOutput(@NotNull IItemHandlerModifiable exportItems, int fixedOutputSlot,
+                                                    @NotNull ItemStack stack) {
+        if (stack.isEmpty()) {
+            return true;
+        }
+        ItemStack copy = safeCopyStack(stack);
+        if (copy == null) {
+            return false;
+        }
+        if (fixedOutputSlot >= 0) {
+            return exportItems.insertItem(fixedOutputSlot, copy, true).isEmpty();
+        }
+        ItemInsertResult simResult = insertItemDetailed(exportItems, copy, true);
+        return !simResult.contractViolated && simResult.remainder.isEmpty();
+    }
+
+    private static void deliverContainerOrRestoreInput(@NotNull IItemHandlerModifiable importItems,
+                                                       int inputSlot,
+                                                       @NotNull IItemHandlerModifiable exportItems,
+                                                       int fixedOutputSlot,
                                                        @NotNull ItemStack container) {
         ItemStack toInsert = safeCopyStack(container);
-        ItemStack unreturned = itemHandler.insertItem(outputSlot, toInsert != null ? toInsert : container, false);
-        if (!unreturned.isEmpty()) {
-            restoreItemToSlot(itemHandler, inputSlot, unreturned);
+        ItemStack stackToSend = toInsert != null ? toInsert : container;
+        if (fixedOutputSlot >= 0) {
+            ItemStack unreturned = exportItems.insertItem(fixedOutputSlot, stackToSend, false);
+            if (!unreturned.isEmpty()) {
+                restoreItemToSlot(importItems, inputSlot, unreturned);
+            }
+            return;
+        }
+        ItemInsertResult insertResult = insertItemDetailed(exportItems, stackToSend, false);
+        if (!insertResult.contractViolated && !insertResult.remainder.isEmpty()) {
+            ItemStack unsettled = trySettleTransformedContainer(importItems, inputSlot, insertResult.remainder);
+            if (!unsettled.isEmpty()) {
+                GTLog.logger.error("Failed settling container {} into export {} or import {} (slot {})",
+                        unsettled, exportItems, importItems, inputSlot);
+            }
         }
     }
 
     @Nullable
     private static ItemStack probeDrainExactByInt(@NotNull ItemStack extracted, @NotNull FluidStack simFluid,
-                                                  int simAmount, @NotNull IItemHandlerModifiable itemHandler,
-                                                  int outputSlot) {
+                                                  int simAmount, @NotNull IItemHandlerModifiable exportItems,
+                                                  int fixedOutputSlot) {
         try {
             ItemStack copy = ItemHandlerHelper.copyStackWithSize(extracted, 1);
             IFluidHandlerItem handler = FluidUtil.getFluidHandler(copy);
@@ -869,11 +1230,8 @@ public class GTTransferUtils {
             if (ItemStack.areItemStacksEqual(extracted, rem)) {
                 return null;
             }
-            if (!rem.isEmpty()) {
-                ItemStack probeCopy = safeCopyStack(rem);
-                if (!itemHandler.insertItem(outputSlot, probeCopy != null ? probeCopy : rem, true).isEmpty()) {
-                    return null;
-                }
+            if (!canAcceptContainerOutput(exportItems, fixedOutputSlot, rem)) {
+                return null;
             }
             return rem;
         } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
@@ -882,6 +1240,84 @@ public class GTTransferUtils {
                     "Pre-commit int-drain probe of {} mB {} from {} threw exception",
                     simAmount, simFluid.getFluid().getName(), extracted, e);
             return null;
+        }
+    }
+
+    private static boolean safeHasFluidCapability(@NotNull ItemStack stack) {
+        try {
+            return stack.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                 IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+            GTLog.logger.error("Failed checking fluid capability on {}", stack, e);
+            return false;
+        }
+    }
+
+    @Nullable
+    private static ItemStack safeCopySingle(@NotNull ItemStack stack) {
+        try {
+            return ItemHandlerHelper.copyStackWithSize(stack, 1);
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                 IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+            GTLog.logger.error("Failed copying single ItemStack {} (external capability init threw)", stack, e);
+            return null;
+        }
+    }
+
+    @Nullable
+    private static IFluidHandlerItem safeGetFluidHandler(@NotNull ItemStack stack) {
+        try {
+            return FluidUtil.getFluidHandler(stack);
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                 IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+            GTLog.logger.error("Failed obtaining fluid handler capability for {}", stack, e);
+            return null;
+        }
+    }
+
+    @Nullable
+    private static ItemStack safeGetContainer(@NotNull IFluidHandlerItem handler) {
+        try {
+            return handler.getContainer();
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                 IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+            GTLog.logger.error("Failed reading container from fluid handler {}", handler, e);
+            return null;
+        }
+    }
+
+    @Nullable
+    private static FluidStack safeDrainFluid(@NotNull IFluidHandler handler, int maxDrain, boolean doDrain) {
+        try {
+            return handler.drain(maxDrain, doDrain);
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                 IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+            GTLog.logger.error("Fluid handler {} threw on drain(maxDrain={}, doDrain={})", handler, maxDrain, doDrain, e);
+            return null;
+        }
+    }
+
+    @Nullable
+    private static FluidStack safeDrainFluid(@NotNull IFluidHandler handler, @NotNull FluidStack resource,
+                                             boolean doDrain) {
+        try {
+            return handler.drain(resource, doDrain);
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                 IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+            GTLog.logger.error("Fluid handler {} threw on drain({} mB {}, doDrain={})",
+                    handler, resource.amount, resource.getFluid().getName(), doDrain, e);
+            return null;
+        }
+    }
+
+    private static int safeFillHandler(@NotNull IFluidHandler handler, @NotNull FluidStack resource, boolean doFill) {
+        try {
+            return handler.fill(resource, doFill);
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                 IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+            GTLog.logger.error("Fluid handler {} threw on fill({} mB {}, doFill={})",
+                    handler, resource.amount, resource.getFluid().getName(), doFill, e);
+            return 0;
         }
     }
 
@@ -900,18 +1336,30 @@ public class GTTransferUtils {
     }
 
     private static void settleRefusedContainerOutput(@NotNull TrackingFluidHandler trackingHandler,
-                                                     @NotNull IItemHandlerModifiable itemHandler,
-                                                     int inputSlot, int outputSlot,
+                                                     @NotNull IItemHandlerModifiable importItems,
+                                                     int inputSlot,
+                                                     @NotNull IItemHandlerModifiable exportItems,
+                                                     int fixedOutputSlot,
                                                      @NotNull ItemStack extracted, @NotNull ItemStack remainingItem) {
         int rolledBack = rollbackTrackedFill(trackingHandler);
         if (rolledBack == trackingHandler.actualFilled) {
-            restoreItemToSlot(itemHandler, inputSlot, extracted);
+            restoreExtractedItem(importItems, inputSlot, extracted, fixedOutputSlot < 0);
+        } else if (fixedOutputSlot >= 0) {
+            restoreItemToSlot(importItems, inputSlot, remainingItem);
         } else {
-            restoreItemToSlot(itemHandler, inputSlot, remainingItem);
+            ItemStack unsettled = trySettleTransformedContainer(importItems, inputSlot, remainingItem);
+            if (!unsettled.isEmpty()) {
+                GTLog.logger.error(
+                        "Export inventory {} refused emptied container {} after filling {} mB of {} into {}; rolled back {} mB; unsettled container {} could not return to import {} (slot {})",
+                        exportItems, remainingItem, trackingHandler.actualFilled,
+                        trackingHandler.filledFluid.getFluid().getName(), trackingHandler.delegate, rolledBack,
+                        unsettled, importItems, inputSlot);
+                return;
+            }
         }
         GTLog.logger.error(
-                "Output slot {} refused container {} after filling {} mB of {} into {}; rolled back {} mB",
-                outputSlot, remainingItem, trackingHandler.actualFilled,
+                "Output target {} (slot {}) refused container {} after filling {} mB of {} into {}; rolled back {} mB",
+                exportItems, fixedOutputSlot, remainingItem, trackingHandler.actualFilled,
                 trackingHandler.filledFluid.getFluid().getName(), trackingHandler.delegate, rolledBack);
     }
 
@@ -1001,13 +1449,10 @@ public class GTTransferUtils {
             }
             return rollbackMultipleTankDeltas(trackingHandler.recordedDeltas, filledFluid, amount);
         }
-        if (!(fillTarget instanceof IFluidTank)) {
-            IFluidTankProperties[] props = safeGetTankProperties(fillTarget, "rollbackTrackedFill");
-            if (props == null || props.length != 1) {
-                return 0;
-            }
+        if (!trackingHandler.singleTankRollbackValid || trackingHandler.recordedSingleDelta != amount) {
+            return 0;
         }
-        return rollbackSingleTankExact(fillTarget, filledFluid, amount);
+        return rollbackSingleTankExact(fillTarget, filledFluid, trackingHandler.recordedSingleDelta);
     }
 
     private static int rollbackMultipleTankDeltas(@NotNull List<TankDelta> deltas, @NotNull FluidStack filledFluid,
@@ -1204,29 +1649,79 @@ public class GTTransferUtils {
         }
     }
 
-    private static void restoreItemToSlot(@NotNull IItemHandlerModifiable itemHandler, int slot,
-                                          @NotNull ItemStack stack) {
+    private static void restoreExtractedItem(@NotNull IItemHandlerModifiable importItems, int slot,
+                                             @NotNull ItemStack stack, boolean allowMultiSlotFallback) {
         ItemStack toInsert = safeCopyStack(stack);
-        ItemStack leftover = itemHandler.insertItem(slot, toInsert != null ? toInsert : stack, false);
+        ItemStack stackToSend = toInsert != null ? toInsert : stack;
+        ItemStack leftover = importItems.insertItem(slot, stackToSend, false);
         if (leftover.isEmpty()) {
             return;
         }
-        ItemStack current = itemHandler.getStackInSlot(slot);
-        if (current.isEmpty()) {
-            itemHandler.setStackInSlot(slot, leftover);
-        } else if (ItemHandlerHelper.canItemStacksStack(current, leftover)) {
-            ItemStack merged = safeCopyStack(current);
-            if (merged != null) {
-                merged.grow(leftover.getCount());
-                itemHandler.setStackInSlot(slot, merged);
-            } else {
-                leftover.grow(current.getCount());
-                itemHandler.setStackInSlot(slot, leftover);
+        if (importItems.isItemValid(slot, leftover)) {
+            ItemStack current = importItems.getStackInSlot(slot);
+            if (current.isEmpty()) {
+                importItems.setStackInSlot(slot, leftover);
+                return;
             }
-        } else {
-            GTLog.logger.error(
-                    "Failed to return container {} to slot {} (currently occupied by {})",
-                    leftover, slot, current);
+            if (ItemHandlerHelper.canItemStacksStack(current, leftover)) {
+                int maxCount = Math.min(importItems.getSlotLimit(slot), current.getMaxStackSize());
+                if (current.getCount() + leftover.getCount() <= maxCount) {
+                    ItemStack merged = safeCopyStack(current);
+                    if (merged != null) {
+                        merged.grow(leftover.getCount());
+                        importItems.setStackInSlot(slot, merged);
+                    } else {
+                        leftover.grow(current.getCount());
+                        importItems.setStackInSlot(slot, leftover);
+                    }
+                    return;
+                }
+            }
+        }
+        if (allowMultiSlotFallback) {
+            ItemInsertResult fallback = insertItemDetailed(importItems, leftover, false);
+            leftover = fallback.contractViolated ? leftover : fallback.remainder;
+            if (leftover.isEmpty()) {
+                return;
+            }
+        }
+        GTLog.logger.error(
+                "Failed to return container {} to slot {} (currently occupied by {})",
+                leftover, slot, importItems.getStackInSlot(slot));
+    }
+
+    @NotNull
+    private static ItemStack trySettleTransformedContainer(@NotNull IItemHandlerModifiable importItems,
+                                                           int preferredSlot, @NotNull ItemStack container) {
+        if (container.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack copy = safeCopyStack(container);
+        ItemStack toReturn = copy != null ? copy : container;
+        ItemStack leftover = importItems.insertItem(preferredSlot, toReturn, false);
+        if (leftover.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        if (leftover.getCount() > toReturn.getCount() || !ItemHandlerHelper.canItemStacksStack(toReturn, leftover)) {
+            return toReturn;
+        }
+        ItemInsertResult fallback = insertItemDetailed(importItems, leftover, false);
+        return fallback.contractViolated ? leftover : fallback.remainder;
+    }
+
+    private static void restoreItemToSlot(@NotNull IItemHandlerModifiable itemHandler, int slot,
+                                          @NotNull ItemStack stack) {
+        restoreExtractedItem(itemHandler, slot, stack, false);
+    }
+
+    private static final class ContainerFillPlan {
+
+        private final FluidStack fluid;
+        private final ItemStack product;
+
+        private ContainerFillPlan(@NotNull FluidStack fluid, @NotNull ItemStack product) {
+            this.fluid = fluid;
+            this.product = product;
         }
     }
 
@@ -1256,6 +1751,9 @@ public class GTTransferUtils {
         private IFluidHandler fillRollbackTarget;
         private List<TankDelta> recordedDeltas;
         private boolean multiTankRollbackValid = true;
+        private int recordedSingleDelta;
+        private boolean singleTankRollbackValid = true;
+        private int singleTankFillCalls;
 
         private TrackingFluidHandler(@NotNull IFluidHandler delegate) {
             this.delegate = delegate;
@@ -1288,6 +1786,8 @@ public class GTTransferUtils {
             List<IMultipleTankHandler.ITankEntry> snapshotEntries = null;
             IFluidTank[] beforeDelegates = null;
             FluidStack[] beforeFluids = null;
+            FluidStack beforeSingleFluid = null;
+            boolean beforeSingleSnapshotted = false;
             if (fillTarget instanceof IMultipleTankHandler multi) {
                 if (this.recordedDeltas != null) {
                     this.multiTankRollbackValid = false;
@@ -1331,6 +1831,18 @@ public class GTTransferUtils {
                         this.multiTankRollbackValid = false;
                     }
                 }
+            } else if (fillTarget != null) {
+                if (this.singleTankFillCalls > 0) {
+                    this.singleTankRollbackValid = false;
+                } else {
+                    FluidStack[] captured = snapshotSingleTankFluid(fillTarget);
+                    if (captured != null) {
+                        beforeSingleFluid = captured[0];
+                        beforeSingleSnapshotted = true;
+                    } else {
+                        this.singleTankRollbackValid = false;
+                    }
+                }
             }
 
             int rawFilled;
@@ -1357,8 +1869,79 @@ public class GTTransferUtils {
             if (snapshotEntries != null && beforeDelegates != null && beforeFluids != null &&
                     clamped > 0 && this.multiTankRollbackValid) {
                 captureMultiTankDeltas(snapshotEntries, beforeDelegates, beforeFluids, resource, clamped);
+            } else if (fillTarget != null && !(fillTarget instanceof IMultipleTankHandler)) {
+                this.singleTankFillCalls++;
+                if (beforeSingleSnapshotted && clamped > 0 && this.singleTankRollbackValid) {
+                    captureSingleTankDelta(fillTarget, beforeSingleFluid, resource, clamped);
+                }
             }
             return clamped;
+        }
+
+        @Nullable
+        private FluidStack[] snapshotSingleTankFluid(@NotNull IFluidHandler fillTarget) {
+            if (fillTarget instanceof IFluidTank tank) {
+                try {
+                    FluidStack existing = tank.getFluid();
+                    return new FluidStack[] { existing == null ? null : existing.copy() };
+                } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                         IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+                    return null;
+                }
+            }
+            IFluidTankProperties[] props = safeGetTankProperties(fillTarget, "TrackingFluidHandler");
+            if (props == null || props.length != 1 || props[0] == null) {
+                return null;
+            }
+            try {
+                FluidStack existing = props[0].getContents();
+                return new FluidStack[] { existing == null ? null : existing.copy() };
+            } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                     IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+                return null;
+            }
+        }
+
+        private void captureSingleTankDelta(@NotNull IFluidHandler fillTarget, @Nullable FluidStack before,
+                                            @NotNull FluidStack filledResource, int clampedFilled) {
+            FluidStack[] afterCaptured = snapshotSingleTankFluid(fillTarget);
+            if (afterCaptured == null) {
+                this.singleTankRollbackValid = false;
+                this.recordedSingleDelta = 0;
+                return;
+            }
+            FluidStack after = afterCaptured[0];
+            int beforeAmt = before == null ? 0 : before.amount;
+            int afterAmt = after == null ? 0 : after.amount;
+            int delta;
+            if (beforeAmt > 0) {
+                if (after == null || !before.isFluidEqual(after) || afterAmt < beforeAmt) {
+                    this.singleTankRollbackValid = false;
+                    this.recordedSingleDelta = 0;
+                    return;
+                }
+                if (afterAmt > beforeAmt && !filledResource.isFluidEqual(after)) {
+                    this.singleTankRollbackValid = false;
+                    this.recordedSingleDelta = 0;
+                    return;
+                }
+                delta = afterAmt - beforeAmt;
+            } else if (afterAmt > 0) {
+                if (after == null || !filledResource.isFluidEqual(after)) {
+                    this.singleTankRollbackValid = false;
+                    this.recordedSingleDelta = 0;
+                    return;
+                }
+                delta = afterAmt;
+            } else {
+                delta = 0;
+            }
+            if (delta == clampedFilled && delta > 0) {
+                this.recordedSingleDelta = delta;
+            } else {
+                this.singleTankRollbackValid = false;
+                this.recordedSingleDelta = 0;
+            }
         }
 
         private void captureMultiTankDeltas(@NotNull List<IMultipleTankHandler.ITankEntry> snapshotEntries,

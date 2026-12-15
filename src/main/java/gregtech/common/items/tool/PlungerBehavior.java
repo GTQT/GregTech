@@ -60,7 +60,7 @@ public class PlungerBehavior implements IToolBehavior {
             @Override
             public int fill(FluidStack resource, boolean doFill) {
                 int result = super.fill(resource, doFill);
-                if (result > 0) {
+                if (doFill && result > 0) {
                     ToolHelper.damageItem(getContainer(), null);
                 }
                 return result;
