@@ -1,5 +1,7 @@
 package gregtech.api.util;
 
+import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.modules.IModuleManager;
 import gregtech.common.items.armor.CoalJetpack;
 import gregtech.testutil.FluidSyncTestFixtures;
@@ -14,6 +16,7 @@ import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
+import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemStackHandler;
 
 import org.junit.jupiter.api.AfterAll;
@@ -67,14 +70,15 @@ class GTTransferUtilsFillContainerRecoveryTest {
         multiSlotTank.setCanFill(false);
         ItemStackHandler inFourSlot = new ItemStackHandler(4);
         inFourSlot.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(16));
-        ItemStackHandler rejectOut4 = PlungerTestFixtures.rejectRealInsertHandler(4);
+        IItemHandlerModifiable irreversibleRejectOut4 = new ItemHandlerList(
+                new ItemHandlerProxy(PlungerTestFixtures.rejectRealInsertHandler(4), new ItemStackHandler(0)));
 
-        GTTransferUtils.fillContainerFromInternalTank(multiSlotTank, inFourSlot, rejectOut4);
+        GTTransferUtils.fillContainerFromInternalTank(multiSlotTank, inFourSlot, irreversibleRejectOut4);
 
         assertEquals(0, multiSlotTank.getFluidAmount());
         assertEquals(15, inFourSlot.getStackInSlot(0).getCount());
         assertEquals(1000, FluidSyncTestFixtures.fluidAmount(inFourSlot.getStackInSlot(1), FluidRegistry.WATER));
-        assertTrue(rejectOut4.getStackInSlot(0).isEmpty());
+        assertTrue(irreversibleRejectOut4.getStackInSlot(0).isEmpty());
     }
 
     @Test
@@ -108,22 +112,6 @@ class GTTransferUtilsFillContainerRecoveryTest {
         assertEquals(1000, throwDrainTank.getFluidAmount());
         assertEquals(16, inB.getStackInSlot(0).getCount());
         assertTrue(outB.getStackInSlot(0).isEmpty());
-    }
-
-    @Test
-    void partialRealRollbackOnAllOrNothingBucketReDrainsAndConservesFullBucket() {
-        FluidTank partialRollbackTank = FluidSyncTestFixtures.partialFillTank(400);
-        partialRollbackTank.setFluid(new FluidStack(FluidRegistry.WATER, 1000));
-        ItemStackHandler in = new ItemStackHandler(1);
-        in.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
-        ItemStackHandler rejectOut = PlungerTestFixtures.rejectRealInsertHandler(1);
-
-        GTTransferUtils.fillContainerFromInternalTank(partialRollbackTank, in, rejectOut);
-
-        assertEquals(0, partialRollbackTank.getFluidAmount());
-        assertEquals(1, in.getStackInSlot(0).getCount());
-        assertEquals(1000, FluidSyncTestFixtures.fluidAmount(in.getStackInSlot(0), FluidRegistry.WATER));
-        assertTrue(rejectOut.getStackInSlot(0).isEmpty());
     }
 
     @Test

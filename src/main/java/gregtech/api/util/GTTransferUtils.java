@@ -865,7 +865,7 @@ public class GTTransferUtils {
             ItemStack outputBefore = safeCopyStack(exportItems.getStackInSlot(fixedOutputSlot));
             ItemStack leftover = exportItems.insertItem(fixedOutputSlot, remainingItem, false);
             if (!leftover.isEmpty()) {
-                if (outputBefore != null &&
+                if (outputBefore != null && ItemHandlerList.isSlotModifiable(exportItems, fixedOutputSlot) &&
                         !ItemStack.areItemStacksEqual(outputBefore, exportItems.getStackInSlot(fixedOutputSlot))) {
                     exportItems.setStackInSlot(fixedOutputSlot, outputBefore);
                 }
@@ -948,17 +948,25 @@ public class GTTransferUtils {
             return;
         }
 
-        FluidStack drainRequest = commitPlan.fluid.copy();
-        IFluidHandler rollbackTarget = resolveSourceRollbackTarget(fluidHandler);
-        boolean canRollbackFluid = rollbackTarget != null &&
-                safeFillHandler(rollbackTarget, drainRequest.copy(), false) >= drainRequest.amount;
         boolean canRecoverToImport = commitPlan.product.isEmpty() ||
                 canAcceptContainerOutput(importItems, -1, commitPlan.product);
-        if (!commitPlan.product.isEmpty() && !canRollbackFluid && !canRecoverToImport &&
-                deliverFirstThenDrain(fluidHandler, importItems, inputSlot, exportItems, extracted, commitPlan)) {
-            return;
+        if (!commitPlan.product.isEmpty()) {
+            int exportSlot = findMergeFirstTargetSlot(exportItems, commitPlan.product);
+            if (exportSlot >= 0 && ItemHandlerList.isSlotInsertReversible(exportItems, exportSlot)) {
+                deliverFirstThenDrain(fluidHandler, importItems, inputSlot, exportItems, exportSlot, extracted,
+                        commitPlan);
+                return;
+            }
+            if (!canRecoverToImport) {
+                restoreExtractedItem(importItems, inputSlot, extracted, true);
+                GTLog.logger.error(
+                        "Refusing irreversible container fill of {} from {}: export {} is not insert-reversible and import {} cannot recover product",
+                        commitPlan.product, fluidHandler, exportItems, importItems);
+                return;
+            }
         }
 
+        FluidStack drainRequest = commitPlan.fluid.copy();
         FluidStack actualDrained = safeDrainFluid(fluidHandler, drainRequest.copy(), true);
         if (GTUtility.isEmpty(actualDrained)) {
             restoreExtractedItem(importItems, inputSlot, extracted, true);
@@ -1015,33 +1023,33 @@ public class GTTransferUtils {
                 productToDeliver, committedFluid);
     }
 
-    private static boolean deliverFirstThenDrain(@NotNull IFluidHandler fluidHandler,
-                                                 @NotNull IItemHandlerModifiable importItems,
-                                                 int inputSlot,
-                                                 @NotNull IItemHandlerModifiable exportItems,
-                                                 @NotNull ItemStack extracted,
-                                                 @NotNull ContainerFillPlan commitPlan) {
-        int exportSlot = findMergeFirstTargetSlot(exportItems, commitPlan.product);
-        if (exportSlot < 0) {
-            if (commitPlan.product.getCount() == 1) {
-                restoreExtractedItem(importItems, inputSlot, extracted, true);
-                return true;
-            }
-            return false;
-        }
-        ItemStack exportSlotBefore = safeCopyStack(exportItems.getStackInSlot(exportSlot));
+    private static void deliverFirstThenDrain(@NotNull IFluidHandler fluidHandler,
+                                              @NotNull IItemHandlerModifiable importItems,
+                                              int inputSlot,
+                                              @NotNull IItemHandlerModifiable exportItems,
+                                              int exportSlot,
+                                              @NotNull ItemStack extracted,
+                                              @NotNull ContainerFillPlan commitPlan) {
+        ItemStack rawBefore = exportItems.getStackInSlot(exportSlot);
+        ItemStack exportSlotBefore = rawBefore.isEmpty() ? ItemStack.EMPTY :
+                safeCopyWithCount(rawBefore, rawBefore.getCount());
         int productCount = commitPlan.product.getCount();
         ItemStack insertRemainder = exportItems.insertItem(exportSlot, commitPlan.product, false);
         if (!insertRemainder.isEmpty()) {
             if (exportSlotBefore != null &&
                     !ItemStack.areItemStacksEqual(exportSlotBefore, exportItems.getStackInSlot(exportSlot))) {
-                exportItems.setStackInSlot(exportSlot, exportSlotBefore);
+                if (ItemHandlerList.isSlotModifiable(exportItems, exportSlot)) {
+                    exportItems.setStackInSlot(exportSlot, exportSlotBefore);
+                } else if (productCount > 1 && insertRemainder.getCount() < productCount &&
+                        ItemHandlerHelper.canItemStacksStack(commitPlan.product, insertRemainder)) {
+                    exportItems.extractItem(exportSlot, productCount - insertRemainder.getCount(), false);
+                }
             }
             restoreExtractedItem(importItems, inputSlot, extracted, true);
             GTLog.logger.error(
-                    "Export inventory {} (slot {}) refused filled container {} before draining extract-only {}; restored input",
+                    "Export inventory {} (slot {}) refused filled container {} before draining {}; restored input",
                     exportItems, exportSlot, commitPlan.product, fluidHandler);
-            return true;
+            return;
         }
 
         FluidStack drainRequest = commitPlan.fluid.copy();
@@ -1052,10 +1060,10 @@ public class GTTransferUtils {
                 restoreExtractedItem(importItems, inputSlot, extracted, true);
             }
             GTLog.logger.error(
-                    "Extract-only fluid handler {} drained empty for {} mB {} after pre-delivery to {} (slot {}); export undone={}",
+                    "Fluid handler {} drained empty for {} mB {} after pre-delivery to {} (slot {}); export undone={}",
                     fluidHandler, drainRequest.amount, drainRequest.getFluid().getName(),
                     exportItems, exportSlot, undone);
-            return true;
+            return;
         }
         if (!drainRequest.isFluidEqual(actualDrained)) {
             boolean undone = undoExportedProduct(exportItems, exportSlot, productCount, exportSlotBefore);
@@ -1064,44 +1072,48 @@ public class GTTransferUtils {
                 restoreExtractedItem(importItems, inputSlot, extracted, true);
             }
             GTLog.logger.error(
-                    "Extract-only fluid handler {} drained unexpected fluid {} (expected {}) after pre-delivery; export undone={}, rolled back {} of {} mB",
+                    "Fluid handler {} drained unexpected fluid {} (expected {}) after pre-delivery; export undone={}, rolled back {} of {} mB",
                     fluidHandler, actualDrained.getFluid().getName(), drainRequest.getFluid().getName(),
                     undone, rolledBack, actualDrained.amount);
-            return true;
+            return;
         }
         if (actualDrained.amount == drainRequest.amount) {
-            return true;
+            return;
         }
         if (actualDrained.amount > drainRequest.amount) {
             int excess = actualDrained.amount - drainRequest.amount;
             int rolledBackExcess = rollbackFluidToSource(fluidHandler, actualDrained, excess);
             GTLog.logger.error(
-                    "Extract-only fluid handler {} over-drained {} mB of {} (requested {} mB); rolled back {} of {} mB excess",
+                    "Fluid handler {} over-drained {} mB of {} (requested {} mB); rolled back {} of {} mB excess",
                     fluidHandler, actualDrained.amount, actualDrained.getFluid().getName(),
                     drainRequest.amount, rolledBackExcess, excess);
-            return true;
+            return;
         }
         boolean undone = undoExportedProduct(exportItems, exportSlot, productCount, exportSlotBefore);
         if (!undone) {
             GTLog.logger.error(
-                    "Extract-only fluid handler {} partially drained {} of {} mB {} after pre-delivery to {} (slot {}) and export undo failed",
+                    "Fluid handler {} partially drained {} of {} mB {} after pre-delivery to {} (slot {}) and export undo failed",
                     fluidHandler, actualDrained.amount, drainRequest.amount,
                     actualDrained.getFluid().getName(), exportItems, exportSlot);
-            return true;
+            return;
         }
         ItemStack partialProduct = fillExactIntoContainerCopy(extracted, actualDrained);
         if (partialProduct == null) {
             int rolledBack = rollbackFluidToSource(fluidHandler, actualDrained, actualDrained.amount);
             restoreExtractedItem(importItems, inputSlot, extracted, true);
             GTLog.logger.error(
-                    "Extract-only fluid handler {} partially drained {} of {} mB {} which container {} cannot accept; rolled back {} mB",
+                    "Fluid handler {} partially drained {} of {} mB {} which container {} cannot accept; rolled back {} mB",
                     fluidHandler, actualDrained.amount, drainRequest.amount,
                     actualDrained.getFluid().getName(), extracted, rolledBack);
-            return true;
+            return;
+        }
+        if (!canAcceptContainerOutput(exportItems, -1, partialProduct)) {
+            settleRefusedFillOutput(fluidHandler, importItems, inputSlot, exportItems, extracted,
+                    partialProduct, actualDrained.copy());
+            return;
         }
         deliverFilledContainerProduct(fluidHandler, importItems, inputSlot, exportItems, extracted,
                 partialProduct, actualDrained.copy());
-        return true;
     }
 
     private static int findMergeFirstTargetSlot(@NotNull IItemHandlerModifiable exportItems,
@@ -1137,7 +1149,7 @@ public class GTTransferUtils {
         if (!pulled.isEmpty() && pulled.getCount() == productCount) {
             return true;
         }
-        if (exportSlotBefore != null) {
+        if (exportSlotBefore != null && ItemHandlerList.isSlotModifiable(exportItems, exportSlot)) {
             exportItems.setStackInSlot(exportSlot, exportSlotBefore);
             return true;
         }
@@ -1325,8 +1337,9 @@ public class GTTransferUtils {
             }
         }
         if (settledContainer == null) {
+            restoreExtractedItem(importItems, inputSlot, extracted, true);
             GTLog.logger.error(
-                    "Export inventory {} refused filled container {} ({} mB of {} from {}); partial rollback kept {} mB and re-drain failed; unsettled {} mB of {} and container {} (import {} slot {})",
+                    "Export inventory {} refused filled container {} ({} mB of {} from {}); partial rollback kept {} mB and re-drain failed; unsettled {} mB of {} (restored original container {} to import {} slot {})",
                     exportItems, productToDeliver, committedFluid.amount,
                     committedFluid.getFluid().getName(), fluidHandler, rolledBack,
                     unreturnedFluid, committedFluid.getFluid().getName(), extracted, importItems, inputSlot);
@@ -1846,7 +1859,7 @@ public class GTTransferUtils {
         if (leftover.isEmpty()) {
             return;
         }
-        if (importItems.isItemValid(slot, leftover)) {
+        if (ItemHandlerList.isSlotModifiable(importItems, slot) && importItems.isItemValid(slot, leftover)) {
             ItemStack current = importItems.getStackInSlot(slot);
             if (current.isEmpty()) {
                 importItems.setStackInSlot(slot, leftover);

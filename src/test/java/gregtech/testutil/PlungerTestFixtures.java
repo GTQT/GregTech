@@ -86,13 +86,17 @@ public final class PlungerTestFixtures {
         } catch (IOException | ReflectiveOperationException e) {
             throw new IllegalStateException("Failed to initialize ToolHelper", e);
         } finally {
+            IllegalAccessException restoreFailure = null;
             for (int i = 0; i < fields.length; i++) {
                 if (fields[i] != null) {
-                    try { fields[i].set(remapper, saved[i]); } catch (IllegalAccessException ignored) {}
+                    try { fields[i].set(remapper, saved[i]); } catch (IllegalAccessException e) { restoreFailure = e; }
                 }
             }
             if (prev == null) System.clearProperty(key); else System.setProperty(key, prev);
             if (tempSrg != null) { try { Files.deleteIfExists(tempSrg); } catch (IOException ignored) {} }
+            if (restoreFailure != null) {
+                throw new IllegalStateException("Failed to restore FMLDeobfuscatingRemapper", restoreFailure);
+            }
         }
     }
 

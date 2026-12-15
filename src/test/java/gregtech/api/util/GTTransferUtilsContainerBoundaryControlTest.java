@@ -2,6 +2,8 @@ package gregtech.api.util;
 
 import gregtech.api.capability.impl.FilteredFluidHandler;
 import gregtech.api.capability.impl.FluidHandlerProxy;
+import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.modules.IModuleManager;
 import gregtech.testutil.FluidSyncTestFixtures;
 import gregtech.testutil.PlungerTestFixtures;
@@ -14,6 +16,7 @@ import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
+import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemStackHandler;
 
 import org.junit.jupiter.api.AfterAll;
@@ -71,7 +74,7 @@ class GTTransferUtilsContainerBoundaryControlTest {
         ItemStackHandler inA = new ItemStackHandler(1);
         inA.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
 
-        GTTransferUtils.fillContainerFromInternalTank(proxy, inA, PlungerTestFixtures.rejectRealInsertHandler(1));
+        GTTransferUtils.fillContainerFromInternalTank(proxy, inA, irreversibleRejectExport(1));
 
         assertEquals(0, proxyInput.getFluidAmount());
         assertEquals(1000, proxyOutput.getFluidAmount());
@@ -81,7 +84,7 @@ class GTTransferUtilsContainerBoundaryControlTest {
         ItemStackHandler inB = new ItemStackHandler(1);
         inB.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
 
-        GTTransferUtils.fillContainerFromInternalTank(proxy, inB, PlungerTestFixtures.rejectRealInsertHandler(1));
+        GTTransferUtils.fillContainerFromInternalTank(proxy, inB, irreversibleRejectExport(1));
 
         assertEquals(0, proxyInput.getFluidAmount());
         assertEquals(0, proxyOutput.getFluidAmount());
@@ -95,9 +98,14 @@ class GTTransferUtilsContainerBoundaryControlTest {
         ItemStackHandler in = new ItemStackHandler(1);
         in.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
 
-        GTTransferUtils.fillContainerFromInternalTank(filtered, in, PlungerTestFixtures.rejectRealInsertHandler(1));
+        GTTransferUtils.fillContainerFromInternalTank(filtered, in, irreversibleRejectExport(1));
 
         assertEquals(0, filtered.getFluidAmount());
         assertEquals(1000, FluidSyncTestFixtures.fluidAmount(in.getStackInSlot(0), FluidRegistry.WATER));
+    }
+
+    private static IItemHandlerModifiable irreversibleRejectExport(int slots) {
+        return new ItemHandlerList(
+                new ItemHandlerProxy(PlungerTestFixtures.rejectRealInsertHandler(slots), new ItemStackHandler(0)));
     }
 }
