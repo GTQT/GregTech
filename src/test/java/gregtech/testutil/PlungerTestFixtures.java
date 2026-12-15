@@ -3,6 +3,7 @@ package gregtech.testutil;
 import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.IGTToolDefinition;
 import gregtech.api.items.toolitem.ToolHelper;
+import gregtech.common.items.armor.CoalJetpack;
 import gregtech.common.items.tool.PlungerBehavior;
 
 import net.minecraft.block.Block;
@@ -29,6 +30,7 @@ import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -39,21 +41,29 @@ import java.util.function.Supplier;
 
 public final class PlungerTestFixtures {
 
-    private static Item plungerItem;
-    private static Item stackableEmptyBucket;
-    private static Item singleFullBucket;
-    private static boolean remapperSeeded;
+    private static final String[] REMAPPER_FIELDS = {
+            "classNameBiMap", "rawFieldMaps", "rawMethodMaps", "fieldNameMaps",
+            "methodNameMaps", "classLoader", "negativeCacheMethods", "negativeCacheFields"
+    };
+    private static Item plungerItem, stackableEmptyBucket, singleFullBucket, coalJetpackItem;
+    private static boolean toolHelperInitialized;
 
     private PlungerTestFixtures() {}
 
     public static void ensureToolHelperRemapper() {
-        if (remapperSeeded) {
-            return;
-        }
+        if (toolHelperInitialized) return;
         String key = "net.minecraftforge.gradle.GradleStart.srg.srg-mcp";
         String prev = System.getProperty(key);
+        FMLDeobfuscatingRemapper remapper = FMLDeobfuscatingRemapper.INSTANCE;
+        Field[] fields = new Field[REMAPPER_FIELDS.length];
+        Object[] saved = new Object[REMAPPER_FIELDS.length];
         Path tempSrg = null;
         try {
+            for (int i = 0; i < REMAPPER_FIELDS.length; i++) {
+                fields[i] = FMLDeobfuscatingRemapper.class.getDeclaredField(REMAPPER_FIELDS[i]);
+                fields[i].setAccessible(true);
+                saved[i] = fields[i].get(remapper);
+            }
             tempSrg = Files.createTempFile("gt-unit-srg-", ".srg");
             String mapping = "CL: net/minecraft/block/Block net/minecraft/block/Block\n" +
                     "MD: net/minecraft/block/Block/func_180643_i " +
@@ -63,29 +73,26 @@ public final class PlungerTestFixtures {
             Files.write(tempSrg, mapping.getBytes(StandardCharsets.UTF_8));
             System.setProperty(key, tempSrg.toAbsolutePath().toString());
             LaunchClassLoader loader = new LaunchClassLoader(new URL[0]) {
-                @Override
-                public byte[] getClassBytes(String name) throws IOException {
+                @Override public byte[] getClassBytes(String name) throws IOException {
                     try (InputStream in = Block.class.getClassLoader()
                             .getResourceAsStream(name.replace('.', '/') + ".class")) {
                         return in == null ? null : ByteStreams.toByteArray(in);
                     }
                 }
             };
-            FMLDeobfuscatingRemapper.INSTANCE.setup(null, loader, null);
-            remapperSeeded = true;
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to seed SRG mapping for ToolHelper", e);
+            remapper.setup(null, loader, null);
+            Class.forName(ToolHelper.class.getName());
+            toolHelperInitialized = true;
+        } catch (IOException | ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to initialize ToolHelper", e);
         } finally {
-            if (prev == null) {
-                System.clearProperty(key);
-            } else {
-                System.setProperty(key, prev);
+            for (int i = 0; i < fields.length; i++) {
+                if (fields[i] != null) {
+                    try { fields[i].set(remapper, saved[i]); } catch (IllegalAccessException ignored) {}
+                }
             }
-            if (tempSrg != null) {
-                try {
-                    Files.deleteIfExists(tempSrg);
-                } catch (IOException ignored) {}
-            }
+            if (prev == null) System.clearProperty(key); else System.setProperty(key, prev);
+            if (tempSrg != null) { try { Files.deleteIfExists(tempSrg); } catch (IOException ignored) {} }
         }
     }
 
@@ -93,10 +100,8 @@ public final class PlungerTestFixtures {
         ensureToolHelperRemapper();
         if (plungerItem == null) {
             ResourceLocation key = new ResourceLocation("minecraft", "test_plunger_tool_shared");
-            Item existing = ForgeRegistries.ITEMS.getValue(key);
-            if (existing != null) {
-                plungerItem = existing;
-            } else {
+            plungerItem = ForgeRegistries.ITEMS.getValue(key);
+            if (plungerItem == null) {
                 IGTToolDefinition stats = Mockito.mock(IGTToolDefinition.class);
                 Mockito.when(stats.getToolDamagePerCraft(Mockito.any(ItemStack.class))).thenReturn(1);
                 plungerItem = new StubPlungerTool(stats, maxDamage).setRegistryName(key);
@@ -113,20 +118,28 @@ public final class PlungerTestFixtures {
         return stack;
     }
 
-    public static ItemStack emptyBucket16(int count) {
-        ensureBucketsRegistered();
-        return new ItemStack(stackableEmptyBucket, count);
+    public static ItemStack coalJetpackStack() {
+        if (coalJetpackItem == null) {
+            ResourceLocation key = new ResourceLocation("minecraft", "test_coal_jetpack_state_shared");
+            coalJetpackItem = ForgeRegistries.ITEMS.getValue(key);
+            if (coalJetpackItem == null) {
+                coalJetpackItem = new Item() {
+                    @Override public ICapabilityProvider initCapabilities(@NotNull ItemStack s, @Nullable NBTTagCompound n) {
+                        return new CoalJetpack.Provider(s);
+                    }
+                }.setMaxStackSize(1).setRegistryName(key);
+                ForgeRegistries.ITEMS.register(coalJetpackItem);
+            }
+        }
+        return new ItemStack(coalJetpackItem, 1);
     }
 
-    public static ItemStack fullBucket1(Fluid fluid) {
-        ensureBucketsRegistered();
-        return FluidSyncTestFixtures.fluidCell(singleFullBucket, fluid, 1);
-    }
+    public static ItemStack emptyBucket16(int count) { ensureBucketsRegistered(); return new ItemStack(stackableEmptyBucket, count); }
+    public static ItemStack fullBucket1(Fluid fluid) { ensureBucketsRegistered(); return FluidSyncTestFixtures.fluidCell(singleFullBucket, fluid, 1); }
 
     public static ItemStackHandler rejectRealInsertHandler(int slots) {
         return new ItemStackHandler(slots) {
-            @Override
-            public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+            @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
                 return simulate ? super.insertItem(slot, stack, true) : stack;
             }
         };
@@ -134,11 +147,8 @@ public final class PlungerTestFixtures {
 
     public static FluidTank partialRealDrainTank(int initial, int execCap) {
         return new FluidTank(new FluidStack(FluidRegistry.WATER, initial), 4000) {
-            @Override
-            public FluidStack drainInternal(int maxDrain, boolean doDrain) {
-                if (!doDrain) {
-                    return super.drainInternal(maxDrain, false);
-                }
+            @Override public FluidStack drainInternal(int maxDrain, boolean doDrain) {
+                if (!doDrain) return super.drainInternal(maxDrain, false);
                 return execCap <= 0 ? null : super.drainInternal(Math.min(maxDrain, execCap), true);
             }
         };
@@ -146,43 +156,31 @@ public final class PlungerTestFixtures {
 
     private static void ensureBucketsRegistered() {
         if (stackableEmptyBucket == null) {
-            stackableEmptyBucket = FluidSyncTestFixtures.registerFluidHandlerItem(
-                    "test_empty_bucket_stack16",
+            stackableEmptyBucket = FluidSyncTestFixtures.registerFluidHandlerItem("test_empty_bucket_stack16",
                     s -> new FluidHandlerItemStackSimple(s, 1000) {
-                        @Override
-                        public int fill(FluidStack resource, boolean doFill) {
+                        @Override public int fill(FluidStack resource, boolean doFill) {
                             int filled = super.fill(resource, doFill);
-                            if (filled == capacity && doFill) {
-                                container = fullBucket1(resource.getFluid());
-                            }
+                            if (filled == capacity && doFill) container = fullBucket1(resource.getFluid());
                             return filled;
                         }
                     });
             stackableEmptyBucket.setMaxStackSize(16);
         }
         if (singleFullBucket == null) {
-            singleFullBucket = FluidSyncTestFixtures.registerFluidHandlerItem(
-                    "test_full_bucket_stack1",
+            singleFullBucket = FluidSyncTestFixtures.registerFluidHandlerItem("test_full_bucket_stack1",
                     s -> new FluidHandlerItemStackSimple.SwapEmpty(s, new ItemStack(stackableEmptyBucket), 1000));
             singleFullBucket.setMaxStackSize(1);
         }
     }
 
     private static final class StubPlungerTool extends Item implements IGTTool {
-
         private final IGTToolDefinition toolStats;
-
         private StubPlungerTool(IGTToolDefinition toolStats, int maxDamage) {
-            this.toolStats = toolStats;
-            setMaxStackSize(1);
-            setMaxDamage(maxDamage);
+            this.toolStats = toolStats; setMaxStackSize(1); setMaxDamage(maxDamage);
         }
-
-        @Override
-        public ICapabilityProvider initCapabilities(@NotNull ItemStack stack, @Nullable NBTTagCompound nbt) {
-            return PlungerBehavior.INSTANCE.createProvider(stack, nbt);
+        @Override public ICapabilityProvider initCapabilities(@NotNull ItemStack s, @Nullable NBTTagCompound n) {
+            return PlungerBehavior.INSTANCE.createProvider(s, n);
         }
-
         @Override public String getDomain() { return "gregtech"; }
         @Override public String getToolId() { return "test_plunger"; }
         @Override public boolean isElectric() { return false; }

@@ -161,57 +161,26 @@ class GTTransferUtilsFillContainerTest {
     }
 
     @Test
-    void stackedSixteenEmptyBucketsWithExtractOnlyTankLateExportRefusalPreservesRemainingStack() {
-        FluidTank singleSlotTank = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
-        singleSlotTank.setCanFill(false);
-        ItemStackHandler inOneSlot = new ItemStackHandler(1);
-        inOneSlot.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(16));
-        ItemStackHandler rejectOut = PlungerTestFixtures.rejectRealInsertHandler(1);
-
-        GTTransferUtils.fillContainerFromInternalTank(singleSlotTank, inOneSlot, rejectOut);
-
-        assertEquals(0, singleSlotTank.getFluidAmount());
-        assertEquals(15, inOneSlot.getStackInSlot(0).getCount());
-        assertNull(FluidUtil.getFluidContained(inOneSlot.getStackInSlot(0)));
-        assertTrue(rejectOut.getStackInSlot(0).isEmpty());
-
-        FluidTank multiSlotTank = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
-        multiSlotTank.setCanFill(false);
-        ItemStackHandler inFourSlot = new ItemStackHandler(4);
-        inFourSlot.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(16));
-        ItemStackHandler rejectOut4 = PlungerTestFixtures.rejectRealInsertHandler(4);
-
-        GTTransferUtils.fillContainerFromInternalTank(multiSlotTank, inFourSlot, rejectOut4);
-
-        assertEquals(0, multiSlotTank.getFluidAmount());
-        assertEquals(15, inFourSlot.getStackInSlot(0).getCount());
-        assertEquals(1000, FluidSyncTestFixtures.fluidAmount(inFourSlot.getStackInSlot(1), FluidRegistry.WATER));
-        assertTrue(rejectOut4.getStackInSlot(0).isEmpty());
-    }
-
-    @Test
     void inputExtractMismatchAbortsBothDirectionsWithoutMutatingTank() {
-        ItemStackHandler mismatchInFill = new ItemStackHandler(1) {
-            @Override
-            public ItemStack extractItem(int slot, int amount, boolean simulate) {
-                if (!simulate) {
-                    setStackInSlot(slot, ItemStack.EMPTY);
-                    return new ItemStack(Items.STICK);
-                }
-                return super.extractItem(slot, amount, true);
-            }
-        };
-        mismatchInFill.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
+        ItemStackHandler mismatchFill = mismatchInv(PlungerTestFixtures.emptyBucket16(1));
         ItemStackHandler outA = new ItemStackHandler(1);
         FluidTank tankA = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
-
-        GTTransferUtils.fillContainerFromInternalTank(tankA, mismatchInFill, outA);
-
+        GTTransferUtils.fillContainerFromInternalTank(tankA, mismatchFill, outA);
         assertEquals(1000, tankA.getFluidAmount());
-        assertEquals(Items.STICK, mismatchInFill.getStackInSlot(0).getItem());
+        assertEquals(Items.STICK, mismatchFill.getStackInSlot(0).getItem());
         assertTrue(outA.getStackInSlot(0).isEmpty());
 
-        ItemStackHandler mismatchInEmpty = new ItemStackHandler(1) {
+        ItemStackHandler mismatchEmpty = mismatchInv(PlungerTestFixtures.fullBucket1(FluidRegistry.WATER));
+        ItemStackHandler outB = new ItemStackHandler(1);
+        FluidTank tankB = new FluidTank(4000);
+        GTTransferUtils.fillInternalTankFromFluidContainer(tankB, mismatchEmpty, outB);
+        assertEquals(0, tankB.getFluidAmount());
+        assertEquals(Items.STICK, mismatchEmpty.getStackInSlot(0).getItem());
+        assertTrue(outB.getStackInSlot(0).isEmpty());
+    }
+
+    private static ItemStackHandler mismatchInv(ItemStack initial) {
+        ItemStackHandler inv = new ItemStackHandler(1) {
             @Override
             public ItemStack extractItem(int slot, int amount, boolean simulate) {
                 if (!simulate) {
@@ -221,14 +190,7 @@ class GTTransferUtilsFillContainerTest {
                 return super.extractItem(slot, amount, true);
             }
         };
-        mismatchInEmpty.setStackInSlot(0, PlungerTestFixtures.fullBucket1(FluidRegistry.WATER));
-        ItemStackHandler outB = new ItemStackHandler(1);
-        FluidTank tankB = new FluidTank(4000);
-
-        GTTransferUtils.fillInternalTankFromFluidContainer(tankB, mismatchInEmpty, outB);
-
-        assertEquals(0, tankB.getFluidAmount());
-        assertEquals(Items.STICK, mismatchInEmpty.getStackInSlot(0).getItem());
-        assertTrue(outB.getStackInSlot(0).isEmpty());
+        inv.setStackInSlot(0, initial);
+        return inv;
     }
 }

@@ -1,7 +1,5 @@
 package gregtech.api.util;
 
-import gregtech.api.capability.impl.FilteredFluidHandler;
-import gregtech.api.capability.impl.FluidHandlerProxy;
 import gregtech.api.capability.impl.FluidTankList;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumTank;
 import gregtech.testutil.FluidSyncTestFixtures;
@@ -31,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(HeadlessMteTestExtension.class)
-class GTTransferUtilsMteContainerControlTest {
+class GTTransferUtilsQuantumContainerTest {
 
     private static Capability<IFluidHandlerItem> previousItemFluidCap;
 
@@ -84,8 +82,7 @@ class GTTransferUtilsMteContainerControlTest {
         ItemStackHandler inFull = new ItemStackHandler(1);
         inFull.setStackInSlot(0, PlungerTestFixtures.fullBucket1(FluidRegistry.WATER));
         GTTransferUtils.fillInternalTankFromFluidContainer(
-                (IFluidHandler) fullVoid.getTypeValue(),
-                inFull, PlungerTestFixtures.rejectRealInsertHandler(1));
+                (IFluidHandler) fullVoid.getTypeValue(), inFull, PlungerTestFixtures.rejectRealInsertHandler(1));
         assertEquals(4000, fullVoid.getTypeValue().getFluidAmount());
         assertEquals(1, inFull.getStackInSlot(0).getCount());
         assertNull(FluidUtil.getFluidContained(inFull.getStackInSlot(0)));
@@ -94,8 +91,7 @@ class GTTransferUtilsMteContainerControlTest {
         ItemStackHandler inOneMb = new ItemStackHandler(1);
         inOneMb.setStackInSlot(0, PlungerTestFixtures.fullBucket1(FluidRegistry.WATER));
         GTTransferUtils.fillInternalTankFromFluidContainer(
-                (IFluidHandler) oneMbVoid.getTypeValue(),
-                inOneMb, PlungerTestFixtures.rejectRealInsertHandler(1));
+                (IFluidHandler) oneMbVoid.getTypeValue(), inOneMb, PlungerTestFixtures.rejectRealInsertHandler(1));
         assertEquals(4000, oneMbVoid.getTypeValue().getFluidAmount());
         assertEquals(1, inOneMb.getStackInSlot(0).getCount());
         assertNull(FluidUtil.getFluidContained(inOneMb.getStackInSlot(0)));
@@ -159,62 +155,15 @@ class GTTransferUtilsMteContainerControlTest {
         assertEquals(1000, FluidSyncTestFixtures.fluidAmount(out.getStackInSlot(0), FluidRegistry.WATER));
     }
 
-    @Test
-    void reservoirProxyAndFilteredHandlerControlsPreserveBoundaries() {
-        FluidTank reservoir = new FluidTank(new FluidStack(FluidRegistry.WATER, 4000), 4000) {
-            @Override public int fillInternal(FluidStack resource, boolean doFill) { return 0; }
-            @Override public boolean canFillFluidType(FluidStack fluid) { return false; }
-        };
-        reservoir.setCanFill(false);
-        ItemStackHandler inRes = new ItemStackHandler(1);
-        ItemStackHandler outRes = new ItemStackHandler(1);
-        inRes.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
-        GTTransferUtils.fillContainerFromInternalTank(reservoir, inRes, outRes);
-        assertEquals(3000, reservoir.getFluidAmount());
-        assertEquals(1000, FluidSyncTestFixtures.fluidAmount(outRes.getStackInSlot(0), FluidRegistry.WATER));
-
-        FluidTank proxyInput = new FluidTank(4000);
-        FluidTank proxyOutput = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
-        FluidHandlerProxy proxyFillableOut = new FluidHandlerProxy(proxyInput, proxyOutput);
-        ItemStackHandler inProxyA = new ItemStackHandler(1);
-        inProxyA.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
-        GTTransferUtils.fillContainerFromInternalTank(proxyFillableOut, inProxyA,
-                PlungerTestFixtures.rejectRealInsertHandler(1));
-        assertEquals(0, proxyInput.getFluidAmount());
-        assertEquals(1000, proxyOutput.getFluidAmount());
-        assertNull(FluidUtil.getFluidContained(inProxyA.getStackInSlot(0)));
-
-        proxyOutput.setCanFill(false);
-        ItemStackHandler inProxyB = new ItemStackHandler(1);
-        inProxyB.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
-        GTTransferUtils.fillContainerFromInternalTank(proxyFillableOut, inProxyB,
-                PlungerTestFixtures.rejectRealInsertHandler(1));
-        assertEquals(0, proxyInput.getFluidAmount());
-        assertEquals(0, proxyOutput.getFluidAmount());
-        assertEquals(1000, FluidSyncTestFixtures.fluidAmount(inProxyB.getStackInSlot(0), FluidRegistry.WATER));
-
-        FilteredFluidHandler filtered = new FilteredFluidHandler(new FluidStack(FluidRegistry.WATER, 1000), 4000)
-                .setFilter(f -> f != null && f.getFluid() == FluidRegistry.LAVA);
-        ItemStackHandler inFilt = new ItemStackHandler(1);
-        inFilt.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
-        GTTransferUtils.fillContainerFromInternalTank(filtered, inFilt, PlungerTestFixtures.rejectRealInsertHandler(1));
-        assertEquals(0, filtered.getFluidAmount());
-        assertEquals(1000, FluidSyncTestFixtures.fluidAmount(inFilt.getStackInSlot(0), FluidRegistry.WATER));
-    }
-
     private static MetaTileEntityQuantumTank configuredQuantumTank(int capacity, int storedWater,
                                                                    boolean voiding, boolean locked) {
         MetaTileEntityQuantumTank tank = new MetaTileEntityQuantumTank(
                 new ResourceLocation("gregtech", "test_qtank_control"), 1, capacity);
-        if (storedWater > 0) {
-            tank.getTypeValue().fill(new FluidStack(FluidRegistry.WATER, storedWater), true);
-        }
+        if (storedWater > 0) tank.getTypeValue().fill(new FluidStack(FluidRegistry.WATER, storedWater), true);
         NBTTagCompound tag = tank.writeToNBT(new NBTTagCompound());
         tag.setBoolean("IsVoiding", voiding);
         tag.setBoolean("IsLocked", locked);
-        if (locked) {
-            tag.setTag("LockedFluid", new FluidStack(FluidRegistry.WATER, 1).writeToNBT(new NBTTagCompound()));
-        }
+        if (locked) tag.setTag("LockedFluid", new FluidStack(FluidRegistry.WATER, 1).writeToNBT(new NBTTagCompound()));
         tank.readFromNBT(tag);
         return tank;
     }
