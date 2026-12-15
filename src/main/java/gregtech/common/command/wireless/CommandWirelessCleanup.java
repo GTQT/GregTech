@@ -53,19 +53,19 @@ public class CommandWirelessCleanup extends CommandBase {
         List<UUID> emptyNetworks = new ArrayList<>();
 
         for (Map.Entry<UUID, WirelessEnergyNetwork> entry : savedData.getAllNetworks().entrySet()) {
-            WirelessEnergyNetwork network = entry.getValue();
-            if (network.getStored().signum() == 0) {
+            if (entry.getValue().isEmptyForCleanup()) {
                 emptyNetworks.add(entry.getKey());
             }
         }
 
         for (UUID id : emptyNetworks) {
-            // Only remove if still empty (race condition safety)
             WirelessEnergyNetwork network = savedData.getNetwork(id);
-            if (network != null && network.getStored().signum() == 0) {
-                savedData.removeNetwork(id);
+            if (network != null && network.isEmptyForCleanup() && savedData.removeNetwork(id) != null) {
                 totalRemoved++;
             }
+        }
+        if (totalRemoved > 0) {
+            savedData.markDirty();
         }
 
         sender.sendMessage(new TextComponentString(

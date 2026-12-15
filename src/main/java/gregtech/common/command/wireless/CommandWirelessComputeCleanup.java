@@ -1,5 +1,6 @@
 package gregtech.common.command.wireless;
 
+import gregtech.common.wireless.WirelessComputationChannel;
 import gregtech.common.wireless.WirelessComputationNetwork;
 import gregtech.common.wireless.WirelessComputationSavedData;
 
@@ -11,6 +12,11 @@ import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextFormatting;
 
 import org.jetbrains.annotations.NotNull;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 public class CommandWirelessComputeCleanup extends CommandBase {
 
@@ -39,23 +45,29 @@ public class CommandWirelessComputeCleanup extends CommandBase {
             throw new CommandException("Wireless computation service is not available.");
         }
 
+        List<UUID> candidates = new ArrayList<>();
+        for (Map.Entry<UUID, WirelessComputationNetwork> entry : savedData.getAllNetworks().entrySet()) {
+            if (isEmptyForCleanup(entry.getValue())) {
+                candidates.add(entry.getKey());
+            }
+        }
+
         int removed = 0;
-        var iterator = savedData.getAllNetworks().entrySet().iterator();
-        while (iterator.hasNext()) {
-            var entry = iterator.next();
-            WirelessComputationNetwork network = entry.getValue();
-            // Only remove pristine networks: default channel only and no registered uplink nodes
-            if (network.getChannels().size() == 1) {
-                var channel = network.getChannel(WirelessComputationNetwork.DEFAULT_CHANNEL_ID);
-                if (channel != null && channel.getNodeCount() == 0) {
-                    savedData.removeNetwork(entry.getKey());
-                    removed++;
-                }
+        for (UUID id : candidates) {
+            WirelessComputationNetwork network = savedData.getNetwork(id);
+            if (network != null && isEmptyForCleanup(network) && savedData.removeNetwork(id) != null) {
+                removed++;
             }
         }
         if (removed > 0) savedData.markDirty();
 
         sender.sendMessage(new TextComponentString(
                 TextFormatting.GREEN + "Removed " + removed + " empty wireless computation network(s)."));
+    }
+
+    private static boolean isEmptyForCleanup(WirelessComputationNetwork network) {
+        if (network.getChannels().size() != 1) return false;
+        WirelessComputationChannel channel = network.getChannel(WirelessComputationNetwork.DEFAULT_CHANNEL_ID);
+        return channel != null && channel.getNodeCount() == 0;
     }
 }
