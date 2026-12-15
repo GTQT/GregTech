@@ -112,9 +112,9 @@ public final class WorldHeightCompat {
         if (y == Integer.MIN_VALUE || y == Integer.MAX_VALUE) {
             return y;
         }
-        float factor = (float) (FFD_MAX_Y_EXCLUSIVE - FFD_MIN_Y) / (float) VANILLA_MAX_Y_EXCLUSIVE;
-        int mapped = FFD_MIN_Y + Math.round(y * factor);
-        return Math.max(FFD_MIN_Y, Math.min(FFD_MAX_Y_EXCLUSIVE - 1, mapped));
+        double factor = (double) (FFD_MAX_Y_EXCLUSIVE - FFD_MIN_Y) / (double) VANILLA_MAX_Y_EXCLUSIVE;
+        long mapped = (long) FFD_MIN_Y + Math.round((double) y * factor);
+        return (int) Math.max(FFD_MIN_Y, Math.min(FFD_MAX_Y_EXCLUSIVE - 1L, mapped));
     }
 
     private static boolean computeExtended(World world) {
