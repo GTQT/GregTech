@@ -42,10 +42,11 @@ public class EnergyContainerWireless extends EnergyContainerHandler {
         WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
         if (service == null) return;
         int channelId = getEffectiveChannelId(service, ownerId);
-        service.updateEndpoint(ownerId, channelId, "hatch:" + this.metaTileEntity.getPos().toLong(),
+        int dimension = this.metaTileEntity.getWorld().provider.getDimension();
+        long position = this.metaTileEntity.getPos().toLong();
+        service.updateEndpoint(ownerId, channelId, "hatch:" + dimension + ':' + position,
                 isExport ? "energy_hatch_output" : "energy_hatch_input",
-                this.metaTileEntity.getWorld().provider.getDimension(), this.metaTileEntity.getPos().toLong(), true,
-                false, this.metaTileEntity.getWorld().getTotalWorldTime());
+                dimension, position, true, false, this.metaTileEntity.getWorld().getTotalWorldTime());
 
         if (isExport) {
             if (this.energyStored > 0) {

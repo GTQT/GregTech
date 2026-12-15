@@ -26,6 +26,10 @@ public final class WirelessEndpointRecord {
         this.lastSeen = gameTime;
     }
 
+    String getKey() {
+        return key;
+    }
+
     public NBTTagCompound writeToNBT() {
         NBTTagCompound tag = new NBTTagCompound();
         tag.setString("key", key);
@@ -39,9 +43,22 @@ public final class WirelessEndpointRecord {
     }
 
     public static WirelessEndpointRecord readFromNBT(NBTTagCompound tag) {
-        WirelessEndpointRecord record = new WirelessEndpointRecord(tag.getString("key"), tag.getString("type"),
-                tag.getInteger("dim"), tag.getLong("pos"));
+        int dimension = tag.getInteger("dim");
+        long position = tag.getLong("pos");
+        String key = normalizeLegacyKey(tag.getString("key"), dimension, position);
+        WirelessEndpointRecord record = new WirelessEndpointRecord(key, tag.getString("type"), dimension, position);
         record.touch(tag.getBoolean("loaded"), tag.getBoolean("forced"), tag.getLong("seen"));
         return record;
+    }
+
+    private static String normalizeLegacyKey(String key, int dimension, long position) {
+        if (key.equals("hatch:" + position)) return "hatch:" + dimension + ':' + position;
+        if (key.equals("pss:" + position)) return "pss:" + dimension + ':' + position;
+        String coverPrefix = "cover:" + position + ':';
+        if (key.startsWith(coverPrefix) && coverPrefix.length() < key.length() &&
+                key.indexOf(':', coverPrefix.length()) < 0) {
+            return "cover:" + dimension + ':' + position + ':' + key.substring(coverPrefix.length());
+        }
+        return key;
     }
 }

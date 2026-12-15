@@ -75,9 +75,11 @@ public final class CoverWirelessEnergy extends CoverBase implements ITickable {
         if (container == null || service == null) return;
         int effectiveChannel = service.getView(owner, channelId).isEmpty() ?
                 WirelessChannelUi.channelIdAt(owner, 0) : channelId;
-        service.updateEndpoint(owner, effectiveChannel, "cover:" + getPos().toLong() + ':' + getAttachedSide(),
-                input ? "cover_input" : "cover_output", getWorld().provider.getDimension(), getPos().toLong(), true,
-                false, getWorld().getTotalWorldTime());
+        int dimension = getWorld().provider.getDimension();
+        long position = getPos().toLong();
+        service.updateEndpoint(owner, effectiveChannel, "cover:" + dimension + ':' + position + ':' + getAttachedSide(),
+                input ? "cover_input" : "cover_output", dimension, position, true, false,
+                getWorld().getTotalWorldTime());
         long voltage = GTValues.V[tier];
         long maxAmperage = Math.max(1, input ? container.getInputAmperage() : container.getOutputAmperage());
         long maxTransfer = saturatingMultiply(voltage, maxAmperage);
