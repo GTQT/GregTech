@@ -4,7 +4,9 @@ import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.util.FluidStackHashStrategy;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTTransferUtils;
+import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleSidedCubeRenderer;
 import gregtech.common.covers.filter.FluidFilterContainer;
@@ -33,7 +35,6 @@ import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenCustomHashMap;
-import org.apache.logging.log4j.message.FormattedMessage;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.function.Predicate;
@@ -41,11 +42,24 @@ import java.util.function.Predicate;
 public class CoverFluidRegulator extends CoverPump {
 
     protected TransferMode transferMode = TransferMode.TRANSFER_ANY;
+    private boolean transferWindowHalted;
 
     public CoverFluidRegulator(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
                                @NotNull EnumFacing attachedSide, int tier, int mbPerTick) {
         super(definition, coverableView, attachedSide, tier, mbPerTick);
         this.fluidFilterContainer = new FluidFilterContainer(this);
+    }
+
+    @Override
+    public void update() {
+        long timer = getOffsetTimer();
+        if (isWorkingAllowed && !transferWindowHalted && fluidLeftToTransferLastSecond > 0) {
+            this.fluidLeftToTransferLastSecond -= doTransferFluids(fluidLeftToTransferLastSecond);
+        }
+        if (timer % 20 == 0) {
+            this.fluidLeftToTransferLastSecond = transferRate;
+            this.transferWindowHalted = false;
+        }
     }
 
     @Override
@@ -64,8 +78,14 @@ public class CoverFluidRegulator extends CoverPump {
             return 0;
         }
         return switch (transferMode) {
-            case TRANSFER_ANY -> GTTransferUtils.transferFluids(sourceHandler, destHandler, transferLimit,
-                    fluidFilterContainer::test);
+            case TRANSFER_ANY -> {
+                GTTransferUtils.FluidTransferResult result = GTTransferUtils.transferFluidsDetailed(
+                        sourceHandler, destHandler, transferLimit, fluidFilterContainer::test);
+                if (result.status == GTTransferUtils.FluidTransferStatus.ABORTED) {
+                    this.transferWindowHalted = true;
+                }
+                yield result.transferred;
+            }
             case TRANSFER_EXACT -> doTransferExact(transferLimit, sourceHandler, destHandler,
                     fluidFilterContainer::test, this.fluidFilterContainer.getTransferSize());
             case KEEP_EXACT -> doKeepExact(transferLimit, sourceHandler, destHandler,
@@ -79,20 +99,62 @@ public class CoverFluidRegulator extends CoverPump {
 
     protected int doTransferExact(int transferLimit, IFluidHandler sourceHandler, IFluidHandler destHandler,
                                   Predicate<FluidStack> fluidFilter, int supplyAmount) {
+        if (transferLimit <= 0 || sourceHandler == null || destHandler == null || fluidFilter == null) {
+            return 0;
+        }
+        IFluidTankProperties[] properties;
+        try {
+            properties = sourceHandler.getTankProperties();
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                 IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+            GTLog.logger.error("CoverFluidRegulator {} failed querying tank properties from {}",
+                    transferMode, sourceHandler, e);
+            this.transferWindowHalted = true;
+            return 0;
+        }
+        if (properties == null) {
+            GTLog.logger.error("CoverFluidRegulator {} received null tank properties from {}",
+                    transferMode, sourceHandler);
+            this.transferWindowHalted = true;
+            return 0;
+        }
         int fluidLeftToTransfer = transferLimit;
-        for (IFluidTankProperties tankProperties : sourceHandler.getTankProperties()) {
-            FluidStack sourceFluid = tankProperties.getContents();
-            if (sourceFluid == null || sourceFluid.amount == 0 || !fluidFilter.test(sourceFluid)) continue;
+        for (IFluidTankProperties tankProperties : properties) {
+            if (tankProperties == null) {
+                GTLog.logger.error("CoverFluidRegulator {} encountered null tank property from {}",
+                        transferMode, sourceHandler);
+                this.transferWindowHalted = true;
+                break;
+            }
+            FluidStack sourceFluid;
+            try {
+                sourceFluid = tankProperties.getContents();
+            } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                     IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+                GTLog.logger.error("CoverFluidRegulator {} failed reading tank contents from {}",
+                        transferMode, sourceHandler, e);
+                this.transferWindowHalted = true;
+                break;
+            }
+            if (GTUtility.isEmpty(sourceFluid) || !fluidFilter.test(sourceFluid)) continue;
             int currentSupplyAmount = supplyAmount;
             if (this.fluidFilterContainer.hasFilter()) {
                 currentSupplyAmount = this.fluidFilterContainer.getFilter().getTransferLimit(sourceFluid, supplyAmount);
             }
             if (currentSupplyAmount <= 0 || fluidLeftToTransfer < currentSupplyAmount) continue;
-            if (GTTransferUtils.transferExactFluidStack(sourceHandler, destHandler,
-                    copyFluidStackWithAmount(sourceFluid, currentSupplyAmount))) {
-                fluidLeftToTransfer -= currentSupplyAmount;
+            GTTransferUtils.FluidTransferResult result = GTTransferUtils.transferExactFluidStackDetailed(
+                    sourceHandler, destHandler, copyFluidStackWithAmount(sourceFluid, currentSupplyAmount));
+            if (result.status == GTTransferUtils.FluidTransferStatus.SKIPPED) {
+                continue;
             }
-            if (fluidLeftToTransfer == 0) break;
+            fluidLeftToTransfer -= result.transferred;
+            if (result.status == GTTransferUtils.FluidTransferStatus.ABORTED) {
+                this.transferWindowHalted = true;
+                break;
+            }
+            if (fluidLeftToTransfer <= 0) {
+                break;
+            }
         }
         return transferLimit - fluidLeftToTransfer;
     }
@@ -112,13 +174,17 @@ public class CoverFluidRegulator extends CoverPump {
                               final IFluidHandler destHandler,
                               final Predicate<FluidStack> fluidFilter,
                               int keepAmount, boolean direction) {
-        if (sourceHandler == null || destHandler == null || fluidFilter == null)
+        if (transferLimit <= 0 || sourceHandler == null || destHandler == null || fluidFilter == null)
             return 0;
 
-        final Object2LongMap<FluidStack> sourceFluids = collectDistinctFluids(sourceHandler,
+        final Object2LongMap<FluidStack> sourceFluids = collectDistinctFluidsOrNull(sourceHandler,
                 IFluidTankProperties::canDrain, fluidFilter);
-        final Object2LongMap<FluidStack> destFluids = collectDistinctFluids(destHandler, IFluidTankProperties::canFill,
-                fluidFilter);
+        final Object2LongMap<FluidStack> destFluids = collectDistinctFluidsOrNull(destHandler,
+                IFluidTankProperties::canFill, fluidFilter);
+        if (sourceFluids == null || destFluids == null) {
+            this.transferWindowHalted = true;
+            return 0;
+        }
 
         int transferred = 0;
         for (FluidStack fluidStack : sourceFluids.keySet()) {
@@ -143,8 +209,17 @@ public class CoverFluidRegulator extends CoverPump {
                     continue;
 
                 // Simulate a drain of this fluid from the source tanks
-                FluidStack drainedResult = sourceHandler.drain(copyFluidStackWithAmount(fluidStack, amountToMove),
-                        false);
+                FluidStack drainedResult;
+                try {
+                    drainedResult = sourceHandler.drain(copyFluidStackWithAmount(fluidStack, amountToMove), false);
+                } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                         IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+                    GTLog.logger.error(
+                            "CoverFluidRegulator {} simulated drain of {} mB {} from {} to {} threw exception",
+                            transferMode, amountToMove, fluidStack.getFluid().getName(), sourceHandler, destHandler, e);
+                    this.transferWindowHalted = true;
+                    break;
+                }
 
                 // Can't drain this fluid. Try the next one.
                 if (drainedResult == null || drainedResult.amount <= 0 || !fluidStack.equals(drainedResult))
@@ -154,43 +229,88 @@ public class CoverFluidRegulator extends CoverPump {
                 final int drainable = Math.min(amountToMove, drainedResult.amount);
 
                 // Simulate a fill of the drained amount
-                int fillResult = destHandler.fill(copyFluidStackWithAmount(fluidStack, drainable), false);
+                int fillResult;
+                try {
+                    fillResult = destHandler.fill(copyFluidStackWithAmount(fluidStack, drainable), false);
+                } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                         IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+                    GTLog.logger.error(
+                            "CoverFluidRegulator {} simulated fill of {} mB {} from {} to {} threw exception",
+                            transferMode, drainable, fluidStack.getFluid().getName(), sourceHandler, destHandler, e);
+                    this.transferWindowHalted = true;
+                    break;
+                }
 
                 // Can't fill, try the next fluid.
                 if (fillResult <= 0)
                     continue;
 
-                // This Fluid can be drained and filled, so let's move the most that will actually work.
                 int fluidToMove = Math.min(drainable, fillResult);
-                FluidStack drainedActual = sourceHandler.drain(copyFluidStackWithAmount(fluidStack, fluidToMove), true);
+                FluidStack drainedActual;
+                try {
+                    drainedActual = sourceHandler.drain(copyFluidStackWithAmount(fluidStack, fluidToMove), true);
+                } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                         IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+                    GTLog.logger.error(
+                            "CoverFluidRegulator {} real drain of {} mB {} from {} to {} threw exception",
+                            transferMode, fluidToMove, fluidStack.getFluid().getName(), sourceHandler, destHandler, e);
+                    this.transferWindowHalted = true;
+                    break;
+                }
 
-                // Account for potential error states from the drain
-                if (drainedActual == null)
-                    throw new RuntimeException(
-                            "Misbehaving fluid container: drain produced null after simulation succeeded");
+                if (GTUtility.isEmpty(drainedActual)) {
+                    GTLog.logger.error(
+                            "CoverFluidRegulator {} drain returned empty after simulation succeeded (expected {} mB of {} from {} to {})",
+                            transferMode, fluidToMove, fluidStack.getFluid().getName(), sourceHandler, destHandler);
+                    this.transferWindowHalted = true;
+                    break;
+                }
 
-                if (!fluidStack.equals(drainedActual))
-                    throw new RuntimeException(
-                            "Misbehaving fluid container: drain produced a different fluid than the simulation");
+                if (!fluidStack.isFluidEqual(drainedActual)) {
+                    int rolledBack = GTTransferUtils.rollbackFluidToSource(sourceHandler, drainedActual,
+                            drainedActual.amount);
+                    GTLog.logger.error(
+                            "CoverFluidRegulator {} drain returned unexpected fluid {} ({} mB) instead of {} ({} mB) from {} to {}; rolled back {} mB",
+                            transferMode, drainedActual.getFluid().getName(), drainedActual.amount,
+                            fluidStack.getFluid().getName(), fluidToMove, sourceHandler, destHandler, rolledBack);
+                    this.transferWindowHalted = true;
+                    break;
+                }
 
-                if (drainedActual.amount != fluidToMove)
-                    throw new RuntimeException(new FormattedMessage(
-                            "Misbehaving fluid container: drain expected: {}, actual: {}",
-                            fluidToMove,
-                            drainedActual.amount).getFormattedMessage());
+                int toFill = Math.min(drainedActual.amount, fluidToMove);
+                int filledActual;
+                try {
+                    filledActual = destHandler.fill(copyFluidStackWithAmount(drainedActual, toFill), true);
+                } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                         IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+                    GTLog.logger.error(
+                            "CoverFluidRegulator {} real fill of {} mB {} from {} to {} threw exception; aborting without rollback",
+                            transferMode, toFill, drainedActual.getFluid().getName(), sourceHandler, destHandler, e);
+                    this.transferWindowHalted = true;
+                    break;
+                }
+                int effectiveFilled = Math.max(0, Math.min(filledActual, toFill));
+                transferred += effectiveFilled;
 
-                // Perform Fill
-                int filledActual = destHandler.fill(copyFluidStackWithAmount(fluidStack, fluidToMove), true);
-
-                // Account for potential error states from the fill
-                if (filledActual != fluidToMove)
-                    throw new RuntimeException(new FormattedMessage(
-                            "Misbehaving fluid container: fill expected: {}, actual: {}",
-                            fluidToMove,
-                            filledActual).getFormattedMessage());
-
-                // update the transferred amount
-                transferred += fluidToMove;
+                int unfilled = drainedActual.amount - effectiveFilled;
+                boolean contractBroken = drainedActual.amount != fluidToMove || filledActual != toFill;
+                if (unfilled > 0) {
+                    int rolledBack = GTTransferUtils.rollbackFluidToSource(sourceHandler, drainedActual, unfilled);
+                    GTLog.logger.error(
+                            "CoverFluidRegulator {} partial transfer of {} from {} to {}: requested {} mB, drained {} mB, filled {} mB (raw {}), rolled back {} of {} mB",
+                            transferMode, drainedActual.getFluid().getName(), sourceHandler, destHandler,
+                            fluidToMove, drainedActual.amount, effectiveFilled, filledActual, rolledBack, unfilled);
+                    this.transferWindowHalted = true;
+                    break;
+                }
+                if (contractBroken) {
+                    GTLog.logger.error(
+                            "CoverFluidRegulator {} contract mismatch for {} from {} to {}: requested {} mB, drained {} mB, filled {} mB (raw {})",
+                            transferMode, drainedActual.getFluid().getName(), sourceHandler, destHandler,
+                            fluidToMove, drainedActual.amount, effectiveFilled, filledActual);
+                    this.transferWindowHalted = true;
+                    break;
+                }
             }
         }
 
@@ -213,11 +333,45 @@ public class CoverFluidRegulator extends CoverPump {
     static Object2LongMap<FluidStack> collectDistinctFluids(IFluidHandler handler,
                                                             Predicate<IFluidTankProperties> tankTypeFilter,
                                                             Predicate<FluidStack> fluidTypeFilter) {
+        Object2LongMap<FluidStack> result = collectDistinctFluidsOrNull(handler, tankTypeFilter, fluidTypeFilter);
+        return result != null ? result :
+                new Object2LongOpenCustomHashMap<>(FluidStackHashStrategy.comparingAllButAmount());
+    }
+
+    private static Object2LongMap<FluidStack> collectDistinctFluidsOrNull(IFluidHandler handler,
+                                                                          Predicate<IFluidTankProperties> tankTypeFilter,
+                                                                          Predicate<FluidStack> fluidTypeFilter) {
+        if (handler == null || tankTypeFilter == null || fluidTypeFilter == null) {
+            return null;
+        }
+        IFluidTankProperties[] properties;
+        try {
+            properties = handler.getTankProperties();
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                 IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+            GTLog.logger.error("CoverFluidRegulator failed querying tank properties from {}", handler, e);
+            return null;
+        }
+        if (properties == null) {
+            GTLog.logger.error("CoverFluidRegulator received null tank properties from {}", handler);
+            return null;
+        }
         final Object2LongMap<FluidStack> summedFluids = new Object2LongOpenCustomHashMap<>(
                 FluidStackHashStrategy.comparingAllButAmount());
-        for (IFluidTankProperties tankProperty : handler.getTankProperties()) {
-            if (!tankTypeFilter.test(tankProperty)) continue;
-            FluidStack contents = tankProperty.getContents();
+        for (IFluidTankProperties tankProperty : properties) {
+            if (tankProperty == null) {
+                GTLog.logger.error("CoverFluidRegulator encountered null tank property from {}", handler);
+                return null;
+            }
+            FluidStack contents;
+            try {
+                if (!tankTypeFilter.test(tankProperty)) continue;
+                contents = tankProperty.getContents();
+            } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                     IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+                GTLog.logger.error("CoverFluidRegulator failed reading tank properties from {}", handler, e);
+                return null;
+            }
             if (contents == null || contents.amount <= 0 || !fluidTypeFilter.test(contents)) continue;
             long current = summedFluids.getLong(contents);
             long updated = Long.MAX_VALUE - current < contents.amount ? Long.MAX_VALUE : current + contents.amount;
