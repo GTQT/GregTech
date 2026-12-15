@@ -1,9 +1,11 @@
 package gregtech.common.covers;
 
 import gregtech.api.capability.GregtechDataCodes;
+import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.cover.CoverBase;
 import gregtech.api.cover.CoverDefinition;
+import gregtech.api.cover.CoverHolder;
 import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
 import gregtech.client.renderer.texture.Textures;
@@ -20,11 +22,13 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ITickable;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.items.ItemStackHandler;
 
@@ -72,6 +76,8 @@ public class CoverCraftingTable extends CoverBase
     /** One-shot server warmup to move lazy UI init cost out of first right-click. */
     private boolean uiWarmupDone = false;
     private int itemsCrafted = 0;
+    private int connectedSizeEpoch = 0;
+    private int activeClientViewports = 0;
 
     public CoverCraftingTable(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
                               @NotNull EnumFacing attachedSide) {
@@ -98,6 +104,7 @@ public class CoverCraftingTable extends CoverBase
 
     @Override
     public void onRemoval() {
+        this.activeClientViewports = 0;
         dropInventoryContents(craftingGrid);
         dropInventoryContents(internalInventory);
         dropInventoryContents(toolInventory);
@@ -145,6 +152,7 @@ public class CoverCraftingTable extends CoverBase
         rebuildInventoryCache();
         int newSlots = connectedInventory.getSlots();
         if (newSlots != oldSlots) {
+            this.connectedSizeEpoch++;
             writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, buf -> buf.writeVarInt(newSlots));
         }
     }
@@ -201,6 +209,40 @@ public class CoverCraftingTable extends CoverBase
     public void refreshInventoryCache() {
         this.inventoryCacheDirty = true;
         getAvailableHandlers();
+    }
+
+    @Override
+    public boolean refreshConnectedInventoryForClick() {
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (world == null || world.isRemote || pos == null || !world.isBlockLoaded(pos)) {
+            return false;
+        }
+        TileEntity tile = world.getTileEntity(pos);
+        if (tile == null || tile.isInvalid()) {
+            return false;
+        }
+        CoverHolder current = tile.getCapability(GregtechTileCapabilities.CAPABILITY_COVER_HOLDER, getAttachedSide());
+        if (current == null || current.getCoverAtSide(getAttachedSide()) != this) {
+            return false;
+        }
+        refreshConnectedInventoryAndSync();
+        return true;
+    }
+
+    @Override
+    public int getConnectedInventorySizeEpoch() {
+        return this.connectedSizeEpoch;
+    }
+
+    @Override
+    public void beginClientViewportSync() {
+        this.activeClientViewports++;
+    }
+
+    @Override
+    public void endClientViewportSync() {
+        this.activeClientViewports = Math.max(0, this.activeClientViewports - 1);
     }
 
     @Override
@@ -286,7 +328,11 @@ public class CoverCraftingTable extends CoverBase
 
     /** 读取服务端同步过来的周围库存槽位数 */
     private void readHandler(PacketBuffer buf) {
-        resizeClientConnectedInventory(buf.readVarInt());
+        int slotCount = buf.readVarInt();
+        if (this.activeClientViewports > 0) {
+            return;
+        }
+        resizeClientConnectedInventory(slotCount);
     }
 
     // ==================== sync ====================

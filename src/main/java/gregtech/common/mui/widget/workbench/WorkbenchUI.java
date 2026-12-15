@@ -11,6 +11,7 @@ import gregtech.common.mui.widget.GTTextFieldWidget;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.items.IItemHandler;
 
@@ -36,6 +37,8 @@ import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.PlayerSlotGroup;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import org.jetbrains.annotations.NotNull;
+
+import java.io.IOException;
 
 /**
  * Builds the crafting station (workbench) GUI.
@@ -312,20 +315,34 @@ public final class WorkbenchUI {
         var viewHandler = new InventoryViewHandler(
                 holder::getConnectedInventory,
                 InventoryViewWidget.VIEWPORT_SIZE,
-                InventoryViewWidget.COLS);
-
-        // 搜索文本同步：客户端输入 → 服务端过滤 → slot 映射更新 → Container 自动同步 slot 内容
-        var searchSyncValue = new StringSyncValue(
-                viewHandler::getSearchText,
-                viewHandler::setSearchText);
-        syncManager.syncValue("inventory_search", searchSyncValue);
+                InventoryViewWidget.COLS,
+                holder::getConnectedInventorySizeEpoch);
 
         var viewSyncHandler = new InventoryViewSyncHandler(
                 viewHandler,
                 InventoryViewWidget.VIEWPORT_SIZE,
                 InventoryViewWidget.COLS,
-                holder::resizeClientConnectedInventory);
+                holder::resizeClientConnectedInventory,
+                holder::beginClientViewportSync,
+                holder::endClientViewportSync);
         syncManager.syncValue("inventory_view", viewSyncHandler);
+
+        // 搜索文本同步：客户端输入 → 服务端过滤 → slot 映射更新 → Container 自动同步 slot 内容
+        var searchSyncValue = new StringSyncValue(
+                viewHandler::getSearchText,
+                syncManager.isClient() ? viewSyncHandler::onClientSearchChanged : viewSyncHandler::onServerSearchChanged) {
+
+            @Override
+            public void readOnClient(int id, PacketBuffer buf) throws IOException {
+                viewSyncHandler.beginServerSearchEcho();
+                try {
+                    super.readOnClient(id, buf);
+                } finally {
+                    viewSyncHandler.endServerSearchEcho();
+                }
+            }
+        };
+        syncManager.syncValue("inventory_search", searchSyncValue);
 
         var connected = new SlotGroup("connected_inventory", InventoryViewWidget.COLS, true)
                 .setAllowSorting(false);

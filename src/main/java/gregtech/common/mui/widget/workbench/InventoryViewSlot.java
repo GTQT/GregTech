@@ -3,6 +3,7 @@ package gregtech.common.mui.widget.workbench;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.ItemHandlerHelper;
 
@@ -22,6 +23,20 @@ class InventoryViewSlot extends ModularSlot {
 
     int rawCount() {
         return viewHandler.getStackInSlot(getSlotIndex()).getCount();
+    }
+
+    boolean isInteractionLocked() {
+        return viewHandler.isInteractionLocked();
+    }
+
+    @Override
+    public boolean canTakeStack(EntityPlayer playerIn) {
+        return !viewHandler.isInteractionLocked() && super.canTakeStack(playerIn);
+    }
+
+    @Override
+    public boolean canDragIntoSlot() {
+        return !viewHandler.isInteractionLocked() && super.canDragIntoSlot();
     }
 
     @NotNull
@@ -53,7 +68,7 @@ class InventoryViewSlot extends ModularSlot {
 
     @Override
     public boolean isItemValid(@NotNull ItemStack stack) {
-        if (!isCanPut() || stack.isEmpty() || !getFilter().test(stack)) {
+        if (viewHandler.isInteractionLocked() || !isCanPut() || stack.isEmpty() || !getFilter().test(stack)) {
             return false;
         }
         int slot = getSlotIndex();

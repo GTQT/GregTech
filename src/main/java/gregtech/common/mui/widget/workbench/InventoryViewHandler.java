@@ -9,8 +9,10 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -43,11 +45,22 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
     /** 每行的 slot 数量 */
     private final int columns;
     private ItemStack[] lastSnapshot = new ItemStack[0];
+    @Nullable
+    private final IntSupplier sizeEpochSupplier;
+    private int lastSizeEpoch;
+    private boolean structureSyncPending = false;
+    private boolean interactionLocked = false;
 
     public InventoryViewHandler(Supplier<IItemHandlerModifiable> backingSupplier, int viewportSize, int columns) {
+        this(backingSupplier, viewportSize, columns, null);
+    }
+
+    public InventoryViewHandler(Supplier<IItemHandlerModifiable> backingSupplier, int viewportSize, int columns,
+                                @Nullable IntSupplier sizeEpochSupplier) {
         this.backingSupplier = backingSupplier;
         this.viewportSize = viewportSize;
         this.columns = columns;
+        this.sizeEpochSupplier = sizeEpochSupplier;
         this.slotMapping = new int[viewportSize];
         // 初始化时使用默认线性映射 [0, 1, 2, ...]
         // 不执行排序，避免客户端（空壳 backing）和服务端（真实 backing）
@@ -55,6 +68,10 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
         // 服务端排序在 detectAndSendChanges(init=true) 中通过 refreshFilterIfChanged() 触发，
         // 然后通过 InventoryViewSyncHandler 同步正确的 slotMapping 到客户端。
         initDefaultMapping();
+    }
+
+    private int currentSizeEpoch() {
+        return sizeEpochSupplier != null ? sizeEpochSupplier.getAsInt() : 0;
     }
 
     /**
@@ -67,6 +84,7 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
         for (int i = 0; i < totalSlots; i++) {
             filteredSlots.add(i);
         }
+        lastSizeEpoch = currentSizeEpoch();
         updateSnapshot(backing, totalSlots);
         rebuildSlotMapping();
     }
@@ -89,8 +107,20 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
         rebuildView();
     }
 
+    public void setClientSearchText(String text) {
+        this.searchText = text == null ? "" : text.toLowerCase();
+    }
+
     public String getSearchText() {
         return searchText;
+    }
+
+    public boolean isInteractionLocked() {
+        return interactionLocked;
+    }
+
+    void setInteractionLocked(boolean locked) {
+        this.interactionLocked = locked;
     }
 
     /**
@@ -156,6 +186,7 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
         if (scrollRow > maxRow) {
             scrollRow = maxRow;
         }
+        lastSizeEpoch = currentSizeEpoch();
         updateSnapshot(backing, totalSlots);
         rebuildSlotMapping();
     }
@@ -205,6 +236,23 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
     }
 
     /**
+     * Rebuilds the view mapping only when the backing slot count changed, preserving order on same-size refreshes.
+     */
+    public boolean refreshStructureIfSizeChanged() {
+        IItemHandlerModifiable backing = backing();
+        if (backing == null) {
+            return false;
+        }
+        int totalSlots = backing.getSlots();
+        if (lastSnapshot.length != totalSlots) {
+            rebuildView();
+            structureSyncPending = true;
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * 检查库存内容是否变化，更新快照。
      * 只在 slot 数量变化时触发完整重建（重新排序），
      * 内容变化时仅更新快照（不重排 filteredSlots），
@@ -216,9 +264,26 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
         IItemHandlerModifiable backing = backing();
         int totalSlots = backing.getSlots();
 
+        int sizeEpoch = currentSizeEpoch();
         if (lastSnapshot.length != totalSlots) {
             // slot 数量变化（箱子放置/移除）：完整重建
             rebuildView();
+            structureSyncPending = false;
+            return true;
+        }
+        if (sizeEpochSupplier != null && sizeEpoch != lastSizeEpoch) {
+            structureSyncPending = false;
+            if (!searchText.isEmpty()) {
+                rebuildView();
+            } else {
+                lastSizeEpoch = sizeEpoch;
+                updateSnapshot(backing, totalSlots);
+            }
+            return true;
+        }
+        if (structureSyncPending) {
+            structureSyncPending = false;
+            updateSnapshot(backing, totalSlots);
             return true;
         }
 
@@ -246,6 +311,7 @@ public class InventoryViewHandler implements IItemHandlerModifiable, ISlotModifi
      */
     public boolean forceRebuild() {
         rebuildView();
+        structureSyncPending = false;
         return true;
     }
 

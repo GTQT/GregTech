@@ -50,7 +50,8 @@ class WorkbenchContainer extends ModularContainer {
 
     @Override
     public boolean canMergeSlot(ItemStack stack, Slot slotIn) {
-        if (slotIn instanceof InventoryViewSlot viewSlot && !viewSlot.isEnabled()) {
+        if (slotIn instanceof InventoryViewSlot viewSlot
+                && (!viewSlot.isEnabled() || viewSlot.isInteractionLocked())) {
             return false;
         }
         return super.canMergeSlot(stack, slotIn);
@@ -82,6 +83,31 @@ class WorkbenchContainer extends ModularContainer {
     @NotNull
     private ItemStack handleSlotClick(int slotId, int dragType, @NotNull ClickType clickTypeIn,
                                       @NotNull EntityPlayer player) {
+        InventoryViewSlot lockedTarget = getInventoryViewSlot(slotId);
+        if (lockedTarget != null && lockedTarget.isInteractionLocked()) {
+            if (clickTypeIn == ClickType.QUICK_CRAFT) {
+                if (Container.getDragEvent(dragType) == 1) {
+                    if (!this.dragSlotIds.contains(slotId)) {
+                        this.dragSlotIds.add(slotId);
+                    }
+                    this.dragTouchedViewSlot = true;
+                }
+                return ItemStack.EMPTY;
+            }
+            if (clickTypeIn == ClickType.QUICK_MOVE || clickTypeIn == ClickType.PICKUP_ALL) {
+                sendFullSync(player);
+                return ItemStack.EMPTY;
+            }
+            if (clickTypeIn == ClickType.SWAP) {
+                Slot hotbarSlot = dragType >= 0 && dragType < 9 ? this.findPlayerSlot(player, dragType) : null;
+                if (hotbarSlot != null) {
+                    sendSlotPacket(player, this.windowId, hotbarSlot.slotNumber, hotbarSlot.getStack());
+                }
+            }
+            sendSlotAndCursor(player, slotId, lockedTarget, true);
+            return ItemStack.EMPTY;
+        }
+
         if (clickTypeIn == ClickType.QUICK_CRAFT) {
             int dragEvent = Container.getDragEvent(dragType);
             if (dragEvent == 1 && getSlotOrNull(slotId) != null) {
@@ -232,6 +258,10 @@ class WorkbenchContainer extends ModularContainer {
                 if (slotGroup == fromSlotGroup || !toSlot.isEnabled() || toSlot.isPhantom()) {
                     continue;
                 }
+                if (isLockedViewSlot(toSlot)) {
+                    this.quickMoveTouchedViewSlot = true;
+                    continue;
+                }
                 ItemStack stackInSlot = toSlot.getStack();
                 if (stackInSlot.isEmpty() || !ItemHandlerHelper.canItemStacksStack(stack, stackInSlot)) {
                     continue;
@@ -263,6 +293,10 @@ class WorkbenchContainer extends ModularContainer {
         for (ModularSlot toSlot : getShiftClickSlots()) {
             SlotGroup slotGroup = Objects.requireNonNull(toSlot.getSlotGroup());
             if (slotGroup == fromSlotGroup || !toSlot.isEnabled()) {
+                continue;
+            }
+            if (isLockedViewSlot(toSlot)) {
+                this.quickMoveTouchedViewSlot = true;
                 continue;
             }
             ItemStack stackInSlot = toSlot.getStack();
@@ -314,6 +348,10 @@ class WorkbenchContainer extends ModularContainer {
             return null;
         }
         return this.inventorySlots.get(slotId);
+    }
+
+    private static boolean isLockedViewSlot(Slot slot) {
+        return slot instanceof InventoryViewSlot viewSlot && viewSlot.isInteractionLocked();
     }
 
     @Nullable
@@ -427,6 +465,9 @@ class WorkbenchContainer extends ModularContainer {
         for (int i = 0; i < this.inventorySlots.size(); i++) {
             Slot slot = this.inventorySlots.get(i);
             if (slot instanceof InventoryViewSlot viewSlot && viewSlot.isEnabled()) {
+                if (viewSlot.isInteractionLocked()) {
+                    return true;
+                }
                 ItemStack stack = viewSlot.getStack();
                 if (!stack.isEmpty() && ItemHandlerHelper.canItemStacksStack(stack, cursor)) {
                     return true;
