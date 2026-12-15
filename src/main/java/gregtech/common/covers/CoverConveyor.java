@@ -770,10 +770,16 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
         }
     }
 
-    private class CoverableItemHandlerWrapper extends ItemHandlerDelegate implements ItemHandlerDelegate.SlotPreservingFilter {
+    private class CoverableItemHandlerWrapper extends ItemHandlerDelegate implements ItemHandlerDelegate.RebindableFilter {
 
         public CoverableItemHandlerWrapper(IItemHandler delegate) {
             super(delegate);
+        }
+
+        @NotNull
+        @Override
+        public IItemHandler rebind(@NotNull IItemHandler delegate) {
+            return new CoverableItemHandlerWrapper(delegate);
         }
 
         @Override

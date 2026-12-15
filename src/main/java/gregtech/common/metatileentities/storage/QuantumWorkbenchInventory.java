@@ -11,6 +11,7 @@ import gregtech.api.transfer.transaction.TransactionContext;
 import gregtech.api.util.GTUtility;
 import gregtech.common.covers.CoverItemVoiding;
 import gregtech.common.metatileentities.storage.MetaTileEntityCreativeChest.CreativeItemStackHandler;
+import gregtech.common.pipelike.itempipe.longdistance.MetaTileEntityLDItemEndpoint;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
@@ -137,11 +138,13 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
         List<Route> entrances = new ArrayList<>();
         Map<Object, QuantumWorkbenchInventory> seen = new IdentityHashMap<>();
         for (IItemHandler access : scanned) {
-            // Consult slot metadata only. An arbitrary delegate may remap slots or forward to another inventory.
-            IItemHandler endpoint = access instanceof ItemHandlerDelegate cover &&
-                    (access instanceof ItemHandlerDelegate.SlotPreservingFilter ||
-                            access.getClass() == ItemHandlerDelegate.class) ? cover.delegate : access;
-            if (CoverItemVoiding.isVoidingHandler(endpoint)) continue;
+            IItemHandler endpoint = ItemHandlerDelegate.unwrapTransparent(access);
+            if (endpoint == null || CoverItemVoiding.isVoidingHandler(endpoint)) continue;
+            IItemHandler safeLd = MetaTileEntityLDItemEndpoint.wrapForWorkbench(access, endpoint);
+            if (safeLd != null) {
+                result.add(safeLd);
+                continue;
+            }
             if (endpoint instanceof GuardedItemHandler guard &&
                     guard.visitMembers((layout, member) -> {
                         Route route = add(result, seen, access, member, guard, layout);

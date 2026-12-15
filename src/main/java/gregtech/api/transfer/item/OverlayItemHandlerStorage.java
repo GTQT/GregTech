@@ -53,6 +53,7 @@ public class OverlayItemHandlerStorage
     private final TransactionContext.OuterCloseCallback outerCleanup = this::onOuterClose;
 
     private @Nullable List<PlannedOp> pendingInsertions;
+    private int allowedOpaqueWrites = -1;
     private @Nullable List<ExtractedRecord> committedExtractions;
     private @Nullable List<InsertedRecord> committedInsertions;
     private @Nullable List<ItemStack> rollbackOverflow;
@@ -313,6 +314,7 @@ public class OverlayItemHandlerStorage
     @Override
     protected boolean tryFinalExtractCommit() {
         pendingInsertions = null;
+        allowedOpaqueWrites = -1;
         if (modifiedSlots.isEmpty()) {
             return true;
         }
@@ -398,9 +400,11 @@ public class OverlayItemHandlerStorage
                     opaque++;
                 }
             }
+            allowedOpaqueWrites = opaque;
             return opaque;
         }
         if (modifiedSlots.isEmpty()) {
+            allowedOpaqueWrites = 0;
             return 0;
         }
         int opaque = 0;
@@ -414,6 +418,7 @@ public class OverlayItemHandlerStorage
                 opaque++;
             }
         }
+        allowedOpaqueWrites = opaque;
         return opaque;
     }
 
@@ -439,14 +444,14 @@ public class OverlayItemHandlerStorage
                 return false;
             }
             if (op.opaque) {
-                if (!backing.insertItem(op.slot, GTUtility.copy(op.count, op.template), true).isEmpty()
+                if (!commitInsert(op.slot, GTUtility.copy(op.count, op.template), true, true).isEmpty()
                         || op.slot >= backing.getSlots()) {
                     rollbackFinalCommit();
                     return false;
                 }
                 ItemStack preInsertRaw = backing.getStackInSlot(op.slot);
                 ItemStack preInsertStack = preInsertRaw.isEmpty() ? ItemStack.EMPTY : preInsertRaw.copy();
-                ItemStack rem = backing.insertItem(op.slot, GTUtility.copy(op.count, op.template), false);
+                ItemStack rem = commitInsert(op.slot, GTUtility.copy(op.count, op.template), false, true);
                 if (!rem.isEmpty()) {
                     int inserted = op.count - rem.getCount();
                     if (inserted > 0) {
@@ -472,7 +477,7 @@ public class OverlayItemHandlerStorage
                     rollbackFinalCommit();
                     return false;
                 }
-                ItemStack rem = backing.insertItem(op.slot, GTUtility.copy(remaining, op.template), false);
+                ItemStack rem = commitInsert(op.slot, GTUtility.copy(remaining, op.template), false, false);
                 int inserted = remaining - rem.getCount();
                 if (inserted <= 0) {
                     if (totalInserted > 0) {
@@ -494,6 +499,7 @@ public class OverlayItemHandlerStorage
     @Override
     protected void rollbackFinalCommit() {
         pendingInsertions = null;
+        allowedOpaqueWrites = -1;
         if (committedInsertions != null) {
             for (int i = committedInsertions.size() - 1; i >= 0; i--) {
                 rollbackInsertedRecord(committedInsertions.get(i));
@@ -544,7 +550,7 @@ public class OverlayItemHandlerStorage
                 }
                 reversible.add(op);
             } else {
-                if (singleOpaque != null) {
+                if (singleOpaque != null || allowedOpaqueWrites == 0) {
                     return null;
                 }
                 op.opaque = true;
@@ -561,9 +567,34 @@ public class OverlayItemHandlerStorage
         return reversible;
     }
 
+    @NotNull
+    protected ItemStack commitInsert(int slot, @NotNull ItemStack stack, boolean simulate, boolean opaque) {
+        return backing.insertItem(slot, stack, simulate);
+    }
+
+    @NotNull
+    protected IItemHandler resolveRollbackHandler(int slot) {
+        return backing;
+    }
+
+    protected boolean onlyUnwrapTransparentDelegates() {
+        return false;
+    }
+
     /** Whether this overlay can undo a successful insertion. Does not authorize the insertion itself. */
     protected boolean isReversibleInsertSlot(int slot, @NotNull ItemStack template, int plannedCount) {
-        IItemHandler current = backing;
+        return isHandlerSlotReversible(backing, slot, template, plannedCount, onlyUnwrapTransparentDelegates());
+    }
+
+    public static boolean isHandlerSlotReversible(@Nullable IItemHandler root, int slot,
+                                                  @NotNull ItemStack template, int plannedCount) {
+        return isHandlerSlotReversible(root, slot, template, plannedCount, false);
+    }
+
+    public static boolean isHandlerSlotReversible(@Nullable IItemHandler root, int slot,
+                                                  @NotNull ItemStack template, int plannedCount,
+                                                  boolean transparentDelegatesOnly) {
+        IItemHandler current = root;
         int currentSlot = slot;
         for (int depth = 0; depth <= MAX_UNWRAP_DEPTH && current != null; depth++) {
             if (currentSlot >= 0 && currentSlot < current.getSlots()) {
@@ -573,18 +604,11 @@ public class OverlayItemHandlerStorage
                 if (current instanceof ISlotModifiableHandler handler && handler.isSlotInsertReversible(currentSlot)) {
                     return true;
                 }
-                ItemStack live = current.getStackInSlot(currentSlot);
-                if (!live.isEmpty()
-                        && sameStack(live, template)
-                        && (long) live.getCount() + plannedCount <= current.getSlotLimit(currentSlot)) {
-                    ItemStack simExtract = current.extractItem(currentSlot, 1, true);
-                    if (!simExtract.isEmpty()
-                            && sameStack(simExtract, template)) {
-                        return true;
-                    }
+                if (!transparentDelegatesOnly && canUndoByExtract(current, currentSlot, template, plannedCount)) {
+                    return true;
                 }
             }
-            SlotTarget next = unwrapOneStep(current, currentSlot);
+            SlotTarget next = unwrapOneStep(current, currentSlot, transparentDelegatesOnly);
             if (next == null) {
                 break;
             }
@@ -594,16 +618,29 @@ public class OverlayItemHandlerStorage
         return false;
     }
 
+    private static boolean canUndoByExtract(@NotNull IItemHandler handler, int slot,
+                                            @NotNull ItemStack template, int plannedCount) {
+        ItemStack live = handler.getStackInSlot(slot);
+        if (live.isEmpty()
+                || !sameStack(live, template)
+                || (long) live.getCount() + plannedCount > handler.getSlotLimit(slot)) {
+            return false;
+        }
+        ItemStack simExtract = handler.extractItem(slot, 1, true);
+        return !simExtract.isEmpty() && sameStack(simExtract, template);
+    }
+
     private void rollbackInsertedRecord(@NotNull InsertedRecord rec) {
         int remaining = rec.count;
         int preCount = !rec.preInsertStack.isEmpty()
                 && sameStack(rec.preInsertStack, rec.template)
                 ? rec.preInsertStack.getCount()
                 : 0;
-        IItemHandler current = backing;
+        IItemHandler current = resolveRollbackHandler(rec.slot);
         int currentSlot = rec.slot;
         IItemHandlerModifiable fallbackModifiable = null;
         int fallbackSlot = -1;
+        boolean transparentOnly = onlyUnwrapTransparentDelegates();
 
         for (int depth = 0; depth <= MAX_UNWRAP_DEPTH && current != null; depth++) {
             if (currentSlot >= 0 && currentSlot < current.getSlots()) {
@@ -616,7 +653,7 @@ public class OverlayItemHandlerStorage
                     fallbackSlot = currentSlot;
                 }
             }
-            SlotTarget next = unwrapOneStep(current, currentSlot);
+            SlotTarget next = unwrapOneStep(current, currentSlot, transparentOnly);
             if (next == null) {
                 break;
             }
@@ -677,8 +714,13 @@ public class OverlayItemHandlerStorage
     }
 
     @Nullable
-    private static SlotTarget unwrapOneStep(@NotNull IItemHandler handler, int slot) {
+    private static SlotTarget unwrapOneStep(@NotNull IItemHandler handler, int slot,
+                                            boolean transparentDelegatesOnly) {
         if (handler instanceof ItemHandlerDelegate delegateWrapper) {
+            if (transparentDelegatesOnly && !(handler instanceof ItemHandlerDelegate.SlotPreservingFilter)
+                    && handler.getClass() != ItemHandlerDelegate.class) {
+                return null;
+            }
             IItemHandler next = delegateWrapper.delegate;
             return next != null && next != handler ? new SlotTarget(next, slot) : null;
         }
@@ -739,6 +781,7 @@ public class OverlayItemHandlerStorage
 
     protected void onOuterClose(TransactionContext.Result result) {
         pendingInsertions = null;
+        allowedOpaqueWrites = -1;
         if (!modifiedSlots.isEmpty()) {
             modifiedSlots.clear();
         }
