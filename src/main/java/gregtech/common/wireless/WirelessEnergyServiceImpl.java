@@ -8,10 +8,13 @@ import gregtech.api.wireless.TransferResult;
 import gregtech.api.wireless.WirelessEnergyService;
 import gregtech.api.wireless.WirelessNetworkView;
 
-import net.minecraft.world.World;
-import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.World;
 import net.minecraftforge.event.world.WorldEvent;
+import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
@@ -244,19 +247,27 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
         }
         if (!anyEnabled) return;
 
-        for (EntityPlayerMP player : net.minecraftforge.fml.common.FMLCommonHandler.instance()
-                .getMinecraftServerInstance().getPlayerList().getPlayers()) {
+        MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
+        if (server == null || server.getPlayerList() == null) return;
+        chargeNetworkPlayers(network, server.getPlayerList().getPlayers());
+    }
+
+    static void chargeNetworkPlayers(WirelessEnergyNetwork network, Iterable<? extends EntityPlayer> players) {
+        for (EntityPlayer player : players) {
+            if (!player.isEntityAlive() || player.isSpectator()) continue;
             if (!network.getNetworkId().equals(WirelessTeamResolver.resolveNetworkId(player.getUniqueID()))) continue;
-            for (WirelessEnergyChannel channel : network.getChannels()) {
+            for (WirelessEnergyChannel channel : new ArrayList<>(network.getChannels())) {
+                if (network.getChannel(channel.getChannelId()) != channel) continue;
                 if (!channel.isWirelessChargingEnabled() || channel.getStored().signum() <= 0) continue;
                 chargePlayerItems(channel, player);
             }
         }
     }
 
-    private static void chargePlayerItems(WirelessEnergyChannel channel, EntityPlayerMP player) {
+    static void chargePlayerItems(WirelessEnergyChannel channel, EntityPlayer player) {
         long remaining = channel.getStored().min(BigInteger.valueOf(WIRELESS_CHARGING_RATE)).longValue();
         int slotMask = Math.min(2, Math.max(0, channel.getWirelessChargingSlots()));
+        int currentItem = InventoryPlayer.isHotbar(player.inventory.currentItem) ? player.inventory.currentItem : -1;
 
         remaining = chargeStack(channel, player.getHeldItemMainhand(), remaining);
         if (remaining > 0) remaining = chargeStack(channel, player.getHeldItemOffhand(), remaining);
@@ -267,21 +278,38 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
             }
         }
         if (slotMask >= 2) {
-            for (ItemStack stack : player.inventory.mainInventory) {
+            for (int i = 0; i < player.inventory.mainInventory.size(); i++) {
                 if (remaining <= 0) break;
-                remaining = chargeStack(channel, stack, remaining);
+                if (i == currentItem) continue;
+                remaining = chargeStack(channel, player.inventory.mainInventory.get(i), remaining);
             }
         }
     }
 
-    private static long chargeStack(WirelessEnergyChannel channel, ItemStack stack, long remaining) {
+    static long chargeStack(WirelessEnergyChannel channel, ItemStack stack, long remaining) {
         if (remaining <= 0 || stack.isEmpty()) return remaining;
         IElectricItem electricItem = stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (electricItem == null || !electricItem.chargeable()) return remaining;
         long accepted = electricItem.charge(remaining, Integer.MAX_VALUE, true, true);
-        if (accepted <= 0) return remaining;
-        long charged = electricItem.charge(accepted, Integer.MAX_VALUE, true, false);
-        if (charged > 0) channel.extract(charged);
-        return remaining - charged;
+        long capped = Math.min(remaining, accepted);
+        if (capped <= 0) return remaining;
+        long reserved = channel.extractUpTo(capped);
+        if (reserved <= 0) return remaining;
+        channel.beginReservation();
+        try {
+            long charged = electricItem.charge(reserved, Integer.MAX_VALUE, true, false);
+            if (charged < 0 || charged > reserved) {
+                GTLog.logger.error(
+                        "Wireless charging contract violation on channel {} for {}: reserved {} EU but item reported {} EU",
+                        channel.getChannelId(), stack.getItem().getRegistryName(), reserved, charged);
+                return 0L;
+            }
+            if (charged < reserved) {
+                channel.refundReserved(reserved - charged);
+            }
+            return remaining - charged;
+        } finally {
+            channel.endReservation();
+        }
     }
 }

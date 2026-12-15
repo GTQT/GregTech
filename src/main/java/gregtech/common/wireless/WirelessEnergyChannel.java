@@ -26,6 +26,7 @@ public final class WirelessEnergyChannel {
     private BigInteger inputPerSecond = BigInteger.ZERO;
     private BigInteger outputPerSecond = BigInteger.ZERO;
     private int windowTickCounter;
+    private int pendingReservations;
     private NBTTagCompound rejectedStatistics;
     private boolean wirelessChargingEnabled;
     private int wirelessChargingSlots;
@@ -77,6 +78,26 @@ public final class WirelessEnergyChannel {
         outputThisWindow = outputThisWindow.add(extracted);
         dirty = true;
         return extracted;
+    }
+
+    void refundReserved(long amount) {
+        if (amount <= 0) return;
+        BigInteger refund = BigInteger.valueOf(amount);
+        stored = stored.add(refund);
+        outputThisWindow = outputThisWindow.subtract(refund).max(BigInteger.ZERO);
+        dirty = true;
+    }
+
+    void beginReservation() {
+        pendingReservations++;
+    }
+
+    void endReservation() {
+        if (pendingReservations > 0) pendingReservations--;
+    }
+
+    boolean hasPendingReservation() {
+        return pendingReservations > 0;
     }
 
     public void tickStats() {
