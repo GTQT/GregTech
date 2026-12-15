@@ -11,6 +11,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.util.GTLog;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.pipelike.optical.tile.TileEntityOpticalPipe;
+import gregtech.common.wireless.ComputationTickBudget;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
@@ -26,6 +27,7 @@ import codechicken.lib.vec.Matrix4;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
@@ -36,6 +38,10 @@ public class MetaTileEntityComputationHatch extends MetaTileEntityMultiblockPart
 
     private final boolean isTransmitter;
     int tier;
+    private final ComputationTickBudget tickBudget = new ComputationTickBudget();
+    private boolean traversingRequest;
+    private boolean traversingMax;
+    private boolean traversingBridge;
 
     public MetaTileEntityComputationHatch(ResourceLocation metaTileEntityId, int tier, boolean isTransmitter) {
         super(metaTileEntityId, tier);
@@ -58,71 +64,121 @@ public class MetaTileEntityComputationHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    public void onUnload() {
+        super.onUnload();
+        tickBudget.clearSimulate();
+    }
+
+    @Override
+    public void onRemoval() {
+        super.onRemoval();
+        tickBudget.clearSimulate();
+    }
+
+    private static void unwindSeen(Collection<IOpticalComputationProvider> seen, int seenMark,
+                                   @Nullable Collection<IOpticalComputationProvider> seenSnapshot) {
+        if (seenMark >= 0 && seen instanceof List<?> list) {
+            while (list.size() > seenMark) {
+                list.remove(list.size() - 1);
+            }
+        } else if (seenSnapshot != null) {
+            seen.retainAll(seenSnapshot);
+        }
+    }
+
+    @Override
     public int requestCWUt(int cwut, boolean simulate, @NotNull Collection<IOpticalComputationProvider> seen) {
-        seen.add(this);
+        if (traversingRequest || cwut <= 0) return 0;
         var controller = getController();
         if (controller == null || !controller.isStructureFormed()) return 0;
-        if (isTransmitter()) {
-            // Ask the Multiblock controller, which *should* be an IOpticalComputationProvider
-            if (controller instanceof IOpticalComputationProvider provider) {
-                return provider.requestCWUt(cwut, simulate, seen);
-            } else {
+        int remaining = tickBudget.remaining(maxComputation(), simulate, seen,
+                ComputationTickBudget.currentTick(getWorld()));
+        if (remaining <= 0) return 0;
+        int capped = Math.min(cwut, remaining);
+
+        int seenMark = seen instanceof List<?> list ? list.size() : -1;
+        Collection<IOpticalComputationProvider> seenSnapshot = seenMark < 0 ? new ArrayList<>(seen) : null;
+        if (!seen.contains(this)) seen.add(this);
+        traversingRequest = true;
+        try {
+            if (isTransmitter()) {
+                if (controller instanceof IOpticalComputationProvider provider) {
+                    if (seen.contains(provider)) return 0;
+                    int supplied = Math.min(capped, Math.max(0, provider.requestCWUt(capped, simulate, seen)));
+                    tickBudget.record(supplied, simulate);
+                    return supplied;
+                }
                 GTLog.logger.error("Computation Transmission Hatch could not request CWU/t from its controller!");
                 return 0;
             }
-        } else {
-            // Ask the attached Transmitter hatch, if it exists
             IOpticalComputationProvider provider = getOpticalNetProvider();
-            if (provider == null) return 0;
-            return Math.min(provider.requestCWUt(cwut, simulate, seen), maxComputation());
+            if (provider == null || seen.contains(provider)) return 0;
+            int supplied = Math.min(capped, Math.max(0, provider.requestCWUt(capped, simulate, seen)));
+            tickBudget.record(supplied, simulate);
+            return supplied;
+        } finally {
+            traversingRequest = false;
+            unwindSeen(seen, seenMark, seenSnapshot);
         }
     }
 
     @Override
     public int getMaxCWUt(@NotNull Collection<IOpticalComputationProvider> seen) {
-        seen.add(this);
+        if (traversingMax) return 0;
         var controller = getController();
         if (controller == null || !controller.isStructureFormed()) return 0;
-        if (isTransmitter()) {
-            // Ask the Multiblock controller, which *should* be an IOpticalComputationProvider
-            if (controller instanceof IOpticalComputationProvider provider) {
-                return Math.min(provider.getMaxCWUt(seen), maxComputation());
-            } else {
+        int seenMark = seen instanceof List<?> list ? list.size() : -1;
+        Collection<IOpticalComputationProvider> seenSnapshot = seenMark < 0 ? new ArrayList<>(seen) : null;
+        if (!seen.contains(this)) seen.add(this);
+        traversingMax = true;
+        try {
+            if (isTransmitter()) {
+                if (controller instanceof IOpticalComputationProvider provider) {
+                    if (seen.contains(provider)) return 0;
+                    return Math.min(provider.getMaxCWUt(seen), maxComputation());
+                }
                 GTLog.logger.error("Computation Transmission Hatch could not get maximum CWU/t from its controller!");
                 return 0;
             }
-        } else {
-            // Ask the attached Transmitter hatch, if it exists
             IOpticalComputationProvider provider = getOpticalNetProvider();
-            if (provider == null) return 0;
+            if (provider == null || seen.contains(provider)) return 0;
             return Math.min(provider.getMaxCWUt(seen), maxComputation());
+        } finally {
+            traversingMax = false;
+            unwindSeen(seen, seenMark, seenSnapshot);
         }
     }
 
     @Override
     public boolean canBridge(@NotNull Collection<IOpticalComputationProvider> seen) {
-        seen.add(this);
+        if (traversingBridge) return false;
         var controller = getController();
-        // return true here so that unlinked hatches don't cause problems in multis like the Network Switch
         if (controller == null || !controller.isStructureFormed()) return true;
-        if (isTransmitter()) {
-            // Ask the Multiblock controller, which *should* be an IOpticalComputationProvider
-            if (controller instanceof IOpticalComputationProvider provider) {
-                return provider.canBridge(seen);
-            } else {
+        int seenMark = seen instanceof List<?> list ? list.size() : -1;
+        Collection<IOpticalComputationProvider> seenSnapshot = seenMark < 0 ? new ArrayList<>(seen) : null;
+        if (!seen.contains(this)) seen.add(this);
+        traversingBridge = true;
+        try {
+            if (isTransmitter()) {
+                if (controller instanceof IOpticalComputationProvider provider) {
+                    if (seen.contains(provider)) return false;
+                    return provider.canBridge(seen);
+                }
                 GTLog.logger.error("Computation Transmission Hatch could not test bridge status of its controller!");
                 return false;
             }
-        } else {
-            // Ask the attached Transmitter hatch, if it exists
             IOpticalComputationProvider provider = getOpticalNetProvider();
-            if (provider == null) return true; // nothing found, so don't report a problem, just pass quietly
+            if (provider == null) return true;
+            if (seen.contains(provider)) return false;
             return provider.canBridge(seen);
+        } finally {
+            traversingBridge = false;
+            unwindSeen(seen, seenMark, seenSnapshot);
         }
     }
 
     @Nullable
-    private IOpticalComputationProvider getOpticalNetProvider() {
+    IOpticalComputationProvider getOpticalNetProvider() {
         TileEntity tileEntity = getNeighbor(getFrontFacing());
         if (tileEntity == null) return null;
 

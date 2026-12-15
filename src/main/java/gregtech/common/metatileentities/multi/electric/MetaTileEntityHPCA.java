@@ -39,6 +39,7 @@ import gregtech.common.ConfigHolder;
 import gregtech.common.blocks.BlockComputerCasing;
 import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.metatileentities.MetaTileEntities;
+import gregtech.common.wireless.ComputationTickBudget;
 import gregtech.core.sound.GTSoundEvents;
 
 import net.minecraft.block.state.IBlockState;
@@ -123,6 +124,7 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
     private boolean isWorkingEnabled = true;
     private boolean hasNotEnoughEnergy;
     private double temperature = IDLE_TEMPERATURE; // start at idle temperature
+    private final ComputationTickBudget simulateBudget = new ComputationTickBudget();
 
     public MetaTileEntityHPCA(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -161,12 +163,27 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
         super.invalidateStructure();
         this.energyContainer = new EnergyContainerList(new ArrayList<>());
         this.hpcaHandler.onStructureInvalidate();
+        this.simulateBudget.clearSimulate();
     }
 
     @Override
     public int requestCWUt(int cwut, boolean simulate, @NotNull Collection<IOpticalComputationProvider> seen) {
-        seen.add(this);
-        return isActive() && isWorkingEnabled() && !hasNotEnoughEnergy ? hpcaHandler.allocateCWUt(cwut, simulate) : 0;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        try {
+            if (!isActive() || !isWorkingEnabled() || hasNotEnoughEnergy || cwut <= 0) return 0;
+            if (!simulate) {
+                return hpcaHandler.allocateCWUt(cwut, false);
+            }
+            int available = simulateBudget.remainingFromAvailable(
+                    hpcaHandler.getMaxCWUt() - hpcaHandler.getAllocatedCWUt(),
+                    true, seen, ComputationTickBudget.currentTick(getWorld()));
+            int supplied = Math.min(cwut, available);
+            simulateBudget.record(supplied, true);
+            return supplied;
+        } finally {
+            if (added) seen.remove(this);
+        }
     }
 
     @Override

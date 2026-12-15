@@ -7,7 +7,6 @@ import gregtech.api.wireless.WirelessComputationView;
 
 import net.minecraft.world.World;
 import net.minecraftforge.event.world.WorldEvent;
-import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
@@ -34,16 +33,23 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
 
     private static WirelessComputationServiceImpl INSTANCE;
     private WirelessComputationSavedData savedData;
+    private long serverTick;
     private long cleanupTimer;
 
     public static WirelessComputationServiceImpl getInstance() { return INSTANCE; }
     public static IWirelessComputationService getService() { return INSTANCE; }
+
+    public long getServerTick() {
+        return serverTick;
+    }
 
     @SubscribeEvent
     public void onWorldLoad(WorldEvent.Load event) {
         World world = event.getWorld();
         if (world.isRemote || world.provider.getDimension() != 0) return;
         INSTANCE = this;
+        serverTick = 0L;
+        cleanupTimer = 0L;
         savedData = WirelessComputationSavedData.loadOrCreate(world);
         GTLog.logger.info("WirelessComputationService: Initialized team computation channel service.");
     }
@@ -54,6 +60,8 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
         if (world.isRemote || world.provider.getDimension() != 0) return;
         if (savedData != null) savedData.flushDirtyNetworks();
         savedData = null;
+        serverTick = 0L;
+        cleanupTimer = 0L;
         WirelessComputationSavedData.clearInstance();
         INSTANCE = null;
     }
@@ -61,6 +69,7 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || savedData == null) return;
+        serverTick++;
         boolean anyDirty = false;
         for (Map.Entry<UUID, WirelessComputationNetwork> entry : savedData.getAllNetworks().entrySet()) {
             WirelessComputationNetwork network = entry.getValue();
@@ -70,24 +79,15 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
         }
         if (anyDirty) savedData.markDirty();
 
-        // Periodic stale-node cleanup
         if (++cleanupTimer >= CLEANUP_INTERVAL_TICKS) {
             cleanupTimer = 0;
-            long staleBefore = getGameTime() - STALE_THRESHOLD_TICKS;
+            long staleBefore = serverTick - STALE_THRESHOLD_TICKS;
             for (WirelessComputationNetwork network : savedData.getAllNetworks().values()) {
-                boolean removedAny = false;
                 for (WirelessComputationChannel channel : network.getChannels()) {
-                    removedAny |= channel.removeStaleNodes(staleBefore) > 0;
+                    channel.removeStaleNodes(staleBefore);
                 }
-                if (removedAny) savedData.markDirty();
             }
         }
-    }
-
-    private static long getGameTime() {
-        var server = FMLCommonHandler.instance().getMinecraftServerInstance();
-        var world = server == null ? null : server.getWorld(0);
-        return world == null ? 0L : world.getTotalWorldTime();
     }
 
     @Override
@@ -111,7 +111,7 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
 
     @Override
     public int createChannel(UUID actor, String name) {
-        WirelessComputationNetwork network = getNetwork(actor, true);
+        WirelessComputationNetwork network = getNetwork(actor, true, false);
         if (network == null) return -1;
         WirelessComputationChannel channel = network.createChannel(name);
         savedData.markDirty();
@@ -121,7 +121,11 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
     @Override
     public boolean renameChannel(UUID actor, int channelId, String name) {
         WirelessComputationNetwork network = getNetwork(actor, false);
-        return network != null && network.renameChannel(channelId, name);
+        if (network == null || !network.renameChannel(channelId, name)) return false;
+        WirelessComputationChannel channel = network.getChannel(channelId);
+        if (channel != null) channel.checkAndClearDirty();
+        savedData.markDirty();
+        return true;
     }
 
     @Override
@@ -139,8 +143,7 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
         if (network == null) return;
         WirelessComputationChannel channel = network.getChannel(channelId);
         if (channel == null) return;
-        channel.registerNode(key, tier, dimension, position, provider, getGameTime());
-        savedData.markDirty();
+        channel.registerNode(key, tier, dimension, position, provider, serverTick);
     }
 
     @Override
@@ -148,9 +151,24 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
         WirelessComputationNetwork network = getNetwork(actor, false);
         if (network == null) return;
         WirelessComputationChannel channel = network.getChannel(channelId);
-        if (channel != null && channel.unregisterNode(key)) {
-            savedData.markDirty();
+        if (channel != null) {
+            channel.unregisterNode(key);
         }
+    }
+
+    public boolean unregisterProvider(UUID actor, int channelId, String key,
+                                      IOpticalComputationProvider expectedProvider) {
+        return unregisterProviderFromNetwork(WirelessTeamResolver.resolveNetworkId(actor),
+                channelId, key, expectedProvider);
+    }
+
+    public boolean unregisterProviderFromNetwork(UUID networkId, int channelId, String key,
+                                                 IOpticalComputationProvider expectedProvider) {
+        if (savedData == null || networkId == null) return false;
+        WirelessComputationNetwork network = savedData.getNetwork(networkId);
+        if (network == null) return false;
+        WirelessComputationChannel channel = network.getChannel(channelId);
+        return channel != null && channel.unregisterNode(key, expectedProvider);
     }
 
     @Override
@@ -165,10 +183,20 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
     }
 
     private WirelessComputationNetwork getNetwork(UUID actor, boolean create) {
+        return getNetwork(actor, create, create);
+    }
+
+    private WirelessComputationNetwork getNetwork(UUID actor, boolean create, boolean markDirtyOnCreate) {
         if (savedData == null) return null;
         UUID networkId = WirelessTeamResolver.resolveNetworkId(actor);
         if (networkId == null) return null;
-        return create ? savedData.getOrCreateNetwork(networkId, "Wireless Network") : savedData.getNetwork(networkId);
+        WirelessComputationNetwork existing = savedData.getNetwork(networkId);
+        if (existing != null || !create) return existing;
+        WirelessComputationNetwork created = savedData.getOrCreateNetwork(networkId, "Wireless Network");
+        if (markDirtyOnCreate) {
+            savedData.markDirty();
+        }
+        return created;
     }
 
     private static WirelessComputationView toView(WirelessComputationNetwork network,

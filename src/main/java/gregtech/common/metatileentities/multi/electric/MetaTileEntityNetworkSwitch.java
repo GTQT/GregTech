@@ -57,6 +57,9 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
                     .buildStructureDefinition());
 
     private final MultipleComputationHandler computationHandler = new MultipleComputationHandler();
+    private boolean traversingRequest;
+    private boolean traversingMax;
+    private boolean traversingBridge;
 
     public MetaTileEntityNetworkSwitch(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -109,21 +112,45 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
 
     @Override
     public int requestCWUt(int cwut, boolean simulate, @NotNull Collection<IOpticalComputationProvider> seen) {
-        seen.add(this);
-        return isActive() && !hasNotEnoughEnergy ? computationHandler.requestCWUt(cwut, simulate, seen) : 0;
+        if (traversingRequest) return 0;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        traversingRequest = true;
+        try {
+            return isActive() && !hasNotEnoughEnergy ? computationHandler.requestCWUt(cwut, simulate, seen) : 0;
+        } finally {
+            traversingRequest = false;
+            if (added) seen.remove(this);
+        }
     }
 
     @Override
     public int getMaxCWUt(@NotNull Collection<IOpticalComputationProvider> seen) {
-        seen.add(this);
-        return isStructureFormed() ? computationHandler.getMaxCWUt(seen) : 0;
+        if (traversingMax) return 0;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        traversingMax = true;
+        try {
+            return isStructureFormed() ? computationHandler.getMaxCWUt(seen) : 0;
+        } finally {
+            traversingMax = false;
+            if (added) seen.remove(this);
+        }
     }
 
     // allows chaining Network Switches together
     @Override
     public boolean canBridge(@NotNull Collection<IOpticalComputationProvider> seen) {
-        seen.add(this);
-        return true;
+        if (traversingBridge) return false;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        traversingBridge = true;
+        try {
+            return true;
+        } finally {
+            traversingBridge = false;
+            if (added) seen.remove(this);
+        }
     }
 
     @Override
@@ -185,6 +212,9 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
         private final Set<IOpticalComputationHatch> transmitters = new ObjectOpenHashSet<>();
 
         private int EUt;
+        private boolean traversingRequest;
+        private boolean traversingMax;
+        private boolean traversingBridge;
 
         private void onStructureForm(Collection<IOpticalComputationHatch> providers,
                                      Collection<IOpticalComputationHatch> transmitters) {
@@ -202,19 +232,25 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
 
         @Override
         public int requestCWUt(int cwut, boolean simulate, @NotNull Collection<IOpticalComputationProvider> seen) {
-            if (seen.contains(this)) return 0;
-            // The max CWU/t that this Network Switch can provide, combining all its inputs.
-            seen.add(this);
-            Collection<IOpticalComputationProvider> bridgeSeen = new ArrayList<>(seen);
-            int allocatedCWUt = 0;
-            for (var provider : providers) {
-                if (!provider.canBridge(bridgeSeen)) continue;
-                int allocated = provider.requestCWUt(cwut, simulate, seen);
-                allocatedCWUt += allocated;
-                cwut -= allocated;
-                if (cwut == 0) break;
+            if (traversingRequest || cwut <= 0) return 0;
+            boolean added = !seen.contains(this);
+            if (added) seen.add(this);
+            traversingRequest = true;
+            try {
+                Collection<IOpticalComputationProvider> bridgeSeen = new ArrayList<>(seen);
+                int allocatedCWUt = 0;
+                for (var provider : providers) {
+                    if (!provider.canBridge(bridgeSeen)) continue;
+                    int allocated = provider.requestCWUt(cwut, simulate, seen);
+                    allocatedCWUt += allocated;
+                    cwut -= allocated;
+                    if (cwut <= 0) break;
+                }
+                return allocatedCWUt;
+            } finally {
+                traversingRequest = false;
+                if (added) seen.remove(this);
             }
-            return allocatedCWUt;
         }
 
         public int getMaxCWUtForDisplay() {
@@ -231,28 +267,41 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
         }
 
         public int getMaxCWUt(@NotNull Collection<IOpticalComputationProvider> seen) {
-            if (seen.contains(this)) return 0;
-            // The max CWU/t that this Network Switch can provide, combining all its inputs.
-            seen.add(this);
-            Collection<IOpticalComputationProvider> bridgeSeen = new ArrayList<>(seen);
-            int maximumCWUt = 0;
-            for (var provider : providers) {
-                if (!provider.canBridge(bridgeSeen)) continue;
-                maximumCWUt += provider.getMaxCWUt(seen);
+            if (traversingMax) return 0;
+            boolean added = !seen.contains(this);
+            if (added) seen.add(this);
+            traversingMax = true;
+            try {
+                Collection<IOpticalComputationProvider> bridgeSeen = new ArrayList<>(seen);
+                int maximumCWUt = 0;
+                for (var provider : providers) {
+                    if (!provider.canBridge(bridgeSeen)) continue;
+                    maximumCWUt += provider.getMaxCWUt(seen);
+                }
+                return maximumCWUt;
+            } finally {
+                traversingMax = false;
+                if (added) seen.remove(this);
             }
-            return maximumCWUt;
         }
 
         @Override
         public boolean canBridge(@NotNull Collection<IOpticalComputationProvider> seen) {
-            if (seen.contains(this)) return false;
-            seen.add(this);
-            for (var provider : providers) {
-                if (provider.canBridge(seen)) {
-                    return true;
+            if (traversingBridge) return false;
+            boolean added = !seen.contains(this);
+            if (added) seen.add(this);
+            traversingBridge = true;
+            try {
+                for (var provider : providers) {
+                    if (provider.canBridge(seen)) {
+                        return true;
+                    }
                 }
+                return false;
+            } finally {
+                traversingBridge = false;
+                if (added) seen.remove(this);
             }
-            return false;
         }
 
         /** The EU/t cost of this Network Switch given the attached providers and transmitters. */
