@@ -7,11 +7,13 @@ import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.transfer.item.OverlayItemHandlerStorage;
 import gregtech.api.transfer.item.TransactionalItemStorage;
+import gregtech.api.transfer.transaction.Transaction;
 import gregtech.api.transfer.transaction.TransactionContext;
 import gregtech.api.util.GTUtility;
 import gregtech.common.covers.CoverItemVoiding;
 import gregtech.common.metatileentities.storage.MetaTileEntityCreativeChest.CreativeItemStackHandler;
 import gregtech.common.pipelike.itempipe.longdistance.MetaTileEntityLDItemEndpoint;
+import gregtech.common.pipelike.itempipe.net.ItemNetHandler;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
@@ -114,6 +116,27 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
         }
     }
 
+    private static final class ManualPipeView extends ItemHandlerDelegate
+            implements TransactionalItemStorage.Provider {
+
+        private ManualPipeView(IItemHandler access) {
+            super(access);
+        }
+
+        @Override
+        public @NotNull TransactionalItemStorage transactionalStorage() {
+            return new OverlayItemHandlerStorage(this) {
+
+                @Override
+                public @NotNull ItemStack insert(int slot, @NotNull ItemStack stack,
+                                                 @NotNull TransactionContext tx) {
+                    Transaction.validateActive(tx);
+                    return stack;
+                }
+            };
+        }
+    }
+
     public static boolean needsRescan(ItemHandlerList inventory) {
         if (!(inventory instanceof NetworkScan scan)) return false;
         for (int i = 0; i < scan.entrances.size(); i++) {
@@ -140,6 +163,10 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
         for (IItemHandler access : scanned) {
             IItemHandler endpoint = ItemHandlerDelegate.unwrapTransparent(access);
             if (endpoint == null || CoverItemVoiding.isVoidingHandler(endpoint)) continue;
+            if (endpoint instanceof ItemNetHandler) {
+                result.add(new ManualPipeView(access));
+                continue;
+            }
             IItemHandler safeLd = MetaTileEntityLDItemEndpoint.wrapForWorkbench(access, endpoint);
             if (safeLd != null) {
                 result.add(safeLd);
