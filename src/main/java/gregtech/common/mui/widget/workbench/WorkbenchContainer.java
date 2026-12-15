@@ -1,5 +1,7 @@
 package gregtech.common.mui.widget.workbench;
 
+import gregtech.api.util.GTUtility;
+
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.ClickType;
@@ -31,7 +33,9 @@ class WorkbenchContainer extends ModularContainer {
     private static final int MAX_PING_MS_FOR_SYNC = 2000;
     private final IntList dragSlotIds = new IntArrayList();
     private boolean dragTouchedViewSlot;
+    private int activeDragMode = -1;
     private boolean quickMoveTouchedViewSlot;
+    private boolean quickMoveHadUninserted;
     private boolean inSlotClick;
     private ItemStack generatedQuickMove = ItemStack.EMPTY;
     private int authoritativeSyncTicksRemaining;
@@ -74,6 +78,9 @@ class WorkbenchContainer extends ModularContainer {
             if (clickTypeIn != ClickType.QUICK_CRAFT || Container.getDragEvent(dragType) != 1) {
                 this.dragTouchedViewSlot = false;
                 this.dragSlotIds.clear();
+                if (clickTypeIn != ClickType.QUICK_CRAFT || Container.getDragEvent(dragType) != 0) {
+                    this.activeDragMode = -1;
+                }
             }
             this.generatedQuickMove = previousQuickMove;
             this.inSlotClick = previousInSlotClick;
@@ -110,7 +117,9 @@ class WorkbenchContainer extends ModularContainer {
 
         if (clickTypeIn == ClickType.QUICK_CRAFT) {
             int dragEvent = Container.getDragEvent(dragType);
-            if (dragEvent == 1 && getSlotOrNull(slotId) != null) {
+            if (dragEvent == 0) {
+                this.activeDragMode = Container.extractDragMode(dragType);
+            } else if (dragEvent == 1 && getSlotOrNull(slotId) != null) {
                 if (!this.dragSlotIds.contains(slotId)) {
                     this.dragSlotIds.add(slotId);
                 }
@@ -121,7 +130,53 @@ class WorkbenchContainer extends ModularContainer {
             boolean touchedView = dragEvent == 2 && this.dragTouchedViewSlot;
             boolean syncDrag = dragEvent == 2 && (touchedView || isAuthoritativeSyncActive());
             int[] draggedSlotIds = syncDrag ? this.dragSlotIds.toIntArray() : null;
-            ItemStack result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
+            ItemStack dragCursorBefore = touchedView && this.activeDragMode != 2
+                    ? player.inventory.getItemStack().copy()
+                    : ItemStack.EMPTY;
+            int[] nonViewCountsBefore = touchedView && !dragCursorBefore.isEmpty()
+                    ? snapshotNonViewSlotCounts(draggedSlotIds)
+                    : null;
+            if (touchedView) {
+                beginViewSlotsManualDragCollection(draggedSlotIds);
+            }
+            ItemStack result;
+            int uninsertedTotal = 0;
+            int[] acceptedTotal = touchedView ? new int[1] : null;
+            boolean completed = false;
+            try {
+                result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
+                completed = true;
+            } finally {
+                if (touchedView) {
+                    uninsertedTotal = endViewSlotsManualDragCollection(draggedSlotIds, acceptedTotal);
+                    if (!completed) {
+                        if (!dragCursorBefore.isEmpty()) {
+                            int settled = acceptedTotal[0] + countNonViewSlotGains(draggedSlotIds, nonViewCountsBefore);
+                            if (settled > 0) {
+                                int remaining = Math.max(0, dragCursorBefore.getCount() - settled);
+                                player.inventory.setItemStack(
+                                        remaining > 0 ? GTUtility.copy(remaining, dragCursorBefore) : ItemStack.EMPTY);
+                            }
+                        }
+                        this.resetDrag();
+                    }
+                } else if (!completed && dragEvent == 2) {
+                    this.resetDrag();
+                }
+            }
+            if (uninsertedTotal > 0 && !dragCursorBefore.isEmpty()) {
+                ItemStack afterCursor = player.inventory.getItemStack();
+                if (afterCursor.isEmpty() || ItemHandlerHelper.canItemStacksStack(afterCursor, dragCursorBefore)) {
+                    int restored = Math.min(dragCursorBefore.getCount(),
+                            (afterCursor.isEmpty() ? 0 : afterCursor.getCount()) + uninsertedTotal);
+                    if (restored > 0) {
+                        player.inventory.setItemStack(GTUtility.copy(restored, dragCursorBefore));
+                    }
+                }
+            }
+            if (touchedView && !dragCursorBefore.isEmpty() && canSendSyncPackets(player)) {
+                armCraftSync(player);
+            }
             if (syncDrag) {
                 sendSlotsAndCursor(player, draggedSlotIds, touchedView);
             }
@@ -133,29 +188,48 @@ class WorkbenchContainer extends ModularContainer {
                 && (dragType == 0 || dragType == 1)
                 && this.acc().getDragEvent() == 0
                 && viewSlot != null) {
-            ItemStack slotStack = viewSlot.getStack();
             ItemStack cursor = player.inventory.getItemStack();
-            if (!slotStack.isEmpty()
-                    && !viewSlot.canTakeStack(player)
-                    && !cursor.isEmpty()
-                    && viewSlot.isItemValid(cursor)
-                    && ItemHandlerHelper.canItemStacksStack(slotStack, cursor)) {
-                int requested = dragType == 0 ? cursor.getCount() : 1;
-                int limit = viewSlot.getItemStackLimit(cursor);
-                int space = Math.max(0, limit - slotStack.getCount());
-                int toInsert = Math.min(requested, space);
-                if (toInsert > 0) {
-                    cursor.shrink(toInsert);
-                    if (cursor.isEmpty()) {
-                        player.inventory.setItemStack(ItemStack.EMPTY);
+            if (!cursor.isEmpty()) {
+                ItemStack slotStack = viewSlot.getStack();
+                boolean canMergeIntoSlot = slotStack.isEmpty()
+                        || ItemHandlerHelper.canItemStacksStack(slotStack, cursor);
+                if (canMergeIntoSlot) {
+                    if (viewSlot.isItemValid(cursor)) {
+                        int requested = dragType == 0 ? cursor.getCount() : 1;
+                        int limit = Math.max(0, viewSlot.getItemStackLimit(cursor));
+                        int space = Math.max(0, limit - slotStack.getCount());
+                        int toInsert = Math.min(requested, space);
+                        int[] accepted = { 0 };
+                        if (toInsert > 0) {
+                            ItemStack template = slotStack.isEmpty() ? cursor : slotStack;
+                            try {
+                                viewSlot.putStackUninserted(
+                                        GTUtility.copy(slotStack.getCount() + toInsert, template),
+                                        amount -> accepted[0] += amount);
+                            } finally {
+                                if (accepted[0] > 0) {
+                                    int remaining = Math.max(0, cursor.getCount() - accepted[0]);
+                                    player.inventory.setItemStack(
+                                            remaining > 0 ? GTUtility.copy(remaining, cursor) : ItemStack.EMPTY);
+                                }
+                            }
+                        }
+                        if (accepted[0] < requested && canSendSyncPackets(player)) {
+                            armCraftSync(player);
+                        }
+                        viewSlot.onSlotChanged();
+                        this.detectAndSendChanges();
+                        sendSlotAndCursor(player, slotId, viewSlot, true);
+                        return ItemStack.EMPTY;
                     }
-                    slotStack.grow(toInsert);
-                    viewSlot.putStack(slotStack);
+                    if (slotStack.isEmpty()) {
+                        if (canSendSyncPackets(player)) {
+                            armCraftSync(player);
+                        }
+                        sendSlotAndCursor(player, slotId, viewSlot, true);
+                        return ItemStack.EMPTY;
+                    }
                 }
-                viewSlot.onSlotChanged();
-                this.detectAndSendChanges();
-                sendSlotAndCursor(player, slotId, viewSlot, true);
-                return ItemStack.EMPTY;
             }
         }
 
@@ -183,10 +257,15 @@ class WorkbenchContainer extends ModularContainer {
                 && ((clickTypeIn == ClickType.PICKUP && (dragType == 0 || dragType == 1))
                         || (isSwap && dragType >= 0 && dragType < 9));
         boolean touchedViewInQuickMove;
+        boolean hadQuickMoveUninserted;
         this.quickMoveTouchedViewSlot = false;
+        this.quickMoveHadUninserted = false;
         ItemStack result;
         try {
-            if (activeSwapProbe) {
+            if (isSwap && dragType >= 0 && dragType < 9 && viewSlot != null && this.acc().getDragEvent() == 0
+                    && handleViewSlotSwap(viewSlot, dragType, player)) {
+                result = ItemStack.EMPTY;
+            } else if (activeSwapProbe) {
                 boolean previousProbe = viewSlot.allowActiveSwapProbe;
                 viewSlot.allowActiveSwapProbe = true;
                 try {
@@ -198,8 +277,10 @@ class WorkbenchContainer extends ModularContainer {
                 result = delegateSlotClick(slotId, dragType, clickTypeIn, player);
             }
             touchedViewInQuickMove = this.quickMoveTouchedViewSlot;
+            hadQuickMoveUninserted = this.quickMoveHadUninserted;
         } finally {
             this.quickMoveTouchedViewSlot = false;
+            this.quickMoveHadUninserted = false;
         }
 
         if (clickTypeIn == ClickType.PICKUP || clickTypeIn == ClickType.THROW) {
@@ -226,6 +307,9 @@ class WorkbenchContainer extends ModularContainer {
         } else if (canSyncBulk) {
             boolean viewInvolved = viewSlot != null || (isQuickMove && touchedViewInQuickMove) || pickupAllViewInvolved;
             if (viewInvolved) {
+                if (isQuickMove && hadQuickMoveUninserted) {
+                    armCraftSync(player);
+                }
                 sendFullSync(player);
             } else if (beforeAllStacks != null && beforeCursor != null) {
                 sendBulkDiffSync(player, slotId, beforeAllStacks, beforeCursor, isPickupAll);
@@ -252,10 +336,68 @@ class WorkbenchContainer extends ModularContainer {
     @Override
     protected ItemStack transferItem(@NotNull ModularSlot fromSlot, @NotNull ItemStack stack) {
         SlotGroup fromSlotGroup = fromSlot.getSlotGroup();
-        if (!fromSlot.isPhantom()) {
+        int initialCount = stack.getCount();
+        boolean completed = false;
+        try {
+            if (!fromSlot.isPhantom()) {
+                for (ModularSlot toSlot : getShiftClickSlots()) {
+                    SlotGroup slotGroup = Objects.requireNonNull(toSlot.getSlotGroup());
+                    if (slotGroup == fromSlotGroup || !toSlot.isEnabled() || toSlot.isPhantom()) {
+                        continue;
+                    }
+                    if (isLockedViewSlot(toSlot)) {
+                        this.quickMoveTouchedViewSlot = true;
+                        continue;
+                    }
+                    ItemStack stackInSlot = toSlot.getStack();
+                    if (stackInSlot.isEmpty() || !ItemHandlerHelper.canItemStacksStack(stack, stackInSlot)) {
+                        continue;
+                    }
+                    if (toSlot instanceof InventoryViewSlot) {
+                        this.quickMoveTouchedViewSlot = true;
+                    }
+                    int maxCount = toSlot.getItemStackLimit(stack);
+                    if (stackInSlot.getCount() >= maxCount || !toSlot.isItemValid(stack)) {
+                        continue;
+                    }
+                    int toAdd = Math.min(stack.getCount(), maxCount - stackInSlot.getCount());
+                    ItemStack updated = stackInSlot.copy();
+                    updated.setCount(stackInSlot.getCount() + toAdd);
+                    if (toSlot instanceof InventoryViewSlot viewSlot) {
+                        int[] accepted = { 0 };
+                        try {
+                            viewSlot.putStackUninserted(updated, amount -> accepted[0] += amount);
+                        } finally {
+                            if (accepted[0] > 0) {
+                                stack.shrink(accepted[0]);
+                            }
+                        }
+                        if (accepted[0] < toAdd) {
+                            this.quickMoveHadUninserted = true;
+                        }
+                    } else {
+                        int beforeTarget = stackInSlot.getCount();
+                        boolean putDone = false;
+                        try {
+                            toSlot.putStack(updated);
+                            putDone = true;
+                        } finally {
+                            int movedNow = putDone ? toAdd : Math.max(0, toSlot.getStack().getCount() - beforeTarget);
+                            if (movedNow > 0) {
+                                stack.shrink(Math.min(movedNow, stack.getCount()));
+                            }
+                        }
+                    }
+                    if (stack.isEmpty()) {
+                        completed = true;
+                        return stack;
+                    }
+                }
+            }
+            boolean foundPhantom = false;
             for (ModularSlot toSlot : getShiftClickSlots()) {
                 SlotGroup slotGroup = Objects.requireNonNull(toSlot.getSlotGroup());
-                if (slotGroup == fromSlotGroup || !toSlot.isEnabled() || toSlot.isPhantom()) {
+                if (slotGroup == fromSlotGroup || !toSlot.isEnabled()) {
                     continue;
                 }
                 if (isLockedViewSlot(toSlot)) {
@@ -263,83 +405,253 @@ class WorkbenchContainer extends ModularContainer {
                     continue;
                 }
                 ItemStack stackInSlot = toSlot.getStack();
-                if (stackInSlot.isEmpty() || !ItemHandlerHelper.canItemStacksStack(stack, stackInSlot)) {
+                if (toSlot.isPhantom()) {
+                    if (!stackInSlot.isEmpty()) {
+                        foundPhantom = true;
+                        continue;
+                    }
+                    if (toSlot.isItemValid(stack)) {
+                        toSlot.putStack(stack.copy());
+                        completed = true;
+                        return stack;
+                    }
+                    continue;
+                }
+                if (!stackInSlot.isEmpty()) {
                     continue;
                 }
                 if (toSlot instanceof InventoryViewSlot) {
                     this.quickMoveTouchedViewSlot = true;
                 }
-                int maxCount = toSlot.getItemStackLimit(stack);
-                if (stackInSlot.getCount() >= maxCount || !toSlot.isItemValid(stack)) {
+                if (!toSlot.isItemValid(stack)) {
                     continue;
                 }
-                int sum = stackInSlot.getCount() + stack.getCount();
-                ItemStack updated = stackInSlot.copy();
-                if (sum <= maxCount) {
-                    stack.setCount(0);
-                    updated.setCount(sum);
-                    toSlot.putStack(updated);
+                int maxCount = Math.max(0, toSlot.getItemStackLimit(stack));
+                if (maxCount <= 0) {
+                    continue;
+                }
+                int toInsert = Math.min(stack.getCount(), maxCount);
+                if (toSlot instanceof InventoryViewSlot viewSlot) {
+                    int[] accepted = { 0 };
+                    try {
+                        viewSlot.putStackUninserted(GTUtility.copy(toInsert, stack), amount -> accepted[0] += amount);
+                    } finally {
+                        if (accepted[0] > 0) {
+                            stack.shrink(accepted[0]);
+                        }
+                    }
+                    if (accepted[0] < toInsert) {
+                        this.quickMoveHadUninserted = true;
+                    }
                 } else {
-                    stack.shrink(maxCount - stackInSlot.getCount());
-                    updated.setCount(maxCount);
-                    toSlot.putStack(updated);
+                    int beforeTarget = stackInSlot.getCount();
+                    boolean putDone = false;
+                    try {
+                        toSlot.putStack(GTUtility.copy(toInsert, stack));
+                        putDone = true;
+                    } finally {
+                        int movedNow = putDone ? toInsert : Math.max(0, toSlot.getStack().getCount() - beforeTarget);
+                        if (movedNow > 0) {
+                            stack.shrink(Math.min(movedNow, stack.getCount()));
+                        }
+                    }
                 }
-                if (stack.isEmpty()) {
-                    return stack;
+                if (stack.getCount() < 1) {
+                    break;
                 }
             }
-        }
-        boolean foundPhantom = false;
-        for (ModularSlot toSlot : getShiftClickSlots()) {
-            SlotGroup slotGroup = Objects.requireNonNull(toSlot.getSlotGroup());
-            if (slotGroup == fromSlotGroup || !toSlot.isEnabled()) {
-                continue;
-            }
-            if (isLockedViewSlot(toSlot)) {
-                this.quickMoveTouchedViewSlot = true;
-                continue;
-            }
-            ItemStack stackInSlot = toSlot.getStack();
-            if (toSlot.isPhantom()) {
-                if (!stackInSlot.isEmpty()) {
-                    foundPhantom = true;
-                    continue;
+            if (foundPhantom) {
+                for (ModularSlot toSlot : getShiftClickSlots()) {
+                    SlotGroup slotGroup = Objects.requireNonNull(toSlot.getSlotGroup());
+                    if (slotGroup != fromSlotGroup && toSlot.isPhantom() && toSlot.isEnabled()
+                            && toSlot.isItemValid(stack)) {
+                        toSlot.putStack(stack.copy());
+                        completed = true;
+                        return stack;
+                    }
                 }
-                if (toSlot.isItemValid(stack)) {
-                    toSlot.putStack(stack.copy());
-                    return stack;
-                }
-                continue;
             }
-            if (!stackInSlot.isEmpty()) {
-                continue;
-            }
-            if (toSlot instanceof InventoryViewSlot) {
-                this.quickMoveTouchedViewSlot = true;
-            }
-            if (!toSlot.isItemValid(stack)) {
-                continue;
-            }
-            int maxCount = Math.max(0, toSlot.getItemStackLimit(stack));
-            if (maxCount <= 0) {
-                continue;
-            }
-            toSlot.putStack(stack.splitStack(Math.min(stack.getCount(), maxCount)));
-            if (stack.getCount() < 1) {
-                break;
-            }
-        }
-        if (foundPhantom) {
-            for (ModularSlot toSlot : getShiftClickSlots()) {
-                SlotGroup slotGroup = Objects.requireNonNull(toSlot.getSlotGroup());
-                if (slotGroup != fromSlotGroup && toSlot.isPhantom() && toSlot.isEnabled()
-                        && toSlot.isItemValid(stack)) {
-                    toSlot.putStack(stack.copy());
-                    return stack;
+            completed = true;
+            return stack;
+        } finally {
+            if (!completed && !fromSlot.isPhantom()) {
+                int moved = initialCount - stack.getCount();
+                if (moved > 0) {
+                    ItemStack source = fromSlot.getStack();
+                    if (!source.isEmpty()) {
+                        int remaining = Math.max(0, source.getCount() - moved);
+                        fromSlot.putStack(remaining > 0 ? GTUtility.copy(remaining, source) : ItemStack.EMPTY);
+                    }
                 }
             }
         }
-        return stack;
+    }
+
+    private boolean handleViewSlotSwap(@NotNull InventoryViewSlot viewSlot, int hotbarIndex,
+                                       @NotNull EntityPlayer player) {
+        ItemStack hotbarStack = player.inventory.getStackInSlot(hotbarIndex);
+        ItemStack targetStack = viewSlot.getStack();
+        if (hotbarStack.isEmpty()) {
+            if (targetStack.isEmpty() || (viewSlot.isSlotModifiable() && !viewSlot.isOversized())) {
+                return false;
+            }
+            Slot playerSlot = this.findPlayerSlot(player, hotbarIndex);
+            if (playerSlot != null && !playerSlot.isItemValid(targetStack)) {
+                return true;
+            }
+            if (!viewSlot.canTakeStack(player)) {
+                return true;
+            }
+            int requested = targetStack.getCount();
+            int[] extracted = { 0 };
+            try {
+                viewSlot.extractForManual(targetStack, requested, amount -> extracted[0] += amount);
+            } finally {
+                if (extracted[0] > 0) {
+                    player.inventory.setInventorySlotContents(hotbarIndex, GTUtility.copy(extracted[0], targetStack));
+                }
+            }
+            if (extracted[0] > 0) {
+                viewSlot.onTake(player, GTUtility.copy(extracted[0], targetStack));
+            }
+            if (extracted[0] < requested && canSendSyncPackets(player)) {
+                armCraftSync(player);
+            }
+            return true;
+        }
+        if (!targetStack.isEmpty() && viewSlot.isSlotModifiable() && !viewSlot.isOversized()) {
+            return false;
+        }
+        Slot playerSlot = this.findPlayerSlot(player, hotbarIndex);
+        if (playerSlot != null) {
+            if (!targetStack.isEmpty() && !playerSlot.isItemValid(targetStack)) {
+                return true;
+            }
+            if (!playerSlot.canTakeStack(player)) {
+                return true;
+            }
+        }
+        if (targetStack.isEmpty()) {
+            if (!viewSlot.isItemValid(hotbarStack)) {
+                if (canSendSyncPackets(player)) {
+                    armCraftSync(player);
+                }
+                return true;
+            }
+            int limit = Math.max(0, viewSlot.getItemStackLimit(hotbarStack));
+            int toInsert = Math.min(hotbarStack.getCount(), limit);
+            int[] accepted = { 0 };
+            if (toInsert > 0) {
+                try {
+                    viewSlot.putStackUninserted(GTUtility.copy(toInsert, hotbarStack),
+                            amount -> accepted[0] += amount);
+                } finally {
+                    if (accepted[0] > 0) {
+                        int remaining = Math.max(0, hotbarStack.getCount() - accepted[0]);
+                        player.inventory.setInventorySlotContents(hotbarIndex,
+                                remaining > 0 ? GTUtility.copy(remaining, hotbarStack) : ItemStack.EMPTY);
+                    }
+                }
+            }
+            if (accepted[0] < hotbarStack.getCount() && canSendSyncPackets(player)) {
+                armCraftSync(player);
+            }
+            return true;
+        }
+        if (!viewSlot.canTakeStack(player) || !viewSlot.isItemValid(hotbarStack)
+                || !ItemHandlerHelper.canItemStacksStack(targetStack, hotbarStack)) {
+            return true;
+        }
+        int limit = Math.max(0, viewSlot.getItemStackLimit(hotbarStack));
+        int desiredCount = Math.min(hotbarStack.getCount(), limit);
+        int delta = desiredCount - targetStack.getCount();
+        if (delta > 0) {
+            int[] accepted = { 0 };
+            try {
+                viewSlot.putStackUninserted(GTUtility.copy(desiredCount, hotbarStack),
+                        amount -> accepted[0] += amount);
+            } finally {
+                if (accepted[0] > 0) {
+                    int remaining = Math.max(0, hotbarStack.getCount() - accepted[0]);
+                    player.inventory.setInventorySlotContents(hotbarIndex,
+                            remaining > 0 ? GTUtility.copy(remaining, hotbarStack) : ItemStack.EMPTY);
+                }
+            }
+            if (accepted[0] > 0) {
+                viewSlot.onTake(player, targetStack);
+            }
+            if (accepted[0] < delta && canSendSyncPackets(player)) {
+                armCraftSync(player);
+            }
+        } else if (delta < 0) {
+            int toExtract = Math.min(-delta, Math.max(0, hotbarStack.getMaxStackSize() - hotbarStack.getCount()));
+            if (toExtract > 0) {
+                int[] extracted = { 0 };
+                try {
+                    viewSlot.extractForManual(targetStack, toExtract, amount -> extracted[0] += amount);
+                } finally {
+                    if (extracted[0] > 0) {
+                        player.inventory.setInventorySlotContents(hotbarIndex,
+                                GTUtility.copy(hotbarStack.getCount() + extracted[0], hotbarStack));
+                    }
+                }
+                if (extracted[0] > 0) {
+                    viewSlot.onTake(player, GTUtility.copy(extracted[0], targetStack));
+                }
+                if (extracted[0] < toExtract && canSendSyncPackets(player)) {
+                    armCraftSync(player);
+                }
+            }
+        }
+        return true;
+    }
+
+    private void beginViewSlotsManualDragCollection(int[] slotIds) {
+        for (int id : slotIds) {
+            InventoryViewSlot slot = getInventoryViewSlot(id);
+            if (slot != null) {
+                slot.beginManualDragCollection();
+            }
+        }
+    }
+
+    private int endViewSlotsManualDragCollection(int[] slotIds, int[] acceptedOut) {
+        int total = 0;
+        for (int id : slotIds) {
+            InventoryViewSlot slot = getInventoryViewSlot(id);
+            if (slot != null) {
+                total += slot.endManualDragCollection(acceptedOut);
+            }
+        }
+        return total;
+    }
+
+    private int[] snapshotNonViewSlotCounts(int[] slotIds) {
+        int[] counts = new int[slotIds.length];
+        for (int i = 0; i < slotIds.length; i++) {
+            Slot slot = getSlotOrNull(slotIds[i]);
+            if (slot != null && !(slot instanceof InventoryViewSlot)) {
+                counts[i] = slot.getStack().getCount();
+            }
+        }
+        return counts;
+    }
+
+    private int countNonViewSlotGains(int[] slotIds, @Nullable int[] beforeCounts) {
+        if (beforeCounts == null) {
+            return 0;
+        }
+        int gained = 0;
+        for (int i = 0; i < slotIds.length && i < beforeCounts.length; i++) {
+            Slot slot = getSlotOrNull(slotIds[i]);
+            if (slot != null && !(slot instanceof InventoryViewSlot)) {
+                int after = slot.getStack().getCount();
+                if (after > beforeCounts[i]) {
+                    gained += after - beforeCounts[i];
+                }
+            }
+        }
+        return gained;
     }
 
     @Nullable
