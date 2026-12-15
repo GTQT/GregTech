@@ -4,17 +4,24 @@ import gregtech.api.util.GTLog;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.discovery.ASMDataTable;
 import net.minecraftforge.fml.common.event.FMLConstructionEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartedEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppedEvent;
+import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 import com.google.common.base.Throwables;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -43,6 +50,8 @@ public final class GTGameTestRunner {
     private ASMDataTable scan;
     private MinecraftServer server;
     private GTGameTestHelper helper;
+    private final LongSet preSaveQueuedChunks = new LongOpenHashSet();
+    private boolean saveQueuedActivePlot;
     private int exitCode;
 
     @Mod.EventHandler
@@ -94,6 +103,50 @@ public final class GTGameTestRunner {
     }
 
     @SubscribeEvent
+    public void beforeWorldSave(WorldEvent.Save event) {
+        if (helper == null || event.getWorld() != helper.world()) return;
+        ChunkProviderServer provider = helper.world().getChunkProvider();
+        preSaveQueuedChunks.clear();
+        int baseX = helper.origin().getX() >> 4;
+        int baseZ = helper.origin().getZ() >> 4;
+        for (int dx = 0; dx < 2; dx++) {
+            for (int dz = 0; dz < 2; dz++) {
+                long key = ChunkPos.asLong(baseX + dx, baseZ + dz);
+                Chunk chunk = provider.loadedChunks.get(key);
+                if (chunk != null && chunk.unloadQueued) {
+                    preSaveQueuedChunks.add(key);
+                }
+            }
+        }
+        saveQueuedActivePlot = true;
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void restoreActivePlotAfterAutosave(TickEvent.ServerTickEvent event) {
+        if (!saveQueuedActivePlot) return;
+        saveQueuedActivePlot = false;
+        if (helper == null) {
+            preSaveQueuedChunks.clear();
+            return;
+        }
+        ChunkProviderServer provider = helper.world().getChunkProvider();
+        int baseX = helper.origin().getX() >> 4;
+        int baseZ = helper.origin().getZ() >> 4;
+        for (int dx = 0; dx < 2; dx++) {
+            for (int dz = 0; dz < 2; dz++) {
+                long key = ChunkPos.asLong(baseX + dx, baseZ + dz);
+                if (preSaveQueuedChunks.contains(key)) continue;
+                Chunk chunk = provider.loadedChunks.get(key);
+                if (chunk != null) {
+                    chunk.unloadQueued = false;
+                    provider.droppedChunks.remove(key);
+                }
+            }
+        }
+        preSaveQueuedChunks.clear();
+    }
+
+    @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
 
@@ -123,6 +176,8 @@ public final class GTGameTestRunner {
             Result result = new Result(testName(method), helper, failure);
             results.add(result);
             helper = null;
+            saveQueuedActivePlot = false;
+            preSaveQueuedChunks.clear();
             if (results.size() == tests.size()) {
                 MinecraftForge.EVENT_BUS.unregister(this);
                 finish();
