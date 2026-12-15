@@ -1,5 +1,7 @@
 package gregtech.api.capability.impl;
 
+import gregtech.api.util.GTTransferUtils;
+
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 
@@ -17,6 +19,49 @@ public class ItemHandlerProxy implements IItemHandler {
 
     public IItemHandler getInsertHandler() {
         return insertHandler;
+    }
+
+    public IItemHandler getExtractHandler() {
+        return extractHandler;
+    }
+
+    protected boolean supportsExtractSlotReturn() {
+        return getClass() == ItemHandlerProxy.class;
+    }
+
+    @NotNull
+    public ItemStack returnExtractedItem(int slot, @NotNull ItemStack stack) {
+        return returnExtractedItem(slot, stack, 0, true);
+    }
+
+    @NotNull
+    public ItemStack returnExtractedItem(int slot, @NotNull ItemStack stack, int depth) {
+        return returnExtractedItem(slot, stack, depth, true);
+    }
+
+    @NotNull
+    public ItemStack returnExtractedItem(int slot, @NotNull ItemStack stack, int depth,
+                                         boolean allowCrossSlotFallback) {
+        return returnExtractedItem(slot, stack, depth, allowCrossSlotFallback, true);
+    }
+
+    @NotNull
+    public ItemStack returnExtractedItem(int slot, @NotNull ItemStack stack, int depth,
+                                         boolean allowCrossSlotFallback, boolean allowFilterUnwrap) {
+        if (stack.isEmpty() || slot < 0 || depth >= 8 || !supportsExtractSlotReturn() ||
+                insertHandler == null || extractHandler == null) {
+            return stack;
+        }
+        int insertSlots = insertHandler.getSlots();
+        if (slot < insertSlots) {
+            return stack;
+        }
+        int extractSlot = slot - insertSlots;
+        if (extractSlot >= extractHandler.getSlots()) {
+            return stack;
+        }
+        return GTTransferUtils.tryReturnItemsToSource(extractHandler, extractSlot, stack, depth + 1,
+                allowCrossSlotFallback, allowFilterUnwrap);
     }
 
     @Override
