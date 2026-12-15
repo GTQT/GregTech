@@ -43,8 +43,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
@@ -210,6 +212,10 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
                 try {
                     var data = MouseData.readPacket(buf);
 
+                    if (!workbench.refreshConnectedInventoryForClick()) {
+                        return;
+                    }
+                    refreshShiftViewHandlers();
                     var availableHandlers = workbench.getAvailableHandlers();
                     if (recipeLogic.getAvailableHandlers() != availableHandlers) {
                         recipeLogic.updateInventory(availableHandlers);
@@ -295,6 +301,24 @@ public class CraftingOutputSlot extends Widget<CraftingOutputSlot> implements In
             var recipe = CraftingRecipeMemory.MemorizedRecipe.createVirtual(
                     recipeLogic.getCraftingMatrix(), outputStack);
             return recipe;
+        }
+
+        private void refreshShiftViewHandlers() {
+            Set<InventoryViewHandler> refreshed = null;
+            for (ModularSlot toSlot : this.shiftClickSlots) {
+                if (!toSlot.isEnabled() || toSlot.isPhantom()) {
+                    continue;
+                }
+                IItemHandler handler = toSlot.getItemHandler();
+                if (handler instanceof InventoryViewHandler viewHandler) {
+                    if (refreshed == null) {
+                        refreshed = Collections.newSetFromMap(new IdentityHashMap<>());
+                    }
+                    if (refreshed.add(viewHandler)) {
+                        viewHandler.refreshStructureIfSizeChanged();
+                    }
+                }
+            }
         }
 
         private List<CraftingRecipeLogic.ShiftTransferSlot> buildShiftTransferSlots() {

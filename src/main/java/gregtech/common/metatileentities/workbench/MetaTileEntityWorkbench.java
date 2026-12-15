@@ -23,6 +23,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -63,6 +64,8 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
             CraftingRecipeMemory.TEMP_RECIPE_SLOTS + CraftingRecipeMemory.LOCKED_RECIPE_SLOTS, this.craftingGrid);
     private ItemHandlerList combinedInventory;
     private ItemHandlerList connectedInventory;
+    private int connectedSizeEpoch = 0;
+    private int activeClientViewports = 0;
     /** 标记缓存的 connectedInventory/combinedInventory 是否需要重建 */
     private boolean inventoryCacheDirty = true;
     private CraftingRecipeLogic recipeLogic = null;
@@ -206,6 +209,39 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
         if (this.recipeLogic != null) this.recipeLogic.updateInventory(handlers);
     }
 
+    @Override
+    public boolean refreshConnectedInventoryForClick() {
+        World world = getWorld();
+        BlockPos pos = getPos();
+        if (world == null || world.isRemote || pos == null || !isValid() || !world.isBlockLoaded(pos) ||
+                GTUtility.getMetaTileEntity(world, pos) != this) {
+            return false;
+        }
+        refreshConnectedInventoryAndSync();
+        return true;
+    }
+
+    @Override
+    public int getConnectedInventorySizeEpoch() {
+        return this.connectedSizeEpoch;
+    }
+
+    @Override
+    public void beginClientViewportSync() {
+        this.activeClientViewports++;
+    }
+
+    @Override
+    public void endClientViewportSync() {
+        this.activeClientViewports = Math.max(0, this.activeClientViewports - 1);
+    }
+
+    @Override
+    public void onRemoval() {
+        super.onRemoval();
+        this.activeClientViewports = 0;
+    }
+
     /**
      * 重建库存缓存（BFS + ItemHandlerList 构造），仅在结构变化时调用。
      */
@@ -265,6 +301,7 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
         int newSlots = this.connectedInventory != null ? this.connectedInventory.getSlots() : 0;
         getCraftingRecipeLogic().updateInventory(newHandlers);
         if (!getWorld().isRemote && newSlots != oldSlots) {
+            this.connectedSizeEpoch++;
             writeCustomData(GregtechDataCodes.UPDATE_CLIENT_HANDLER, this::sendHandlerToClient);
         }
     }
@@ -343,7 +380,11 @@ public class MetaTileEntityWorkbench extends MetaTileEntity implements IWorkbenc
     }
 
     public void readHandler(PacketBuffer buf) {
-        resizeClientConnectedInventory(buf.readVarInt());
+        int slotCount = buf.readVarInt();
+        if (this.activeClientViewports > 0) {
+            return;
+        }
+        resizeClientConnectedInventory(slotCount);
     }
 
     @Override

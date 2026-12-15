@@ -78,6 +78,21 @@ public interface IWorkbenchHolder {
      */
     void refreshInventoryCache();
 
+    /**
+     * Validates that the holder is still live and rebuilds the server-side connected inventory before a click.
+     */
+    default boolean refreshConnectedInventoryForClick() {
+        return true;
+    }
+
+    default int getConnectedInventorySizeEpoch() {
+        return 0;
+    }
+
+    default void beginClientViewportSync() {}
+
+    default void endClientViewportSync() {}
+
     int getItemsCrafted();
 
     void setItemsCrafted(int itemsCrafted);
