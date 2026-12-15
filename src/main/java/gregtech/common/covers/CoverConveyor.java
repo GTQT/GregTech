@@ -10,6 +10,7 @@ import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.ItemStackHashStrategy;
 import gregtech.client.renderer.texture.Textures;
@@ -37,6 +38,7 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.ItemHandlerHelper;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -62,11 +64,15 @@ import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenCustomHashSet;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -220,69 +226,162 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
 
     protected boolean doTransferItemsExact(IItemHandler itemHandler, IItemHandler myItemHandler,
                                            TypeItemInfo itemInfo) {
+        return doTransferItemsExactDetailed(itemHandler, myItemHandler, itemInfo).completed;
+    }
+
+    protected @NotNull ExactItemTransferResult doTransferItemsExactDetailed(IItemHandler itemHandler,
+                                                                            IItemHandler myItemHandler,
+                                                                            TypeItemInfo itemInfo) {
         if (conveyorMode == ConveyorMode.IMPORT) {
-            return moveInventoryItemsExact(itemHandler, myItemHandler, itemInfo);
+            return moveInventoryItemsExactDetailed(itemHandler, myItemHandler, itemInfo);
         } else if (conveyorMode == ConveyorMode.EXPORT) {
-            return moveInventoryItemsExact(myItemHandler, itemHandler, itemInfo);
+            return moveInventoryItemsExactDetailed(myItemHandler, itemHandler, itemInfo);
         }
-        return false;
+        return ExactItemTransferResult.SKIPPED;
     }
 
     protected static boolean moveInventoryItemsExact(IItemHandler sourceInventory, IItemHandler targetInventory,
                                                      TypeItemInfo itemInfo) {
-        // first, compute how much can we extract in reality from the machine,
-        // because totalCount is based on what getStackInSlot returns, which may differ from what
-        // extractItem() will return
-        ItemStack resultStack = itemInfo.itemStack.copy();
-        int totalExtractedCount = 0;
+        return moveInventoryItemsExactDetailed(sourceInventory, targetInventory, itemInfo).completed;
+    }
+
+    protected static @NotNull ExactItemTransferResult moveInventoryItemsExactDetailed(IItemHandler sourceInventory,
+                                                                                      IItemHandler targetInventory,
+                                                                                      TypeItemInfo itemInfo) {
+        if (itemInfo == null || itemInfo.itemStack.isEmpty() || itemInfo.totalCount <= 0) {
+            return ExactItemTransferResult.SKIPPED;
+        }
+        ItemStack template = ItemHandlerHelper.copyStackWithSize(itemInfo.itemStack, 1);
+        int simulatedExtractCount = 0;
         int itemsLeftToExtract = itemInfo.totalCount;
+        IntList chosenSlots = new IntArrayList(itemInfo.slots.size());
 
         for (int i = 0; i < itemInfo.slots.size(); i++) {
-            int slotIndex = itemInfo.slots.get(i);
+            int slotIndex = itemInfo.slots.getInt(i);
             ItemStack extractedStack = sourceInventory.extractItem(slotIndex, itemsLeftToExtract, true);
-            if (!extractedStack.isEmpty() &&
-                    ItemStack.areItemsEqual(resultStack, extractedStack) &&
-                    ItemStack.areItemStackTagsEqual(resultStack, extractedStack)) {
-                totalExtractedCount += extractedStack.getCount();
-                itemsLeftToExtract -= extractedStack.getCount();
+            if (!extractedStack.isEmpty() && ItemHandlerHelper.canItemStacksStack(template, extractedStack)) {
+                int taken = Math.min(extractedStack.getCount(), itemsLeftToExtract);
+                if (taken > 0) {
+                    chosenSlots.add(slotIndex);
+                    simulatedExtractCount += taken;
+                    itemsLeftToExtract -= taken;
+                }
             }
-            if (itemsLeftToExtract == 0) {
+            if (itemsLeftToExtract <= 0) {
                 break;
             }
         }
-        // if amount of items extracted is not equal to the amount of items we
-        // wanted to extract, abort item extraction
-        if (totalExtractedCount != itemInfo.totalCount) {
-            return false;
-        }
-        // adjust size of the result stack accordingly
-        resultStack.setCount(totalExtractedCount);
-
-        // now, see how much we can insert into destination inventory
-        // if we can't insert as much as itemInfo requires, and remainder is empty, abort, abort
-        ItemStack remainder = GTTransferUtils.insertItem(targetInventory, resultStack, true);
-        if (!remainder.isEmpty()) {
-            return false;
+        if (simulatedExtractCount != itemInfo.totalCount) {
+            return ExactItemTransferResult.SKIPPED;
         }
 
-        // otherwise, perform real insertion and then remove items from the source inventory
-        GTTransferUtils.insertItem(targetInventory, resultStack, false);
+        ItemStack simulatedInsert = ItemHandlerHelper.copyStackWithSize(template, itemInfo.totalCount);
+        if (!GTTransferUtils.insertItem(targetInventory, simulatedInsert, true).isEmpty()) {
+            return ExactItemTransferResult.SKIPPED;
+        }
 
-        // perform real extraction of the items from the source inventory now
+        List<ExtractedChunk> extractedChunks = new ArrayList<>(chosenSlots.size());
+        int realExtractedTotal = 0;
         itemsLeftToExtract = itemInfo.totalCount;
-        for (int i = 0; i < itemInfo.slots.size(); i++) {
-            int slotIndex = itemInfo.slots.get(i);
+        boolean extractMismatch = false;
+
+        for (int i = 0; i < chosenSlots.size(); i++) {
+            int slotIndex = chosenSlots.getInt(i);
             ItemStack extractedStack = sourceInventory.extractItem(slotIndex, itemsLeftToExtract, false);
-            if (!extractedStack.isEmpty() &&
-                    ItemStack.areItemsEqual(resultStack, extractedStack) &&
-                    ItemStack.areItemStackTagsEqual(resultStack, extractedStack)) {
-                itemsLeftToExtract -= extractedStack.getCount();
+            if (extractedStack.isEmpty()) {
+                continue;
             }
-            if (itemsLeftToExtract == 0) {
+            if (!ItemHandlerHelper.canItemStacksStack(template, extractedStack)) {
+                GTTransferUtils.returnItemsToSource(sourceInventory, slotIndex, extractedStack);
+                extractMismatch = true;
+                break;
+            }
+            if (extractedStack.getCount() > itemsLeftToExtract) {
+                ItemStack excess = ItemHandlerHelper.copyStackWithSize(
+                        extractedStack, extractedStack.getCount() - itemsLeftToExtract);
+                GTTransferUtils.returnItemsToSource(sourceInventory, slotIndex, excess);
+                extractedStack = ItemHandlerHelper.copyStackWithSize(extractedStack, itemsLeftToExtract);
+            }
+            extractedChunks.add(new ExtractedChunk(slotIndex, extractedStack.copy()));
+            realExtractedTotal += extractedStack.getCount();
+            itemsLeftToExtract -= extractedStack.getCount();
+            if (itemsLeftToExtract <= 0) {
                 break;
             }
         }
-        return true;
+        if (extractMismatch || realExtractedTotal != itemInfo.totalCount) {
+            returnAllExtractedChunks(sourceInventory, extractedChunks);
+            return ExactItemTransferResult.ABORTED_ZERO;
+        }
+
+        ItemStack toInsert = ItemHandlerHelper.copyStackWithSize(extractedChunks.get(0).stack, realExtractedTotal);
+        GTTransferUtils.ItemInsertResult insertResult = GTTransferUtils.insertItemDetailed(
+                targetInventory, toInsert, false);
+        if (insertResult.remainder.isEmpty() && !insertResult.contractViolated) {
+            return new ExactItemTransferResult(insertResult.confirmedInserted, true, false);
+        }
+        if (!insertResult.remainder.isEmpty()) {
+            returnPartialRemainder(sourceInventory, extractedChunks, insertResult.remainder);
+        }
+        return new ExactItemTransferResult(insertResult.confirmedInserted, false, true);
+    }
+
+    private static void returnAllExtractedChunks(IItemHandler sourceInventory, List<ExtractedChunk> extractedChunks) {
+        if (extractedChunks.isEmpty()) {
+            return;
+        }
+        ItemStack template = extractedChunks.get(0).stack;
+        int remaining = 0;
+        for (int i = extractedChunks.size() - 1; i >= 0; i--) {
+            ExtractedChunk chunk = extractedChunks.get(i);
+            ItemStack leftover = GTTransferUtils.tryReturnItemsToSource(sourceInventory, chunk.slotIndex, chunk.stack);
+            remaining += leftover.getCount();
+        }
+        if (remaining > 0) {
+            remaining = returnRemainingToDistinctExtractedSlots(sourceInventory, extractedChunks, template, remaining);
+        }
+        if (remaining > 0) {
+            GTLog.logger.error("Failed returning {} extracted items to source {} after exact transfer abort",
+                    ItemHandlerHelper.copyStackWithSize(template, remaining), sourceInventory);
+        }
+    }
+
+    private static void returnPartialRemainder(IItemHandler sourceInventory, List<ExtractedChunk> extractedChunks,
+                                               ItemStack remainder) {
+        int remaining = remainder.getCount();
+        for (int i = extractedChunks.size() - 1; i >= 0 && remaining > 0; i--) {
+            ExtractedChunk chunk = extractedChunks.get(i);
+            int attempt = Math.min(remaining, chunk.stack.getCount());
+            ItemStack part = ItemHandlerHelper.copyStackWithSize(remainder, attempt);
+            ItemStack leftover = GTTransferUtils.tryReturnItemsToSource(sourceInventory, chunk.slotIndex, part);
+            int returned = Math.max(0, attempt - leftover.getCount());
+            remaining -= returned;
+        }
+        if (remaining > 0) {
+            remaining = returnRemainingToDistinctExtractedSlots(sourceInventory, extractedChunks, remainder, remaining);
+        }
+        if (remaining > 0) {
+            GTLog.logger.error("Failed returning {} uninserted items to source {} after partial exact transfer",
+                    ItemHandlerHelper.copyStackWithSize(remainder, remaining), sourceInventory);
+        }
+    }
+
+    private static int returnRemainingToDistinctExtractedSlots(IItemHandler sourceInventory,
+                                                               List<ExtractedChunk> extractedChunks,
+                                                               ItemStack template, int remaining) {
+        IntSet triedSlots = new IntOpenHashSet(extractedChunks.size());
+        for (int i = extractedChunks.size() - 1; i >= 0 && remaining > 0; i--) {
+            int slotIndex = extractedChunks.get(i).slotIndex;
+            if (!triedSlots.add(slotIndex)) {
+                continue;
+            }
+            ItemStack part = ItemHandlerHelper.copyStackWithSize(template, remaining);
+            ItemStack leftover = GTTransferUtils.tryReturnItemsToSource(
+                    sourceInventory, slotIndex, part, 0, true, false);
+            int returned = Math.max(0, remaining - leftover.getCount());
+            remaining -= returned;
+        }
+        return remaining;
     }
 
     protected int moveInventoryItems(IItemHandler sourceInventory, IItemHandler targetInventory,
@@ -304,18 +403,25 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
 
             ItemStack extractedStack = sourceInventory.extractItem(i,
                     Math.min(itemInfo.totalCount, itemsLeftToTransfer), true);
+            if (extractedStack.isEmpty()) {
+                continue;
+            }
 
-            ItemStack remainderStack = GTTransferUtils.insertItem(targetInventory, extractedStack, true);
+            ItemStack remainderStack = GTTransferUtils.insertItem(targetInventory, extractedStack.copy(), true);
             int amountToInsert = extractedStack.getCount() - remainderStack.getCount();
 
             if (amountToInsert > 0) {
                 extractedStack = sourceInventory.extractItem(i, amountToInsert, false);
 
                 if (!extractedStack.isEmpty()) {
-
-                    GTTransferUtils.insertItem(targetInventory, extractedStack, false);
-                    itemsLeftToTransfer -= extractedStack.getCount();
-                    itemInfo.totalCount -= extractedStack.getCount();
+                    GTTransferUtils.ItemInsertResult insertResult = GTTransferUtils.insertItemDetailed(
+                            targetInventory, extractedStack.copy(), false);
+                    if (!insertResult.remainder.isEmpty()) {
+                        GTTransferUtils.returnItemsToSource(sourceInventory, i, insertResult.remainder);
+                    }
+                    int delivered = insertResult.confirmedInserted;
+                    itemsLeftToTransfer = Math.max(0, itemsLeftToTransfer - delivered);
+                    itemInfo.totalCount = Math.max(0, itemInfo.totalCount - delivered);
 
                     if (itemInfo.totalCount == 0) {
                         itemInfos.remove(matchSlotIndex);
@@ -323,7 +429,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
                             break;
                         }
                     }
-                    if (itemsLeftToTransfer == 0) {
+                    if (itemsLeftToTransfer == 0 || delivered == 0 || insertResult.contractViolated) {
                         break;
                     }
                 }
@@ -344,22 +450,54 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
             var result = itemFilterContainer.match(sourceStack);
             if (!result.isMatched()) continue;
 
-            ItemStack remainder = GTTransferUtils.insertItem(targetInventory, sourceStack, true);
+            ItemStack remainder = GTTransferUtils.insertItem(targetInventory, sourceStack.copy(), true);
             int amountToInsert = sourceStack.getCount() - remainder.getCount();
 
             if (amountToInsert > 0) {
                 sourceStack = sourceInventory.extractItem(srcIndex, amountToInsert, false);
                 if (!sourceStack.isEmpty()) {
-                    GTTransferUtils.insertItem(targetInventory, sourceStack, false);
-                    itemsLeftToTransfer -= sourceStack.getCount();
+                    GTTransferUtils.ItemInsertResult insertResult = GTTransferUtils.insertItemDetailed(
+                            targetInventory, sourceStack.copy(), false);
+                    if (!insertResult.remainder.isEmpty()) {
+                        GTTransferUtils.returnItemsToSource(sourceInventory, srcIndex, insertResult.remainder);
+                    }
+                    int delivered = insertResult.confirmedInserted;
+                    itemsLeftToTransfer = Math.max(0, itemsLeftToTransfer - delivered);
 
-                    if (itemsLeftToTransfer == 0) {
+                    if (itemsLeftToTransfer == 0 || delivered == 0 || insertResult.contractViolated) {
                         break;
                     }
                 }
             }
         }
         return maxTransferAmount - itemsLeftToTransfer;
+    }
+
+    protected static final class ExactItemTransferResult {
+
+        static final ExactItemTransferResult SKIPPED = new ExactItemTransferResult(0, false, false);
+        static final ExactItemTransferResult ABORTED_ZERO = new ExactItemTransferResult(0, false, true);
+
+        public final int delivered;
+        public final boolean completed;
+        public final boolean aborted;
+
+        ExactItemTransferResult(int delivered, boolean completed, boolean aborted) {
+            this.delivered = delivered;
+            this.completed = completed;
+            this.aborted = aborted;
+        }
+    }
+
+    private static final class ExtractedChunk {
+
+        final int slotIndex;
+        final ItemStack stack;
+
+        ExtractedChunk(int slotIndex, ItemStack stack) {
+            this.slotIndex = slotIndex;
+            this.stack = stack;
+        }
     }
 
     protected static class TypeItemInfo {

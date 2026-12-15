@@ -84,6 +84,11 @@ public final class QuantumWorkbenchInventory implements IItemHandlerModifiable, 
             super(new GTItemStackHandler(owner, 0), inventory);
             member = new Member(inventory, 0);
         }
+
+        @Override
+        protected boolean supportsExtractSlotReturn() {
+            return true;
+        }
     }
 
     static final class Network extends ItemHandlerList {

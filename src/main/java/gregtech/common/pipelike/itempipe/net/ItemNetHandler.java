@@ -18,6 +18,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.ItemStackHandler;
 
 import com.google.common.math.IntMath;
@@ -72,10 +73,17 @@ public class ItemNetHandler implements IItemHandler {
     @NotNull
     @Override
     public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-        if (stack.isEmpty()) return stack;
+        return insertItemDetailed(stack, simulate).remainder;
+    }
+
+    @NotNull
+    public GTTransferUtils.ItemInsertResult insertItemDetailed(@NotNull ItemStack stack, boolean simulate) {
+        if (stack.isEmpty()) {
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
+        }
 
         if (net == null || pipe == null || pipe.isInvalid() || pipe.isFaceBlocked(facing)) {
-            return stack;
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
         }
 
         copyTransferred();
@@ -84,23 +92,28 @@ public class ItemNetHandler implements IItemHandler {
 
         boolean pipeConveyor = pipeCover instanceof CoverConveyor, tileConveyor = tileCover instanceof CoverConveyor;
         // abort if there are two conveyors
-        if (pipeConveyor && tileConveyor) return stack;
+        if (pipeConveyor && tileConveyor) {
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
+        }
 
-        if (tileCover != null && !checkImportCover(tileCover, false, stack))
-            return stack;
+        if (tileCover != null && !checkImportCover(tileCover, false, stack)) {
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
+        }
 
-        if (!pipeConveyor && !tileConveyor)
-            return insertFirst(stack, simulate);
+        if (!pipeConveyor && !tileConveyor) {
+            return insertFirstDetailed(stack, simulate);
+        }
 
         CoverConveyor conveyor = (CoverConveyor) (pipeConveyor ? pipeCover : tileCover);
         if (conveyor.getConveyorMode() ==
                 (pipeConveyor ? CoverConveyor.ConveyorMode.IMPORT : CoverConveyor.ConveyorMode.EXPORT)) {
             boolean roundRobinGlobal = conveyor.getDistributionMode() == DistributionMode.ROUND_ROBIN_GLOBAL;
-            if (roundRobinGlobal || conveyor.getDistributionMode() == DistributionMode.ROUND_ROBIN_PRIO)
-                return insertRoundRobin(stack, simulate, roundRobinGlobal);
+            if (roundRobinGlobal || conveyor.getDistributionMode() == DistributionMode.ROUND_ROBIN_PRIO) {
+                return insertRoundRobinDetailed(stack, simulate, roundRobinGlobal);
+            }
         }
 
-        return insertFirst(stack, simulate);
+        return insertFirstDetailed(stack, simulate);
     }
 
     public static boolean checkImportCover(Cover cover, boolean onPipe, ItemStack stack) {
@@ -114,31 +127,51 @@ public class ItemNetHandler implements IItemHandler {
     }
 
     public ItemStack insertFirst(ItemStack stack, boolean simulate) {
+        return insertFirstDetailed(stack, simulate).remainder;
+    }
+
+    private GTTransferUtils.ItemInsertResult insertFirstDetailed(ItemStack stack, boolean simulate) {
+        int totalConfirmed = 0;
+        ItemStack current = stack;
         for (ItemRoutePath inv : net.getNetData(pipe.getPipePos(), facing)) {
-            stack = insert(inv, stack, simulate);
-            if (stack.isEmpty())
-                return ItemStack.EMPTY;
+            GTTransferUtils.ItemInsertResult res = insertDetailed(inv, current, simulate, false);
+            totalConfirmed += res.confirmedInserted;
+            if (res.contractViolated) {
+                return new GTTransferUtils.ItemInsertResult(res.remainder, totalConfirmed, true);
+            }
+            current = res.remainder;
+            if (current.isEmpty()) {
+                return new GTTransferUtils.ItemInsertResult(ItemStack.EMPTY, totalConfirmed, false);
+            }
         }
-        return stack;
+        return new GTTransferUtils.ItemInsertResult(current, totalConfirmed, false);
     }
 
     public ItemStack insertRoundRobin(ItemStack stack, boolean simulate, boolean global) {
+        return insertRoundRobinDetailed(stack, simulate, global).remainder;
+    }
+
+    private GTTransferUtils.ItemInsertResult insertRoundRobinDetailed(ItemStack stack, boolean simulate,
+                                                                      boolean global) {
         List<ItemRoutePath> routePaths = net.getNetData(pipe.getPipePos(), facing);
-        if (routePaths.isEmpty())
-            return stack;
-        if (routePaths.size() == 1)
-            return insert(routePaths.get(0), stack, simulate);
+        if (routePaths.isEmpty()) {
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
+        }
+        if (routePaths.size() == 1) {
+            return insertDetailed(routePaths.get(0), stack, simulate, false);
+        }
         List<ItemRoutePath> routePathsCopy = new ArrayList<>(routePaths);
 
         if (global) {
-            stack = insertToHandlersEnhanced(routePathsCopy, stack, simulate);
-        } else {
-            stack = insertToHandlers(routePathsCopy, stack, simulate);
-            if (!stack.isEmpty() && !routePathsCopy.isEmpty())
-                stack = insertToHandlers(routePathsCopy, stack, simulate);
+            return insertToHandlersEnhancedDetailed(routePathsCopy, stack, simulate);
         }
-
-        return stack;
+        GTTransferUtils.ItemInsertResult first = insertToHandlersDetailed(routePathsCopy, stack, simulate);
+        if (first.contractViolated || first.remainder.isEmpty() || routePathsCopy.isEmpty()) {
+            return first;
+        }
+        GTTransferUtils.ItemInsertResult second = insertToHandlersDetailed(routePathsCopy, first.remainder, simulate);
+        return new GTTransferUtils.ItemInsertResult(second.remainder,
+                first.confirmedInserted + second.confirmedInserted, second.contractViolated);
     }
 
     /**
@@ -150,7 +183,8 @@ public class ItemNetHandler implements IItemHandler {
      * @param simulate simulate
      * @return remainder
      */
-    private ItemStack insertToHandlers(List<ItemRoutePath> copy, ItemStack stack, boolean simulate) {
+    private GTTransferUtils.ItemInsertResult insertToHandlersDetailed(List<ItemRoutePath> copy, ItemStack stack,
+                                                                      boolean simulate) {
         Iterator<ItemRoutePath> routePathIterator = copy.listIterator();
         int inserted = 0;
         int count = stack.getCount();
@@ -164,14 +198,19 @@ public class ItemNetHandler implements IItemHandler {
                 amount++;
                 m--;
             }
-            amount = Math.min(amount, stack.getCount() - inserted);
+            amount = Math.min(amount, count - inserted);
             if (amount == 0) break;
-            ItemStack toInsert = stack.copy();
-            toInsert.setCount(amount);
-            int r = insert(routePath, toInsert, simulate).getCount();
-            if (r < amount) {
-                inserted += (amount - r);
+            int insertedBefore = inserted;
+            ItemStack toInsert = ItemHandlerHelper.copyStackWithSize(stack, amount);
+            GTTransferUtils.ItemInsertResult res = insertDetailed(routePath, toInsert, simulate, false);
+            inserted += res.confirmedInserted;
+            if (res.contractViolated) {
+                int safeRemCount = (count - insertedBefore - amount) + res.remainder.getCount();
+                ItemStack safeRem = safeRemCount > 0 ?
+                        ItemHandlerHelper.copyStackWithSize(stack, safeRemCount) : ItemStack.EMPTY;
+                return new GTTransferUtils.ItemInsertResult(safeRem, inserted, true);
             }
+            int r = res.remainder.getCount();
             if (r == 1 && c == 0 && amount == 1) {
                 m++;
             }
@@ -180,12 +219,13 @@ public class ItemNetHandler implements IItemHandler {
                 routePathIterator.remove();
         }
 
-        ItemStack remainder = stack.copy();
-        remainder.setCount(count - inserted);
-        return remainder;
+        int remCount = count - inserted;
+        ItemStack remainder = remCount > 0 ? ItemHandlerHelper.copyStackWithSize(stack, remCount) : ItemStack.EMPTY;
+        return new GTTransferUtils.ItemInsertResult(remainder, inserted, false);
     }
 
-    private ItemStack insertToHandlersEnhanced(List<ItemRoutePath> copy, ItemStack stack, boolean simulate) {
+    private GTTransferUtils.ItemInsertResult insertToHandlersEnhancedDetailed(List<ItemRoutePath> copy, ItemStack stack,
+                                                                              boolean simulate) {
         List<EnhancedRoundRobinData> transferred = new ArrayList<>();
         IntList steps = new IntArrayList();
         int min = Integer.MAX_VALUE;
@@ -194,7 +234,11 @@ public class ItemNetHandler implements IItemHandler {
         // find inventories that are not full and get the amount that was inserted in total
         for (ItemRoutePath inv : copy) {
             simStack = stack.copy();
-            int ins = stack.getCount() - insert(inv, simStack, true, true).getCount();
+            GTTransferUtils.ItemInsertResult probe = insertDetailed(inv, simStack, true, true);
+            if (probe.contractViolated) {
+                return new GTTransferUtils.ItemInsertResult(stack, 0, true);
+            }
+            int ins = probe.confirmedInserted;
             if (ins <= 0)
                 continue;
             int didTransfer = didTransferTo(inv, simulate);
@@ -209,7 +253,7 @@ public class ItemNetHandler implements IItemHandler {
         }
 
         if (transferred.isEmpty() || steps.isEmpty())
-            return stack;
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
 
         if (!simulate && min < Integer.MAX_VALUE) {
             decrementBy(min);
@@ -219,7 +263,7 @@ public class ItemNetHandler implements IItemHandler {
         steps.sort(Integer::compare);
 
         if (transferred.get(0).transferred != steps.get(0)) {
-            return stack;
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
         }
 
         int amount = stack.getCount();
@@ -278,32 +322,46 @@ public class ItemNetHandler implements IItemHandler {
 
         // finally actually insert the item
         for (EnhancedRoundRobinData data : transferred) {
-            ItemStack toInsert = stack.copy();
-            toInsert.setCount(data.toTransfer);
-            int ins = data.toTransfer - insert(data.routePath, toInsert, simulate).getCount();
-            inserted += ins;
-            transferTo(data.routePath, simulate, ins);
+            if (data.toTransfer <= 0) {
+                continue;
+            }
+            int insertedBefore = inserted;
+            ItemStack toInsert = ItemHandlerHelper.copyStackWithSize(stack, data.toTransfer);
+            GTTransferUtils.ItemInsertResult res = insertDetailed(data.routePath, toInsert, simulate, false);
+            inserted += res.confirmedInserted;
+            transferTo(data.routePath, simulate, res.confirmedInserted);
+            if (res.contractViolated) {
+                int safeRemCount = (stack.getCount() - insertedBefore - data.toTransfer) + res.remainder.getCount();
+                ItemStack safeRem = safeRemCount > 0 ?
+                        ItemHandlerHelper.copyStackWithSize(stack, safeRemCount) : ItemStack.EMPTY;
+                return new GTTransferUtils.ItemInsertResult(safeRem, inserted, true);
+            }
         }
 
-        ItemStack remainder = stack.copy();
-        remainder.shrink(inserted);
-        return remainder;
+        int remCount = stack.getCount() - inserted;
+        ItemStack remainder = remCount > 0 ? ItemHandlerHelper.copyStackWithSize(stack, remCount) : ItemStack.EMPTY;
+        return new GTTransferUtils.ItemInsertResult(remainder, inserted, false);
     }
 
     public ItemStack insert(ItemRoutePath routePath, ItemStack stack, boolean simulate) {
-        return insert(routePath, stack, simulate, false);
+        return insertDetailed(routePath, stack, simulate, false).remainder;
     }
 
     public ItemStack insert(ItemRoutePath routePath, ItemStack stack, boolean simulate, boolean ignoreLimit) {
+        return insertDetailed(routePath, stack, simulate, ignoreLimit).remainder;
+    }
+
+    private GTTransferUtils.ItemInsertResult insertDetailed(ItemRoutePath routePath, ItemStack stack, boolean simulate,
+                                                            boolean ignoreLimit) {
         int pipeMax = checkTransferMax(routePath.getProperties().getTransferRate());
         int pipeQuota = checkTransferable(routePath.getProperties().getTransferRate(), stack.getCount(), simulate);
         int allowed = ignoreLimit ? stack.getCount() : pipeQuota;
         if (allowed == 0 || !routePath.matchesFilters(stack)) {
-            return stack;
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
         }
         if (!routePath.getTargetPipe().isValidTile() ||
                 !routePath.getTargetPipe().isNeighborLoaded(routePath.getTargetFacing())) {
-            return stack;
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
         }
         Cover pipeCover = routePath.getTargetPipe().getCoverableImplementation()
                 .getCoverAtSide(routePath.getTargetFacing());
@@ -316,43 +374,50 @@ public class ItemNetHandler implements IItemHandler {
             if (itemHandler == null || (itemHandler != testHandler &&
                     (allowed = itemHandler.extractItem(0, allowed, true).getCount()) <= 0)) {
                 testHandler.setStackInSlot(0, ItemStack.EMPTY);
-                return stack;
+                return new GTTransferUtils.ItemInsertResult(stack, 0, false);
             }
             testHandler.setStackInSlot(0, ItemStack.EMPTY);
         }
         IItemHandler neighbourHandler = routePath.getHandler();
-        if (neighbourHandler == null) return stack;
+        if (neighbourHandler == null) {
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
+        }
         int quotaAllowed = Math.min(allowed, pipeQuota);
         if (pipeCover instanceof CoverRoboticArm arm &&
                 arm.getConveyorMode() == CoverConveyor.ConveyorMode.EXPORT) {
-            return insertOverRobotArm(neighbourHandler, arm, stack, simulate, allowed,
+            return insertOverRobotArmDetailed(neighbourHandler, arm, stack, simulate, allowed,
                     quotaAllowed, pipeMax, ignoreLimit);
         }
         if (tileCover instanceof CoverRoboticArm arm &&
                 arm.getConveyorMode() == CoverConveyor.ConveyorMode.IMPORT) {
-            return insertOverRobotArm(neighbourHandler, arm, stack, simulate, allowed,
+            return insertOverRobotArmDetailed(neighbourHandler, arm, stack, simulate, allowed,
                     quotaAllowed, pipeMax, ignoreLimit);
         }
 
-        return insert(neighbourHandler, stack, simulate, allowed, ignoreLimit);
+        return insertDetailed(neighbourHandler, stack, simulate, allowed, ignoreLimit);
     }
 
-    private ItemStack insert(IItemHandler handler, ItemStack stack, boolean simulate, int allowed,
-                             boolean ignoreLimit) {
-        if (stack.getCount() == allowed) {
-            ItemStack re = GTTransferUtils.insertItem(handler, stack, simulate);
-            if (!ignoreLimit)
-                transfer(simulate, stack.getCount() - re.getCount());
-            return re;
+    private GTTransferUtils.ItemInsertResult insertDetailed(IItemHandler handler, ItemStack stack, boolean simulate,
+                                                            int allowed, boolean ignoreLimit) {
+        int toAttempt = Math.min(allowed, stack.getCount());
+        if (toAttempt <= 0) {
+            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
         }
-        ItemStack toInsert = stack.copy();
-        toInsert.setCount(Math.min(allowed, stack.getCount()));
-        int r = GTTransferUtils.insertItem(handler, toInsert, simulate).getCount();
-        if (!ignoreLimit)
-            transfer(simulate, toInsert.getCount() - r);
-        ItemStack remainder = stack.copy();
-        remainder.setCount(r + (stack.getCount() - toInsert.getCount()));
-        return remainder;
+        if (stack.getCount() == toAttempt) {
+            GTTransferUtils.ItemInsertResult res = GTTransferUtils.insertItemDetailed(handler, stack, simulate);
+            if (!ignoreLimit) {
+                transfer(simulate, res.confirmedInserted);
+            }
+            return res;
+        }
+        ItemStack toInsert = ItemHandlerHelper.copyStackWithSize(stack, toAttempt);
+        GTTransferUtils.ItemInsertResult res = GTTransferUtils.insertItemDetailed(handler, toInsert, simulate);
+        if (!ignoreLimit) {
+            transfer(simulate, res.confirmedInserted);
+        }
+        int remCount = res.remainder.getCount() + (stack.getCount() - toAttempt);
+        ItemStack remainder = remCount > 0 ? ItemHandlerHelper.copyStackWithSize(stack, remCount) : ItemStack.EMPTY;
+        return new GTTransferUtils.ItemInsertResult(remainder, res.confirmedInserted, res.contractViolated);
     }
 
     public Cover getCoverOnNeighbour(TileEntityItemPipe itemPipe, EnumFacing facing) {
@@ -369,11 +434,14 @@ public class ItemNetHandler implements IItemHandler {
 
     public ItemStack insertOverRobotArm(IItemHandler handler, CoverRoboticArm arm, ItemStack stack, boolean simulate,
                                         int allowed, boolean ignoreLimit) {
-        return insertOverRobotArm(handler, arm, stack, simulate, allowed, allowed, allowed, ignoreLimit);
+        return insertOverRobotArmDetailed(handler, arm, stack, simulate, allowed, allowed, allowed,
+                ignoreLimit).remainder;
     }
 
-    private ItemStack insertOverRobotArm(IItemHandler handler, CoverRoboticArm arm, ItemStack stack, boolean simulate,
-                                         int allowed, int quotaAllowed, int pipeMax, boolean ignoreLimit) {
+    private GTTransferUtils.ItemInsertResult insertOverRobotArmDetailed(IItemHandler handler, CoverRoboticArm arm,
+                                                                        ItemStack stack, boolean simulate,
+                                                                        int allowed, int quotaAllowed, int pipeMax,
+                                                                        boolean ignoreLimit) {
         var matched = arm.getItemFilterContainer().match(stack);
         boolean isStackSpecific = false;
         int rate, count;
@@ -388,14 +456,18 @@ public class ItemNetHandler implements IItemHandler {
 
         switch (arm.getTransferMode()) {
             case TRANSFER_ANY:
-                return insert(handler, stack, simulate, allowed, ignoreLimit);
+                return insertDetailed(handler, stack, simulate, allowed, ignoreLimit);
             case KEEP_EXACT:
                 count = rate - countStack(handler, stack, arm, isStackSpecific);
-                if (count <= 0) return stack;
+                if (count <= 0) {
+                    return new GTTransferUtils.ItemInsertResult(stack, 0, false);
+                }
                 count = Math.min(allowed, Math.min(stack.getCount(), count));
-                return insert(handler, stack, simulate, count, ignoreLimit);
+                return insertDetailed(handler, stack, simulate, count, ignoreLimit);
             case TRANSFER_EXACT:
-                if (rate <= 0 || stack.getCount() < rate || quotaAllowed <= 0) return stack;
+                if (rate <= 0 || stack.getCount() < rate || quotaAllowed <= 0) {
+                    return new GTTransferUtils.ItemInsertResult(stack, 0, false);
+                }
                 long pipeTime = pipe != null ? pipe.getWorldTime() : 0L;
                 long available = (long) quotaAllowed + effectiveExactBuffer(arm, pipeTime, pipeMax, rate);
                 if (available < rate) {
@@ -406,19 +478,20 @@ public class ItemNetHandler implements IItemHandler {
                     } else {
                         bufferExactQuota(arm, pipeTime, pipeMax, rate, quotaAllowed, ignoreLimit);
                     }
-                    return stack;
+                    return new GTTransferUtils.ItemInsertResult(stack, 0, false);
                 }
-                if (insert(handler, stack, true, rate, true).getCount() != stack.getCount() - rate) {
-                    return stack;
+                GTTransferUtils.ItemInsertResult simProbe = insertDetailed(handler, stack, true, rate, true);
+                if (simProbe.contractViolated || simProbe.confirmedInserted != rate) {
+                    return new GTTransferUtils.ItemInsertResult(stack, 0, simProbe.contractViolated);
                 }
-                ItemStack remainder = insert(handler, stack, simulate, rate, ignoreLimit);
-                if (!simulate && remainder.getCount() == stack.getCount() - rate) {
+                GTTransferUtils.ItemInsertResult res = insertDetailed(handler, stack, simulate, rate, ignoreLimit);
+                if (!simulate && !res.contractViolated && res.confirmedInserted == rate) {
                     arm.clearBuffer();
                     arm.setExactWindowTick(pipeTime + 20L);
                 }
-                return remainder;
+                return res;
         }
-        return stack;
+        return new GTTransferUtils.ItemInsertResult(stack, 0, false);
     }
 
     private long elapsedExactBuffer(CoverRoboticArm arm, long pipeTime, int pipeMax, int rate) {

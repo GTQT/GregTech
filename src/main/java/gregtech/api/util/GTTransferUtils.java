@@ -3,6 +3,10 @@ package gregtech.api.util;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.impl.FluidHandlerDelegate;
 import gregtech.api.capability.impl.FluidHandlerProxy;
+import gregtech.api.capability.impl.ItemHandlerDelegate;
+import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.impl.ItemHandlerProxy;
+import gregtech.common.pipelike.itempipe.net.ItemNetHandler;
 
 import net.minecraft.inventory.InventoryHelper;
 import net.minecraft.item.ItemStack;
@@ -309,6 +313,19 @@ public class GTTransferUtils {
                 new FluidTransferResult(FluidTransferStatus.ABORTED, transferred);
     }
 
+    public static final class ItemInsertResult {
+
+        public final @NotNull ItemStack remainder;
+        public final int confirmedInserted;
+        public final boolean contractViolated;
+
+        public ItemInsertResult(@NotNull ItemStack remainder, int confirmedInserted, boolean contractViolated) {
+            this.remainder = remainder;
+            this.confirmedInserted = confirmedInserted;
+            this.contractViolated = contractViolated;
+        }
+    }
+
     public static void moveInventoryItems(IItemHandler sourceInventory, IItemHandler targetInventory) {
         moveInventoryItems(sourceInventory, targetInventory, stack -> true);
     }
@@ -317,16 +334,148 @@ public class GTTransferUtils {
                                           Predicate<ItemStack> predicate) {
         for (int srcIndex = 0; srcIndex < sourceInventory.getSlots(); srcIndex++) {
             ItemStack sourceStack = sourceInventory.extractItem(srcIndex, Integer.MAX_VALUE, true);
-            if (sourceStack.isEmpty()) {
+            if (sourceStack.isEmpty() || (predicate != null && !predicate.test(sourceStack))) {
                 continue;
             }
-            ItemStack remainder = insertItem(targetInventory, sourceStack, true);
+            ItemStack remainder = insertItem(targetInventory, sourceStack.copy(), true);
             int amountToInsert = sourceStack.getCount() - remainder.getCount();
             if (amountToInsert > 0) {
                 sourceStack = sourceInventory.extractItem(srcIndex, amountToInsert, false);
-                insertItem(targetInventory, sourceStack, false);
+                if (sourceStack.isEmpty()) {
+                    continue;
+                }
+                ItemInsertResult insertResult = insertItemDetailed(targetInventory, sourceStack.copy(), false);
+                if (!insertResult.remainder.isEmpty()) {
+                    returnItemsToSource(sourceInventory, srcIndex, insertResult.remainder);
+                }
+                if (insertResult.contractViolated || insertResult.confirmedInserted == 0) {
+                    break;
+                }
             }
         }
+    }
+
+    @NotNull
+    public static ItemStack returnItemsToSource(@Nullable IItemHandler sourceInventory, int preferredSlot,
+                                                @NotNull ItemStack remainder) {
+        ItemStack leftover = tryReturnItemsToSource(sourceInventory, preferredSlot, remainder);
+        if (!leftover.isEmpty()) {
+            GTLog.logger.error("Failed returning {} uninserted items to source {} (preferred slot {})",
+                    leftover, sourceInventory, preferredSlot);
+        }
+        return leftover;
+    }
+
+    @NotNull
+    public static ItemStack tryReturnItemsToSource(@Nullable IItemHandler sourceInventory, int preferredSlot,
+                                                   @NotNull ItemStack remainder) {
+        return tryReturnItemsToSource(sourceInventory, preferredSlot, remainder, 0, true, true);
+    }
+
+    @NotNull
+    public static ItemStack tryReturnItemsToSource(@Nullable IItemHandler sourceInventory, int preferredSlot,
+                                                   @NotNull ItemStack remainder, int depth) {
+        return tryReturnItemsToSource(sourceInventory, preferredSlot, remainder, depth, true, true);
+    }
+
+    @NotNull
+    public static ItemStack tryReturnItemsToSource(@Nullable IItemHandler sourceInventory, int preferredSlot,
+                                                   @NotNull ItemStack remainder, int depth,
+                                                   boolean allowCrossSlotFallback) {
+        return tryReturnItemsToSource(sourceInventory, preferredSlot, remainder, depth, allowCrossSlotFallback, true);
+    }
+
+    @NotNull
+    public static ItemStack tryReturnItemsToSource(@Nullable IItemHandler sourceInventory, int preferredSlot,
+                                                   @NotNull ItemStack remainder, int depth,
+                                                   boolean allowCrossSlotFallback, boolean allowFilterUnwrap) {
+        if (sourceInventory == null || remainder.isEmpty() || depth > 8) {
+            return remainder.isEmpty() ? ItemStack.EMPTY : remainder;
+        }
+        ItemStack leftover = remainder.copy();
+        if (sourceInventory instanceof ItemHandlerDelegate delegate &&
+                (sourceInventory.getClass() == ItemHandlerDelegate.class ||
+                        (allowFilterUnwrap && sourceInventory instanceof ItemHandlerDelegate.SlotPreservingFilter))) {
+            if (depth >= 8 || delegate.delegate == null || delegate.delegate == sourceInventory) {
+                return leftover;
+            }
+            leftover = tryReturnItemsToSource(delegate.delegate, preferredSlot, leftover, depth + 1, false,
+                    allowFilterUnwrap);
+            if (!leftover.isEmpty() && allowCrossSlotFallback && !containsItemHandlerProxy(sourceInventory, 0)) {
+                ItemInsertResult fallback = insertItemDetailed(sourceInventory, leftover, false);
+                return fallback.contractViolated ? ItemStack.EMPTY : fallback.remainder;
+            }
+            return leftover;
+        }
+        if (sourceInventory instanceof ItemHandlerProxy proxy) {
+            return proxy.returnExtractedItem(preferredSlot, leftover, depth, allowCrossSlotFallback, allowFilterUnwrap);
+        }
+        if (sourceInventory instanceof ItemHandlerList list) {
+            if (depth >= 8) {
+                return leftover;
+            }
+            if (preferredSlot >= 0) {
+                for (IItemHandler child : list.getBackingHandlers()) {
+                    int offset = list.getIndexOffset(child);
+                    int slots = list.getSlotCount(child);
+                    if (offset >= 0 && preferredSlot >= offset && preferredSlot < offset + slots) {
+                        leftover = tryReturnItemsToSource(child, preferredSlot - offset, leftover, depth + 1,
+                                allowCrossSlotFallback, allowFilterUnwrap);
+                        break;
+                    }
+                }
+            }
+            if (!leftover.isEmpty() && allowCrossSlotFallback && !containsItemHandlerProxy(list, 0)) {
+                ItemInsertResult fallback = insertItemDetailed(list, leftover, false);
+                return fallback.contractViolated ? ItemStack.EMPTY : fallback.remainder;
+            }
+            return leftover;
+        }
+        if (sourceInventory instanceof ItemHandlerDelegate && containsItemHandlerProxy(sourceInventory, 0)) {
+            return leftover;
+        }
+        if (preferredSlot >= 0 && preferredSlot < sourceInventory.getSlots()) {
+            int requested = leftover.getCount();
+            ItemStack raw = sourceInventory.insertItem(preferredSlot, leftover, false);
+            if (raw.isEmpty()) {
+                return ItemStack.EMPTY;
+            }
+            if (raw.getCount() > requested || !ItemHandlerHelper.canItemStacksStack(leftover, raw)) {
+                GTLog.logger.error(
+                        "Source item handler {} returned invalid remainder {} for {} requested at preferred slot {}",
+                        sourceInventory, raw, requested, preferredSlot);
+                return ItemStack.EMPTY;
+            }
+            leftover = raw;
+        }
+        if (!leftover.isEmpty() && allowCrossSlotFallback) {
+            ItemInsertResult fallback = insertItemDetailed(sourceInventory, leftover, false);
+            return fallback.contractViolated ? ItemStack.EMPTY : fallback.remainder;
+        }
+        return leftover;
+    }
+
+    private static boolean containsItemHandlerProxy(@Nullable IItemHandler handler, int depth) {
+        if (handler == null) {
+            return false;
+        }
+        if (depth >= 8) {
+            return true;
+        }
+        if (handler instanceof ItemHandlerProxy) {
+            return true;
+        }
+        if (handler instanceof ItemHandlerDelegate delegate) {
+            return containsItemHandlerProxy(delegate.delegate, depth + 1);
+        }
+        if (handler instanceof ItemHandlerList list) {
+            for (IItemHandler child : list.getBackingHandlers()) {
+                if (containsItemHandlerProxy(child, depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -404,32 +553,111 @@ public class GTTransferUtils {
      * Inserts items by trying to fill slots with the same item first, and then fill empty slots.
      */
     public static ItemStack insertItem(IItemHandler handler, ItemStack stack, boolean simulate) {
+        return insertItemDetailed(handler, stack, simulate).remainder;
+    }
+
+    public static @NotNull ItemInsertResult insertItemDetailed(IItemHandler handler, ItemStack stack,
+                                                               boolean simulate) {
         if (handler == null || stack.isEmpty()) {
-            return stack;
+            return new ItemInsertResult(stack, 0, false);
+        }
+        if (handler instanceof ItemNetHandler netHandler) {
+            ItemInsertResult pipeResult = netHandler.insertItemDetailed(stack, simulate);
+            if (pipeResult != null) {
+                return pipeResult;
+            }
+        }
+        IItemHandler unwrapped = ItemHandlerDelegate.unwrapTransparent(handler);
+        if (unwrapped instanceof ItemNetHandler netHandler && unwrapped != handler) {
+            ItemInsertResult[] captured = new ItemInsertResult[1];
+            boolean[] unstubbedMock = new boolean[1];
+            IItemHandler captureLeaf = new ItemHandlerDelegate(netHandler) {
+                @NotNull
+                @Override
+                public ItemStack insertItem(int slot, @NotNull ItemStack s, boolean sim) {
+                    ItemInsertResult res = netHandler.insertItemDetailed(s, sim);
+                    if (res != null) {
+                        captured[0] = res;
+                        return res.remainder;
+                    }
+                    unstubbedMock[0] = true;
+                    return s;
+                }
+            };
+            IItemHandler rebound = ItemHandlerDelegate.rebindTransparent(handler, captureLeaf);
+            if (rebound != null) {
+                ItemStack rem = rebound.insertItem(0, stack, simulate);
+                if (captured[0] != null) {
+                    return captured[0];
+                }
+                if (!unstubbedMock[0]) {
+                    return new ItemInsertResult(rem, 0, false);
+                }
+            }
         }
 
         IntList emptySlots = new IntArrayList();
         int slots = handler.getSlots();
+        int confirmedInserted = 0;
 
         for (int i = 0; i < slots; i++) {
             ItemStack slotStack = handler.getStackInSlot(i);
             if (slotStack.isEmpty()) {
                 emptySlots.add(i);
             } else if (ItemHandlerHelper.canItemStacksStack(stack, slotStack)) {
-                stack = handler.insertItem(i, stack, simulate);
-                if (stack.isEmpty()) {
-                    return ItemStack.EMPTY;
+                int requested = stack.getCount();
+                ItemStack next = handler.insertItem(i, stack, simulate);
+                if (next.isEmpty()) {
+                    confirmedInserted += requested;
+                    return new ItemInsertResult(ItemStack.EMPTY, confirmedInserted, false);
                 }
+                if (!ItemHandlerHelper.canItemStacksStack(stack, next)) {
+                    GTLog.logger.error(
+                            "Item handler {} returned mismatched remainder {} for {} at slot {}",
+                            handler, next, stack, i);
+                    return new ItemInsertResult(
+                            simulate ? ItemHandlerHelper.copyStackWithSize(stack, requested) : ItemStack.EMPTY,
+                            confirmedInserted, true);
+                }
+                if (next.getCount() > requested) {
+                    GTLog.logger.error(
+                            "Item handler {} returned inflated remainder {} for {} requested at slot {}",
+                            handler, next, requested, i);
+                    return new ItemInsertResult(ItemHandlerHelper.copyStackWithSize(stack, requested),
+                            confirmedInserted, true);
+                }
+                confirmedInserted += requested - next.getCount();
+                stack = next;
             }
         }
 
-        for (int slot : emptySlots) {
-            stack = handler.insertItem(slot, stack, simulate);
-            if (stack.isEmpty()) {
-                return ItemStack.EMPTY;
+        for (int idx = 0; idx < emptySlots.size(); idx++) {
+            int slot = emptySlots.getInt(idx);
+            int requested = stack.getCount();
+            ItemStack next = handler.insertItem(slot, stack, simulate);
+            if (next.isEmpty()) {
+                confirmedInserted += requested;
+                return new ItemInsertResult(ItemStack.EMPTY, confirmedInserted, false);
             }
+            if (!ItemHandlerHelper.canItemStacksStack(stack, next)) {
+                GTLog.logger.error(
+                        "Item handler {} returned mismatched remainder {} for {} at slot {}",
+                        handler, next, stack, slot);
+                return new ItemInsertResult(
+                        simulate ? ItemHandlerHelper.copyStackWithSize(stack, requested) : ItemStack.EMPTY,
+                        confirmedInserted, true);
+            }
+            if (next.getCount() > requested) {
+                GTLog.logger.error(
+                        "Item handler {} returned inflated remainder {} for {} requested at slot {}",
+                        handler, next, requested, slot);
+                return new ItemInsertResult(ItemHandlerHelper.copyStackWithSize(stack, requested),
+                        confirmedInserted, true);
+            }
+            confirmedInserted += requested - next.getCount();
+            stack = next;
         }
-        return stack;
+        return new ItemInsertResult(stack, confirmedInserted, false);
     }
 
     /**

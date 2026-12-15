@@ -110,9 +110,12 @@ public class CoverRoboticArm extends CoverConveyor {
         boolean notEnoughTransferRate = false;
         for (TypeItemInfo itemInfo : sourceItemAmount.values()) {
             if (maxTotalTransferAmount >= itemInfo.totalCount) {
-                boolean result = doTransferItemsExact(itemHandler, myItemHandler, itemInfo);
-                itemsTransferred += result ? itemInfo.totalCount : 0;
-                maxTotalTransferAmount -= result ? itemInfo.totalCount : 0;
+                ExactItemTransferResult result = doTransferItemsExactDetailed(itemHandler, myItemHandler, itemInfo);
+                itemsTransferred += result.delivered;
+                maxTotalTransferAmount -= result.delivered;
+                if (result.aborted) {
+                    break;
+                }
             } else {
                 notEnoughTransferRate = true;
             }
