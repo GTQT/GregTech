@@ -924,6 +924,14 @@ public class GTTransferUtils {
         if (prePlan == null || !canAcceptContainerOutput(exportItems, -1, prePlan.product)) {
             return;
         }
+        if (!prePlan.product.isEmpty() &&
+                findMergeFirstTargetSlot(exportItems, prePlan.product, true) < 0 &&
+                !canImportRecoverAfterExtract(importItems, inputSlot, prePlan.product)) {
+            GTLog.logger.error(
+                    "Refusing irreversible container fill of {} from {}: export {} has no insert-reversible slot and import {} cannot recover product",
+                    prePlan.product, fluidHandler, exportItems, importItems);
+            return;
+        }
 
         ItemStack extracted = importItems.extractItem(inputSlot, 1, false);
         if (extracted.isEmpty()) {
@@ -948,16 +956,14 @@ public class GTTransferUtils {
             return;
         }
 
-        boolean canRecoverToImport = commitPlan.product.isEmpty() ||
-                canAcceptContainerOutput(importItems, -1, commitPlan.product);
         if (!commitPlan.product.isEmpty()) {
-            int exportSlot = findMergeFirstTargetSlot(exportItems, commitPlan.product);
-            if (exportSlot >= 0 && ItemHandlerList.isSlotInsertReversible(exportItems, exportSlot)) {
+            int exportSlot = findMergeFirstTargetSlot(exportItems, commitPlan.product, true);
+            if (exportSlot >= 0) {
                 deliverFirstThenDrain(fluidHandler, importItems, inputSlot, exportItems, exportSlot, extracted,
                         commitPlan);
                 return;
             }
-            if (!canRecoverToImport) {
+            if (!canAcceptContainerOutput(importItems, -1, commitPlan.product)) {
                 restoreExtractedItem(importItems, inputSlot, extracted, true);
                 GTLog.logger.error(
                         "Refusing irreversible container fill of {} from {}: export {} is not insert-reversible and import {} cannot recover product",
@@ -1116,8 +1122,29 @@ public class GTTransferUtils {
                 partialProduct, actualDrained.copy());
     }
 
+    private static boolean canImportRecoverAfterExtract(@NotNull IItemHandlerModifiable importItems, int inputSlot,
+                                                        @NotNull ItemStack product) {
+        if (product.isEmpty()) {
+            return true;
+        }
+        if (canAcceptContainerOutput(importItems, -1, product)) {
+            return true;
+        }
+        if (containsItemHandlerProxy(importItems, 0)) {
+            return false;
+        }
+        ItemStack slotStack = importItems.getStackInSlot(inputSlot);
+        if (slotStack.getCount() != 1) {
+            return false;
+        }
+        ItemStack simCopy = safeCopyStack(product);
+        return simCopy != null && importItems.isItemValid(inputSlot, simCopy) &&
+                importItems.getSlotLimit(inputSlot) >= simCopy.getCount();
+    }
+
     private static int findMergeFirstTargetSlot(@NotNull IItemHandlerModifiable exportItems,
-                                                @NotNull ItemStack product) {
+                                                @NotNull ItemStack product,
+                                                boolean requireReversible) {
         ItemStack simCopy = safeCopyStack(product);
         if (simCopy == null || simCopy.isEmpty()) {
             return -1;
@@ -1125,6 +1152,9 @@ public class GTTransferUtils {
         int slots = exportItems.getSlots();
         IntList emptySlots = new IntArrayList();
         for (int i = 0; i < slots; i++) {
+            if (requireReversible && !ItemHandlerList.isSlotInsertReversible(exportItems, i)) {
+                continue;
+            }
             ItemStack slotStack = exportItems.getStackInSlot(i);
             if (slotStack.isEmpty()) {
                 emptySlots.add(i);
@@ -1286,6 +1316,16 @@ public class GTTransferUtils {
                                                 @NotNull ItemStack extracted,
                                                 @NotNull ItemStack productToDeliver,
                                                 @NotNull FluidStack committedFluid) {
+        if (!productToDeliver.isEmpty()) {
+            ItemStack unsettledProduct = trySettleTransformedContainer(importItems, inputSlot, productToDeliver);
+            if (unsettledProduct.isEmpty()) {
+                GTLog.logger.error(
+                        "Export inventory {} refused filled container {} ({} mB of {} from {}); settled {} into import {}",
+                        exportItems, productToDeliver, committedFluid.amount,
+                        committedFluid.getFluid().getName(), fluidHandler, productToDeliver, importItems);
+                return;
+            }
+        }
         int rolledBack = 0;
         IFluidHandler rollbackTarget = resolveSourceRollbackTarget(fluidHandler);
         if (rollbackTarget != null) {
@@ -1853,13 +1893,27 @@ public class GTTransferUtils {
 
     private static void restoreExtractedItem(@NotNull IItemHandlerModifiable importItems, int slot,
                                              @NotNull ItemStack stack, boolean allowMultiSlotFallback) {
-        ItemStack toInsert = safeCopyStack(stack);
-        ItemStack stackToSend = toInsert != null ? toInsert : stack;
-        ItemStack leftover = importItems.insertItem(slot, stackToSend, false);
+        if (stack.isEmpty()) {
+            return;
+        }
+        ItemStack leftover = importItems.insertItem(slot, stack, false);
         if (leftover.isEmpty()) {
             return;
         }
-        if (ItemHandlerList.isSlotModifiable(importItems, slot) && importItems.isItemValid(slot, leftover)) {
+        boolean hasProxy = containsItemHandlerProxy(importItems, 0);
+        if (hasProxy || importItems instanceof ItemHandlerDelegate) {
+            try {
+                leftover = tryReturnItemsToSource(importItems, slot, leftover, 0, allowMultiSlotFallback, false);
+                if (leftover.isEmpty()) {
+                    return;
+                }
+            } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
+                     IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
+                GTLog.logger.error("Proxy-aware return of {} to {} (slot {}) threw exception",
+                        leftover, importItems, slot, e);
+            }
+        }
+        if (!hasProxy && ItemHandlerList.isSlotModifiable(importItems, slot) && importItems.isItemValid(slot, leftover)) {
             ItemStack current = importItems.getStackInSlot(slot);
             if (current.isEmpty()) {
                 importItems.setStackInSlot(slot, leftover);
@@ -1880,7 +1934,7 @@ public class GTTransferUtils {
                 }
             }
         }
-        if (allowMultiSlotFallback) {
+        if (allowMultiSlotFallback && !hasProxy) {
             ItemInsertResult fallback = insertItemDetailed(importItems, leftover, false);
             leftover = fallback.contractViolated ? leftover : fallback.remainder;
             if (leftover.isEmpty()) {

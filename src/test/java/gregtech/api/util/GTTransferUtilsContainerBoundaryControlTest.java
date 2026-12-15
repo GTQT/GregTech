@@ -26,6 +26,7 @@ import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GTTransferUtilsContainerBoundaryControlTest {
 
@@ -69,39 +70,62 @@ class GTTransferUtilsContainerBoundaryControlTest {
     @Test
     void fluidHandlerProxySeparationNeverContaminatesInputOnFillRollback() {
         FluidTank proxyInput = new FluidTank(4000);
-        FluidTank proxyOutput = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
-        FluidHandlerProxy proxy = new FluidHandlerProxy(proxyInput, proxyOutput);
+        FluidTank partialOut = PlungerTestFixtures.partialRealDrainTank(1000, 400);
+        FluidHandlerProxy proxyPartial = new FluidHandlerProxy(proxyInput, partialOut);
         ItemStackHandler inA = new ItemStackHandler(1);
+        ItemStackHandler outA = new ItemStackHandler(1);
         inA.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
 
-        GTTransferUtils.fillContainerFromInternalTank(proxy, inA, irreversibleRejectExport(1));
+        GTTransferUtils.fillContainerFromInternalTank(proxyPartial, inA, outA);
 
         assertEquals(0, proxyInput.getFluidAmount());
-        assertEquals(1000, proxyOutput.getFluidAmount());
+        assertEquals(1000, partialOut.getFluidAmount());
         assertNull(FluidUtil.getFluidContained(inA.getStackInSlot(0)));
+        assertTrue(outA.getStackInSlot(0).isEmpty());
 
-        proxyOutput.setCanFill(false);
+        FluidTank noFillOut = new FluidTank(new FluidStack(FluidRegistry.WATER, 1000), 4000);
+        noFillOut.setCanFill(false);
+        FluidHandlerProxy proxyNoFill = new FluidHandlerProxy(proxyInput, noFillOut);
         ItemStackHandler inB = new ItemStackHandler(1);
         inB.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
 
-        GTTransferUtils.fillContainerFromInternalTank(proxy, inB, irreversibleRejectExport(1));
+        GTTransferUtils.fillContainerFromInternalTank(proxyNoFill, inB, irreversibleRejectExport(1));
 
         assertEquals(0, proxyInput.getFluidAmount());
-        assertEquals(0, proxyOutput.getFluidAmount());
+        assertEquals(0, noFillOut.getFluidAmount());
         assertEquals(1000, FluidSyncTestFixtures.fluidAmount(inB.getStackInSlot(0), FluidRegistry.WATER));
     }
 
     @Test
     void filteredFluidHandlerRollbackNeverUnwrapsFilter() {
-        FilteredFluidHandler filtered = new FilteredFluidHandler(new FluidStack(FluidRegistry.WATER, 1000), 4000)
+        FilteredFluidHandler filteredPartial = new FilteredFluidHandler(
+                new FluidStack(FluidRegistry.WATER, 1000), 4000) {
+            @Override
+            public FluidStack drainInternal(int maxDrain, boolean doDrain) {
+                return doDrain ? super.drainInternal(Math.min(maxDrain, 400), true) :
+                        super.drainInternal(maxDrain, false);
+            }
+        };
+        filteredPartial.setFilter(f -> f != null && f.getFluid() == FluidRegistry.LAVA);
+        ItemStackHandler inA = new ItemStackHandler(1);
+        ItemStackHandler outA = new ItemStackHandler(1);
+        inA.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
+
+        GTTransferUtils.fillContainerFromInternalTank(filteredPartial, inA, outA);
+
+        assertEquals(600, filteredPartial.getFluidAmount());
+        assertNull(FluidUtil.getFluidContained(inA.getStackInSlot(0)));
+        assertTrue(outA.getStackInSlot(0).isEmpty());
+
+        FilteredFluidHandler filteredReject = new FilteredFluidHandler(new FluidStack(FluidRegistry.WATER, 1000), 4000)
                 .setFilter(f -> f != null && f.getFluid() == FluidRegistry.LAVA);
-        ItemStackHandler in = new ItemStackHandler(1);
-        in.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
+        ItemStackHandler inB = new ItemStackHandler(1);
+        inB.setStackInSlot(0, PlungerTestFixtures.emptyBucket16(1));
 
-        GTTransferUtils.fillContainerFromInternalTank(filtered, in, irreversibleRejectExport(1));
+        GTTransferUtils.fillContainerFromInternalTank(filteredReject, inB, irreversibleRejectExport(1));
 
-        assertEquals(0, filtered.getFluidAmount());
-        assertEquals(1000, FluidSyncTestFixtures.fluidAmount(in.getStackInSlot(0), FluidRegistry.WATER));
+        assertEquals(0, filteredReject.getFluidAmount());
+        assertEquals(1000, FluidSyncTestFixtures.fluidAmount(inB.getStackInSlot(0), FluidRegistry.WATER));
     }
 
     private static IItemHandlerModifiable irreversibleRejectExport(int slots) {
