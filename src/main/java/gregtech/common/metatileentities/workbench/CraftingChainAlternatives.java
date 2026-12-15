@@ -1,9 +1,11 @@
 package gregtech.common.metatileentities.workbench;
 
+import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.ItemGTToolbelt;
 import gregtech.common.crafting.GTShapedOreRecipe;
 import gregtech.common.crafting.GTShapelessOreRecipe;
+import gregtech.common.items.MetaItems;
 import gregtech.common.items.ToolItems;
 import gregtech.common.metatileentities.workbench.CraftingChainSolver.ChainStep;
 
@@ -24,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.IntBinaryOperator;
 
 import static gregtech.common.metatileentities.workbench.CraftingRecipeLogic.MAX_SHIFT_CRAFT;
 
@@ -31,83 +34,213 @@ final class CraftingChainAlternatives {
 
     private CraftingChainAlternatives() {}
 
-    // Preview only. In execution order, a step can use stock or earlier products. Ignore counts and permissions.
+    // Preview only. In execution order, a step can use stock or earlier products.
     static boolean missingTargetIngredient(List<ChainStep> steps, Map<ItemStack, IntSet> stock,
                                            ItemStack[] snapshot) {
+        return missingTargetIngredient(steps, stock, snapshot, null);
+    }
+
+    static boolean missingTargetIngredient(List<ChainStep> steps, Map<ItemStack, IntSet> stock,
+                                           ItemStack[] snapshot, @Nullable IntBinaryOperator slotSupply) {
         if (steps.isEmpty()) return false;
-        List<ItemStack> products = new ArrayList<>();
-        List<Ingredient> inputs = new ArrayList<>();
-        for (int i = 0; i < steps.size(); ++i) {
-            var recipe = steps.get(i).matchedRecipe;
+        List<Ingredient> allInputs = new ArrayList<>();
+        for (ChainStep step : steps) {
+            var recipe = step.matchedRecipe;
             Class<?> type = recipe.getClass();
             if (type != ShapedRecipes.class && type != ShapelessRecipes.class &&
                     type != ShapedOreRecipe.class && type != ShapelessOreRecipe.class &&
                     type != GTShapedOreRecipe.class && type != GTShapelessOreRecipe.class) return false;
-            boolean target = i == steps.size() - 1;
-            boolean reachable = true;
             for (Ingredient ingredient : recipe.getIngredients()) {
                 if (ingredient == Ingredient.EMPTY) continue;
                 if (ingredient.getClass() != Ingredient.class && ingredient.getClass() != OreIngredient.class) {
                     return false;
                 }
-                if (!target) inputs.add(ingredient);
-                if (reachable && products.stream().noneMatch(ingredient::apply) &&
-                        stock.entrySet().stream().noneMatch(entry -> matches(ingredient, entry, snapshot))) {
-                    if (target) return !canReturnContainer(inputs, products, stock, snapshot);
-                    // A later step may still use a substitute or an intermediate already in stock.
-                    reachable = false;
+                allInputs.add(ingredient);
+            }
+        }
+        List<ItemStack> products = new ArrayList<>();
+        List<Ingredient> priorInputs = new ArrayList<>();
+        for (int i = 0; i < steps.size(); ++i) {
+            var recipe = steps.get(i).matchedRecipe;
+            boolean target = i == steps.size() - 1;
+            var stepIngredients = recipe.getIngredients();
+            boolean reachable = true;
+            for (int j = 0; j < stepIngredients.size(); j++) {
+                Ingredient ingredient = stepIngredients.get(j);
+                if (ingredient == Ingredient.EMPTY || seenBefore(stepIngredients, j, ingredient)) continue;
+                int demand = countOccurrences(stepIngredients, j, ingredient);
+                if (reachable && !supplied(ingredient, demand, products, stock, snapshot, slotSupply)) {
+                    if (target) return !canReturnContainer(priorInputs, products, stock, snapshot, allInputs);
+                    if (!canReturnContainer(priorInputs, products, stock, snapshot, allInputs)) {
+                        reachable = false;
+                    }
                 }
             }
-            if (!target && reachable) {
-                var product = recipe.getRecipeOutput();
-                if (product.getItem() instanceof ItemGTToolbelt) return false;
-                products.add(product);
+            if (!target) {
+                for (Ingredient ingredient : stepIngredients) {
+                    if (ingredient != Ingredient.EMPTY) priorInputs.add(ingredient);
+                }
+                if (reachable) {
+                    var product = recipe.getRecipeOutput();
+                    if (product.getItem() instanceof ItemGTToolbelt) return false;
+                    products.add(product);
+                }
             }
         }
         return false;
     }
 
+    private static boolean seenBefore(List<Ingredient> ingredients, int index, Ingredient target) {
+        for (int i = 0; i < index; i++) {
+            if (ingredients.get(i) == target) return true;
+        }
+        return false;
+    }
+
+    private static int countOccurrences(List<Ingredient> ingredients, int start, Ingredient target) {
+        int count = 0;
+        for (int i = start; i < ingredients.size(); i++) {
+            if (ingredients.get(i) == target) count++;
+        }
+        return count;
+    }
+
+    private static boolean supplied(Ingredient ingredient, int demand, List<ItemStack> products,
+                                    Map<ItemStack, IntSet> stock, ItemStack[] snapshot,
+                                    @Nullable IntBinaryOperator slotSupply) {
+        for (ItemStack product : products) {
+            if (ingredient.apply(product)) return true;
+        }
+        return countStock(ingredient, stock, snapshot, demand, slotSupply) >= demand;
+    }
+
+    private static int countStock(Ingredient ingredient, Map<ItemStack, IntSet> stock,
+                                  ItemStack[] snapshot, int limit, @Nullable IntBinaryOperator slotSupply) {
+        int total = countStockPass(ingredient, stock, snapshot, limit, null);
+        if (total == 0 || total >= limit || slotSupply == null) return total;
+        return countStockPass(ingredient, stock, snapshot, limit, slotSupply);
+    }
+
+    private static int countStockPass(Ingredient ingredient, Map<ItemStack, IntSet> stock,
+                                      ItemStack[] snapshot, int limit, @Nullable IntBinaryOperator slotSupply) {
+        int total = 0;
+        for (var entry : stock.entrySet()) {
+            ItemStack key = entry.getKey();
+            if (ingredient instanceof OreIngredient && key.getItem() instanceof ItemGTToolbelt belt) {
+                for (int slot : entry.getValue()) {
+                    ItemStack stack = snapshot[slot];
+                    if (belt.supportsIngredient(stack, ingredient) || ingredient.apply(stack)) {
+                        int count = slotSupply == null ? stack.getCount() :
+                                Math.max(stack.getCount(), slotSupply.applyAsInt(slot, limit));
+                        if (count >= limit - total) return limit;
+                        total += count;
+                    }
+                }
+            } else if (ingredient.apply(key)) {
+                for (int slot : entry.getValue()) {
+                    ItemStack stack = snapshot[slot];
+                    int count = slotSupply == null ? stack.getCount() :
+                            Math.max(stack.getCount(), slotSupply.applyAsInt(slot, limit));
+                    if (count >= limit - total) return limit;
+                    total += count;
+                }
+            }
+        }
+        return total;
+    }
+
     private static boolean matches(Ingredient ingredient, Map.Entry<ItemStack, IntSet> group, ItemStack[] snapshot) {
-        // OreIngredientMixin may select a tool. Check all belts before testing the representative stack.
+        // OreIngredientMixin may select a tool. Check supportsIngredient before apply on each belt slot.
         if (ingredient instanceof OreIngredient && group.getKey().getItem() instanceof ItemGTToolbelt belt) {
             for (int slot : group.getValue()) {
-                if (belt.supportsIngredient(snapshot[slot], ingredient)) return true;
+                ItemStack stack = snapshot[slot];
+                if (belt.supportsIngredient(stack, ingredient) || ingredient.apply(stack)) return true;
             }
+            return false;
         }
         return ingredient.apply(group.getKey());
     }
 
     // A remainder can supply a missing input, even through an intermediate. Check each stack, including every belt.
     private static boolean canReturnContainer(List<Ingredient> inputs, List<ItemStack> products,
-                                              Map<ItemStack, IntSet> stock, ItemStack[] snapshot) {
+                                              Map<ItemStack, IntSet> stock, ItemStack[] snapshot,
+                                              List<Ingredient> allInputs) {
         for (Ingredient input : inputs) {
             for (ItemStack product : products) {
-                if (input.apply(product) && mayReturn(product)) return true;
+                if (input.apply(product) && mayReturn(product, allInputs)) return true;
             }
             for (var entry : stock.entrySet()) {
                 if (!matches(input, entry, snapshot)) continue;
                 for (int slot : entry.getValue()) {
-                    if (mayReturn(snapshot[slot])) return true;
+                    if (mayReturn(snapshot[slot], allInputs)) return true;
                 }
             }
         }
         return false;
     }
 
-    private static boolean mayReturn(ItemStack stack) {
+    private static boolean mayReturn(ItemStack stack, List<Ingredient> allInputs) {
         if (stack.getItem() instanceof ItemGTToolbelt belt) {
             if (belt != ToolItems.TOOLBELT) return true;
             // Ore matching may select a different slot. A broken tool can also leave a new item inside the belt.
             for (int i = 0, slots = belt.getSlotCount(stack); i < slots; i++) {
                 var tool = belt.getToolInSlot(stack, i);
-                if (!tool.isEmpty() && !onlyWears(tool)) return true;
+                if (!tool.isEmpty() && mayReturnItem(tool, allInputs)) return true;
             }
             return false;
         }
+        return mayReturnItem(stack, allInputs);
+    }
+
+    private static boolean mayReturnItem(ItemStack stack, List<Ingredient> allInputs) {
         if (onlyWears(stack)) return false;
+        ItemStack broken = knownBrokenReturn(stack);
+        if (broken != null) {
+            if (broken.isEmpty()) return false;
+            for (Ingredient input : allInputs) {
+                if (input.apply(broken)) return true;
+            }
+            return false;
+        }
         var single = stack.copy();
         single.setCount(1);
         return single.getItem().hasContainerItem(single);
+    }
+
+    private static @Nullable ItemStack knownBrokenReturn(ItemStack stack) {
+        if (!(stack.getItem() instanceof IGTTool tool)) return null;
+        if (tool == ToolItems.DRILL_LV || tool == ToolItems.CHAINSAW_LV || tool == ToolItems.WRENCH_LV ||
+                tool == ToolItems.BUZZSAW_LV || tool == ToolItems.SCREWDRIVER_LV ||
+                tool == ToolItems.WIRECUTTER_LV || tool == ToolItems.MOTORIZED_PESTLE_LV ||
+                tool == ToolItems.HARD_HAMMER_LV || tool == ToolItems.TREE_TAP_LV ||
+                tool == ToolItems.TRIMMER_LV) {
+            return powerUnit(MetaItems.POWER_UNIT_LV);
+        }
+        if (tool == ToolItems.DRILL_MV || tool == ToolItems.HARD_HAMMER_MV) {
+            return powerUnit(MetaItems.POWER_UNIT_MV);
+        }
+        if (tool == ToolItems.DRILL_HV || tool == ToolItems.CHAINSAW_HV || tool == ToolItems.WRENCH_HV ||
+                tool == ToolItems.BUZZSAW_HV || tool == ToolItems.SCREWDRIVER_HV ||
+                tool == ToolItems.WIRECUTTER_HV || tool == ToolItems.MOTORIZED_PESTLE_HV ||
+                tool == ToolItems.HARD_HAMMER_HV || tool == ToolItems.TREE_TAP_HV ||
+                tool == ToolItems.TRIMMER_HV) {
+            return powerUnit(MetaItems.POWER_UNIT_HV);
+        }
+        if (tool == ToolItems.DRILL_EV || tool == ToolItems.HARD_HAMMER_EV) {
+            return powerUnit(MetaItems.POWER_UNIT_EV);
+        }
+        if (tool == ToolItems.DRILL_IV || tool == ToolItems.CHAINSAW_IV || tool == ToolItems.WRENCH_IV ||
+                tool == ToolItems.BUZZSAW_IV || tool == ToolItems.SCREWDRIVER_IV ||
+                tool == ToolItems.WIRECUTTER_IV || tool == ToolItems.MOTORIZED_PESTLE_IV ||
+                tool == ToolItems.HARD_HAMMER_IV || tool == ToolItems.TREE_TAP_IV ||
+                tool == ToolItems.TRIMMER_IV) {
+            return powerUnit(MetaItems.POWER_UNIT_IV);
+        }
+        return null;
+    }
+
+    private static @Nullable ItemStack powerUnit(@Nullable MetaItem<?>.MetaValueItem item) {
+        return item == null ? null : item.getStackForm();
     }
 
     // Only known wear-only tools qualify. Add-ons can return items on breakage even without a motor.
