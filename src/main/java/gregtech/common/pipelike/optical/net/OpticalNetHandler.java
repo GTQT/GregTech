@@ -5,6 +5,7 @@ import gregtech.api.capability.IOpticalComputationProvider;
 import gregtech.api.capability.IOpticalDataAccessHatch;
 import gregtech.api.recipes.Recipe;
 import gregtech.common.pipelike.optical.tile.TileEntityOpticalPipe;
+import gregtech.common.wireless.ComputationTickBudget;
 
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
@@ -22,6 +23,8 @@ public class OpticalNetHandler implements IDataAccessHatch, IOpticalComputationP
     private final EnumFacing facing;
 
     private OpticalPipeNet net;
+    private final ComputationTickBudget tickBudget = new ComputationTickBudget();
+    private boolean traversingRequest;
 
     public OpticalNetHandler(OpticalPipeNet net, @NotNull TileEntityOpticalPipe pipe, @Nullable EnumFacing facing) {
         this.net = net;
@@ -59,12 +62,19 @@ public class OpticalNetHandler implements IDataAccessHatch, IOpticalComputationP
 
     @Override
     public int requestCWUt(int cwut, boolean simulate, @NotNull Collection<IOpticalComputationProvider> seen) {
-        // the cable material caps how much computation a single line can carry
-        int cableLimit = getMaxCWUt();
-        int requested = Math.min(cwut, cableLimit);
-        int provided = traverseRequestCWUt(requested, simulate, seen);
-        if (provided > 0) setPipesActive();
-        return Math.min(provided, cableLimit);
+        if (traversingRequest || cwut <= 0) return 0;
+        int remaining = tickBudget.remaining(getMaxCWUt(), simulate, seen, ComputationTickBudget.currentTick(world));
+        if (remaining <= 0) return 0;
+        int requested = Math.min(cwut, remaining);
+        traversingRequest = true;
+        try {
+            int provided = Math.min(requested, Math.max(0, traverseRequestCWUt(requested, simulate, seen)));
+            tickBudget.record(provided, simulate);
+            if (provided > 0) setPipesActive();
+            return provided;
+        } finally {
+            traversingRequest = false;
+        }
     }
 
     @Override

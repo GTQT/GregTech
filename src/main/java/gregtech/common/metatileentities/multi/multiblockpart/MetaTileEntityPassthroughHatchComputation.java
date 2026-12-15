@@ -30,6 +30,10 @@ public class MetaTileEntityPassthroughHatchComputation extends MetaTileEntityMul
         implements IPassthroughHatch,
                    IMultiblockAbilityPart<IPassthroughHatch>, IOpticalComputationHatch {
 
+    private boolean traversingRequest;
+    private boolean traversingMax;
+    private boolean traversingBridge;
+
     public MetaTileEntityPassthroughHatchComputation(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
     }
@@ -78,7 +82,7 @@ public class MetaTileEntityPassthroughHatchComputation extends MetaTileEntityMul
         return super.getCapability(capability, side);
     }
 
-    private IOpticalComputationProvider getOpticalNetProvider() {
+    IOpticalComputationProvider getOpticalNetProvider() {
         TileEntity tileEntity = getNeighbor(getFrontFacing());
         if (tileEntity == null) return null;
 
@@ -99,28 +103,48 @@ public class MetaTileEntityPassthroughHatchComputation extends MetaTileEntityMul
 
     @Override
     public int requestCWUt(int cwut, boolean simulate, @NotNull Collection<IOpticalComputationProvider> seen) {
-        IOpticalComputationProvider providerin = getOpticalNetProvider();
-        if (providerin != null) {
-            return providerin.requestCWUt(cwut, simulate);
+        if (traversingRequest) return 0;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        traversingRequest = true;
+        try {
+            IOpticalComputationProvider providerin = getOpticalNetProvider();
+            return providerin == null ? 0 : providerin.requestCWUt(cwut, simulate, seen);
+        } finally {
+            traversingRequest = false;
+            if (added) seen.remove(this);
         }
-        return 0;
-
     }
 
     @Override
     public int getMaxCWUt(@NotNull Collection<IOpticalComputationProvider> seen) {
-        IOpticalComputationProvider providerin = getOpticalNetProvider();
-        if (providerin != null) {
-            return providerin.getMaxCWUt();
+        if (traversingMax) return 0;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        traversingMax = true;
+        try {
+            IOpticalComputationProvider providerin = getOpticalNetProvider();
+            return providerin == null ? 0 : providerin.getMaxCWUt(seen);
+        } finally {
+            traversingMax = false;
+            if (added) seen.remove(this);
         }
-        return 0;
     }
 
     @Override
     public boolean canBridge(@NotNull Collection<IOpticalComputationProvider> seen) {
-        IOpticalComputationProvider provider = getOpticalNetProvider();
-        if (provider == null) return true; // nothing found, so don't report a problem, just pass quietly
-        return provider.canBridge(seen);
+        if (traversingBridge) return false;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        traversingBridge = true;
+        try {
+            IOpticalComputationProvider provider = getOpticalNetProvider();
+            if (provider == null) return true; // nothing found, so don't report a problem, just pass quietly
+            return provider.canBridge(seen);
+        } finally {
+            traversingBridge = false;
+            if (added) seen.remove(this);
+        }
     }
 
 }

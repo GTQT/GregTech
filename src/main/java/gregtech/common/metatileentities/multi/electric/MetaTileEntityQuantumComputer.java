@@ -35,6 +35,7 @@ import gregtech.common.ConfigHolder;
 import gregtech.common.blocks.BlockComputerCasing;
 import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.metatileentities.MetaTileEntities;
+import gregtech.common.wireless.ComputationTickBudget;
 import gregtech.core.sound.GTSoundEvents;
 
 import net.minecraft.block.state.IBlockState;
@@ -129,6 +130,7 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
     private boolean isWorkingEnabled = true;
     private boolean hasNotEnoughEnergy;
     private double temperature = IDLE_TEMPERATURE;
+    private final ComputationTickBudget simulateBudget = new ComputationTickBudget();
 
     public MetaTileEntityQuantumComputer(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -169,16 +171,31 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
         this.energyContainer = new EnergyContainerList(new ArrayList<>());
         this.coolantHandler = new FluidTankList(false, new ArrayList<>());
         this.qcHandler.onStructureInvalidate();
+        this.simulateBudget.clearSimulate();
     }
 
     // region IOpticalComputationProvider —— 与 HPCA 同构的 CWU/t 请求-分配
 
     @Override
     public int requestCWUt(int cwut, boolean simulate, @NotNull Collection<IOpticalComputationProvider> seen) {
-        seen.add(this);
-        return isActive() && isWorkingEnabled() && !hasNotEnoughEnergy && qcHandler.isResolved()
-                ? qcHandler.allocateCWUt(cwut, simulate)
-                : 0;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        try {
+            if (!isActive() || !isWorkingEnabled() || hasNotEnoughEnergy || !qcHandler.isResolved() || cwut <= 0) {
+                return 0;
+            }
+            if (!simulate) {
+                return qcHandler.allocateCWUt(cwut, false);
+            }
+            int available = simulateBudget.remainingFromAvailable(
+                    qcHandler.getMaxCWUt() - qcHandler.getAllocatedCWUt(),
+                    true, seen, ComputationTickBudget.currentTick(getWorld()));
+            int supplied = Math.min(cwut, available);
+            simulateBudget.record(supplied, true);
+            return supplied;
+        } finally {
+            if (added) seen.remove(this);
+        }
     }
 
     @Override

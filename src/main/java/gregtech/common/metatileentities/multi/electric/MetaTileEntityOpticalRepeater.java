@@ -75,6 +75,9 @@ public class MetaTileEntityOpticalRepeater extends MultiblockWithDisplayBase imp
     private int dataInputs;
     private int computationOutputs;
     private int dataOutputs;
+    private boolean traversingRequest;
+    private boolean traversingMax;
+    private boolean traversingBridge;
 
     public MetaTileEntityOpticalRepeater(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId);
@@ -140,40 +143,61 @@ public class MetaTileEntityOpticalRepeater extends MultiblockWithDisplayBase imp
 
     @Override
     public int requestCWUt(int cwut, boolean simulate, @NotNull Collection<IOpticalComputationProvider> seen) {
-        if (seen.contains(this)) return 0;
-        seen.add(this);
-        int allocated = 0;
-        for (IOpticalComputationProvider provider : computationInputs) {
-            if (allocated >= cwut) break;
-            if (seen.contains(provider)) continue;
-            allocated += provider.requestCWUt(cwut - allocated, simulate, seen);
+        if (traversingRequest || cwut <= 0) return 0;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        traversingRequest = true;
+        try {
+            int allocated = 0;
+            for (IOpticalComputationProvider provider : computationInputs) {
+                if (allocated >= cwut) break;
+                if (seen.contains(provider)) continue;
+                allocated += provider.requestCWUt(cwut - allocated, simulate, seen);
+            }
+            return allocated;
+        } finally {
+            traversingRequest = false;
+            if (added) seen.remove(this);
         }
-        return allocated;
     }
 
     @Override
     public int getMaxCWUt(@NotNull Collection<IOpticalComputationProvider> seen) {
-        if (seen.contains(this)) return 0;
-        seen.add(this);
-        int total = 0;
-        for (IOpticalComputationProvider provider : computationInputs) {
-            if (seen.contains(provider)) continue;
-            total += provider.getMaxCWUt(seen);
+        if (traversingMax) return 0;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        traversingMax = true;
+        try {
+            int total = 0;
+            for (IOpticalComputationProvider provider : computationInputs) {
+                if (seen.contains(provider)) continue;
+                total += provider.getMaxCWUt(seen);
+            }
+            return total;
+        } finally {
+            traversingMax = false;
+            if (added) seen.remove(this);
         }
-        return total;
     }
 
     @Override
     public boolean canBridge(@NotNull Collection<IOpticalComputationProvider> seen) {
-        if (seen.contains(this)) return false;
-        seen.add(this);
-        // no input port at all: pass quietly, the same way an unlinked hatch does
-        if (computationInputs.isEmpty()) return true;
-        for (IOpticalComputationProvider provider : computationInputs) {
-            if (seen.contains(provider)) continue;
-            if (provider.canBridge(seen)) return true;
+        if (traversingBridge) return false;
+        boolean added = !seen.contains(this);
+        if (added) seen.add(this);
+        traversingBridge = true;
+        try {
+            // no input port at all: pass quietly, the same way an unlinked hatch does
+            if (computationInputs.isEmpty()) return true;
+            for (IOpticalComputationProvider provider : computationInputs) {
+                if (seen.contains(provider)) continue;
+                if (provider.canBridge(seen)) return true;
+            }
+            return false;
+        } finally {
+            traversingBridge = false;
+            if (added) seen.remove(this);
         }
-        return false;
     }
 
     @Override

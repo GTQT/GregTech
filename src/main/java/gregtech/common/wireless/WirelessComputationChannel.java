@@ -27,6 +27,7 @@ public final class WirelessComputationChannel {
     private int allocatedPerSecond;
     private int windowTickCounter;
     private boolean dirty;
+    private boolean traversingRequest;
 
     public WirelessComputationChannel(int channelId, String name) {
         this.channelId = channelId;
@@ -40,26 +41,41 @@ public final class WirelessComputationChannel {
         ComputationNode previous = nodes.get(key);
         if (previous == null) {
             capacity += capacityOfTier(tier);
+            nodes.put(key, new ComputationNode(key, tier, dimension, position, provider, gameTime));
+            return true;
+        }
+        if (previous.getProvider() == provider && previous.getTier() == tier &&
+                previous.getDimension() == dimension && previous.getPosition() == position) {
+            previous.touch(gameTime);
+            return false;
+        }
+        if (previous.getTier() != tier) {
+            capacity = Math.max(0, capacity - capacityOfTier(previous.getTier()) + capacityOfTier(tier));
         }
         nodes.put(key, new ComputationNode(key, tier, dimension, position, provider, gameTime));
-        dirty = true;
-        return previous == null;
+        return false;
     }
 
     public boolean unregisterNode(String key) {
         ComputationNode removed = nodes.remove(key);
         if (removed != null) {
             capacity = Math.max(0, capacity - capacityOfTier(removed.getTier()));
-            dirty = true;
         }
         return removed != null;
+    }
+
+    public boolean unregisterNode(String key, IOpticalComputationProvider expectedProvider) {
+        ComputationNode existing = nodes.get(key);
+        if (existing == null || existing.getProvider() != expectedProvider) return false;
+        nodes.remove(key);
+        capacity = Math.max(0, capacity - capacityOfTier(existing.getTier()));
+        return true;
     }
 
     public boolean touchNode(String key, long gameTime) {
         ComputationNode node = nodes.get(key);
         if (node == null) return false;
         node.touch(gameTime);
-        dirty = true;
         return true;
     }
 
@@ -75,7 +91,6 @@ public final class WirelessComputationChannel {
                 removed++;
             }
         }
-        if (removed > 0) dirty = true;
         return removed;
     }
 
@@ -93,19 +108,26 @@ public final class WirelessComputationChannel {
      * prevents overselling (same guarantee as the optical network).
      */
     public int requestCWUt(int cwut, boolean simulate, Collection<IOpticalComputationProvider> seen) {
-        if (cwut <= 0 || nodes.isEmpty()) return 0;
-        int remaining = cwut;
-        for (ComputationNode node : nodes.values()) {
-            if (remaining <= 0) break;
-            int supplied = node.getProvider().requestCWUt(remaining, simulate, seen);
-            if (supplied > 0) remaining -= supplied;
+        if (cwut <= 0 || nodes.isEmpty() || traversingRequest) return 0;
+        traversingRequest = true;
+        try {
+            int remaining = cwut;
+            for (ComputationNode node : nodes.values()) {
+                if (remaining <= 0) break;
+                IOpticalComputationProvider provider = node.getProvider();
+                if (provider == null) continue;
+                int supplied = provider.requestCWUt(remaining, simulate, seen);
+                if (supplied > 0) remaining = Math.max(0, remaining - supplied);
+            }
+            int allocated = cwut - remaining;
+            if (allocated > 0 && !simulate) {
+                allocatedThisTick += allocated;
+                allocatedThisWindow += allocated;
+            }
+            return allocated;
+        } finally {
+            traversingRequest = false;
         }
-        int allocated = cwut - remaining;
-        if (allocated > 0 && !simulate) {
-            allocatedThisTick += allocated;
-            allocatedThisWindow += allocated;
-        }
-        return allocated;
     }
 
     /** Total capacity offered by this channel: sum of registered CWT[tier]. */

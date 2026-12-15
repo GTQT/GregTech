@@ -22,11 +22,14 @@ import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.util.GTLog;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.api.wireless.IWirelessComputationService;
 import gregtech.api.wireless.WirelessComputationView;
 import gregtech.client.renderer.texture.Textures;
+import gregtech.common.wireless.ComputationTickBudget;
 import gregtech.common.wireless.WirelessComputationChannelUi;
 import gregtech.common.wireless.WirelessComputationServiceImpl;
+import gregtech.common.wireless.WirelessTeamResolver;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
@@ -35,9 +38,12 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -45,8 +51,10 @@ import codechicken.lib.vec.Matrix4;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import static gregtech.api.GTValues.CWT;
@@ -71,7 +79,17 @@ public class MetaTileEntityCloudComputationHatch extends MetaTileEntityMultibloc
     private final boolean isUplink;
     private final int tier;
     private int channelId;
-    private boolean registered;
+    @Nullable
+    private UUID registeredOwner;
+    @Nullable
+    private UUID registeredNetworkId;
+    private int registeredChannelId = -1;
+    @Nullable
+    private String registeredKey;
+    private final ComputationTickBudget tickBudget = new ComputationTickBudget();
+    private boolean traversingRequest;
+    private boolean traversingMax;
+    private boolean traversingBridge;
 
     public MetaTileEntityCloudComputationHatch(ResourceLocation metaTileEntityId, int tier, boolean isUplink) {
         super(metaTileEntityId, tier);
@@ -106,105 +124,223 @@ public class MetaTileEntityCloudComputationHatch extends MetaTileEntityMultibloc
 
     // ==================== Wireless Network ====================
 
+    private static String uplinkKey(int dimension, long posLong) {
+        return "uplink:" + dimension + ":" + posLong;
+    }
+
     @Override
     public void update() {
         super.update();
         if (getWorld() == null || getWorld().isRemote || !isUplink) return;
         if (getWorld().getTotalWorldTime() % HEARTBEAT_INTERVAL != 0) return;
+        syncUplinkRegistration();
+    }
 
+    private boolean isHatchActiveInWorld(World world, BlockPos pos) {
+        return isValid() && ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos) &&
+                ChunkUnloadChecks.getActiveLoadedChunk(world, pos) != null &&
+                world.getTileEntity(pos) == getHolder();
+    }
+
+    private void syncUplinkRegistration() {
+        World world = getWorld();
+        if (!isUplink || world == null || world.isRemote) return;
         IWirelessComputationService service = WirelessComputationServiceImpl.getService();
         if (service == null) return;
 
-        UUID ownerId = getOwnerGT();
-        if (ownerId == null) return;
+        BlockPos pos = getPos();
+        if (pos == null || !isHatchActiveInWorld(world, pos)) {
+            unregisterCurrentUplink();
+            return;
+        }
 
+        UUID ownerId = getOwnerGT();
         MultiblockControllerBase controller = getController();
         boolean formed = controller != null && controller.isStructureFormed();
-        if (formed) {
-            service.registerProvider(ownerId, channelId, "uplink:" + getPos().toLong(), tier,
-                    getWorld().provider.getDimension(), getPos().toLong(), this);
-            registered = true;
-        } else if (registered) {
-            service.unregisterProvider(ownerId, channelId, "uplink:" + getPos().toLong());
-            registered = false;
+        if (!formed || ownerId == null) {
+            unregisterCurrentUplink();
+            return;
+        }
+
+        int dim = world.provider.getDimension();
+        long posLong = pos.toLong();
+        String key = uplinkKey(dim, posLong);
+        UUID networkId = WirelessTeamResolver.resolveNetworkId(ownerId);
+
+        if (registeredKey != null && (!key.equals(registeredKey) ||
+                registeredChannelId != channelId ||
+                !ownerId.equals(registeredOwner) ||
+                !Objects.equals(networkId, registeredNetworkId))) {
+            unregisterCurrentUplink();
+        }
+
+        service.registerProvider(ownerId, channelId, key, tier, dim, posLong, this);
+        registeredOwner = ownerId;
+        registeredNetworkId = networkId;
+        registeredChannelId = channelId;
+        registeredKey = key;
+    }
+
+    private void unregisterCurrentUplink() {
+        if (registeredKey == null) return;
+        UUID owner = registeredOwner;
+        UUID networkId = registeredNetworkId;
+        int oldChannel = registeredChannelId;
+        String oldKey = registeredKey;
+        registeredOwner = null;
+        registeredNetworkId = null;
+        registeredChannelId = -1;
+        registeredKey = null;
+
+        IWirelessComputationService service = WirelessComputationServiceImpl.getService();
+        if (service instanceof WirelessComputationServiceImpl impl) {
+            if (networkId != null) {
+                impl.unregisterProviderFromNetwork(networkId, oldChannel, oldKey, this);
+            } else if (owner != null) {
+                impl.unregisterProvider(owner, oldChannel, oldKey, this);
+            }
+        } else if (service != null && owner != null) {
+            service.unregisterProvider(owner, oldChannel, oldKey);
+        }
+    }
+
+    @Override
+    public void removeFromMultiBlock(MultiblockControllerBase controllerBase) {
+        super.removeFromMultiBlock(controllerBase);
+        if (isUplink && (getWorld() == null || !getWorld().isRemote)) {
+            unregisterCurrentUplink();
+        }
+    }
+
+    @Override
+    public void onUnload() {
+        super.onUnload();
+        tickBudget.clearSimulate();
+        if (isUplink && (getWorld() == null || !getWorld().isRemote)) {
+            unregisterCurrentUplink();
         }
     }
 
     @Override
     public void onRemoval() {
         super.onRemoval();
-        if (getWorld() != null && !getWorld().isRemote && isUplink && registered) {
-            IWirelessComputationService service = WirelessComputationServiceImpl.getService();
-            UUID ownerId = getOwnerGT();
-            if (service != null && ownerId != null) {
-                service.unregisterProvider(ownerId, channelId, "uplink:" + getPos().toLong());
-            }
-            registered = false;
+        tickBudget.clearSimulate();
+        if (isUplink && (getWorld() == null || !getWorld().isRemote)) {
+            unregisterCurrentUplink();
         }
     }
 
     // ==================== IOpticalComputationProvider ====================
 
+    private static void unwindSeen(Collection<IOpticalComputationProvider> seen, int seenMark,
+                                   @Nullable Collection<IOpticalComputationProvider> seenSnapshot) {
+        if (seenMark >= 0 && seen instanceof List<?> list) {
+            while (list.size() > seenMark) {
+                list.remove(list.size() - 1);
+            }
+        } else if (seenSnapshot != null) {
+            seen.retainAll(seenSnapshot);
+        }
+    }
+
     @Override
     public int requestCWUt(int cwut, boolean simulate, @NotNull Collection<IOpticalComputationProvider> seen) {
-        if (isUplink) {
-            seen.add(this);
-            MultiblockControllerBase controller = getController();
-            if (controller == null || !controller.isStructureFormed()) return 0;
-            if (controller instanceof IOpticalComputationProvider provider) {
-                return provider.requestCWUt(cwut, simulate, seen);
-            }
-            GTLog.logger.error("Cloud Computation Uplink Hatch could not request CWU/t from its controller!");
-            return 0;
-        }
+        if (traversingRequest || cwut <= 0) return 0;
+        int remaining = tickBudget.remaining(maxComputation(), simulate, seen,
+                ComputationTickBudget.currentTick(getWorld()));
+        if (remaining <= 0) return 0;
+        int capped = Math.min(cwut, remaining);
 
-        // Downlink: ask the wireless computation network
-        IWirelessComputationService service = WirelessComputationServiceImpl.getService();
-        if (service == null) return 0;
-        UUID ownerId = getOwnerGT();
-        if (ownerId == null) return 0;
-        return Math.min(service.requestCWUt(ownerId, channelId, cwut, simulate, seen), maxComputation());
+        int seenMark = seen instanceof List<?> list ? list.size() : -1;
+        Collection<IOpticalComputationProvider> seenSnapshot = seenMark < 0 ? new ArrayList<>(seen) : null;
+        if (!seen.contains(this)) seen.add(this);
+        traversingRequest = true;
+        try {
+            if (isUplink) {
+                MultiblockControllerBase controller = getController();
+                if (controller == null || !controller.isStructureFormed()) return 0;
+                if (controller instanceof IOpticalComputationProvider provider) {
+                    if (seen.contains(provider)) return 0;
+                    int supplied = Math.min(capped, Math.max(0, provider.requestCWUt(capped, simulate, seen)));
+                    tickBudget.record(supplied, simulate);
+                    return supplied;
+                }
+                GTLog.logger.error("Cloud Computation Uplink Hatch could not request CWU/t from its controller!");
+                return 0;
+            }
+
+            IWirelessComputationService service = WirelessComputationServiceImpl.getService();
+            if (service == null) return 0;
+            UUID ownerId = getOwnerGT();
+            if (ownerId == null) return 0;
+            int supplied = Math.min(capped, Math.max(0, service.requestCWUt(ownerId, channelId, capped, simulate, seen)));
+            tickBudget.record(supplied, simulate);
+            return supplied;
+        } finally {
+            traversingRequest = false;
+            unwindSeen(seen, seenMark, seenSnapshot);
+        }
     }
 
     @Override
     public int getMaxCWUt(@NotNull Collection<IOpticalComputationProvider> seen) {
-        if (isUplink) {
-            seen.add(this);
-            MultiblockControllerBase controller = getController();
-            if (controller == null || !controller.isStructureFormed()) return 0;
-            if (controller instanceof IOpticalComputationProvider provider) {
-                return Math.min(provider.getMaxCWUt(seen), maxComputation());
+        if (traversingMax) return 0;
+        int seenMark = seen instanceof List<?> list ? list.size() : -1;
+        Collection<IOpticalComputationProvider> seenSnapshot = seenMark < 0 ? new ArrayList<>(seen) : null;
+        if (!seen.contains(this)) seen.add(this);
+        traversingMax = true;
+        try {
+            if (isUplink) {
+                MultiblockControllerBase controller = getController();
+                if (controller == null || !controller.isStructureFormed()) return 0;
+                if (controller instanceof IOpticalComputationProvider provider) {
+                    if (seen.contains(provider)) return 0;
+                    return Math.min(provider.getMaxCWUt(seen), maxComputation());
+                }
+                return 0;
             }
-            return 0;
-        }
 
-        IWirelessComputationService service = WirelessComputationServiceImpl.getService();
-        if (service == null) return 0;
-        UUID ownerId = getOwnerGT();
-        if (ownerId == null) return 0;
-        WirelessComputationView view = service.getView(ownerId, channelId);
-        return view.isEmpty() ? 0 : Math.min(view.getMaxCWUt(), maxComputation());
+            IWirelessComputationService service = WirelessComputationServiceImpl.getService();
+            if (service == null) return 0;
+            UUID ownerId = getOwnerGT();
+            if (ownerId == null) return 0;
+            WirelessComputationView view = service.getView(ownerId, channelId);
+            return view.isEmpty() ? 0 : Math.min(view.getMaxCWUt(), maxComputation());
+        } finally {
+            traversingMax = false;
+            unwindSeen(seen, seenMark, seenSnapshot);
+        }
     }
 
     @Override
     public boolean canBridge(@NotNull Collection<IOpticalComputationProvider> seen) {
-        if (isUplink) {
-            seen.add(this);
-            MultiblockControllerBase controller = getController();
-            // return true here so that unlinked hatches don't cause problems in multis like the Network Switch
-            if (controller == null || !controller.isStructureFormed()) return true;
-            if (controller instanceof IOpticalComputationProvider provider) {
-                return provider.canBridge(seen);
+        if (traversingBridge) return false;
+        int seenMark = seen instanceof List<?> list ? list.size() : -1;
+        Collection<IOpticalComputationProvider> seenSnapshot = seenMark < 0 ? new ArrayList<>(seen) : null;
+        if (!seen.contains(this)) seen.add(this);
+        traversingBridge = true;
+        try {
+            if (isUplink) {
+                MultiblockControllerBase controller = getController();
+                // return true here so that unlinked hatches don't cause problems in multis like the Network Switch
+                if (controller == null || !controller.isStructureFormed()) return true;
+                if (controller instanceof IOpticalComputationProvider provider) {
+                    if (seen.contains(provider)) return false;
+                    return provider.canBridge(seen);
+                }
+                return false;
             }
-            return false;
-        }
 
-        // nothing found on an empty channel: report true to pass quietly
-        IWirelessComputationService service = WirelessComputationServiceImpl.getService();
-        if (service == null) return true;
-        UUID ownerId = getOwnerGT();
-        if (ownerId == null) return true;
-        return !service.getView(ownerId, channelId).isEmpty();
+            // nothing found on an empty channel: report true to pass quietly
+            IWirelessComputationService service = WirelessComputationServiceImpl.getService();
+            if (service == null) return true;
+            UUID ownerId = getOwnerGT();
+            if (ownerId == null) return true;
+            return !service.getView(ownerId, channelId).isEmpty();
+        } finally {
+            traversingBridge = false;
+            unwindSeen(seen, seenMark, seenSnapshot);
+        }
     }
 
     @Override
@@ -218,6 +354,7 @@ public class MetaTileEntityCloudComputationHatch extends MetaTileEntityMultibloc
     // ==================== Rendering ====================
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -233,6 +370,7 @@ public class MetaTileEntityCloudComputationHatch extends MetaTileEntityMultibloc
     // ==================== Tooltip ====================
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);
@@ -420,8 +558,24 @@ public class MetaTileEntityCloudComputationHatch extends MetaTileEntityMultibloc
     }
 
     public void setChannelId(int channelId) {
-        this.channelId = Math.max(0, channelId);
+        int next = Math.max(0, channelId);
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
+            BlockPos pos = getPos();
+            if (pos == null || !isHatchActiveInWorld(world, pos)) {
+                if (isUplink) unregisterCurrentUplink();
+                return;
+            }
+        }
+        if (this.channelId == next) return;
+        if (isUplink && (world == null || !world.isRemote)) {
+            unregisterCurrentUplink();
+        }
+        this.channelId = next;
         markDirty();
+        if (isUplink && world != null && !world.isRemote) {
+            syncUplinkRegistration();
+        }
     }
 
     @Override
@@ -433,7 +587,12 @@ public class MetaTileEntityCloudComputationHatch extends MetaTileEntityMultibloc
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        channelId = Math.max(0, data.getInteger("wirelessChannel"));
+        int next = Math.max(0, data.getInteger("wirelessChannel"));
+        if (isUplink && registeredKey != null && registeredChannelId != next &&
+                (getWorld() == null || !getWorld().isRemote)) {
+            unregisterCurrentUplink();
+        }
+        channelId = next;
     }
 
     @Override
