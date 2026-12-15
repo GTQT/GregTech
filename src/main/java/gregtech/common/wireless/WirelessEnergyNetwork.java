@@ -159,6 +159,14 @@ public class WirelessEnergyNetwork {
         return normalized.length() > 32 ? normalized.substring(0, 32) : normalized;
     }
 
+    public boolean isEmptyForCleanup() {
+        if (!rejectedChannels.isEmpty()) return false;
+        for (WirelessEnergyChannel channel : channels.values()) {
+            if (channel.getStored().signum() != 0) return false;
+        }
+        return true;
+    }
+
     public boolean checkAndClearDirty() {
         boolean dirty = false;
         for (WirelessEnergyChannel channel : channels.values()) {
