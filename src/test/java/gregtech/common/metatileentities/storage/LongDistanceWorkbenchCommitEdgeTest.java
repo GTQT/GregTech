@@ -75,7 +75,7 @@ class LongDistanceWorkbenchCommitEdgeTest {
 
     @Test void remoteBecomingOpaqueAfterParticipantOrderingRejectsWrite() {
         ItemStackHandler opaqueBacking = new ItemStackHandler(9), source = new ItemStackHandler(1), last = new ItemStackHandler(1);
-        IItemHandler opaqueRemote = insertOnly(opaqueBacking);
+        IItemHandler opaqueRemote = plainHandler(opaqueBacking, false);
         putRemote(new ItemStackHandler(9));
         source.setStackInSlot(0, new ItemStack(Items.DIAMOND, 2));
         last.setStackInSlot(0, new ItemStack(Items.COAL, 62));
@@ -130,15 +130,17 @@ class LongDistanceWorkbenchCommitEdgeTest {
     }
 
     @Test void unmarkedDelegateWithStateDependentExtractCannotDuplicateOnRollback() {
-        checkStateDependentExtract(0, "e4a");
-        checkStateDependentExtract(1, "e4b");
-        checkStateDependentExtract(2, "e4c");
-        checkStateDependentExtract(3, "e4d");
+        checkStateDependentExtract(0, 0, "e4a"); checkStateDependentExtract(1, 0, "e4b");
+        checkStateDependentExtract(2, 0, "e4c"); checkStateDependentExtract(3, 0, "e4d");
     }
 
-    private void checkStateDependentExtract(int outerKind, String prefix) {
+    @Test void plainHandlerSlotOneStateDependentExtractCannotDuplicateOnRollback() {
+        checkStateDependentExtract(4, 1, "e5");
+    }
+
+    private void checkStateDependentExtract(int outerKind, int slot, String prefix) {
         ItemStackHandler remote = new ItemStackHandler(9), source = new ItemStackHandler(1);
-        remote.setStackInSlot(0, new ItemStack(Items.ENDER_PEARL, 14));
+        remote.setStackInSlot(slot, new ItemStack(Items.ENDER_PEARL, 14));
         source.setStackInSlot(0, new ItemStack(Items.ENDER_PEARL, 2));
         IItemHandler unmarked = new ItemHandlerDelegate(remote) {
             @NotNull @Override public ItemStack extractItem(int s, int amt, boolean sim) {
@@ -147,23 +149,21 @@ class LongDistanceWorkbenchCommitEdgeTest {
         };
         IItemHandler target = outerKind == 0 ? unmarked : outerKind == 1 ? new ItemHandlerDelegate(unmarked) :
                 outerKind == 2 ? ItemHandlerTestSupport.wrapWithFilterCover(unmarked, ItemFilterMode.FILTER_INSERT, Items.ENDER_PEARL) :
-                        new ItemHandlerList(unmarked);
+                        outerKind == 3 ? new ItemHandlerList(unmarked) : plainHandler(remote, true);
         putRemote(target);
         TransactionalItemStorage srcS = TransactionalItemStorage.of(source), ldS = combineStorage(wirePair(prefix));
         try (Transaction tx = Transaction.openOuter()) {
             assertEquals(2, srcS.extract(0, 2, tx).getCount());
-            assertTrue(ldS.insert(0, new ItemStack(Items.ENDER_PEARL, 2), tx).isEmpty());
-            assertTrue(remote.insertItem(0, new ItemStack(Items.ENDER_PEARL, 1), false).isEmpty());
+            assertTrue(ldS.insert(slot, new ItemStack(Items.ENDER_PEARL, 2), tx).isEmpty());
+            assertTrue(remote.insertItem(slot, new ItemStack(Items.ENDER_PEARL, 1), false).isEmpty());
             assertFalse(tx.tryCommit());
         }
-        assertEquals(15, remote.getStackInSlot(0).getCount());
+        assertEquals(15, remote.getStackInSlot(slot).getCount());
         assertEquals(2, source.getStackInSlot(0).getCount());
         assertTrue(srcS.drainRollbackOverflow().isEmpty() && ldS.drainRollbackOverflow().isEmpty());
     }
 
-    private void putRemote(IItemHandler handler) {
-        world.putTile(DST_POS, new CapTile<>(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, handler), true);
-    }
+    private void putRemote(IItemHandler handler) { world.putTile(DST_POS, new CapTile<>(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, handler), true); }
 
     private IItemHandler wirePair(String prefix) {
         MetaTileEntityLDItemEndpoint epIn = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", prefix + "_in"));
@@ -172,16 +172,14 @@ class LongDistanceWorkbenchCommitEdgeTest {
         return epIn.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.WEST);
     }
 
-    private static TransactionalItemStorage combineStorage(IItemHandler access) {
-        return TransactionalItemStorage.of(QuantumWorkbenchInventory.combine(Collections.singletonList(access)));
-    }
+    private static TransactionalItemStorage combineStorage(IItemHandler access) { return TransactionalItemStorage.of(QuantumWorkbenchInventory.combine(Collections.singletonList(access))); }
 
-    private static IItemHandler insertOnly(ItemStackHandler backing) {
+    private static IItemHandler plainHandler(ItemStackHandler backing, boolean extractBelow16) {
         return new IItemHandler() {
             @Override public int getSlots() { return backing.getSlots(); }
             @NotNull @Override public ItemStack getStackInSlot(int s) { return backing.getStackInSlot(s); }
             @NotNull @Override public ItemStack insertItem(int s, @NotNull ItemStack st, boolean sim) { return backing.insertItem(s, st, sim); }
-            @NotNull @Override public ItemStack extractItem(int s, int amt, boolean sim) { return ItemStack.EMPTY; }
+            @NotNull @Override public ItemStack extractItem(int s, int amt, boolean sim) { return extractBelow16 && getStackInSlot(s).getCount() != 16 ? backing.extractItem(s, amt, sim) : ItemStack.EMPTY; }
             @Override public int getSlotLimit(int s) { return backing.getSlotLimit(s); }
         };
     }

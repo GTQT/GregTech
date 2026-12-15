@@ -597,8 +597,7 @@ public class OverlayItemHandlerStorage
         IItemHandler current = root;
         int currentSlot = slot;
         for (int depth = 0; depth <= MAX_UNWRAP_DEPTH && current != null; depth++) {
-            boolean validSlot = currentSlot >= 0 && currentSlot < current.getSlots();
-            if (validSlot) {
+            if (currentSlot >= 0 && currentSlot < current.getSlots()) {
                 if (ItemHandlerList.isSlotModifiable(current, currentSlot)) {
                     return true;
                 }
@@ -611,8 +610,7 @@ public class OverlayItemHandlerStorage
             }
             SlotTarget next = unwrapOneStep(current, currentSlot, transparentDelegatesOnly);
             if (next == null) {
-                return transparentDelegatesOnly && validSlot && !(current instanceof ItemHandlerDelegate)
-                        && canUndoByExtract(current, currentSlot, template, plannedCount);
+                break;
             }
             current = next.handler;
             currentSlot = next.slot;
