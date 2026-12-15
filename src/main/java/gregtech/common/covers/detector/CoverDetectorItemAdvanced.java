@@ -147,13 +147,16 @@ public class CoverDetectorItemAdvanced extends CoverDetectorItem implements Cove
 
         IItemHandler itemHandler = getCoverableView().getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
                 null);
-        if (itemHandler == null) return;
 
         int storedItems = 0;
 
-        for (int i = 0; i < itemHandler.getSlots(); i++) {
-            if (itemFilter.test(itemHandler.getStackInSlot(i)))
-                storedItems += itemHandler.getStackInSlot(i).getCount();
+        if (itemHandler == null) {
+            if (!isLegacyFluidPassthroughHost()) return;
+        } else {
+            for (int i = 0; i < itemHandler.getSlots(); i++) {
+                if (itemFilter.test(itemHandler.getStackInSlot(i)))
+                    storedItems += itemHandler.getStackInSlot(i).getCount();
+            }
         }
 
         if (isLatched) {
@@ -163,7 +166,9 @@ public class CoverDetectorItemAdvanced extends CoverDetectorItem implements Cove
             outputAmount = RedstoneUtil.computeRedstoneBetweenValues(storedItems, max, min, isInverted());
         }
 
-        setRedstoneSignalOutput(outputAmount);
+        if (itemHandler != null || getRedstoneSignalOutput() != outputAmount) {
+            setRedstoneSignalOutput(outputAmount);
+        }
     }
 
     @Override

@@ -145,11 +145,13 @@ public class CoverEnderItemLink extends CoverBase implements CoverWithUI, ITicka
     @Override
     public void update() {
         long timer = this.getOffsetTimer();
-        IItemHandler targetInventory = getCoverableView().getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
-                getAttachedSide());
         if (workingEnabled && ioEnabled && itemsLeftToTransferLastSecond > 0 && timer % 5 == 0) {
-            int totalTransferred = doTransferItemsAny(targetInventory, linkedShim, itemsLeftToTransferLastSecond);
-            this.itemsLeftToTransferLastSecond -= totalTransferred;
+            IItemHandler targetInventory = getCoverableView().getCapability(
+                    CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, getAttachedSide());
+            if (targetInventory != null) {
+                int totalTransferred = doTransferItemsAny(targetInventory, linkedShim, itemsLeftToTransferLastSecond);
+                this.itemsLeftToTransferLastSecond -= totalTransferred;
+            }
         }
 
         if (timer % 20 == 0) {
