@@ -49,6 +49,7 @@ import net.minecraft.world.World;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ICapabilityProvider;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.INBTSerializable;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -81,6 +82,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import static gregtech.api.items.toolitem.ToolHelper.MATERIAL_KEY;
@@ -400,11 +402,24 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
     }
 
     public void setOnCraftIngredient(ItemStack stack, Ingredient ingredient) {
-        int match = getHandler(stack).checkIngredientAgainstTools(ingredient);
+        ToolStackHandler handler = getHandler(stack);
+        int match = handler.checkIngredientAgainstTools(ingredient);
         if (match != -1) {
             setSelectedTool(match, stack);
-            PacketToolbeltSelectionChange.toClient(match,
-                    lastSlot.get(), lastPlayer.get());
+            if (!handler.suppressSelectionSync) {
+                PacketToolbeltSelectionChange.toClient(match,
+                        lastSlot.get(), lastPlayer.get());
+            }
+        }
+    }
+
+    @ApiStatus.Internal
+    public void configureCraftingSelection(@NotNull ItemStack stack,
+                                           @Nullable Predicate<ItemStack> filter,
+                                           boolean suppressSync) {
+        ToolStackHandler handler = getHandler(stack);
+        if (handler != FALLBACK) {
+            handler.configureCraftingSelection(filter, suppressSync);
         }
     }
 
@@ -629,9 +644,14 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
     }
 
     @Override
-    public void readNBTShareTag(ItemStack stack, NBTTagCompound nbt) {
-        // cap syncing is handled separately, we only need it on the share tag so that changes are detected properly.
+    public void readNBTShareTag(ItemStack stack, @Nullable NBTTagCompound nbt) {
         stack.setTagCompound(nbt == null ? null : (nbt.hasKey("NBT") ? nbt.getCompoundTag("NBT") : null));
+        if (nbt != null && nbt.hasKey("Cap", Constants.NBT.TAG_COMPOUND)) {
+            ToolStackHandler handler = getHandler(stack);
+            if (handler != FALLBACK) {
+                handler.deserializeNBT(nbt.getCompoundTag("Cap").copy());
+            }
+        }
     }
 
     protected static final ToolStackHandler FALLBACK = new ToolStackHandler(0);
@@ -647,9 +667,16 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         protected final Set<String> toolClasses = new ObjectOpenHashSet<>();
 
         private boolean passthrough = true;
+        private @Nullable Predicate<ItemStack> craftingFilter;
+        private boolean suppressSelectionSync;
 
         public ToolStackHandler(int size) {
             setSize(size);
+        }
+
+        void configureCraftingSelection(@Nullable Predicate<ItemStack> filter, boolean suppressSync) {
+            this.craftingFilter = filter;
+            this.suppressSelectionSync = suppressSync;
         }
 
         public void incrementSelectedSlot() {
@@ -720,7 +747,7 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         @Override
         public void deserializeNBT(NBTTagCompound nbt) {
             super.deserializeNBT(nbt);
-            if (nbt.hasKey("SelectedSlot")) this.selectedSlot = nbt.getByte("SelectedSlot");
+            setSelectedSlot(nbt.hasKey("SelectedSlot") ? nbt.getByte("SelectedSlot") : -1);
         }
 
         @Override
@@ -774,7 +801,7 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         public int checkIngredientAgainstTools(Ingredient ingredient) {
             for (int i = 0; i < this.getSlots(); i++) {
                 ItemStack stack = this.getStackInSlot(i);
-                if (ingredient.test(stack)) {
+                if (ingredient.test(stack) && (craftingFilter == null || craftingFilter.test(stack))) {
                     return i;
                 }
             }
