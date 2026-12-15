@@ -4,6 +4,7 @@ import gregtech.api.block.machines.MachineItemBlock;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
 import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.ItemGTToolbelt;
 import gregtech.api.items.toolitem.ToolHelper;
@@ -11,6 +12,7 @@ import gregtech.api.items.toolitem.ToolHelper.CraftingPreview;
 import gregtech.api.mui.sync.PagedWidgetSyncHandler;
 import gregtech.api.mui.sync.RecipeSyncHandler;
 import gregtech.api.transfer.item.TransactionalItemStorage;
+import gregtech.api.transfer.transaction.SnapshotParticipant;
 import gregtech.api.transfer.transaction.Transaction;
 import gregtech.api.transfer.transaction.TransactionContext;
 import gregtech.api.util.DummyContainer;
@@ -23,11 +25,13 @@ import gregtech.common.crafting.FluidReplaceRecipe;
 import gregtech.common.crafting.GTFluidCraftingIngredient;
 import gregtech.common.crafting.GTShapedOreRecipe;
 import gregtech.common.crafting.ShapedOreEnergyTransferRecipe;
+import gregtech.common.metatileentities.storage.QuantumWorkbenchInventory;
 import gregtech.common.mui.widget.workbench.CraftingInputSlot;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.init.Items;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.InventoryCraftResult;
 import net.minecraft.inventory.InventoryCrafting;
@@ -43,6 +47,7 @@ import net.minecraft.util.NonNullList;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.crafting.IShapedRecipe;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
@@ -122,13 +127,14 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         private final ToIntFunction<ItemStack> itemStackLimit;
         private final Predicate<ItemStack> validator;
         private final Consumer<ItemStack> slotWriter;
+        private final boolean unconditionalValidator;
 
         public ShiftTransferSlot(@NotNull IItemHandler handler,
                                  int slotIndex,
                                  int slotStackLimit,
                                  @NotNull Predicate<ItemStack> validator,
                                  @NotNull Consumer<ItemStack> slotWriter) {
-            this(handler, slotIndex, slotStackLimit, stack -> slotStackLimit, validator, slotWriter);
+            this(handler, slotIndex, slotStackLimit, stack -> slotStackLimit, validator, slotWriter, false);
         }
 
         public ShiftTransferSlot(@NotNull IItemHandler handler,
@@ -137,12 +143,23 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                                  @NotNull ToIntFunction<ItemStack> itemStackLimit,
                                  @NotNull Predicate<ItemStack> validator,
                                  @NotNull Consumer<ItemStack> slotWriter) {
+            this(handler, slotIndex, slotStackLimit, itemStackLimit, validator, slotWriter, false);
+        }
+
+        public ShiftTransferSlot(@NotNull IItemHandler handler,
+                                 int slotIndex,
+                                 int slotStackLimit,
+                                 @NotNull ToIntFunction<ItemStack> itemStackLimit,
+                                 @NotNull Predicate<ItemStack> validator,
+                                 @NotNull Consumer<ItemStack> slotWriter,
+                                 boolean unconditionalValidator) {
             this.handler = handler;
             this.slotIndex = slotIndex;
             this.slotStackLimit = slotStackLimit;
             this.itemStackLimit = itemStackLimit;
             this.validator = validator;
             this.slotWriter = slotWriter;
+            this.unconditionalValidator = unconditionalValidator;
         }
 
         public int getItemStackLimit(@NotNull ItemStack stack) {
@@ -159,7 +176,7 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
                         stack -> handler.setStackInSlot(idx, stack) :
                         stack -> writeNonModifiableShiftSlot(handler, idx, stack);
                 list.add(new ShiftTransferSlot(handler, idx, handler.getSlotLimit(idx),
-                        stack -> handler.isItemValid(idx, stack), writer));
+                        stack -> handler.getSlotLimit(idx), stack -> handler.isItemValid(idx, stack), writer, true));
             }
             return list;
         }
@@ -935,13 +952,16 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
         return consumeRecipe((storage, tx, realMatrix, result, chosenSlots, remainingItems) -> {
             if (batchLimitCheck != null && !batchLimitCheck.test(result)) return null;
             List<ItemStack> overflow = insertRemainingIntoStorage(storage, tx, chosenSlots, remainingItems);
+            EntityPlayer player = currentCraftingPlayer();
+            if (player != null && isWorldMutatingMapResult(result)) {
+                return stageDeferredMutatingMapCraft(storage, tx, shiftSlots, overflowInventory,
+                        player, result, overflow) ? Collections.emptyList() : null;
+            }
             if (!canAcceptShiftCraft(storage, tx, shiftSlots, overflowInventory, result, overflow)) {
                 activeRound.placementBlocked = true;
                 return null;
             }
-            EntityPlayer player = currentCraftingPlayer();
             if (player != null) {
-                // Maps need onCreated before insertion. Credit the original item only after the entire round commits.
                 var stat = StatList.getCraftStats(result.getItem());
                 int amount = result.getCount();
                 result.getItem().onCreated(result, player.world, player);
@@ -952,6 +972,214 @@ public class CraftingRecipeLogic extends RecipeSyncHandler {
             return stageShiftCraft(storage, tx, shiftSlots, overflowInventory, result, overflow) ?
                     Collections.emptyList() : null;
         }, null, overflowInventory, false);
+    }
+
+    private static final ClassValue<Boolean> DIRECT_UNCONDITIONAL_MAP_HANDLER = new ClassValue<>() {
+
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            if (type == ItemStackHandler.class || type == PlayerMainInvWrapper.class) {
+                return Boolean.TRUE;
+            }
+            if (GTItemStackHandler.class.isAssignableFrom(type)) {
+                return declaresSameMethod(type, GTItemStackHandler.class, "insertItem", int.class, ItemStack.class,
+                        boolean.class) &&
+                        declaresSameMethod(type, ItemStackHandler.class, "isItemValid", int.class, ItemStack.class) &&
+                        declaresSameMethod(type, GTItemStackHandler.class, "setStackInSlot", int.class,
+                                ItemStack.class) &&
+                        declaresSameMethod(type, ItemStackHandler.class, "getSlotLimit", int.class) &&
+                        declaresSameDeclaredMethod(type, ItemStackHandler.class, "getStackLimit", int.class,
+                                ItemStack.class);
+            }
+            return Boolean.FALSE;
+        }
+    };
+
+    private static boolean declaresSameMethod(Class<?> type, Class<?> expectedOwner, String name,
+                                              Class<?>... params) {
+        try {
+            return type.getMethod(name, params).getDeclaringClass() == expectedOwner;
+        } catch (NoSuchMethodException e) {
+            return false;
+        }
+    }
+
+    private static boolean declaresSameDeclaredMethod(Class<?> type, Class<?> expectedOwner, String name,
+                                                      Class<?>... params) {
+        for (Class<?> cur = type; cur != null; cur = cur.getSuperclass()) {
+            try {
+                cur.getDeclaredMethod(name, params);
+                return cur == expectedOwner;
+            } catch (NoSuchMethodException e) {
+                continue;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isWorldMutatingMapResult(@NotNull ItemStack result) {
+        if (result.isEmpty() || result.getItem() != Items.FILLED_MAP) {
+            return false;
+        }
+        NBTTagCompound tag = result.getTagCompound();
+        return tag != null && (tag.hasKey("map_scale_direction", Constants.NBT.TAG_ANY_NUMERIC) ||
+                tag.getBoolean("map_tracking_position"));
+    }
+
+    private static boolean isUnconditionalDirectMapHandler(@Nullable IItemHandler handler) {
+        if (handler == null || !DIRECT_UNCONDITIONAL_MAP_HANDLER.get(handler.getClass())) {
+            return false;
+        }
+        return !(handler instanceof GTItemStackHandler gt) || gt.getAllowSameItemInsert();
+    }
+
+    private static final class ResolvedDirectTarget {
+
+        final IItemHandler sourceHandler;
+        final IItemHandlerModifiable handler;
+        final int slot;
+
+        ResolvedDirectTarget(IItemHandler sourceHandler, IItemHandlerModifiable handler, int slot) {
+            this.sourceHandler = sourceHandler;
+            this.handler = handler;
+            this.slot = slot;
+        }
+    }
+
+    private static @Nullable ResolvedDirectTarget resolveDirectMapTarget(@Nullable IItemHandler handler, int slot) {
+        IItemHandler current = handler;
+        int currentSlot = slot;
+        for (int depth = 0; depth < 8 && current != null; depth++) {
+            if (currentSlot < 0 || currentSlot >= current.getSlots()) {
+                return null;
+            }
+            if (current.getClass() == ItemHandlerList.class || QuantumWorkbenchInventory.isStaticScanList(current)) {
+                ItemHandlerList list = (ItemHandlerList) current;
+                IItemHandler next = null;
+                int nextSlot = -1;
+                for (IItemHandler child : list.getBackingHandlers()) {
+                    int offset = list.getIndexOffset(child);
+                    int count = list.getSlotCount(child);
+                    if (offset >= 0 && currentSlot >= offset && currentSlot < offset + count) {
+                        next = child;
+                        nextSlot = currentSlot - offset;
+                        break;
+                    }
+                }
+                if (next == null || next == current) {
+                    return null;
+                }
+                current = next;
+                currentSlot = nextSlot;
+                continue;
+            }
+            if (!isUnconditionalDirectMapHandler(current)) {
+                return null;
+            }
+            return new ResolvedDirectTarget(current, (IItemHandlerModifiable) withoutPlayerSync(current), currentSlot);
+        }
+        return null;
+    }
+
+    private boolean stageDeferredMutatingMapCraft(TransactionalItemStorage storage, TransactionContext tx,
+                                                  List<ShiftTransferSlot> shiftSlots,
+                                                  @Nullable IItemHandler overflowInventory,
+                                                  EntityPlayer player, ItemStack result,
+                                                  List<ItemStack> remainingOverflow) {
+        TransactionalItemStorage overflowStorage = resolveExternalStorage(overflowInventory);
+        if (!stageOverflow(overflowStorage, tx, remainingOverflow)) {
+            activeRound.placementBlocked = true;
+            return false;
+        }
+        ResolvedDirectTarget chosen = null;
+        for (ShiftTransferSlot slot : shiftSlots) {
+            if (!slot.unconditionalValidator || !slot.validator.test(result)) {
+                continue;
+            }
+            if (Math.min(slot.getItemStackLimit(result), result.getMaxStackSize()) < result.getCount()) {
+                continue;
+            }
+            ResolvedDirectTarget target = resolveDirectMapTarget(slot.handler, slot.slotIndex);
+            if (target == null) {
+                continue;
+            }
+            int offset = resolveHandlerOffset(this.availableHandlers, slot.handler);
+            TransactionalItemStorage slotStorage;
+            int storageSlotIdx;
+            if (offset >= 0) {
+                slotStorage = storage;
+                storageSlotIdx = offset + slot.slotIndex;
+            } else if (slot.handler == overflowInventory && overflowStorage != null) {
+                slotStorage = overflowStorage;
+                storageSlotIdx = slot.slotIndex;
+            } else {
+                slotStorage = this.activeRound.storageFor(slot.handler);
+                storageSlotIdx = slot.slotIndex;
+            }
+            if (slotStorage != null && slotStorage.getStackInSlot(storageSlotIdx).isEmpty()) {
+                chosen = target;
+                break;
+            }
+        }
+        if (chosen == null) {
+            activeRound.placementBlocked = true;
+            return false;
+        }
+        new DeferredMapSlotReservation(chosen.sourceHandler, chosen.handler, chosen.slot, player, result)
+                .updateSnapshots(tx);
+        var stat = StatList.getCraftStats(result.getItem());
+        int amount = result.getCount();
+        tx.addOuterCloseCallback(outcome -> {
+            if (outcome.wasCommitted()) player.addStat(stat, amount);
+        });
+        return true;
+    }
+
+    private static final class DeferredMapSlotReservation extends SnapshotParticipant<Boolean> {
+
+        private final IItemHandler sourceHandler;
+        private final IItemHandlerModifiable target;
+        private final int slot;
+        private final EntityPlayer player;
+        private final ItemStack result;
+
+        DeferredMapSlotReservation(IItemHandler sourceHandler, IItemHandlerModifiable target, int slot,
+                                   EntityPlayer player, ItemStack result) {
+            this.sourceHandler = sourceHandler;
+            this.target = target;
+            this.slot = slot;
+            this.player = player;
+            this.result = result;
+        }
+
+        @Override
+        protected @NotNull Boolean createSnapshot() {
+            return Boolean.TRUE;
+        }
+
+        @Override
+        protected void readSnapshot(@NotNull Boolean snapshot) {}
+
+        @Override
+        protected int countOpaqueFinalWrites() {
+            return 1;
+        }
+
+        @Override
+        protected boolean tryFinalCommit() {
+            if (!isUnconditionalDirectMapHandler(sourceHandler) ||
+                    slot < 0 || slot >= target.getSlots() || !target.getStackInSlot(slot).isEmpty()) {
+                return false;
+            }
+            int cap = Math.min(target.getSlotLimit(slot), result.getMaxStackSize());
+            if (cap < result.getCount() || !target.isItemValid(slot, result) ||
+                    !target.insertItem(slot, result.copy(), true).isEmpty()) {
+                return false;
+            }
+            result.getItem().onCreated(result, player.world, player);
+            target.setStackInSlot(slot, result.copy());
+            return true;
+        }
     }
 
     public int performShiftCraftBatch(@NotNull List<ShiftTransferSlot> shiftSlots,
