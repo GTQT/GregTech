@@ -203,8 +203,7 @@ public class CoverEnderItemLink extends CoverBase implements CoverWithUI, ITicka
                     int delivered = insertResult.confirmedInserted;
                     itemsLeftToTransfer = Math.max(0, itemsLeftToTransfer - delivered);
 
-                    if (itemsLeftToTransfer == 0 || delivered == 0 || insertResult.contractViolated ||
-                            !unreturned.isEmpty()) {
+                    if (itemsLeftToTransfer == 0 || insertResult.contractViolated || !unreturned.isEmpty()) {
                         break;
                     }
                 }
