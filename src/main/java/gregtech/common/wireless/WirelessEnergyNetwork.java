@@ -69,7 +69,8 @@ public class WirelessEnergyNetwork {
      * across the remaining channels. Any remainder is assigned in stable channel order.
      */
     public boolean deleteChannel(int channelId) {
-        if (channels.size() <= 1 || !channels.containsKey(channelId)) return false;
+        WirelessEnergyChannel candidate = channels.get(channelId);
+        if (channels.size() <= 1 || candidate == null || candidate.hasPendingReservation()) return false;
         WirelessEnergyChannel deleted = channels.remove(channelId);
         BigInteger[] division = deleted.getStored().divideAndRemainder(BigInteger.valueOf(channels.size()));
         int remainder = division[1].intValue();
@@ -162,7 +163,7 @@ public class WirelessEnergyNetwork {
     public boolean isEmptyForCleanup() {
         if (!rejectedChannels.isEmpty()) return false;
         for (WirelessEnergyChannel channel : channels.values()) {
-            if (channel.getStored().signum() != 0) return false;
+            if (channel.getStored().signum() != 0 || channel.hasPendingReservation()) return false;
         }
         return true;
     }

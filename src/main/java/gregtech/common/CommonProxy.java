@@ -54,7 +54,6 @@ import gregtech.common.pipelike.optical.BlockOpticalPipe;
 import gregtech.common.pipelike.optical.ItemBlockOpticalPipe;
 import gregtech.common.villager.VillageEngineersHouse;
 import gregtech.common.villager.VillagerHandler;
-import gregtech.common.wireless.WirelessEnergyServiceImpl;
 import gregtech.integration.groovy.GroovyScriptModule;
 import gregtech.loaders.MaterialInfoLoader;
 import gregtech.loaders.OreDictionaryLoader;
@@ -553,7 +552,6 @@ public class CommonProxy {
     public void onLoad() {
         MapGenStructureIO.registerStructureComponent(VillageEngineersHouse.class, "gtqt:village_engineers_house");
         VillagerRegistry.instance().registerVillageCreationHandler(new VillageEngineersHouse.VillageManager());
-        MinecraftForge.EVENT_BUS.register(new WirelessEnergyServiceImpl());
     }
 
     public void onPostLoad() {
