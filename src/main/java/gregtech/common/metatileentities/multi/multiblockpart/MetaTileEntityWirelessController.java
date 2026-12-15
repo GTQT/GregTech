@@ -187,8 +187,10 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
         WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
         if (service == null) return;
         int effectiveChannel = getEffectiveChannelId(service, ownerId);
-        service.updateEndpoint(ownerId, effectiveChannel, "pss:" + getPos().toLong(), "pss_controller",
-                getWorld().provider.getDimension(), getPos().toLong(), true, false, getWorld().getTotalWorldTime());
+        int dimension = getWorld().provider.getDimension();
+        long position = getPos().toLong();
+        service.updateEndpoint(ownerId, effectiveChannel, "pss:" + dimension + ':' + position, "pss_controller",
+                dimension, position, true, false, getWorld().getTotalWorldTime());
 
         BigInteger capacity = pss.getCapacityByBigInteger();
         if (capacity.signum() == 0) return;

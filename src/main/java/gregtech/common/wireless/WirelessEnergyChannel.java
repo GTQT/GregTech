@@ -128,7 +128,7 @@ public final class WirelessEnergyChannel {
         NBTTagList endpointList = tag.getTagList("endpoints", 10);
         for (int i = 0; i < endpointList.tagCount(); i++) {
             WirelessEndpointRecord endpoint = WirelessEndpointRecord.readFromNBT(endpointList.getCompoundTagAt(i));
-            channel.endpoints.put(endpoint.writeToNBT().getString("key"), endpoint);
+            channel.endpoints.put(endpoint.getKey(), endpoint);
         }
         return channel;
     }
