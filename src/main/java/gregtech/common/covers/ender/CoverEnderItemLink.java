@@ -83,7 +83,7 @@ public class CoverEnderItemLink extends CoverAbstractEnderLink<VirtualChest>
 
     @Override
     protected int getPanelHeight() {
-        return 208;
+        return 220;
     }
 
     public ItemFilterContainer getItemFilterContainer() {
@@ -255,7 +255,8 @@ public class CoverEnderItemLink extends CoverAbstractEnderLink<VirtualChest>
         syncManager.syncValue("conveyor_mode", conveyorModeSync);
 
         return super.createWidgets(data, syncManager)
-                .child(getItemFilterContainer().initUI(data, syncManager))
+                .child(getItemFilterContainer().initUI(data, syncManager,
+                        () -> data.isClient() || (isAttachedToHost() && canAccess(uuid))))
                 .child(new EnumRowBuilder<>(CoverConveyor.ConveyorMode.class)
                         .value(conveyorModeSync)
                         .overlay(GTGuiTextures.CONVEYOR_MODE_OVERLAY)

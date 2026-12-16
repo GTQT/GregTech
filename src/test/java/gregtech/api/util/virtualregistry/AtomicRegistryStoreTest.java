@@ -18,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -33,15 +34,8 @@ class AtomicRegistryStoreTest {
 
     private static final UUID OWNER = new UUID(10L, 20L);
 
-    @BeforeAll
-    static void bootstrap() {
-        Bootstrap.register();
-    }
-
-    @AfterEach
-    void tearDown() {
-        VirtualEnderRegistry.endTestSession();
-    }
+    @BeforeAll static void bootstrap() { Bootstrap.register(); }
+    @AfterEach void tearDown() { VirtualEnderRegistry.endTestSession(); }
 
     @Test
     void twoGenerationWritesAlternateSlotsAndReloadLatest(@TempDir Path dir) {
@@ -84,7 +78,6 @@ class AtomicRegistryStoreTest {
         VirtualEnderRegistry.updateDescription(null, EntryTypes.ENDER_ITEM, "EILink#0000000A",
                 gen2.getEntryId(), gen2.getDescriptionRevision(), "gen2");
         VirtualEnderRegistry.endTestSession();
-
         Path primary = dir.resolve(AtomicRegistryStore.PRIMARY_FILE_NAME);
         Path backup = dir.resolve(AtomicRegistryStore.BACKUP_FILE_NAME);
         byte[] backupBefore = Files.readAllBytes(backup);
@@ -155,37 +148,49 @@ class AtomicRegistryStoreTest {
     }
 
     @Test
-    void debounceMaxWaitAndContentCeilingScheduleWithoutIdleWrites(@TempDir Path dir) {
+    void debounceMaxWaitAndContentCeilingScheduleWithoutIdleWrites(@TempDir Path dir) throws Exception {
         VirtualEnderRegistry.beginTestSession(dir);
         for (int i = 0; i < 1000; i++) VirtualEnderRegistry.onServerTick();
-        VirtualEnderRegistry.awaitPendingIoForTest();
-        assertFalse(Files.exists(dir.resolve(AtomicRegistryStore.PRIMARY_FILE_NAME)));
+        assertEquals(0L, maxGenerationOnDisk(dir));
 
         VirtualChest chest = VirtualEnderRegistry.getOrCreateEntry(null, EntryTypes.ENDER_ITEM, "EILink#00000002");
         for (int i = 0; i < 19; i++) VirtualEnderRegistry.onServerTick();
-        VirtualEnderRegistry.awaitPendingIoForTest();
-        assertEquals(0L, VirtualEnderRegistry.getSavedMetadataRevisionForTest());
+        assertEquals(0L, maxGenerationOnDisk(dir));
 
         VirtualEnderRegistry.onServerTick();
-        VirtualEnderRegistry.awaitPendingIoForTest();
-        assertEquals(VirtualEnderRegistry.getMetadataRevision(), VirtualEnderRegistry.getSavedMetadataRevisionForTest());
+        assertEquals(1L, awaitGenerationOnDisk(dir, 1L));
 
         chest.insertItem(0, new ItemStack(Items.STICK, 3), false);
-        long targetContentRev = VirtualEnderRegistry.getContentRevision();
         for (int i = 0; i < 899; i++) VirtualEnderRegistry.onServerTick();
-        VirtualEnderRegistry.awaitPendingIoForTest();
-        assertTrue(VirtualEnderRegistry.getSavedContentRevisionForTest() < targetContentRev);
+        assertEquals(1L, maxGenerationOnDisk(dir));
 
         VirtualEnderRegistry.onServerTick();
-        VirtualEnderRegistry.awaitPendingIoForTest();
-        assertEquals(targetContentRev, VirtualEnderRegistry.getSavedContentRevisionForTest());
+        assertEquals(2L, awaitGenerationOnDisk(dir, 2L));
     }
 
-    private static byte[] toUncompressedBytes(NBTTagCompound tag) throws IOException {
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        try (DataOutputStream dos = new DataOutputStream(baos)) {
-            CompressedStreamTools.write(tag, dos);
+    static long maxGenerationOnDisk(Path dir) throws IOException {
+        return Math.max(readGeneration(dir.resolve(AtomicRegistryStore.PRIMARY_FILE_NAME)),
+                readGeneration(dir.resolve(AtomicRegistryStore.BACKUP_FILE_NAME)));
+    }
+
+    static long awaitGenerationOnDisk(Path dir, long targetGen) throws Exception {
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (System.nanoTime() < deadline) {
+            long gen = maxGenerationOnDisk(dir);
+            if (gen >= targetGen) return gen;
+            Thread.sleep(5L);
         }
+        return maxGenerationOnDisk(dir);
+    }
+
+    private static long readGeneration(Path file) throws IOException {
+        if (!Files.exists(file) || Files.size(file) < 24) return 0L;
+        return ByteBuffer.wrap(Files.readAllBytes(file), 8, 8).getLong();
+    }
+
+    static byte[] toUncompressedBytes(NBTTagCompound tag) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (DataOutputStream dos = new DataOutputStream(baos)) { CompressedStreamTools.write(tag, dos); }
         return baos.toByteArray();
     }
 }

@@ -277,8 +277,11 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
     byte handleDelete(long entryId, @Nullable String name) {
         if (!cover.isAttachedToHost() || !cover.canAccess(viewerUuid)) return 2;
         if (VirtualEnderRegistry.isCorrupted()) return 1;
-        if (name == null || !name.startsWith(cover.identifier()) || name.equals(cover.createName())) return 1;
-        boolean deleted = VirtualEnderRegistry.tryDeleteEntry(cover.getOwner(), type, name,
+        String canonical = VirtualEntry.canonicalizeChannelName(name);
+        if (canonical == null || !canonical.startsWith(cover.identifier()) || canonical.equals(cover.createName())) {
+            return 1;
+        }
+        boolean deleted = VirtualEnderRegistry.tryDeleteEntry(cover.getOwner(), type, canonical,
                 entry -> entry.getEntryId() == entryId && entry.isEmpty());
         return deleted ? (byte) 0 : (byte) 1;
     }

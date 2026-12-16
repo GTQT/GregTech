@@ -199,35 +199,36 @@ public class VirtualRegistryMap implements INBTSerializable<NBTTagCompound> {
                 handlerTag.getInteger("Size") != VirtualChest.DEFAULT_SIZE) {
             throw new IllegalArgumentException("Invalid Ender Item slot count for entry: " + name);
         }
-        if (handlerTag.hasKey("Items")) {
-            NBTBase itemsBase = handlerTag.getTag("Items");
-            if (!(itemsBase instanceof NBTTagList list)) {
-                throw new IllegalArgumentException("Invalid Items tag type for entry: " + name);
+        if (!handlerTag.hasKey("Items")) {
+            throw new IllegalArgumentException("Missing Items list for entry: " + name);
+        }
+        NBTBase itemsBase = handlerTag.getTag("Items");
+        if (!(itemsBase instanceof NBTTagList list)) {
+            throw new IllegalArgumentException("Invalid Items tag type for entry: " + name);
+        }
+        if (!list.isEmpty() && list.getTagType() != Constants.NBT.TAG_COMPOUND) {
+            throw new IllegalArgumentException("Invalid Items element type for entry: " + name);
+        }
+        boolean[] seen = new boolean[VirtualChest.DEFAULT_SIZE];
+        for (int i = 0; i < list.tagCount(); i++) {
+            NBTTagCompound itemTag = list.getCompoundTagAt(i);
+            if (!itemTag.hasKey("Slot", Constants.NBT.TAG_ANY_NUMERIC)) {
+                throw new IllegalArgumentException("Missing Slot index for entry: " + name);
             }
-            if (!list.isEmpty() && list.getTagType() != Constants.NBT.TAG_COMPOUND) {
-                throw new IllegalArgumentException("Invalid Items element type for entry: " + name);
+            int slot = itemTag.getInteger("Slot");
+            if (slot < 0 || slot >= VirtualChest.DEFAULT_SIZE || seen[slot]) {
+                throw new IllegalArgumentException("Invalid or duplicate slot " + slot + " for entry: " + name);
             }
-            boolean[] seen = new boolean[VirtualChest.DEFAULT_SIZE];
-            for (int i = 0; i < list.tagCount(); i++) {
-                NBTTagCompound itemTag = list.getCompoundTagAt(i);
-                if (!itemTag.hasKey("Slot", Constants.NBT.TAG_ANY_NUMERIC)) {
-                    throw new IllegalArgumentException("Missing Slot index for entry: " + name);
-                }
-                int slot = itemTag.getInteger("Slot");
-                if (slot < 0 || slot >= VirtualChest.DEFAULT_SIZE || seen[slot]) {
-                    throw new IllegalArgumentException("Invalid or duplicate slot " + slot + " for entry: " + name);
-                }
-                if (!itemTag.hasKey("id", Constants.NBT.TAG_STRING) || itemTag.getString("id").isEmpty()) {
-                    throw new IllegalArgumentException("Missing item id in slot " + slot + " for entry: " + name);
-                }
-                if (!itemTag.hasKey("Count", Constants.NBT.TAG_ANY_NUMERIC) || itemTag.getInteger("Count") <= 0) {
-                    throw new IllegalArgumentException("Invalid item count in slot " + slot + " for entry: " + name);
-                }
-                if (new ItemStack(itemTag).isEmpty()) {
-                    throw new IllegalArgumentException("Unresolved item in slot " + slot + " for entry: " + name);
-                }
-                seen[slot] = true;
+            if (!itemTag.hasKey("id", Constants.NBT.TAG_STRING) || itemTag.getString("id").isEmpty()) {
+                throw new IllegalArgumentException("Missing item id in slot " + slot + " for entry: " + name);
             }
+            if (!itemTag.hasKey("Count", Constants.NBT.TAG_BYTE) || itemTag.getByte("Count") <= 0) {
+                throw new IllegalArgumentException("Invalid item count in slot " + slot + " for entry: " + name);
+            }
+            if (new ItemStack(itemTag).isEmpty()) {
+                throw new IllegalArgumentException("Unresolved item in slot " + slot + " for entry: " + name);
+            }
+            seen[slot] = true;
         }
     }
 

@@ -87,7 +87,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
     protected abstract void onActiveEntryChanged(@Nullable T entry);
 
     protected int getPanelHeight() {
-        return 192;
+        return 204;
     }
 
     @Override
@@ -273,9 +273,10 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         }
     }
 
-    private void onUiColorChanged(String str, UUID viewerUuid, boolean isClient) {
+    void onUiColorChanged(String str, UUID viewerUuid, boolean isClient) {
         if (!VirtualEntry.isValidHexColor(str)) return;
         int parsed = VirtualEntry.parseColorStrict(str);
+        if (parsed == this.color) return;
         if (isClient) {
             if (!this.isPrivate || viewerUuid.equals(this.playerUUID)) {
                 setColorInternal(parsed);

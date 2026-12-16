@@ -41,13 +41,13 @@ final class AtomicRegistryStore {
 
     static final String PRIMARY_FILE_NAME = GTValues.MODID + ".virtual_entry_data.dat";
     static final String BACKUP_FILE_NAME = GTValues.MODID + ".virtual_entry_data.dat.bak";
-    static final String TEMP_FILE_NAME = GTValues.MODID + ".virtual_entry_data.dat.tmp";
 
     private static final String PUBLIC_KEY = "Public";
     private static final String PRIVATE_KEY = "Private";
     private static final int MAGIC = 0x47545652; // "GTVR"
     private static final int FORMAT_VERSION = 1;
     private static final int HEADER_BYTES = 24;
+    private static final int MAX_NBT_DEPTH = 512;
     static final int MAX_COMPRESSED_BYTES = 32 * 1024 * 1024;
     static final int MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
     static final long MAX_NBT_TRACKER_BYTES = 256L * 1024L * 1024L;
@@ -65,7 +65,7 @@ final class AtomicRegistryStore {
     private long slotAGen;
     private long slotBGen;
     private long latestGeneration;
-    private volatile boolean closed;
+    private volatile boolean aborted;
 
     AtomicRegistryStore(@NotNull Path directory) {
         this(directory, MAX_NBT_TRACKER_BYTES);
@@ -75,7 +75,7 @@ final class AtomicRegistryStore {
         this.directory = directory;
         this.primaryPath = directory.resolve(PRIMARY_FILE_NAME);
         this.backupPath = directory.resolve(BACKUP_FILE_NAME);
-        this.tempPath = directory.resolve(TEMP_FILE_NAME);
+        this.tempPath = directory.resolve(GTValues.MODID + ".virtual_entry_data." + UUID.randomUUID() + ".tmp");
         this.maxNbtTrackerBytes = maxNbtTrackerBytes;
         this.executor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "GT-VirtualEnderRegistry-IO-" + IO_THREAD_COUNTER.incrementAndGet());
@@ -89,16 +89,20 @@ final class AtomicRegistryStore {
     }
 
     void shutdown(long timeoutSeconds) {
-        this.closed = true;
         executor.shutdown();
         try {
             if (!executor.awaitTermination(timeoutSeconds, TimeUnit.SECONDS)) {
+                this.aborted = true;
                 GTLog.logger.error("Timed out waiting {}s for VirtualEnderRegistry I/O executor in {}",
                         timeoutSeconds, directory);
                 executor.shutdownNow();
-                executor.awaitTermination(5L, TimeUnit.SECONDS);
+                if (!executor.awaitTermination(5L, TimeUnit.SECONDS)) {
+                    GTLog.logger.error("VirtualEnderRegistry I/O thread in {} did not terminate after interrupt",
+                            directory);
+                }
             }
         } catch (InterruptedException e) {
+            this.aborted = true;
             Thread.currentThread().interrupt();
             GTLog.logger.error("Interrupted waiting for VirtualEnderRegistry I/O executor in {}", directory, e);
             executor.shutdownNow();
@@ -183,22 +187,16 @@ final class AtomicRegistryStore {
     }
 
     long writeNextGeneration(byte[] uncompressedNbt) throws IOException {
-        return writeNextGeneration(uncompressedNbt, true);
-    }
-
-    long writeNextGeneration(byte[] uncompressedNbt, boolean verifyReadable) throws IOException {
-        if (this.closed) {
-            throw new IOException("AtomicRegistryStore is closed");
+        if (this.aborted) {
+            throw new IOException("AtomicRegistryStore was aborted");
         }
         if (uncompressedNbt.length > MAX_UNCOMPRESSED_BYTES) {
             throw new IOException("Uncompressed payload exceeds limit: " + uncompressedNbt.length);
         }
-        if (verifyReadable) {
-            try {
-                readNbtExact(uncompressedNbt, this.maxNbtTrackerBytes);
-            } catch (NbtBudgetExceededException | ReportedException | IllegalArgumentException e) {
-                throw new IOException("Snapshot failed reader budget verification: " + e.getMessage(), e);
-            }
+        try {
+            readNbtExact(uncompressedNbt, this.maxNbtTrackerBytes);
+        } catch (NbtBudgetExceededException | ReportedException | IllegalArgumentException e) {
+            throw new IOException("Snapshot failed reader budget verification: " + e.getMessage(), e);
         }
 
         long nextGen = this.latestGeneration + 1L;
@@ -215,8 +213,8 @@ final class AtomicRegistryStore {
     }
 
     private void writeGenerationToTarget(Path targetPath, long generation, byte[] uncompressedNbt) throws IOException {
-        if (this.closed) {
-            throw new IOException("AtomicRegistryStore is closed");
+        if (this.aborted) {
+            throw new IOException("AtomicRegistryStore was aborted");
         }
         Files.createDirectories(directory);
         byte[] gzipBytes = gzipCompress(uncompressedNbt);
@@ -243,8 +241,8 @@ final class AtomicRegistryStore {
                 }
                 channel.force(true);
             }
-            if (this.closed) {
-                throw new IOException("AtomicRegistryStore closed before commit");
+            if (this.aborted) {
+                throw new IOException("AtomicRegistryStore aborted before commit");
             }
             moveAtomicallyWithFallback(tempPath, targetPath);
             moved = true;
@@ -349,12 +347,86 @@ final class AtomicRegistryStore {
     }
 
     private static NBTTagCompound readNbtExact(byte[] uncompressed, long maxNbtTrackerBytes) throws IOException {
+        validateNbtWireDepth(uncompressed);
         try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(uncompressed))) {
             NBTTagCompound root = CompressedStreamTools.read(dis, new BudgetedNbtTracker(maxNbtTrackerBytes));
             if (dis.read() != -1) {
                 throw new IOException("Trailing bytes after root NBT compound");
             }
             return root;
+        }
+    }
+
+    private static void validateNbtWireDepth(byte[] uncompressed) throws IOException {
+        try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(uncompressed))) {
+            int rootType = dis.readUnsignedByte();
+            if (rootType != Constants.NBT.TAG_COMPOUND) {
+                throw new IOException("Root NBT tag is not a compound: " + rootType);
+            }
+            skipUtf(dis);
+            skipNbtPayload(dis, Constants.NBT.TAG_COMPOUND, 0);
+            if (dis.read() != -1) {
+                throw new IOException("Trailing bytes after root NBT compound");
+            }
+        }
+    }
+
+    private static void skipNbtPayload(DataInputStream dis, int tagType, int depth) throws IOException {
+        if (depth > MAX_NBT_DEPTH) {
+            throw new IOException("NBT nesting depth exceeds " + MAX_NBT_DEPTH);
+        }
+        switch (tagType) {
+            case Constants.NBT.TAG_BYTE -> skipExact(dis, 1L);
+            case Constants.NBT.TAG_SHORT -> skipExact(dis, 2L);
+            case Constants.NBT.TAG_INT, Constants.NBT.TAG_FLOAT -> skipExact(dis, 4L);
+            case Constants.NBT.TAG_LONG, Constants.NBT.TAG_DOUBLE -> skipExact(dis, 8L);
+            case Constants.NBT.TAG_BYTE_ARRAY -> skipExact(dis, requireNonNegativeLen(dis.readInt()));
+            case Constants.NBT.TAG_STRING -> skipUtf(dis);
+            case Constants.NBT.TAG_LIST -> {
+                int elemType = dis.readUnsignedByte();
+                int len = requireNonNegativeLen(dis.readInt());
+                if (len > 0 && elemType == Constants.NBT.TAG_END) {
+                    throw new IOException("Non-empty NBT list with TAG_End elements");
+                }
+                for (int i = 0; i < len; i++) {
+                    skipNbtPayload(dis, elemType, depth + 1);
+                }
+            }
+            case Constants.NBT.TAG_COMPOUND -> {
+                while (true) {
+                    int childType = dis.readUnsignedByte();
+                    if (childType == Constants.NBT.TAG_END) break;
+                    skipUtf(dis);
+                    skipNbtPayload(dis, childType, depth + 1);
+                }
+            }
+            case Constants.NBT.TAG_INT_ARRAY -> skipExact(dis, requireNonNegativeLen(dis.readInt()) * 4L);
+            case Constants.NBT.TAG_LONG_ARRAY -> skipExact(dis, requireNonNegativeLen(dis.readInt()) * 8L);
+            default -> throw new IOException("Unknown NBT tag type: " + tagType);
+        }
+    }
+
+    private static int requireNonNegativeLen(int len) throws IOException {
+        if (len < 0) throw new IOException("Negative NBT collection length: " + len);
+        return len;
+    }
+
+    private static void skipUtf(DataInputStream dis) throws IOException {
+        skipExact(dis, dis.readUnsignedShort());
+    }
+
+    private static void skipExact(DataInputStream dis, long bytes) throws IOException {
+        long remaining = bytes;
+        while (remaining > 0L) {
+            long skipped = dis.skip(remaining);
+            if (skipped <= 0L) {
+                if (dis.read() == -1) {
+                    throw new IOException("Unexpected EOF while scanning NBT payload");
+                }
+                remaining--;
+            } else {
+                remaining -= skipped;
+            }
         }
     }
 

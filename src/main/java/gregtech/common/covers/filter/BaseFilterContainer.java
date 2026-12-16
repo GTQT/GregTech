@@ -5,6 +5,7 @@ import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.util.IDirtyNotifiable;
 import gregtech.api.util.ItemStackHashStrategy;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
@@ -28,6 +29,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 public abstract class BaseFilterContainer extends ItemStackHandler {
 
@@ -212,6 +214,10 @@ public abstract class BaseFilterContainer extends ItemStackHandler {
 
     /** Uses Cleanroom MUI */
     public IWidget initUI(GuiData data, PanelSyncManager manager) {
+        return initUI(data, manager, null);
+    }
+
+    public IWidget initUI(GuiData data, PanelSyncManager manager, @Nullable BooleanSupplier canEdit) {
         // i bet brachy is gonna really hate this, but it *does* work
         // todo Find a better way to handle the filter popup panel than making
         // a new panel handler every time it changes
@@ -221,6 +227,7 @@ public abstract class BaseFilterContainer extends ItemStackHandler {
         AtomicInteger counter = new AtomicInteger();
         if (hasFilter()) filterPanel.set(getFilter().createPanelHandler(manager, counter.getAndIncrement()));
         manager.registerSyncedAction("update_filter_panel", packet -> {
+            if (canEdit != null && !canEdit.getAsBoolean()) return;
             if (hasFilter()) {
                 // make new panel handler only when we have a filter
                 filterPanel.set(getFilter().createPanelHandler(manager, counter.getAndIncrement()));
@@ -231,8 +238,7 @@ public abstract class BaseFilterContainer extends ItemStackHandler {
         return Flow.row().coverChildrenHeight()
                 .marginBottom(2).widthRel(1f)
                 .child(new ItemSlot()
-                        .slot(new ModularSlot(this, 0)
-                                .filter(this::isItemValid)
+                        .slot(createFilterSlot(canEdit)
                                 .singletonSlotGroup(101)
                                 .changeListener((newItem, onlyAmountChanged, client, init) -> {
                                     if (strategy.equals(oldStack.get(), newItem)) return;
@@ -254,6 +260,7 @@ public abstract class BaseFilterContainer extends ItemStackHandler {
                                 GTGuiTextures.FILTER_SETTINGS_OVERLAY.asIcon().size(16))
                         .setEnabledIf(w -> hasFilter())
                         .onMousePressed(i -> {
+                            if (canEdit != null && !canEdit.getAsBoolean()) return false;
                             IPanelHandler panel = filterPanel.get();
                             if (panel == null) return false;
                             if (!panel.isPanelOpen()) {
@@ -269,6 +276,26 @@ public abstract class BaseFilterContainer extends ItemStackHandler {
                         .shadow(false)
                         .alignment(Alignment.CenterRight).asWidget()
                         .left(36).right(0).height(18));
+    }
+
+    public ModularSlot createFilterSlot(@Nullable BooleanSupplier canEdit) {
+        return new ModularSlot(this, 0) {
+
+            @Override
+            public boolean isItemValid(@NotNull ItemStack stack) {
+                return (canEdit == null || canEdit.getAsBoolean()) && super.isItemValid(stack);
+            }
+
+            @Override
+            public boolean canTakeStack(EntityPlayer playerIn) {
+                return (canEdit == null || canEdit.getAsBoolean()) && super.canTakeStack(playerIn);
+            }
+
+            @Override
+            public boolean canDragIntoSlot() {
+                return (canEdit == null || canEdit.getAsBoolean()) && super.canDragIntoSlot();
+            }
+        }.filter(this::isItemValid);
     }
 
     public void writeInitialSyncData(PacketBuffer packetBuffer) {

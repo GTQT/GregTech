@@ -147,7 +147,8 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
         syncManager.syncValue("pump_mode", pumpModeSync);
 
         return super.createWidgets(data, syncManager)
-                .child(getFluidFilterContainer().initUI(data, syncManager))
+                .child(getFluidFilterContainer().initUI(data, syncManager,
+                        () -> data.isClient() || (isAttachedToHost() && canAccess(uuid))))
                 .child(new EnumRowBuilder<>(CoverPump.PumpMode.class)
                         .value(pumpModeSync)
                         .overlay(GTGuiTextures.CONVEYOR_MODE_OVERLAY)

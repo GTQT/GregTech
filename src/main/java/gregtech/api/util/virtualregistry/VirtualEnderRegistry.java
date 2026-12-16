@@ -211,12 +211,9 @@ public final class VirtualEnderRegistry {
     }
 
     public static void beginTestSession(@Nullable Path saveDir) {
-        beginTestSession(saveDir, AtomicRegistryStore.MAX_NBT_TRACKER_BYTES);
-    }
-
-    static void beginTestSession(@Nullable Path saveDir, long maxNbtTrackerBytes) {
         onServerStopped();
-        ServerRegistrySession session = new ServerRegistrySession(null, saveDir, maxNbtTrackerBytes, true);
+        ServerRegistrySession session = new ServerRegistrySession(null, saveDir,
+                AtomicRegistryStore.MAX_NBT_TRACKER_BYTES, true);
         if (saveDir != null) {
             session.loadFromDisk();
         }
@@ -225,35 +222,6 @@ public final class VirtualEnderRegistry {
 
     public static void endTestSession() {
         onServerStopped();
-    }
-
-    static void awaitPendingIoForTest() {
-        ServerRegistrySession session = activeSession;
-        if (session != null) {
-            session.awaitInFlight();
-        }
-    }
-
-    static void requestWorldSaveForTest(boolean onMainThread) {
-        ServerRegistrySession session = activeSession;
-        if (session != null) {
-            session.requestWorldSave(onMainThread);
-        }
-    }
-
-    static long getSavedMetadataRevisionForTest() {
-        ServerRegistrySession session = activeSession;
-        return session == null ? 0L : session.getSavedMetadataRevision();
-    }
-
-    static long getSavedContentRevisionForTest() {
-        ServerRegistrySession session = activeSession;
-        return session == null ? 0L : session.getSavedContentRevision();
-    }
-
-    static long getWriteSubmitCountForTest() {
-        ServerRegistrySession session = activeSession;
-        return session == null ? 0L : session.getWriteSubmitCount();
     }
 
     private static ServerRegistrySession requireWritableSession() {
@@ -343,7 +311,6 @@ public final class VirtualEnderRegistry {
         private long lastMetadataChangeTick = -1L;
         private long firstUnsavedContentTick = -1L;
         private long lastSaveSubmitTick = -MIN_SUBMIT_INTERVAL_TICKS;
-        private long writeSubmitCount;
 
         private long savedMetadataRevision;
         private long savedContentRevision;
@@ -387,22 +354,6 @@ public final class VirtualEnderRegistry {
 
         long getContentRevision() {
             return contentRevision;
-        }
-
-        long getWriteSubmitCount() {
-            return writeSubmitCount;
-        }
-
-        long getSavedMetadataRevision() {
-            synchronized (ioLock) {
-                return savedMetadataRevision;
-            }
-        }
-
-        long getSavedContentRevision() {
-            synchronized (ioLock) {
-                return savedContentRevision;
-            }
         }
 
         void loadFromDisk() {
@@ -656,7 +607,6 @@ public final class VirtualEnderRegistry {
                 if (snapMeta >= this.flushTargetMetaRev && snapContent >= this.flushTargetContentRev) {
                     this.flushRequested = false;
                 }
-                this.writeSubmitCount++;
                 this.inFlightFuture = this.store.submit(() -> executeWrite(uncompressedNbt, snapMeta, snapContent));
             }
             return true;
