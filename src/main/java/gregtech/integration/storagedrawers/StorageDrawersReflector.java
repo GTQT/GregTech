@@ -209,18 +209,41 @@ final class StorageDrawersReflector {
                                               @Nullable Class<?> attrCapClass,
                                               @Nullable Class<?> attrClass,
                                               @Nullable Class<?> lockAttrClass) {
+        return forClasses(drawerItemHandlerClass, drawerGroupClass, drawerClass, fractionalDrawerClass,
+                fractionalDrawerImplClass, controllerClass, null, attrCapClass, attrClass, lockAttrClass, null);
+    }
+
+    @NotNull
+    static StorageDrawersReflector forClasses(@NotNull Class<?> drawerItemHandlerClass,
+                                              @NotNull Class<?> drawerGroupClass,
+                                              @NotNull Class<?> drawerClass,
+                                              @NotNull Class<?> fractionalDrawerClass,
+                                              @Nullable Class<?> fractionalDrawerImplClass,
+                                              @Nullable Class<?> controllerClass,
+                                              @Nullable Class<?> slaveClass,
+                                              @Nullable Class<?> attrCapClass,
+                                              @Nullable Class<?> attrClass,
+                                              @Nullable Class<?> lockAttrClass,
+                                              @Nullable Class<?> mainConfigClass) {
         try {
             Field groupField = drawerItemHandlerClass.getDeclaredField("group");
             Field storageField = findOptionalDeclaredField(fractionalDrawerImplClass, "storage");
             Method groupForSlot = findOptionalDeclaredMethod(controllerClass, "getGroupForDrawerSlot", int.class);
+            Method slvControllerMethod = findOptionalMethod(slaveClass, "getController");
             Field attrCapField = findOptionalField(attrCapClass, "DRAWER_ATTRIBUTES_CAPABILITY");
             Method lockedMethod = (attrClass != null && lockAttrClass != null) ?
                     findOptionalMethod(attrClass, "isItemLocked", lockAttrClass) : null;
             Object lockPopulated = findOptionalEnumConstant(lockAttrClass, "LOCK_POPULATED");
             Object lockEmpty = findOptionalEnumConstant(lockAttrClass, "LOCK_EMPTY");
+            Field cfgField = findOptionalField(mainConfigClass, "config");
+            Class<?> cfgClass = cfgField != null ? cfgField.getType() : null;
+            Field cacheField = findOptionalField(cfgClass, "cache");
+            Class<?> cacheClass = cacheField != null ? cacheField.getType() : null;
+            Field convField = findOptionalField(cacheClass, "enableItemConversion");
             return new StorageDrawersReflector(drawerItemHandlerClass, groupField, drawerGroupClass, drawerClass,
                     fractionalDrawerClass, fractionalDrawerImplClass, storageField, controllerClass, groupForSlot,
-                    null, null, attrCapField, lockedMethod, lockPopulated, lockEmpty, null, null, null);
+                    slaveClass, slvControllerMethod, attrCapField, lockedMethod, lockPopulated, lockEmpty,
+                    cfgField, cacheField, convField);
         } catch (NoSuchFieldException | NoSuchMethodException e) {
             throw new IllegalArgumentException("Invalid Storage Drawers class bindings", e);
         }
