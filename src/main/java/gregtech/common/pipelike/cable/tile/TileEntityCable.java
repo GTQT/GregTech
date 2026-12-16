@@ -31,7 +31,6 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.vec.Cuboid6;
-import com.google.common.math.IntMath;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -46,7 +45,7 @@ import static gregtech.api.capability.GregtechDataCodes.UPDATE_CONNECTIONS;
 public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, WireProperties>
                              implements IDataInfoProvider {
 
-    private static final int meltTemp = 3000;
+    private static final int meltTemp = CableThermalMath.MELT_TEMPERATURE;
 
     private final EnumMap<EnumFacing, EnergyNetHandler> handlers = new EnumMap<>(EnumFacing.class);
     private final PerTickLongCounter maxVoltageCounter = new PerTickLongCounter();
@@ -112,7 +111,7 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
      */
     private void scheduleTemperatureTick() {
         if (isTicking || world == null || world.isRemote) return;
-        if (temperature <= getDefaultTemp() && heatQueue <= 0) return;
+        if (!CableThermalMath.shouldTickTemperature(temperature, heatQueue)) return;
 
         isTicking = true;
         WeakReference<TileEntityCable> ref = new WeakReference<>(this);
@@ -137,9 +136,9 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
         averageVoltageCounter.increment(getWorld(), voltage);
         averageAmperageCounter.increment(getWorld(), amps);
 
-        long excessAmperage = averageAmperageCounter.getLast(getWorld()) - getMaxAmperage();
-        if (excessAmperage > 0) {
-            int heat = (int) Math.min(Integer.MAX_VALUE / 40L, excessAmperage) * 40;
+        int heat = CableThermalMath.computeOverAmperageHeat(averageAmperageCounter.getLast(getWorld()),
+                getMaxAmperage());
+        if (heat > 0) {
             applyHeat(heat);
             return true;
         }
@@ -148,42 +147,32 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
     }
 
     public void applyHeat(int amount) {
-        heatQueue = IntMath.saturatedAdd(heatQueue, amount);
+        heatQueue = CableThermalMath.accumulateHeat(heatQueue, amount);
         scheduleTemperatureTick();
     }
 
     private boolean update() {
-        if (heatQueue > 0) {
-            // if received heat from overvolting or overamping, add heat
-            setTemperature(IntMath.saturatedAdd(temperature, heatQueue));
+        CableThermalMath.ThermalStep step = CableThermalMath.stepTemperatureTick(
+                temperature, heatQueue, getPipeType().insulationLevel >= 0, GTValues.RNG.nextFloat());
+        if (step.getTemperature() != temperature) {
+            setTemperature(step.getTemperature());
         }
-
-        if (temperature >= meltTemp) {
-            // cable melted
-            world.setBlockState(pos, Blocks.FIRE.getDefaultState());
-            isTicking = false;
-            return false;
+        switch (step.getAction()) {
+            case MELT:
+                world.setBlockState(pos, Blocks.FIRE.getDefaultState());
+                isTicking = false;
+                return false;
+            case STOP:
+                isTicking = false;
+                return false;
+            case UNINSULATE:
+                uninsulate();
+                isTicking = false;
+                return false;
+            default:
+                heatQueue = step.getHeatQueue();
+                return true;
         }
-
-        if (temperature <= getDefaultTemp()) {
-            isTicking = false;
-            return false;
-        }
-
-        if (getPipeType().insulationLevel >= 0 && temperature >= 1500 && GTValues.RNG.nextFloat() < 0.1) {
-            // insulation melted
-            uninsulate();
-            isTicking = false;
-            return false;
-        }
-
-        if (heatQueue == 0) {
-            // otherwise cool down
-            setTemperature((int) (temperature - Math.pow(temperature - getDefaultTemp(), 0.35)));
-        } else {
-            heatQueue = 0;
-        }
-        return true;
     }
 
     private void uninsulate() {
@@ -208,6 +197,7 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
 
     public void setTemperature(int temperature) {
         this.temperature = temperature;
+        if (world == null) return;
         world.checkLight(pos);
         if (!world.isRemote) {
             writeCustomData(CABLE_TEMPERATURE, buf -> buf.writeVarInt(temperature));
@@ -225,7 +215,7 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
     }
 
     public int getDefaultTemp() {
-        return 293;
+        return CableThermalMath.DEFAULT_TEMPERATURE;
     }
 
     public int getTemperature() {
@@ -371,7 +361,7 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
     @Override
     public void readFromNBT(@NotNull NBTTagCompound compound) {
         super.readFromNBT(compound);
-        temperature = compound.getInteger("Temp");
+        temperature = compound.hasKey("Temp") ? compound.getInteger("Temp") : getDefaultTemp();
     }
 
     @NotNull

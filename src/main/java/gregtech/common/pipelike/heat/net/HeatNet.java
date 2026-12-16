@@ -5,6 +5,7 @@ import gregtech.api.pipenet.PipeNet;
 import gregtech.api.pipenet.WorldPipeNet;
 import gregtech.api.unification.material.properties.HeatConductorProperties;
 import gregtech.api.util.TaskScheduler;
+import gregtech.common.pipelike.heat.tile.HeatTransferMath;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 
 import net.minecraft.nbt.NBTTagCompound;
@@ -12,6 +13,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
+import com.google.common.math.LongMath;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 
 import java.lang.ref.WeakReference;
@@ -37,7 +39,7 @@ import java.util.Map;
 public class HeatNet extends PipeNet<HeatConductorProperties> {
 
     /** 环境温度（K）。没有热源时全网回到这个温度。 */
-    public static final int AMBIENT_TEMPERATURE = 293;
+    public static final int AMBIENT_TEMPERATURE = HeatTransferMath.AMBIENT_TEMPERATURE;
     /** 热源上报的存活时间（tick）。超过这个时间没有新上报就认为该热源已断开。 */
     private static final int HEAT_SOURCE_TIMEOUT = 20;
     /** 热流量统计窗口（tick），20 tick = 1 秒。 */
@@ -97,7 +99,7 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
 
         HeatSource source = heatSources.get(pos);
         if (source == null) {
-            heatSources.put(pos, new HeatSource(temperature, now));
+            heatSources.put(pos.toImmutable(), new HeatSource(temperature, now));
         } else {
             source.temperature = temperature;
             source.lastReportTick = now;
@@ -114,12 +116,12 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
 
     /** 记录流进网络的原始热量（源头实际消耗量，未扣损耗）。 */
     public void addHeatInput(long heat) {
-        if (heat > 0) fluxInput += heat;
+        if (heat > 0) fluxInput = LongMath.saturatedAdd(fluxInput, heat);
     }
 
     /** 记录网络实际交付给端点的热量（已扣损耗）。 */
     public void addHeatOutput(long heat) {
-        if (heat > 0) fluxOutput += heat;
+        if (heat > 0) fluxOutput = LongMath.saturatedAdd(fluxOutput, heat);
     }
 
     public long getLastHeatInputPerSec() {
@@ -163,16 +165,7 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
 
         // 过期热源
         heatSources.values().removeIf(source -> now - source.lastReportTick > HEAT_SOURCE_TIMEOUT);
-
-        // 全网温度 = 剩余热源的最高温度
-        int hottest = AMBIENT_TEMPERATURE;
-        for (HeatSource source : heatSources.values()) {
-            if (source.temperature > hottest) hottest = source.temperature;
-        }
-        if (hottest != networkTemperature) {
-            networkTemperature = hottest;
-            notifyPipesOfTemperatureChange();
-        }
+        recomputeNetworkTemperature();
 
         // 每秒结算一次热流量
         if (fluxWindowStart < 0L) {
@@ -185,11 +178,22 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
             fluxWindowStart = now;
         }
 
-        if (heatSources.isEmpty() && networkTemperature <= AMBIENT_TEMPERATURE) {
+        if (heatSources.isEmpty()) {
             ticking = false;
             return false;
         }
         return true;
+    }
+
+    private void recomputeNetworkTemperature() {
+        int hottest = AMBIENT_TEMPERATURE;
+        for (HeatSource source : heatSources.values()) {
+            if (source.temperature > hottest) hottest = source.temperature;
+        }
+        if (hottest != networkTemperature) {
+            networkTemperature = hottest;
+            notifyPipesOfTemperatureChange();
+        }
     }
 
     private long getWorldTick() {
@@ -260,14 +264,22 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
 
         if (parentNet instanceof HeatNet parent) {
             parent.NET_DATA.clear();
-            for (Map.Entry<BlockPos, HeatSource> entry : heatSources.entrySet()) {
-                if (transferredNodes.containsKey(entry.getKey())) {
-                    parent.heatSources.put(entry.getKey(), entry.getValue());
+            boolean movedAny = false;
+            for (BlockPos pos : transferredNodes.keySet()) {
+                HeatSource moved = parent.heatSources.remove(pos);
+                if (moved != null) {
+                    heatSources.put(pos.toImmutable(), moved);
+                    movedAny = true;
                 }
             }
-            parent.ensureTicking();
+            if (movedAny) {
+                recomputeNetworkTemperature();
+                ensureTicking();
+                if (parent.isValid()) {
+                    parent.recomputeNetworkTemperature();
+                }
+            }
         }
-        heatSources.clear();
     }
 
     @Override

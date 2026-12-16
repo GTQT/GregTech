@@ -10,6 +10,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
+import com.google.common.math.LongMath;
 import org.apache.commons.lang3.ArrayUtils;
 import org.jetbrains.annotations.Nullable;
 
@@ -24,7 +25,8 @@ public class EnergyNetWalker extends PipeNetWalker<TileEntityCable> {
     }
 
     static EnergyNetWalker findRoutes(World world, BlockPos sourcePipe) {
-        if (!world.isBlockLoaded(sourcePipe, false) || !(world.getTileEntity(sourcePipe) instanceof TileEntityCable)) {
+        if (world == null || !world.isBlockLoaded(sourcePipe, false) ||
+                !(world.getTileEntity(sourcePipe) instanceof TileEntityCable)) {
             return null;
         }
         EnergyNetWalker walker = new EnergyNetWalker(world, sourcePipe, 1, new ArrayList<>());
@@ -34,7 +36,7 @@ public class EnergyNetWalker extends PipeNetWalker<TileEntityCable> {
 
     final List<EnergyRoutePath> routes;
     private TileEntityCable[] pipes = {};
-    private int loss;
+    private long loss;
 
     protected EnergyNetWalker(World world, BlockPos sourcePipe, int walkedBlocks, List<EnergyRoutePath> routes) {
         super(world, sourcePipe, walkedBlocks);
@@ -53,7 +55,7 @@ public class EnergyNetWalker extends PipeNetWalker<TileEntityCable> {
     @Override
     protected void checkPipe(TileEntityCable pipeTile, BlockPos pos) {
         pipes = ArrayUtils.add(pipes, pipeTile);
-        loss += pipeTile.getNodeData().getLossPerBlock();
+        loss = LongMath.saturatedAdd(loss, Math.max(0, pipeTile.getNodeData().getLossPerBlock()));
     }
 
     @Override
