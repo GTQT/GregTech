@@ -721,16 +721,21 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
             persistedSize = SIZE;
             if (nbt != null) {
                 int declaredSize = nbt.getInteger("Size");
+                if (declaredSize > SIZE) {
+                    persistedSize = declaredSize;
+                }
                 NBTTagList tagList = nbt.getTagList("Items", Constants.NBT.TAG_COMPOUND);
                 for (int i = 0; i < tagList.tagCount(); i++) {
                     NBTTagCompound itemTags = tagList.getCompoundTagAt(i);
                     int slot = itemTags.getInteger("Slot");
                     if (slot >= 0 && slot < SIZE) {
                         stacks.set(slot, new ItemStack(itemTags));
-                    } else if (slot >= SIZE && !new ItemStack(itemTags).isEmpty()) {
+                    } else {
                         overflowEntries.add(itemTags.copy());
-                        int requiredSize = slot == Integer.MAX_VALUE ? Integer.MAX_VALUE : slot + 1;
-                        persistedSize = Math.max(persistedSize, Math.max(declaredSize, requiredSize));
+                        if (slot >= SIZE) {
+                            int requiredSize = slot == Integer.MAX_VALUE ? Integer.MAX_VALUE : slot + 1;
+                            persistedSize = Math.max(persistedSize, requiredSize);
+                        }
                     }
                 }
                 onLoad();

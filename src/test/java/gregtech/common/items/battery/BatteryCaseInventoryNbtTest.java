@@ -17,6 +17,7 @@ import static gregtech.common.items.battery.BatteryCaseTestSupport.evBattery;
 import static gregtech.common.items.battery.BatteryCaseTestSupport.invTag;
 import static gregtech.common.items.battery.BatteryCaseTestSupport.newCaseStack;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BatteryCaseInventoryNbtTest {
@@ -94,13 +95,55 @@ class BatteryCaseInventoryNbtTest {
         assertTrue(findSlotInList(persisted.getTagList("Items", Constants.NBT.TAG_COMPOUND), 4).isEmpty());
     }
 
-    private static ItemStack findSlotInList(NBTTagList list, int targetSlot) {
+    @Test
+    void opaqueNegativeAndUnresolvedOverflowEntriesSurviveSaveAndReload() {
+        ItemStack stack = newCaseStack();
+        NBTTagCompound invTag = invTag(6, 0, evBattery(2_000_000L));
+        NBTTagList list = invTag.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+        list.appendTag(rawEntry(-1, "missingmod:negative_item", 2));
+        list.appendTag(rawEntry(4, "missingmod:mystery_item", 3));
+        NBTTagCompound root = new NBTTagCompound();
+        root.setTag(BatteryCaseInventory.NBT_KEY, invTag);
+        stack.setTagCompound(root);
+
+        assertEquals(500_000L, electricOf(stack).discharge(500_000L, GTValues.EV, true, true, false));
+        ItemStack reloaded = new ItemStack(stack.writeToNBT(new NBTTagCompound()));
+        BatteryCaseInventory reloadedInv = BatteryCaseBehavior.getInventory(reloaded);
+        assertEquals(BatteryCaseInventory.SIZE, reloadedInv.getSlots());
+        reloadedInv.save();
+
+        NBTTagCompound persisted = reloaded.getTagCompound().getCompoundTag(BatteryCaseInventory.NBT_KEY);
+        assertEquals(6, persisted.getInteger("Size"));
+        NBTTagList saved = persisted.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+        NBTTagCompound neg = findRawSlot(saved, -1);
+        NBTTagCompound missing = findRawSlot(saved, 4);
+        assertNotNull(neg);
+        assertEquals("missingmod:negative_item", neg.getString("id"));
+        assertEquals(2, neg.getByte("Count"));
+        assertNotNull(missing);
+        assertEquals("missingmod:mystery_item", missing.getString("id"));
+        assertEquals(3, missing.getByte("Count"));
+    }
+
+    private static NBTTagCompound rawEntry(int slot, String id, int count) {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setInteger("Slot", slot);
+        tag.setString("id", id);
+        tag.setByte("Count", (byte) count);
+        tag.setShort("Damage", (short) 0);
+        return tag;
+    }
+
+    private static NBTTagCompound findRawSlot(NBTTagList list, int targetSlot) {
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound entry = list.getCompoundTagAt(i);
-            if (entry.getInteger("Slot") == targetSlot) {
-                return new ItemStack(entry);
-            }
+            if (entry.getInteger("Slot") == targetSlot) return entry;
         }
-        return ItemStack.EMPTY;
+        return null;
+    }
+
+    private static ItemStack findSlotInList(NBTTagList list, int targetSlot) {
+        NBTTagCompound entry = findRawSlot(list, targetSlot);
+        return entry == null ? ItemStack.EMPTY : new ItemStack(entry);
     }
 }

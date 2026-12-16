@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoalJetpackInventoryNbtTest {
@@ -127,13 +128,54 @@ class CoalJetpackInventoryNbtTest {
         assertTrue(CoalJetpackCopyStateTest.inventoryOf(copy).getStackInSlot(CoalJetpack.State.SLOT_FUEL).isEmpty());
     }
 
-    private static ItemStack findSlotInList(NBTTagList list, int targetSlot) {
+    @Test
+    void opaqueNegativeAndUnresolvedOverflowEntriesSurviveStateSaveAndReload() {
+        ItemStack stack = PlungerTestFixtures.coalJetpackStack();
+        NBTTagCompound invTag = CoalJetpackCopyStateTest.invTag(6, 0, new ItemStack(Items.BUCKET, 1));
+        NBTTagList list = invTag.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+        list.appendTag(rawEntry(-1, "missingmod:negative_item", 2));
+        list.appendTag(rawEntry(4, "missingmod:mystery_item", 3));
+        NBTTagCompound root = new NBTTagCompound();
+        root.setTag("CoalJetpackInv", invTag);
+        stack.setTagCompound(root);
+
+        CoalJetpackCopyStateTest.stateOf(stack).save();
+        ItemStack reloaded = new ItemStack(stack.writeToNBT(new NBTTagCompound()));
+        assertEquals(4, CoalJetpackCopyStateTest.inventoryOf(reloaded).getSlots());
+        CoalJetpackCopyStateTest.stateOf(reloaded).save();
+
+        NBTTagCompound persisted = reloaded.getTagCompound().getCompoundTag("CoalJetpackInv");
+        assertEquals(6, persisted.getInteger("Size"));
+        NBTTagList saved = persisted.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+        NBTTagCompound neg = findRawSlot(saved, -1);
+        NBTTagCompound missing = findRawSlot(saved, 4);
+        assertNotNull(neg);
+        assertEquals("missingmod:negative_item", neg.getString("id"));
+        assertEquals(2, neg.getByte("Count"));
+        assertNotNull(missing);
+        assertEquals("missingmod:mystery_item", missing.getString("id"));
+        assertEquals(3, missing.getByte("Count"));
+    }
+
+    private static NBTTagCompound rawEntry(int slot, String id, int count) {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setInteger("Slot", slot);
+        tag.setString("id", id);
+        tag.setByte("Count", (byte) count);
+        tag.setShort("Damage", (short) 0);
+        return tag;
+    }
+
+    private static NBTTagCompound findRawSlot(NBTTagList list, int targetSlot) {
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound entry = list.getCompoundTagAt(i);
-            if (entry.getInteger("Slot") == targetSlot) {
-                return new ItemStack(entry);
-            }
+            if (entry.getInteger("Slot") == targetSlot) return entry;
         }
-        return ItemStack.EMPTY;
+        return null;
+    }
+
+    private static ItemStack findSlotInList(NBTTagList list, int targetSlot) {
+        NBTTagCompound entry = findRawSlot(list, targetSlot);
+        return entry == null ? ItemStack.EMPTY : new ItemStack(entry);
     }
 }
