@@ -676,11 +676,8 @@ def defaultPitestTargets = [
         'gregtech.api.pipenet.longdist.*',
         'gregtech.common.metatileentities.multi.electric.generator.nuclearReactor.FissionLockStateController*',
         'gregtech.api.metatileentity.multiblock.nuclear.fission.FissionReactor',
-        'gregtech.common.metatileentities.workbench.*',
-        'gregtech.common.mui.widget.workbench.*',
         'gregtech.common.metatileentities.storage.MetaTileEntityQuantumStorage*',
-        'gregtech.common.metatileentities.multi.electric.godforge.util.*',
-        'gregtech.api.transfer.*'
+        'gregtech.common.metatileentities.multi.electric.godforge.util.*'
 ]
 def configuredPitestTargets = providers.gradleProperty('pitestTargets')
         .map { raw -> raw.split(',').collect { it.trim() }.findAll { !it.isEmpty() } as Set<String> }

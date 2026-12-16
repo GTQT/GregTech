@@ -11,37 +11,20 @@ import gregtech.common.covers.ItemFilterMode;
 import gregtech.common.covers.ManualImportExportMode;
 import gregtech.common.covers.filter.SimpleItemFilter;
 
-import net.minecraft.entity.item.EntityItem;
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.profiler.Profiler;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.DimensionType;
-import net.minecraft.world.GameType;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldProvider;
-import net.minecraft.world.WorldSettings;
-import net.minecraft.world.WorldType;
-import net.minecraft.world.chunk.IChunkProvider;
-import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
-import com.mojang.authlib.GameProfile;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import org.mockito.Mockito;
-
-import java.util.List;
-import java.util.UUID;
 
 public final class ItemHandlerTestSupport {
 
@@ -103,70 +86,8 @@ public final class ItemHandlerTestSupport {
         return conveyor;
     }
 
-    public static EntityPlayer createMinimalPlayer() {
-        return createMinimalPlayer(null);
-    }
-
-    public static EntityPlayer createMinimalPlayer(@Nullable List<ItemStack> dropped) {
-        WorldInfo info = new WorldInfo(new WorldSettings(0L, GameType.SURVIVAL, false, false, WorldType.FLAT), "t");
-        WorldProvider provider = new WorldProvider() {
-            @Override public DimensionType getDimensionType() { return DimensionType.OVERWORLD; }
-            @Override public BlockPos getSpawnPoint() { return BlockPos.ORIGIN; }
-        };
-        World world = new World(null, info, provider, new Profiler(), false) {
-            @Override protected IChunkProvider createChunkProvider() { return null; }
-            @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return false; }
-        };
-        return new EntityPlayer(world, new GameProfile(UUID.randomUUID(), "tester")) {
-            @Override public boolean isSpectator() { return false; }
-            @Override public boolean isCreative() { return false; }
-
-            @Override
-            public EntityItem dropItem(@NotNull ItemStack stack, boolean unused) {
-                if (dropped != null && !stack.isEmpty()) {
-                    dropped.add(stack.copy());
-                }
-                return null;
-            }
-        };
-    }
-
     public static IItemHandlerModifiable wrapGuardedModifiable(IItemHandlerModifiable delegate, boolean active) {
         return new GuardedModifiableStub(delegate, active);
-    }
-
-    public static final class OversizedChestStub implements IItemHandler {
-
-        private final Item item;
-        public int count;
-
-        public OversizedChestStub(Item item, int count) {
-            this.item = item;
-            this.count = count;
-        }
-
-        @Override public int getSlots() { return 1; }
-        @NotNull @Override public ItemStack getStackInSlot(int slot) { return count > 0 ? new ItemStack(item, count) : ItemStack.EMPTY; }
-        @Override public int getSlotLimit(int slot) { return Integer.MAX_VALUE; }
-
-        @NotNull
-        @Override
-        public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-            if (stack.isEmpty() || stack.getItem() != item) return stack;
-            int accepted = (int) Math.min(stack.getCount(), (long) Integer.MAX_VALUE - count);
-            if (!simulate) count += accepted;
-            int rem = stack.getCount() - accepted;
-            return rem > 0 ? new ItemStack(item, rem) : ItemStack.EMPTY;
-        }
-
-        @NotNull
-        @Override
-        public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            int taken = Math.min(amount, count);
-            if (taken <= 0) return ItemStack.EMPTY;
-            if (!simulate) count -= taken;
-            return new ItemStack(item, taken);
-        }
     }
 
     private static final class GuardedModifiableStub extends ItemHandlerDelegate

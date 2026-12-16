@@ -21,10 +21,6 @@ public class VirtualChest extends VirtualEntry implements IItemHandler {
         this.handler = new ItemStackHandler(size);
     }
 
-    public @NotNull ItemStackHandler getBackingHandler() {
-        return handler;
-    }
-
     @Override
     public EntryTypes<VirtualChest> getType() {
         return EntryTypes.ENDER_ITEM;
