@@ -32,7 +32,6 @@ public class GTGuiTextures {
         public static final String PRIMITIVE_BACKGROUND = id("primitive_bg");
 
         public static final String STANDARD_SLOT = id("standard_slot");
-        public static final String DARK_SLOT = id("dark_slot");
         public static final String BRONZE_SLOT = id("bronze_slot");
         public static final String STEEL_SLOT = id("steel_slot");
         public static final String PRIMITIVE_SLOT = id("primitive_slot");
@@ -172,14 +171,6 @@ public class GTGuiTextures {
             .canApplyTheme()
             .build();
 
-    public static final UITexture SLOT_DARK = new UITexture.Builder()
-            .location(GTValues.MODID, "textures/gui/base/slot_dark.png")
-            .imageSize(18, 18)
-            .adaptable(1)
-            .name(IDs.DARK_SLOT)
-            .canApplyTheme()
-            .build();
-
     public static final UITexture SLOT_BRONZE = new UITexture.Builder()
             .location(GTValues.MODID, "textures/gui/base/slot_bronze.png")
             .imageSize(18, 18)
@@ -288,7 +279,6 @@ public class GTGuiTextures {
     public static final UITexture MENU_OVERLAY = fullImage("textures/gui/overlay/menu_overlay.png");
     public static final UITexture BUTTON_EXPORT_FACE = fullImage("textures/gui/overlay/button_export_face.png");
     public static final UITexture BUTTON_OVERCLOCK = fullImage("textures/gui/widget/button_overclock.png");
-    public static final UITexture RECIPE_LOCK = fullImage("textures/gui/widget/lock.png");
     public static final UITexture RECIPE_LOCK_WHITE = fullImage("textures/gui/widget/lock_white.png");
     public static final UITexture PRIMITIVE_FURNACE_OVERLAY = fullImage(
             "textures/gui/primitive/overlay_primitive_furnace.png");
@@ -605,8 +595,6 @@ public class GTGuiTextures {
     public static final UITexture BUTTON_AUTO_COLLAPSE = fullImage(
             "textures/gui/widget/button_auto_collapse_overlay.png");
     public static final UITexture BUTTON_X = fullImage("textures/gui/widget/button_x_overlay.png", ColorType.DEFAULT);
-    public static final UITexture BUTTON_CLEAR_GRID = fullImage("textures/gui/widget/button_clear_grid.png",
-            ColorType.DEFAULT);
 
     public static final UITexture BUTTON_CROSS = fullImage("textures/gui/widget/button_cross.png");
     public static final UITexture BUTTON_REDSTONE_ON = fullImage("textures/gui/widget/button_redstone_on.png");

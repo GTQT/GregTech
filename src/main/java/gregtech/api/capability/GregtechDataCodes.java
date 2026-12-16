@@ -51,7 +51,8 @@ public class GregtechDataCodes {
     // Misc TEs (Transformer, World Accelerator)
     public static final int SYNC_TILE_MODE = assignId();
 
-    // Crafting Station
+    // Reserved for retired Crafting Station so subsequent data code IDs stay aligned
+    @Deprecated
     public static final int UPDATE_CLIENT_HANDLER = assignId();
 
     // Clipboard

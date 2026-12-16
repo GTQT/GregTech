@@ -224,7 +224,6 @@ import gregtech.common.metatileentities.storage.MetaTileEntityQuantumMultiTank;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumProxy;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumStorageController;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumTank;
-import gregtech.common.metatileentities.workbench.MetaTileEntityWorkbench;
 import gregtech.common.pipelike.fluidpipe.longdistance.MetaTileEntityLDFluidEndpoint;
 import gregtech.common.pipelike.itempipe.longdistance.MetaTileEntityLDItemEndpoint;
 import gregtech.integration.jei.multiblock.MultiblockInfoCategory;
@@ -729,7 +728,6 @@ public class MetaTileEntities {
     public static MetaTileEntityCrate DARMSTADTIUM_CRATE;
     public static MetaTileEntityCrate NEUTRONIUM_CRATE;
     // MISC MACHINES SECTION
-    public static MetaTileEntityWorkbench WORKBENCH;
     public static MetaTileEntityCreativeEnergy CREATIVE_ENERGY;
     public static MetaTileEntityCreativeTank CREATIVE_TANK;
     public static MetaTileEntityCreativeChest CREATIVE_CHEST;

@@ -1,24 +1,25 @@
 package gregtech.api.mui;
 
 import gregtech.api.GTValues;
-import gregtech.integration.jei.JustEnoughItemsModule;
+import gregtech.api.util.Mods;
 
+import net.minecraftforge.fml.common.Optional;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import com.cleanroommc.modularui.integration.recipeviewer.RecipeViewerRecipeTransferHandler;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.ModularScreen;
-import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import mezz.jei.api.gui.IRecipeLayout;
 import mezz.jei.api.recipe.transfer.IRecipeTransferError;
+import mezz.jei.transfer.RecipeTransferErrorInternal;
 
 @SuppressWarnings("UnstableApiUsage")
 @SideOnly(Side.CLIENT)
+@Optional.Interface(
+        modid = Mods.Names.JUST_ENOUGH_ITEMS,
+        iface = "com.cleanroommc.modularui.integration.recipeviewer.RecipeViewerRecipeTransferHandler")
 public class GregTechGuiScreen extends ModularScreen implements RecipeViewerRecipeTransferHandler {
-
-    private static final Object2ObjectMap<String, IJEIRecipeReceiver> knownRecipeReceivers = new Object2ObjectOpenHashMap<>();
 
     public GregTechGuiScreen(ModularPanel mainPanel) {
         this(mainPanel, GTGuiTheme.STANDARD);
@@ -38,19 +39,8 @@ public class GregTechGuiScreen extends ModularScreen implements RecipeViewerReci
     }
 
     @Override
+    @Optional.Method(modid = Mods.Names.JUST_ENOUGH_ITEMS)
     public IRecipeTransferError transferRecipe(IRecipeLayout recipeLayout, boolean maxTransfer, boolean simulate) {
-        for (IJEIRecipeReceiver handler : knownRecipeReceivers.values()) {
-            IRecipeTransferError error = handler.receiveRecipe(recipeLayout, maxTransfer, simulate);
-            if (error == null) return null;
-        }
-        return JustEnoughItemsModule.transferHelper.createInternalError();
-    }
-
-    public static void registerRecipeReceiver(String key, IJEIRecipeReceiver receiver) {
-        knownRecipeReceivers.put(key, receiver);
-    }
-
-    public static void removeRecipeReceiver(String key) {
-        knownRecipeReceivers.remove(key);
+        return RecipeTransferErrorInternal.INSTANCE;
     }
 }

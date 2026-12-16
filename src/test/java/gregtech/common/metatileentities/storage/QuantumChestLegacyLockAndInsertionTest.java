@@ -92,4 +92,32 @@ class QuantumChestLegacyLockAndInsertionTest {
             assertEquals(1, combined.getStackInSlot(1).getCount());
         }
     }
+
+    @Test
+    void poweredControllerRejectsHeterogeneousSimulatedInsertIntoEmptyExportSlot() {
+        try (var world = new QuantumTestWorld()) {
+            var chest = QuantumStorageTestHarness.newChest();
+            var controller = QuantumStorageTestHarness.newController();
+            world.place(POS, chest);
+            world.place(POS.west(), controller);
+            world.place(POS.west(2), QuantumStorageTestHarness.newEnergyHatch(10_000L));
+            IItemHandler combined = chest.getCombinedInventory();
+            var iron = new ItemStack(Items.IRON_INGOT, 64);
+            assertTrue(combined.insertItem(1, iron.copy(), false).isEmpty());
+            controller.onPlacement(null);
+            controller.update();
+            assertTrue(controller.isPowered());
+            IItemHandler target = controller.getHandler().getItemDelegate();
+            var coal = new ItemStack(Items.COAL);
+            world.resetDirtyCounts();
+
+            assertEquals(1, target.insertItem(0, coal, true).getCount());
+            assertEquals(1, target.insertItem(0, coal, false).getCount());
+            assertTrue(combined.getStackInSlot(0).isEmpty());
+            assertTrue(ItemStack.areItemStacksEqual(iron, combined.getStackInSlot(1)));
+            assertEquals(0, world.dirtyCount(POS));
+            assertTrue(target.insertItem(0, new ItemStack(Items.IRON_INGOT), false).isEmpty());
+            assertEquals(1, combined.getStackInSlot(0).getCount());
+        }
+    }
 }

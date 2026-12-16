@@ -29,6 +29,8 @@ public final class ToolbeltCraftingAndMaintenanceGameTests {
                 "Normal OreIngredient should match toolbelt");
         test.assertEquals(0, ToolItems.TOOLBELT.getSelectedSlot(craftBelt),
                 "Normal crafting should keep slot 0 selection");
+        test.assertTrue(ItemGTToolbelt.checkToolAgainstToolbelt(craftBelt, hammer(test, 511)),
+                "Direct tool lookup should match slot 0 hammer");
         test.succeedWhen(() -> true);
     }
 
