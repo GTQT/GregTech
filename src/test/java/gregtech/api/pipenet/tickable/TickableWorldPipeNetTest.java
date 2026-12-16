@@ -106,7 +106,6 @@ class TickableWorldPipeNetTest {
         worldNet.addNode(p0, "a", 0, ALL_OPEN, false);
         worldNet.addNode(far, "u", 0, ALL_OPEN, false);
         TickingPipeNet net = worldNet.getNetFromPos(p0), farNet = worldNet.getNetFromPos(far);
-
         worldNet.attachWorld(new HeadlessServerWorld());
         worldNet.update();
         assertEquals(0, net.ticks + farNet.ticks);
@@ -123,10 +122,8 @@ class TickableWorldPipeNetTest {
         int updates = net.nodeConnUpdates;
         worldNet.attachWorld(new HeadlessServerWorld());
         worldNet.update();
-        assertTrue(net.nodeConnUpdates > updates);
-        assertEquals(2, net.ticks);
-        assertEquals(0, farNet.ticks);
-        worldNet.onChunkUnloaded(new ChunkPos(0, 0));
+        assertTrue(net.nodeConnUpdates > updates && net.ticks == 2 && farNet.ticks == 0);
+        worldNet.readFromNBT(new NBTTagCompound());
         worldNet.update();
         assertEquals(2, net.ticks);
     }

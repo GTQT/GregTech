@@ -44,8 +44,7 @@ class PipeCoverableImplementationTest {
         QueuedUnloadTestWorld world = new QueuedUnloadTestWorld(true);
         BlockPos pos = new BlockPos(2, 3, 4);
         TileEntity here = new TileEntity() {}, east = new TileEntity() {};
-        world.putTile(pos, here);
-        world.putTile(pos.east(), east);
+        world.putTile(pos, here); world.putTile(pos.east(), east);
         AtomicInteger dirty = new AtomicInteger(), updates = new AtomicInteger();
         IPipeTile<DummyType, String> holder = mockHolder(world, pos, DummyType.NARROW, dirty, updates);
         when(holder.getNeighbor(EnumFacing.EAST)).thenReturn(east);
@@ -54,7 +53,6 @@ class PipeCoverableImplementationTest {
         when(holder.canPlaceCoverOnSide(EnumFacing.UP)).thenReturn(true);
         Capability<String> cap = Mockito.mock(Capability.class);
         when(holder.getCapabilityInternal(cap, EnumFacing.UP)).thenReturn("ok");
-
         PipeCoverableImplementation impl = new PipeCoverableImplementation(holder);
         assertEquals(0.0625, impl.getCoverPlateThickness(), 1e-6);
         assertFalse(impl.shouldRenderCoverBackSides() || impl.canPlaceCoverOnSide(EnumFacing.DOWN));
@@ -62,13 +60,10 @@ class PipeCoverableImplementationTest {
         assertSame(here, impl.getTileEntityHere());
         assertSame(east, impl.getNeighbor(EnumFacing.EAST));
         assertEquals(99L, impl.getOffsetTimer());
-        assertTrue(impl.isValid());
-        assertFalse(impl.isValid());
+        assertTrue(impl.isValid() && !impl.isValid());
         assertEquals("ok", impl.getCapability(cap, EnumFacing.UP));
-        impl.markDirty();
-        impl.notifyBlockUpdate();
-        assertEquals(1, dirty.get());
-        assertEquals(1, updates.get());
+        impl.markDirty(); impl.notifyBlockUpdate();
+        assertEquals(1, dirty.get()); assertEquals(1, updates.get());
     }
 
     @Test
@@ -83,7 +78,6 @@ class PipeCoverableImplementationTest {
         when(tick.getCoverableImplementation()).thenReturn(tickImpl);
         doAnswer(inv -> { disconnects.incrementAndGet(); return null; })
                 .when(tick).setConnection(any(EnumFacing.class), eq(false), eq(false));
-
         AtomicBoolean removed = new AtomicBoolean();
         Cover autoCover = Mockito.mock(Cover.class, Mockito.withSettings().extraInterfaces(ITickable.class));
         when(autoCover.getDrops()).thenReturn(Collections.emptyList());
@@ -91,15 +85,12 @@ class PipeCoverableImplementationTest {
         doAnswer(inv -> { removed.set(true); return null; }).when(autoCover).onRemoval();
         Cover manualCover = Mockito.mock(Cover.class);
         when(manualCover.getDrops()).thenReturn(Collections.emptyList());
-
         new PipeCoverableImplementation(nonTick).addCover(EnumFacing.NORTH, autoCover);
         tickImpl.addCover(EnumFacing.SOUTH, manualCover);
         tickImpl.removeCover(EnumFacing.EAST);
         tickImpl.removeCover(EnumFacing.NORTH);
         tickImpl.removeCover(EnumFacing.SOUTH);
-        assertTrue(removed.get() && disconnects.get() == 1);
-        assertEquals(4, dirty.get());
-        assertEquals(4, updates.get());
+        assertTrue(removed.get() && disconnects.get() == 1 && dirty.get() == 4 && updates.get() == 4);
         assertNull(tickImpl.getCoverAtSide(EnumFacing.NORTH));
     }
 

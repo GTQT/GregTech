@@ -132,8 +132,7 @@ class PipeNetMarkRemovalAndNbtTest {
     @Test
     void nbtSerializationDeduplicatesPropertiesOmitsZeroOpenAndClearsStaleChunks() {
         TestWorldPipeNet source = new TestWorldPipeNet();
-        BlockPos p0 = new BlockPos(0, 0, 0), p1 = new BlockPos(1, 0, 0);
-        BlockPos p2 = new BlockPos(2, 0, 0), p4 = new BlockPos(20, 0, 0);
+        BlockPos p0 = new BlockPos(0, 0, 0), p1 = new BlockPos(1, 0, 0), p2 = new BlockPos(2, 0, 0), p4 = new BlockPos(20, 0, 0);
         source.addNode(p0, "cu", 0, ALL_OPEN, false);
         source.addNode(p1, "al", 5, ALL_OPEN, true);
         source.addNode(p2, "fe", 0, ALL_OPEN, false);
@@ -145,14 +144,11 @@ class PipeNetMarkRemovalAndNbtTest {
         NBTTagList props = source.getNetFromPos(p0).serializeNBT().getCompoundTag("Nodes")
                 .getTagList("WireProperties", NBT.TAG_COMPOUND);
         assertEquals(3, props.tagCount());
-        for (int i = 0; i < props.tagCount(); i++) {
-            assertTrue(props.getCompoundTagAt(i).getInteger("index") >= 0);
-        }
+        for (int i = 0; i < props.tagCount(); i++) assertTrue(props.getCompoundTagAt(i).getInteger("index") >= 0);
 
         TestWorldPipeNet restored = new TestWorldPipeNet();
         restored.addNode(new BlockPos(48, 0, 0), "stale", 0, ALL_OPEN, false);
         restored.readFromNBT(source.writeToNBT(new NBTTagCompound()));
-
         assertNull(restored.getNetFromPos(new BlockPos(48, 0, 0)));
         assertEquals("cu", restored.getNetFromPos(p0).getNodeAt(p0).data);
         assertEquals("al", restored.getNetFromPos(p1).getNodeAt(p1).data);

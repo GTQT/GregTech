@@ -57,14 +57,6 @@ public final class CableThermalMath {
         return (int) (Math.log(tiersAboveLimit) * 45 + 36.5);
     }
 
-    public static long computeDeliveredVoltage(long sourceVoltage, long pathLoss, long minCableMaxVoltage) {
-        if (sourceVoltage <= 0L || pathLoss >= sourceVoltage) {
-            return 0L;
-        }
-        long afterLoss = sourceVoltage - Math.max(0L, pathLoss);
-        return minCableMaxVoltage > 0L ? Math.min(afterLoss, minCableMaxVoltage) : afterLoss;
-    }
-
     public static int accumulateHeat(int currentHeatQueue, int amount) {
         return IntMath.saturatedAdd(currentHeatQueue, amount);
     }

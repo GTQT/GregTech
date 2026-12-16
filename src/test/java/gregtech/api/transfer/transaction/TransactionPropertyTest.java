@@ -21,8 +21,7 @@ class TransactionPropertyTest {
     void randomNestedTransactionTreesPreserveParticipantStateAndReleaseSnapshots(
             @ForAll @Size(min = 1, max = 30) List<@IntRange(min = 0, max = 5) Integer> ops,
             @ForAll boolean outerCommit) {
-        StateParticipant p0 = new StateParticipant(100);
-        StateParticipant p1 = new StateParticipant(200);
+        StateParticipant p0 = new StateParticipant(100), p1 = new StateParticipant(200);
         Deque<Transaction> stack = new ArrayDeque<>();
         Deque<int[]> refStack = new ArrayDeque<>();
         int[] ref = { 100, 200 };
@@ -31,10 +30,7 @@ class TransactionPropertyTest {
         boolean p0AtRoot;
         try {
             ref = runStateOps(ops, p0, p1, stack, refStack, ref);
-            while (stack.size() > 1) {
-                assertTrue(stack.pop().tryCommit());
-                refStack.pop();
-            }
+            while (stack.size() > 1) { assertTrue(stack.pop().tryCommit()); refStack.pop(); }
             Transaction outer = stack.pop();
             int[] initial = refStack.pop();
             p0AtRoot = p0.hasSnapshotAt(0);
@@ -44,10 +40,8 @@ class TransactionPropertyTest {
             while (!stack.isEmpty()) stack.pop().close();
         }
         assertFalse(Transaction.isOpen());
-        assertEquals(ref[0], p0.value);
-        assertEquals(ref[1], p1.value);
-        assertEquals(p0.created, p0.released);
-        assertEquals(p1.created, p1.released);
+        assertEquals(ref[0], p0.value); assertEquals(ref[1], p1.value);
+        assertEquals(p0.created, p0.released); assertEquals(p1.created, p1.released);
         assertEquals(outerCommit && p0AtRoot ? 1 : 0, p0.finalCommits);
     }
 

@@ -17,7 +17,7 @@ class PipeTopologyMathTest {
     void connectionCountsSideBitsAndBlockedMasksMatchEveryFacing() {
         assertEquals(0, PipeTopologyMath.countConnections(0));
         assertEquals(0, PipeTopologyMath.countConnections(-1));
-        assertEquals(6, PipeTopologyMath.countConnections(PipeTopologyMath.ALL_CONNECTIONS_MASK));
+        assertEquals(6, PipeTopologyMath.countConnections(0x3F));
         assertEquals(3, PipeTopologyMath.countConnections(0b010101));
         assertTrue(PipeTopologyMath.isFaceBlocked(0, null));
         assertEquals(0, PipeTopologyMath.effectiveBlockedConnections(0x3F, false));

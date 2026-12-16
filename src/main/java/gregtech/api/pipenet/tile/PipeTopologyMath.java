@@ -9,7 +9,6 @@ public final class PipeTopologyMath {
 
     public static final int UNPAINTED_COLOR = -1;
     public static final int DEFAULT_PAINTING_COLOR = 0xFFFFFF;
-    public static final int ALL_CONNECTIONS_MASK = 0x3F;
     public static final double MAX_COVER_PLATE_THICKNESS = 1.0 / 8.0;
 
     private PipeTopologyMath() {}

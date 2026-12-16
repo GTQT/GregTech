@@ -518,13 +518,15 @@ public class StorageDrawersTransactionalStorage
     }
 
     private boolean applyAdjustmentAfterBind(@NotNull Object target, @NotNull ItemStack prototype, int count) {
-        if (applyAdjustment(target, prototype, count)) {
-            return true;
+        boolean ok = false;
+        try {
+            ok = applyAdjustment(target, prototype, count);
+            return ok;
+        } finally {
+            if (!ok && reflector.getStoredItemCount(target) == 0) {
+                reflector.setStoredItem(target, ItemStack.EMPTY);
+            }
         }
-        if (reflector.getStoredItemCount(target) == 0) {
-            reflector.setStoredItem(target, ItemStack.EMPTY);
-        }
-        return false;
     }
 
     private boolean applyAdjustment(@NotNull Object drawer, @NotNull ItemStack prototype, int delta) {

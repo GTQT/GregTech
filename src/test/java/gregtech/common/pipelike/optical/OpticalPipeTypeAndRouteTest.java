@@ -90,7 +90,6 @@ class OpticalPipeTypeAndRouteTest {
         BlockPos pos = new BlockPos(4, 64, 4);
         TileEntityOpticalPipe pipe = new TileEntityOpticalPipe();
         world.putTile(pos, pipe, true);
-
         IOpticalDataAccessHatch optData = Mockito.mock(IOpticalDataAccessHatch.class);
         IDataAccessHatch plainData = Mockito.mock(IDataAccessHatch.class);
         IOpticalComputationProvider comp = Mockito.mock(IOpticalComputationProvider.class);
@@ -103,7 +102,6 @@ class OpticalPipeTypeAndRouteTest {
         OpticalRoutePath plainPath = new OpticalRoutePath(pipe, EnumFacing.WEST, 1, OpticalRoutePath.Kind.DATA);
         OpticalRoutePath compPath = new OpticalRoutePath(pipe, EnumFacing.NORTH, 4, OpticalRoutePath.Kind.COMPUTATION);
         OpticalRoutePath emptyPath = new OpticalRoutePath(pipe, EnumFacing.SOUTH, 2, OpticalRoutePath.Kind.COMPUTATION);
-
         assertSame(pipe, dataPath.getTargetPipe());
         assertEquals(EnumFacing.EAST, dataPath.getTargetFacing());
         assertEquals(3, dataPath.getDistance());

@@ -23,18 +23,10 @@ class CableThermalMathTest {
     }
 
     @Test
-    void computesOverVoltageHeatAndDeliveredVoltageBoundaries() {
+    void computesOverVoltageHeatBoundaries() {
         assertEquals(36, CableThermalMath.computeOverVoltageHeat(5, 5));
         assertEquals(36, CableThermalMath.computeOverVoltageHeat(4, 6));
         assertEquals((int) (Math.log(3) * 45 + 36.5), CableThermalMath.computeOverVoltageHeat(5, 2));
-
-        assertEquals(0L, CableThermalMath.computeDeliveredVoltage(0L, 0L, 32L));
-        assertEquals(0L, CableThermalMath.computeDeliveredVoltage(-32L, 0L, 32L));
-        assertEquals(0L, CableThermalMath.computeDeliveredVoltage(32L, 32L, 128L));
-        assertEquals(0L, CableThermalMath.computeDeliveredVoltage(32L, 40L, 128L));
-        assertEquals(28L, CableThermalMath.computeDeliveredVoltage(32L, 4L, 128L));
-        assertEquals(16L, CableThermalMath.computeDeliveredVoltage(32L, 4L, 16L));
-        assertEquals(32L, CableThermalMath.computeDeliveredVoltage(32L, -5L, 0L));
     }
 
     @Test

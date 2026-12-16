@@ -3,6 +3,7 @@ package gregtech.api.pipenet.tickable;
 import gregtech.api.pipenet.PipeNet;
 import gregtech.api.pipenet.WorldPipeNet;
 
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ITickable;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
@@ -79,6 +80,14 @@ public abstract class TickableWorldPipeNet<NodeDataType, T extends PipeNet<NodeD
         for (T pipeNet : pipeNetsInThisChunk) {
             removeLoadedChunk(pipeNet, chunkPos);
         }
+    }
+
+    @Override
+    public void readFromNBT(NBTTagCompound nbt) {
+        this.loadedChunksByPipeNet.clear();
+        this.tickingPipeNets.clear();
+        this.removeLater.clear();
+        super.readFromNBT(nbt);
     }
 
     @Override

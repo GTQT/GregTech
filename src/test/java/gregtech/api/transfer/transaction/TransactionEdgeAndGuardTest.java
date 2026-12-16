@@ -126,8 +126,7 @@ class TransactionEdgeAndGuardTest {
             }
             assertTrue(outer.tryCommit());
             assertThrows(IllegalStateException.class, () -> outer.addCloseCallback((t, r) -> {}));
-            assertThrows(IllegalStateException.class, () -> outer.addOuterCloseCallback(r -> {}));
-            assertThrows(IllegalStateException.class, outer::openNested);
+            assertThrows(IllegalStateException.class, () -> outer.addOuterCloseCallback(r -> {})); assertThrows(IllegalStateException.class, outer::openNested);
         }
         assertEquals(Arrays.asList("parent:COMMITTED", "outer:COMMITTED"), events);
     }

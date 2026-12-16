@@ -19,21 +19,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CablePowerPropertyTest {
 
     @Property
-    void cableDeliveredVoltageIsMonotonicInPathLengthAndNeverExceedsSource(
-            @ForAll @LongRange(min = 1, max = 1_000_000L) long sourceVoltage,
-            @ForAll @LongRange(min = 1, max = 1_000_000L) long cableMaxVoltage,
-            @ForAll @IntRange(min = 0, max = 512) int lossPerBlock,
-            @ForAll @IntRange(min = 1, max = 128) int shortPath,
-            @ForAll @IntRange(min = 0, max = 128) int extraBlocks) {
-        long shortLoss = (long) lossPerBlock * shortPath;
-        long longLoss = (long) lossPerBlock * (shortPath + extraBlocks);
+    void lightValueAndElectrocutionDamageAreBoundedAndMonotonic(
+            @ForAll @IntRange(min = 0, max = 6000) int tempA,
+            @ForAll @IntRange(min = 0, max = 6000) int tempB,
+            @ForAll @IntRange(min = 0, max = 14) int tier,
+            @ForAll @IntRange(min = 0, max = 256) int ampsA,
+            @ForAll @IntRange(min = 0, max = 256) int ampsB) {
+        int lightA = CableThermalMath.computeLightValue(tempA);
+        int lightB = CableThermalMath.computeLightValue(tempB);
+        assertTrue(lightA >= 0 && lightA <= 15);
+        if (tempA <= tempB) assertTrue(lightA <= lightB);
 
-        long shortDelivered = CableThermalMath.computeDeliveredVoltage(sourceVoltage, shortLoss, cableMaxVoltage);
-        long longDelivered = CableThermalMath.computeDeliveredVoltage(sourceVoltage, longLoss, cableMaxVoltage);
-
-        assertTrue(shortDelivered >= 0L && shortDelivered <= sourceVoltage);
-        assertTrue(shortDelivered <= cableMaxVoltage);
-        assertTrue(longDelivered >= 0L && longDelivered <= shortDelivered);
+        float dmgA = CableThermalMath.computeElectrocutionDamage(tier, ampsA);
+        float dmgB = CableThermalMath.computeElectrocutionDamage(tier, ampsB);
+        assertTrue(dmgA >= 0.0f);
+        if (ampsA <= ampsB) assertTrue(dmgA <= dmgB);
     }
 
     @Property

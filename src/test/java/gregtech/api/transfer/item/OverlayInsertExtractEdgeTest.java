@@ -155,8 +155,7 @@ class OverlayInsertExtractEdgeTest {
         allowReturned[0] = true;
         try (Transaction tx = Transaction.openOuter()) {
             assertEquals(5, storage.extract(1, 5, tx).getCount());
-            assertTrue(storage.insert(1, new ItemStack(Items.IRON_INGOT, 2), tx).isEmpty());
-            assertTrue(tx.tryCommit());
+            assertTrue(storage.insert(1, new ItemStack(Items.IRON_INGOT, 2), tx).isEmpty() && tx.tryCommit());
         }
         assertEquals(5, borrowedArg.get());
         assertEquals(61, noInsert.getStackInSlot(1).getCount());

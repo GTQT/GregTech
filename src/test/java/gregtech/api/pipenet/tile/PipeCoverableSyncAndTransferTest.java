@@ -44,29 +44,24 @@ class PipeCoverableSyncAndTransferTest {
                 new QueuedUnloadTestWorld(true), BlockPos.ORIGIN, DummyType.HALF, new AtomicInteger(), new AtomicInteger()));
         PipeCoverableImplementation dst = new PipeCoverableImplementation(PipeCoverableImplementationTest.mockHolder(
                 new QueuedUnloadTestWorld(false), BlockPos.ORIGIN, DummyType.HALF, new AtomicInteger(), new AtomicInteger()));
-
         AtomicInteger ticked = new AtomicInteger(), nbtVal = new AtomicInteger();
         Cover cloned = Mockito.mock(Cover.class, Mockito.withSettings().extraInterfaces(ITickable.class));
         doAnswer(inv -> { ticked.incrementAndGet(); return null; }).when((ITickable) cloned).update();
         doAnswer(inv -> { nbtVal.set(((NBTTagCompound) inv.getArgument(0)).getInteger("k")); return null; })
                 .when(cloned).readFromNBT(any(NBTTagCompound.class));
-        CoverDefinition def = new CoverDefinition(new ResourceLocation("gregtech:test_cov"),
-                (d, v, s) -> cloned, ItemStack.EMPTY);
+        CoverDefinition def = new CoverDefinition(new ResourceLocation("gregtech:test_cov"), (d, v, s) -> cloned, ItemStack.EMPTY);
         Cover original = Mockito.mock(Cover.class);
         when(original.getDefinition()).thenReturn(def);
         doAnswer(inv -> { ((NBTTagCompound) inv.getArgument(0)).setInteger("k", 5); return null; })
                 .when(original).writeToNBT(any(NBTTagCompound.class));
-
         src.addCover(EnumFacing.EAST, original);
         src.transferDataTo(dst);
         assertSame(cloned, dst.getCoverAtSide(EnumFacing.EAST));
         assertEquals(5, nbtVal.get());
-
         NBTTagCompound covNbt = new NBTTagCompound();
         src.writeToNBT(covNbt);
         assertTrue(covNbt.hasKey("Covers"));
-        dst.update();
-        src.update();
+        dst.update(); src.update();
         assertEquals(1, ticked.get());
     }
 
