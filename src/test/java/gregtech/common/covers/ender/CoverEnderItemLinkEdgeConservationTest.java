@@ -3,13 +3,16 @@ package gregtech.common.covers.ender;
 import gregtech.api.capability.impl.ItemHandlerDelegate;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
+import gregtech.api.util.virtualregistry.VirtualChest;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.filter.SimpleItemFilter;
 import gregtech.testutil.ItemHandlerTestSupport;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.util.INBTSerializable;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.ItemStackHandler;
@@ -149,5 +152,22 @@ class CoverEnderItemLinkEdgeConservationTest {
         assertEquals(4, exportItems.getStackInSlot(0).getCount());
         assertEquals(5, exportItems.getStackInSlot(1).getCount());
         assertTrue(importItems.getStackInSlot(0).isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void enderChannelAndVirtualChestNbtDeserializationRestoresCustomSlotSize() {
+        IItemHandler channel = trackChannel(created, 0x9B100009);
+        INBTSerializable<NBTTagCompound> nbtCap = (INBTSerializable<NBTTagCompound>) channel;
+        NBTTagCompound channelTag = nbtCap.serializeNBT();
+        channelTag.setInteger("Size", 8);
+        nbtCap.deserializeNBT(channelTag);
+        assertEquals(8, channel.getSlots());
+
+        VirtualChest chest = new VirtualChest();
+        NBTTagCompound chestTag = chest.serializeNBT();
+        chestTag.getCompoundTag("handler").setInteger("Size", 8);
+        chest.deserializeNBT(chestTag);
+        assertEquals(8, chest.getSlots());
     }
 }

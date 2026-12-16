@@ -2,6 +2,8 @@ package gregtech.common.metatileentities.storage;
 
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.ISlotModifiableHandler;
+import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.cover.CoverRayTracer;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.IFastRenderMetaTileEntity;
@@ -82,8 +84,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     protected ItemStack lockedStack = ItemStack.EMPTY;
     protected long previousStackSize;
     protected boolean voiding;
-    private QuantumWorkbenchInventory.Chest combinedInventory;
-    private PendingChange pendingChange;
+    private ItemHandlerList combinedInventory;
     private int coolDown = 0;
 
     public MetaTileEntityQuantumChest(ResourceLocation metaTileEntityId, int tier, long maxStoredItems) {
@@ -280,42 +281,12 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     protected void initializeInventory() {
         super.initializeInventory();
         this.itemInventory = new QuantumChestItemHandler();
-        this.combinedInventory = new QuantumWorkbenchInventory.Chest(this, exportItems, itemInventory);
-        this.outputItemInventory = new QuantumWorkbenchInventory.Output(this, combinedInventory);
-    }
-
-    // Only the workbench's final replay is provisional. A rollback restores local state, never inserts
-    // through an output face. Keep the long count, including quantities hidden by Forge's int-sized view.
-    final class PendingChange {
-
-        private final ItemStack export = exportItems.getStackInSlot(0).copy();
-        private final ItemStack virtual = virtualItemStack;
-        private final long stored = itemsStoredInside;
-        boolean applying;
-
-        void finish(boolean commit) {
-            if (pendingChange != this) throw new IllegalStateException("Inactive quantum chest transaction");
-            pendingChange = null;
-            if (!commit) {
-                ((GuardedChestStackHandler) exportItems).setStoredUnchecked(0, export);
-                virtualItemStack = virtual;
-                itemsStoredInside = stored;
-                return;
-            }
-            boolean changed = stored != itemsStoredInside || !ItemStack.areItemStacksEqual(virtual, virtualItemStack);
-            if (changed) ((QuantumChestItemHandler) itemInventory).updateClient();
-            if (changed || !ItemStack.areItemStacksEqual(export, exportItems.getStackInSlot(0))) markDirty();
-        }
-    }
-
-    @Nullable
-    PendingChange beginChange() {
-        if (pendingChange != null || !isQuantumOnline()) return null;
-        return pendingChange = new PendingChange();
+        this.combinedInventory = new ItemHandlerList(exportItems, itemInventory);
+        this.outputItemInventory = new ItemHandlerProxy(new GTItemStackHandler(this, 0), combinedInventory);
     }
 
     private boolean canWriteInventory() {
-        return isQuantumOnline() && (pendingChange == null || pendingChange.applying);
+        return isQuantumOnline();
     }
 
     protected boolean shouldTransferImport() {
@@ -379,20 +350,10 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
         @Override
         public boolean isItemValid(int slot, @NotNull ItemStack stack) {
-            // Route permissions are independent of occupancy. A transaction may have emptied the other slot.
             return isSlotModifiable(slot) && matchesLock(stack);
         }
 
-        // Raw validity checks permission only. Auto-transfer must still simulate insertItem against live stock.
-        @Override
-        public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
-            if (!isSlotModifiable(slot)) return 0;
-            if (this != exportItems) return -1;
-            return acceptsExport(stack) ? 1 : 0;
-        }
-
         @Override public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) { return canWriteInventory() ? super.extractItem(slot, amount, simulate) : ItemStack.EMPTY; }
-        @Override public void onContentsChanged(int slot) { if (pendingChange == null) super.onContentsChanged(slot); }
         @Override public boolean isSlotModifiable(int slot) { return slot == 0 && canWriteInventory(); }
     }
 
@@ -900,8 +861,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 }
             }
 
-            // A workbench commit must see any shortfall, including space lost after simulation.
-            if (pendingChange == null && isVoiding() && remainingStack.getCount() > 0) {
+            if (isVoiding() && remainingStack.getCount() > 0) {
                 return ItemStack.EMPTY;
             } else {
                 return remainingStack;
@@ -909,7 +869,6 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         }
 
         private void onInventoryChanged() {
-            if (pendingChange != null) return;
             updateClient();
             if (getWorld() != null && !getWorld().isRemote) markDirty();
         }

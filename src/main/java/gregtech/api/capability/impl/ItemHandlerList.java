@@ -3,15 +3,11 @@ package gregtech.api.capability.impl;
 import gregtech.api.capability.IMultipleNotifiableHandler;
 import gregtech.api.capability.INotifiableHandler;
 import gregtech.api.capability.ISlotModifiableHandler;
-import gregtech.api.items.itemhandlers.GTItemStackHandler;
-import gregtech.api.items.itemhandlers.LockableItemStackHandler;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
-import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.VanillaHopperItemHandler;
-import net.minecraftforge.items.wrapper.InvWrapper;
 
 import com.google.common.collect.ImmutableList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -56,12 +52,11 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         this.handlers = new IItemHandler[size];
         this.baseOffsets = new int[size];
         this.slotCounts = new int[size];
-        // Quantum workbenches expose one range per chest. Index repeated lookups by reference so
-        // wrapping and reading a large list each tick don't scan the entire list for every range.
+        // Index repeated lookups by reference so large lists avoid linear scans.
         this.handlerIndices = size > 16 ? new Reference2IntOpenHashMap<>(size) : null;
         if (handlerIndices != null) handlerIndices.defaultReturnValue(-1);
-        // Validate distinct wrappers by equality at construction only. Populate the backing arrays
-        // directly for large lists to avoid quadratic scans during the workbench's periodic rescan.
+        // Validate distinct wrappers by equality at construction only; populate backing arrays
+        // directly for large lists to avoid quadratic scans during construction.
         ObjectOpenHashSet<IItemHandler> distinct = handlerIndices == null ? null : new ObjectOpenHashSet<>(size);
         this.baseIndexOffset = new Object2IntArrayMap<>(this.handlers, this.baseOffsets, distinct == null ? 0 : size);
         this.baseIndexOffset.defaultReturnValue(-1);
@@ -145,94 +140,6 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         return handler instanceof IItemHandlerModifiable;
     }
 
-    /** A return can use a one-way filter onto real storage. All writes still go through the original handler. */
-    public static boolean hasReturnStorage(@NotNull IItemHandler handler, int slot) {
-        if (handler instanceof ItemHandlerDelegate cover &&
-                handler instanceof ItemHandlerDelegate.SlotPreservingFilter) {
-            return isSlotInsertReversible(cover.delegate, slot);
-        }
-        if (slot < 0 || slot >= handler.getSlots()) return false;
-        if (handler instanceof ISlotModifiableHandler modifiable) return modifiable.hasReturnStorage(slot);
-        return handler instanceof IItemHandlerModifiable;
-    }
-
-    private enum HandlerValidityKind {
-        UNKNOWN,
-        STANDARD,
-        GT
-    }
-
-    private static final ClassValue<HandlerValidityKind> HANDLER_VALIDITY_KIND = new ClassValue<>() {
-
-        @Override
-        protected HandlerValidityKind computeValue(Class<?> type) {
-            if (GTItemStackHandler.class.isAssignableFrom(type)) {
-                Class<?> declaring = findInsertItemDeclaringClass(type);
-                return declaring == GTItemStackHandler.class || declaring == LockableItemStackHandler.class
-                        ? HandlerValidityKind.GT
-                        : HandlerValidityKind.UNKNOWN;
-            }
-            if (ItemStackHandler.class.isAssignableFrom(type)) {
-                return findInsertItemDeclaringClass(type) == ItemStackHandler.class
-                        ? HandlerValidityKind.STANDARD
-                        : HandlerValidityKind.UNKNOWN;
-            }
-            if (InvWrapper.class.isAssignableFrom(type)) {
-                // Forge's hopper only adds a cooldown on real insertion. Its simulation delegates to InvWrapper.
-                return type == VanillaHopperItemHandler.class || findInsertItemDeclaringClass(type) == InvWrapper.class
-                        ? HandlerValidityKind.STANDARD
-                        : HandlerValidityKind.UNKNOWN;
-            }
-            return HandlerValidityKind.UNKNOWN;
-        }
-    };
-
-    @Nullable
-    private static Class<?> findInsertItemDeclaringClass(@NotNull Class<?> type) {
-        try {
-            return type.getMethod("insertItem", int.class, ItemStack.class, boolean.class).getDeclaringClass();
-        } catch (NoSuchMethodException e) {
-            return null;
-        }
-    }
-
-    public static boolean hasReadOnlyItemValidity(@Nullable IItemHandler handler, int slot) {
-        if (!isSlotModifiable(handler, slot)) return false;
-        if (handler instanceof ISlotModifiableHandler modifiable) return modifiable.hasReadOnlyItemValidity(slot);
-        HandlerValidityKind kind = HANDLER_VALIDITY_KIND.get(handler.getClass());
-        if (kind == HandlerValidityKind.STANDARD) return true;
-        if (kind == HandlerValidityKind.GT) {
-            return ((GTItemStackHandler) handler).getAllowSameItemInsert();
-        }
-        return false;
-    }
-
-    public static int checkEmptiedSlotValidity(@Nullable IItemHandler handler, int slot, @NotNull ItemStack stack) {
-        if (!isSlotModifiable(handler, slot)) return 0;
-        if (handler instanceof ISlotModifiableHandler modifiable) {
-            return modifiable.checkEmptiedSlotValidity(slot, stack);
-        }
-        HandlerValidityKind kind = HANDLER_VALIDITY_KIND.get(handler.getClass());
-        if (kind == HandlerValidityKind.STANDARD) {
-            return handler.isItemValid(slot, stack) && handler.getSlotLimit(slot) > 0 ? 1 : 0;
-        }
-        if (kind == HandlerValidityKind.GT) {
-            GTItemStackHandler gt = (GTItemStackHandler) handler;
-            if (!gt.isItemValid(slot, stack) || gt.getSlotLimit(slot) <= 0) {
-                return 0;
-            }
-            if (!gt.getAllowSameItemInsert() && !stack.isEmpty()) {
-                for (int i = 0; i < gt.getSlots(); i++) {
-                    if (i != slot && stack.isItemEqual(gt.getStackInSlot(i))) {
-                        return 0;
-                    }
-                }
-            }
-            return 1;
-        }
-        return -1;
-    }
-
     @Nullable
     private IItemHandler resolveChildHandler(int slot) {
         if (invalidSlot(slot)) return null;
@@ -252,27 +159,6 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         IItemHandler itemHandler = resolveChildHandler(slot);
         if (itemHandler == null) return false;
         return isSlotInsertReversible(itemHandler, slot - offsetOf(itemHandler));
-    }
-
-    @Override
-    public boolean hasReturnStorage(int slot) {
-        IItemHandler itemHandler = resolveChildHandler(slot);
-        if (itemHandler == null) return false;
-        return hasReturnStorage(itemHandler, slot - offsetOf(itemHandler));
-    }
-
-    @Override
-    public boolean hasReadOnlyItemValidity(int slot) {
-        IItemHandler itemHandler = resolveChildHandler(slot);
-        if (itemHandler == null) return false;
-        return hasReadOnlyItemValidity(itemHandler, slot - offsetOf(itemHandler));
-    }
-
-    @Override
-    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
-        IItemHandler itemHandler = resolveChildHandler(slot);
-        if (itemHandler == null) return 0;
-        return checkEmptiedSlotValidity(itemHandler, slot - offsetOf(itemHandler), stack);
     }
 
     @Override

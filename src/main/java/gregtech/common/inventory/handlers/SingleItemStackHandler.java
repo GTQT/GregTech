@@ -25,9 +25,4 @@ public class SingleItemStackHandler extends ItemStackHandler implements ISlotMod
     public boolean isSlotModifiable(int slot) {
         return slot >= 0 && slot < getSlots();
     }
-
-    @Override
-    public boolean hasReadOnlyItemValidity(int slot) {
-        return getClass() == SingleItemStackHandler.class && isSlotModifiable(slot);
-    }
 }
