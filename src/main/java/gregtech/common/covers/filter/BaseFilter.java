@@ -21,6 +21,9 @@ import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.CycleButtonWidget;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.function.BooleanSupplier;
 
 public abstract class BaseFilter implements IFilter {
 
@@ -138,11 +141,19 @@ public abstract class BaseFilter implements IFilter {
     }
 
     public IWidget createBlacklistUI() {
+        return createBlacklistUI(null);
+    }
+
+    public IWidget createBlacklistUI(@Nullable BooleanSupplier canEdit) {
         return new ParentWidget<>().coverChildren()
                 .child(new CycleButtonWidget()
                         .value(new BooleanSyncValue(
                                 this::isBlacklistFilter,
-                                this::setBlacklistFilter))
+                                b -> {
+                                    if (canEdit == null || canEdit.getAsBoolean()) {
+                                        setBlacklistFilter(b);
+                                    }
+                                }))
                         .stateBackground(0, GTGuiTextures.BUTTON_BLACKLIST[0])
                         .stateBackground(1, GTGuiTextures.BUTTON_BLACKLIST[1])
                         .addTooltip(0, IKey.lang("cover.filter.blacklist.disabled"))

@@ -20,6 +20,7 @@ import com.cleanroommc.modularui.factory.GuiData;
 import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.value.sync.SyncHandler;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
@@ -225,14 +226,40 @@ public abstract class BaseFilterContainer extends ItemStackHandler {
         AtomicReference<IPanelHandler> filterPanel = new AtomicReference<>();
         AtomicReference<ItemStack> oldStack = new AtomicReference<>(getFilterStack());
         AtomicInteger counter = new AtomicInteger();
-        if (hasFilter()) filterPanel.set(getFilter().createPanelHandler(manager, counter.getAndIncrement()));
+        if (hasFilter()) filterPanel.set(getFilter().createPanelHandler(manager, counter.getAndIncrement(), canEdit));
         manager.registerSyncedAction("update_filter_panel", packet -> {
             if (canEdit != null && !canEdit.getAsBoolean()) return;
             if (hasFilter()) {
                 // make new panel handler only when we have a filter
-                filterPanel.set(getFilter().createPanelHandler(manager, counter.getAndIncrement()));
+                filterPanel.set(getFilter().createPanelHandler(manager, counter.getAndIncrement(), canEdit));
             }
         });
+        if (canEdit != null) {
+            manager.syncValue("filter_access_guard", new SyncHandler() {
+
+                private boolean closeSent;
+
+                @Override
+                public void detectAndSendChanges(boolean init) {
+                    if (getSyncManager().isClient()) return;
+                    IPanelHandler panel = filterPanel.get();
+                    if (panel == null || !panel.isPanelOpen()) {
+                        closeSent = false;
+                        return;
+                    }
+                    if (!canEdit.getAsBoolean() && !closeSent) {
+                        closeSent = true;
+                        panel.closePanel();
+                    }
+                }
+
+                @Override
+                public void readOnClient(int id, PacketBuffer buf) {}
+
+                @Override
+                public void readOnServer(int id, PacketBuffer buf) {}
+            });
+        }
         ItemStackHashStrategy strategy = ItemStackHashStrategy.comparingItemDamageCount();
 
         return Flow.row().coverChildrenHeight()
