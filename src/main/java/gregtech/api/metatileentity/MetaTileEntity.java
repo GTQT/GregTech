@@ -990,7 +990,6 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         }
         notifyBlockUpdate();
         markDirty();
-        onCoverPlacementUpdate();
     }
 
     @Override
@@ -1018,10 +1017,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         writeCustomData(COVER_REMOVED_MTE, buffer -> buffer.writeByte(side.getIndex()));
         notifyBlockUpdate();
         markDirty();
-        onCoverPlacementUpdate();
     }
-
-    protected void onCoverPlacementUpdate() {}
 
     @Override
     public double getCoverPlateThickness() {
@@ -1373,7 +1369,6 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             // cover removed event
             EnumFacing placementSide = EnumFacing.VALUES[buf.readByte()];
             this.covers.remove(placementSide);
-            onCoverPlacementUpdate();
             scheduleRenderUpdate();
         } else if (dataId == UPDATE_COVER_DATA_MTE) {
             // cover custom data received

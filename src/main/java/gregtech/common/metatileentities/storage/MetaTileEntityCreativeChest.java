@@ -233,8 +233,6 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
 
     protected class CreativeItemStackHandler extends GTItemStackHandler {
 
-        final Object inventoryIdentity = new Object();
-
         CreativeItemStackHandler(int size) {
             super(MetaTileEntityCreativeChest.this, size);
         }

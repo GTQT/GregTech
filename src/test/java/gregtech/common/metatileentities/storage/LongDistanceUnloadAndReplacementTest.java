@@ -171,6 +171,24 @@ class LongDistanceUnloadAndReplacementTest {
         assertEquals(2, cached.insertItem(0, new ItemStack(Items.IRON_INGOT, 2), false).getCount());
     }
 
+    @Test
+    void voidingQuantumChestBehindLongDistanceVoidsOverflowOnDirectInsert() {
+        BlockPos posIn = new BlockPos(0, 64, 0), posOut = new BlockPos(31, 64, 0), dstPos = new BlockPos(32, 64, 0);
+        MetaTileEntityQuantumChest chest = QuantumStorageTestHarness.newChest();
+        world.placeMte(dstPos, chest, true);
+        chest.setFrontFacing(EnumFacing.NORTH);
+        chest.setVoiding(true);
+        int limit = chest.getTypeValue().getSlotLimit(1);
+        assertTrue(chest.getTypeValue().insertItem(1, new ItemStack(Items.BUCKET, limit - 1), false).isEmpty());
+        MetaTileEntityLDItemEndpoint epIn = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "qv_in"));
+        MetaTileEntityLDItemEndpoint epOut = new MetaTileEntityLDItemEndpoint(new ResourceLocation("gregtech", "qv_out"));
+        world.wirePair(LDItemPipeType.INSTANCE, posIn, epIn, posOut, epOut);
+        IItemHandler linked = epIn.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, EnumFacing.WEST);
+
+        assertTrue(linked.insertItem(1, new ItemStack(Items.BUCKET, 2), false).isEmpty());
+        assertEquals(limit, chest.getTypeValue().getStackInSlot(1).getCount());
+    }
+
     private static final class DummyMte extends MetaTileEntity {
         private DummyMte() { super(new ResourceLocation("gregtech", "ld_dummy")); }
         @Override public MetaTileEntity createMetaTileEntity(IGregTechTileEntity h) { return new DummyMte(); }

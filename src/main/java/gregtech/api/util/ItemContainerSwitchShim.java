@@ -2,14 +2,11 @@ package gregtech.api.util;
 
 import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
-import gregtech.api.util.virtualregistry.VirtualContainerRegistry;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
-import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 
 public class ItemContainerSwitchShim implements IItemHandlerModifiable, ISlotModifiableHandler {
@@ -21,16 +18,6 @@ public class ItemContainerSwitchShim implements IItemHandlerModifiable, ISlotMod
 
     public void changeInventory(IItemHandlerModifiable container) {
         this.container = container;
-    }
-
-    public @Nullable Object getInventoryIdentity() {
-        Object virtualId = VirtualContainerRegistry.getContainerIdentity(this.container);
-        return virtualId != null ? virtualId : this.container;
-    }
-
-    @ApiStatus.Internal
-    public @Nullable IItemHandlerModifiable getBackingContainer() {
-        return this.container;
     }
 
     @Override
@@ -74,15 +61,5 @@ public class ItemContainerSwitchShim implements IItemHandlerModifiable, ISlotMod
     @Override
     public boolean isSlotModifiable(int slot) {
         return ItemHandlerList.isSlotModifiable(this.container, slot);
-    }
-
-    @Override
-    public boolean hasReadOnlyItemValidity(int slot) {
-        return ItemHandlerList.hasReadOnlyItemValidity(this.container, slot);
-    }
-
-    @Override
-    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
-        return ItemHandlerList.checkEmptiedSlotValidity(this.container, slot, stack);
     }
 }

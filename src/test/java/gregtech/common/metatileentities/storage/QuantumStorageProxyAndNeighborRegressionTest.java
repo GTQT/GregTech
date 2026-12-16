@@ -124,7 +124,7 @@ class QuantumStorageProxyAndNeighborRegressionTest {
         assertNotNull(oldItems); assertNotNull(oldFluids);
         IMultipleTankHandler.ITankEntry oldEntry = oldFluids.getTankAt(0);
         IFluidTankProperties oldProp = oldFluids.getTankProperties()[0];
-        proxy.setDisconnected(); controller.rebuildNetwork();
+        proxy.setDisconnected(); assertFalse(proxy.isConnected()); controller.rebuildNetwork();
         assertTrue(proxy.isConnected() && controller.isActiveMember(proxy.getPos()) && controller.isPowered());
         controller.resetCounts();
         assertProxyHandlesRevoked(oldItems, oldFluids, oldEntry, oldProp);

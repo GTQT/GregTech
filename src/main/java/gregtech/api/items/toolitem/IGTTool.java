@@ -12,7 +12,6 @@ import gregtech.api.items.toolitem.behavior.IToolBehavior;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.recipes.ModHandler;
-import gregtech.api.transfer.transaction.Transaction;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.Materials;
@@ -982,18 +981,9 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
         stack = toolbeltPassthrough(stack);
         if (!canPlaySound(stack)) return;
 
-        // Later steps reuse this remainder's cooldown. Aborting a step discards both the copy and its callback.
         setLastCraftingSoundTime(stack);
-        Runnable play = () -> player.getEntityWorld().playSound(null, player.posX, player.posY, player.posZ, sound,
+        player.getEntityWorld().playSound(null, player.posX, player.posY, player.posZ, sound,
                 SoundCategory.PLAYERS, 1F, 1F);
-        var step = Transaction.getCurrentUnsafe();
-        if (step == null) {
-            play.run();
-        } else {
-            step.addOuterCloseCallback(result -> {
-                if (result.wasCommitted()) play.run();
-            });
-        }
     }
 
     default void setLastCraftingSoundTime(ItemStack stack) {

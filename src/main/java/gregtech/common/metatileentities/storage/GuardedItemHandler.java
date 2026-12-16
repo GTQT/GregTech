@@ -9,7 +9,6 @@ import net.minecraftforge.items.IItemHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -17,8 +16,6 @@ final class GuardedItemHandler implements IItemHandler, ISlotModifiableHandler {
 
     private final BooleanSupplier active;
     private final Supplier<IItemHandler> delegateSupplier;
-    private Object networkLayout;
-    private Object accessIdentity;
 
     GuardedItemHandler(@NotNull BooleanSupplier active,
                        @NotNull Supplier<IItemHandler> delegateSupplier) {
@@ -71,31 +68,6 @@ final class GuardedItemHandler implements IItemHandler, ISlotModifiableHandler {
         return active.getAsBoolean() ? delegateSupplier.get() : null;
     }
 
-    boolean visitMembers(BiConsumer<Object, QuantumWorkbenchInventory.Member> visitor) {
-        if (!(resolve() instanceof QuantumWorkbenchInventory.Network network)) return false;
-        Object identity = accessIdentity(network);
-        for (QuantumWorkbenchInventory.Member member : network.members) visitor.accept(identity, member);
-        return true;
-    }
-
-    @Nullable
-    Object activeLayout() {
-        return resolve() instanceof QuantumWorkbenchInventory.Network network ? accessIdentity(network) : null;
-    }
-
-    // A newly installed cover can revoke a cached entrance even if the network itself did not change.
-    void invalidateWorkbenchRoutes() {
-        networkLayout = null;
-    }
-
-    private Object accessIdentity(QuantumWorkbenchInventory.Network network) {
-        if (networkLayout != network.layout) {
-            networkLayout = network.layout;
-            accessIdentity = new Object();
-        }
-        return accessIdentity;
-    }
-
     @Override
     public boolean isSlotModifiable(int slot) {
         return false;
@@ -105,10 +77,5 @@ final class GuardedItemHandler implements IItemHandler, ISlotModifiableHandler {
     public boolean isSlotInsertReversible(int slot) {
         IItemHandler current = resolve();
         return current != null && ItemHandlerList.isSlotInsertReversible(current, slot);
-    }
-
-    @Override
-    public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
-        return 0;
     }
 }

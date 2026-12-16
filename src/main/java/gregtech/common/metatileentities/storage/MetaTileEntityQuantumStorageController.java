@@ -910,11 +910,6 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
         this.isPowered = data.getBoolean("isPowered");
     }
 
-    @Override
-    protected void onCoverPlacementUpdate() {
-        itemCapabilityHandler.invalidateWorkbenchRoutes();
-    }
-
     @SuppressWarnings("unchecked")
     @Override
     public <T> T getCapability(@NotNull Capability<T> capability, EnumFacing side) {
@@ -1007,20 +1002,6 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
             IItemHandlerModifiable backing = modifiableSupplier.get();
             return backing != null && ItemHandlerList.isSlotInsertReversible(backing, slot);
         }
-
-        @Override
-        public boolean hasReadOnlyItemValidity(int slot) {
-            if (!active.getAsBoolean()) return false;
-            IItemHandlerModifiable backing = modifiableSupplier.get();
-            return backing != null && ItemHandlerList.hasReadOnlyItemValidity(backing, slot);
-        }
-
-        @Override
-        public int checkEmptiedSlotValidity(int slot, @NotNull ItemStack stack) {
-            if (!active.getAsBoolean()) return 0;
-            IItemHandlerModifiable backing = modifiableSupplier.get();
-            return backing != null ? ItemHandlerList.checkEmptiedSlotValidity(backing, slot, stack) : 0;
-        }
     }
 
     private class QuantumControllerHandler extends DualHandler {
@@ -1067,7 +1048,7 @@ public class MetaTileEntityQuantumStorageController extends MetaTileEntity imple
 
             backingFluidDelegate = fluidTankList.isEmpty() ? EMPTY_TANK : new FluidTankList(false, fluidTankList);
             backingItemDelegate = itemHandlerList.isEmpty() ? EMPTY_ITEM :
-                    new QuantumWorkbenchInventory.Network(itemHandlerList);
+                    new ItemHandlerList(itemHandlerList);
             handlerGeneration++;
             handlerDirty = false;
         }

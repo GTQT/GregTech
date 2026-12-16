@@ -52,7 +52,6 @@ class QuantumStorageSlotModifiabilityBridgeTest {
             world.fireChunkUnload(0, 0);
             assertFalse(dual.isSlotModifiable(0) || dual.isSlotModifiable(1));
             assertFalse(dual.isSlotInsertReversible(0) || dual.isSlotInsertReversible(1));
-            assertEquals(0, dual.checkEmptiedSlotValidity(0, new ItemStack(Items.DIAMOND)));
 
             world.fireChunkUnload(1, 0);
             IItemHandler direct = net.chestA.getCombinedInventory();
@@ -75,7 +74,6 @@ class QuantumStorageSlotModifiabilityBridgeTest {
                 assertFalse(cap instanceof IItemHandlerModifiable);
                 ISlotModifiableHandler sm = assertInstanceOf(ISlotModifiableHandler.class, cap);
                 assertFalse(sm.isSlotModifiable(0) || sm.isSlotModifiable(1));
-                assertEquals(0, sm.checkEmptiedSlotValidity(0, new ItemStack(Items.DIAMOND)));
                 assertTrue(sm.isSlotInsertReversible(0) && sm.isSlotInsertReversible(1));
                 assertTrue(ItemHandlerList.isSlotInsertReversible(cap, 1));
             }

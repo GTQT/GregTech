@@ -82,7 +82,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.IntSupplier;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import static gregtech.api.items.toolitem.ToolHelper.MATERIAL_KEY;
@@ -402,24 +401,11 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
     }
 
     public void setOnCraftIngredient(ItemStack stack, Ingredient ingredient) {
-        ToolStackHandler handler = getHandler(stack);
-        int match = handler.checkIngredientAgainstTools(ingredient);
+        int match = getHandler(stack).checkIngredientAgainstTools(ingredient);
         if (match != -1) {
             setSelectedTool(match, stack);
-            if (!handler.suppressSelectionSync) {
-                PacketToolbeltSelectionChange.toClient(match,
-                        lastSlot.get(), lastPlayer.get());
-            }
-        }
-    }
-
-    @ApiStatus.Internal
-    public void configureCraftingSelection(@NotNull ItemStack stack,
-                                           @Nullable Predicate<ItemStack> filter,
-                                           boolean suppressSync) {
-        ToolStackHandler handler = getHandler(stack);
-        if (handler != FALLBACK) {
-            handler.configureCraftingSelection(filter, suppressSync);
+            PacketToolbeltSelectionChange.toClient(match,
+                    lastSlot.get(), lastPlayer.get());
         }
     }
 
@@ -667,16 +653,9 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         protected final Set<String> toolClasses = new ObjectOpenHashSet<>();
 
         private boolean passthrough = true;
-        private @Nullable Predicate<ItemStack> craftingFilter;
-        private boolean suppressSelectionSync;
 
         public ToolStackHandler(int size) {
             setSize(size);
-        }
-
-        void configureCraftingSelection(@Nullable Predicate<ItemStack> filter, boolean suppressSync) {
-            this.craftingFilter = filter;
-            this.suppressSelectionSync = suppressSync;
         }
 
         public void incrementSelectedSlot() {
@@ -801,7 +780,7 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         public int checkIngredientAgainstTools(Ingredient ingredient) {
             for (int i = 0; i < this.getSlots(); i++) {
                 ItemStack stack = this.getStackInSlot(i);
-                if (ingredient.test(stack) && (craftingFilter == null || craftingFilter.test(stack))) {
+                if (ingredient.test(stack)) {
                     return i;
                 }
             }
