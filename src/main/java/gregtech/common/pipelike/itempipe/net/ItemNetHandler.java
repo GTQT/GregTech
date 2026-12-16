@@ -252,19 +252,15 @@ public class ItemNetHandler implements IItemHandler {
             }
         }
 
-        if (transferred.isEmpty() || steps.isEmpty())
+        if (transferred.isEmpty())
             return new GTTransferUtils.ItemInsertResult(stack, 0, false);
 
-        if (!simulate && min < Integer.MAX_VALUE) {
+        if (!simulate && min > 0) {
             decrementBy(min);
         }
 
         transferred.sort(Comparator.comparingInt(data -> data.transferred));
         steps.sort(Integer::compare);
-
-        if (transferred.get(0).transferred != steps.get(0)) {
-            return new GTTransferUtils.ItemInsertResult(stack, 0, false);
-        }
 
         int amount = stack.getCount();
         int c = amount / transferred.size();
@@ -588,22 +584,10 @@ public class ItemNetHandler implements IItemHandler {
             pipe.getTransferred().merge(routePath.toFacingPos(), amount, IntMath::saturatedAdd);
     }
 
-    private boolean contains(ItemRoutePath routePath, boolean simulate) {
-        return simulate ? simulatedTransfersGlobalRoundRobin.containsKey(routePath.toFacingPos()) :
-                pipe.getTransferred().containsKey(routePath.toFacingPos());
-    }
-
     private int didTransferTo(ItemRoutePath routePath, boolean simulate) {
         if (simulate)
             return simulatedTransfersGlobalRoundRobin.getInt(routePath.toFacingPos());
         return pipe.getTransferred().getInt(routePath.toFacingPos());
-    }
-
-    private void resetTransferred(boolean simulated) {
-        if (simulated)
-            simulatedTransfersGlobalRoundRobin.clear();
-        else
-            pipe.resetTransferred();
     }
 
     private void decrementBy(int amount) {
