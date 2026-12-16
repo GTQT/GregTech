@@ -74,6 +74,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.awt.*;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -151,14 +152,7 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
         if (state == null) {
             return;
         }
-        state.updateTemperature(world.getTotalWorldTime());
-        if (world.getTotalWorldTime() % 10 == 0) {
-            state.generateSteam();
-        }
-        GTTransferUtils.fillInternalTankFromFluidContainer(state.waterTank, state.inventory,
-                State.SLOT_FLUID_IN, State.SLOT_FLUID_OUT);
-        state.tryConsumeNewFuel();
-        state.save();
+        state.tickBoiler(world.getTotalWorldTime());
     }
 
     // ------------------------------------------------------------------ flight
@@ -517,6 +511,7 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
         /** Writes the whole state back into the NBT tag of the stack. */
         public void save() {
             ensureLoaded();
+            boolean createdTag = container.getTagCompound() == null;
             NBTTagCompound data = GTUtility.getOrCreateNbtCompound(container);
             this.loadedTag = data;
             data.setInteger(NBT_TEMPERATURE, currentTemperature);
@@ -526,9 +521,25 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
             data.setBoolean(NBT_HAS_NO_WATER, hasNoWater);
             data.setTag(NBT_WATER_TANK, waterTank.writeToNBT(new NBTTagCompound()));
             data.setTag(NBT_STEAM_TANK, steamTank.writeToNBT(new NBTTagCompound()));
+            if (createdTag) {
+                inventory.bindInitialTag(data);
+            }
+            inventory.save();
         }
 
         // -------------------------------------------------------------- boiler
+
+        void tickBoiler(long worldTime) {
+            ensureLoaded();
+            updateTemperature(worldTime);
+            if (worldTime % 10 == 0) {
+                generateSteam();
+            }
+            GTTransferUtils.fillInternalTankFromFluidContainer(waterTank, inventory,
+                    SLOT_FLUID_IN, SLOT_FLUID_OUT);
+            tryConsumeNewFuel();
+            save();
+        }
 
         /** Heats up while burning fuel and cools back down when it is used up, like the coal boiler does. */
         private void updateTemperature(long worldTime) {
@@ -664,6 +675,8 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
 
         private final ItemStack owner;
         private final @Nullable Consumer<NBTTagCompound> onTagBound;
+        private final List<NBTTagCompound> overflowEntries = new ArrayList<>();
+        private int persistedSize = SIZE;
         private NBTTagCompound loadedTag;
 
         public Inventory(ItemStack owner) {
@@ -688,28 +701,50 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
             loadFromTag(current);
         }
 
+        void bindInitialTag(NBTTagCompound tag) {
+            if (this.loadedTag == null) {
+                this.loadedTag = tag;
+            }
+        }
+
         private void loadFromTag(@Nullable NBTTagCompound data) {
-            setSize(SIZE);
             if (data != null && data.hasKey(NBT_KEY, Constants.NBT.TAG_COMPOUND)) {
-                NBTTagCompound invTag = data.getCompoundTag(NBT_KEY);
-                if (!invTag.hasKey("Size", Constants.NBT.TAG_INT) || invTag.getInteger("Size") == SIZE) {
-                    super.deserializeNBT(invTag);
-                } else {
-                    NBTTagList tagList = invTag.getTagList("Items", Constants.NBT.TAG_COMPOUND);
-                    for (int i = 0; i < tagList.tagCount(); i++) {
-                        NBTTagCompound itemTags = tagList.getCompoundTagAt(i);
-                        int slot = itemTags.getInteger("Slot");
-                        if (slot >= 0 && slot < SIZE) {
-                            stacks.set(slot, new ItemStack(itemTags));
-                        }
+                decodeNbt(data.getCompoundTag(NBT_KEY));
+            } else {
+                decodeNbt(null);
+            }
+        }
+
+        private void decodeNbt(@Nullable NBTTagCompound nbt) {
+            setSize(SIZE);
+            overflowEntries.clear();
+            persistedSize = SIZE;
+            if (nbt != null) {
+                int declaredSize = nbt.getInteger("Size");
+                NBTTagList tagList = nbt.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+                for (int i = 0; i < tagList.tagCount(); i++) {
+                    NBTTagCompound itemTags = tagList.getCompoundTagAt(i);
+                    int slot = itemTags.getInteger("Slot");
+                    if (slot >= 0 && slot < SIZE) {
+                        stacks.set(slot, new ItemStack(itemTags));
+                    } else if (slot >= SIZE && !new ItemStack(itemTags).isEmpty()) {
+                        overflowEntries.add(itemTags.copy());
+                        int requiredSize = slot == Integer.MAX_VALUE ? Integer.MAX_VALUE : slot + 1;
+                        persistedSize = Math.max(persistedSize, Math.max(declaredSize, requiredSize));
                     }
-                    onLoad();
                 }
+                onLoad();
             }
         }
 
         @Override
-        protected void onContentsChanged(int slot) {
+        public void deserializeNBT(NBTTagCompound nbt) {
+            this.loadedTag = owner.getTagCompound();
+            decodeNbt(nbt);
+        }
+
+        public void save() {
+            ensureLoaded();
             boolean createdTag = owner.getTagCompound() == null;
             NBTTagCompound data = GTUtility.getOrCreateNbtCompound(owner);
             this.loadedTag = data;
@@ -717,6 +752,11 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
                 onTagBound.accept(data);
             }
             data.setTag(NBT_KEY, serializeNBT());
+        }
+
+        @Override
+        protected void onContentsChanged(int slot) {
+            save();
         }
 
         @Override
@@ -761,7 +801,22 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
         @Override
         public NBTTagCompound serializeNBT() {
             ensureLoaded();
-            return super.serializeNBT();
+            NBTTagList nbtTagList = new NBTTagList();
+            for (int i = 0; i < stacks.size(); i++) {
+                if (!stacks.get(i).isEmpty()) {
+                    NBTTagCompound itemTag = new NBTTagCompound();
+                    itemTag.setInteger("Slot", i);
+                    stacks.get(i).writeToNBT(itemTag);
+                    nbtTagList.appendTag(itemTag);
+                }
+            }
+            for (NBTTagCompound overflow : overflowEntries) {
+                nbtTagList.appendTag(overflow.copy());
+            }
+            NBTTagCompound nbt = new NBTTagCompound();
+            nbt.setTag("Items", nbtTagList);
+            nbt.setInteger("Size", overflowEntries.isEmpty() ? SIZE : persistedSize);
+            return nbt;
         }
 
         @Override
@@ -826,24 +881,36 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
                 .child(new ItemSlot()
                         .background(GTGuiTextures.SLOT)
                         .slot(new ModularSlot(state.inventory, State.SLOT_FLUID_IN)
-                                .slotGroup(group))
+                                .slotGroup(group)
+                                .changeListener((newItem, onlyAmountChanged, client, init) -> {
+                                    if (!init) state.inventory.save();
+                                }))
                         .pos(43, 26))
                 .child(new ItemSlot()
                         .background(GTGuiTextures.SLOT)
                         .slot(new ModularSlot(state.inventory, State.SLOT_FLUID_OUT)
                                 .slotGroup(group)
-                                .accessibility(false, true))
+                                .accessibility(false, true)
+                                .changeListener((newItem, onlyAmountChanged, client, init) -> {
+                                    if (!init) state.inventory.save();
+                                }))
                         .pos(43, 62))
                 .child(new ItemSlot()
                         .background(GTGuiTextures.SLOT)
                         .slot(new ModularSlot(state.inventory, State.SLOT_FUEL)
-                                .slotGroup(group))
+                                .slotGroup(group)
+                                .changeListener((newItem, onlyAmountChanged, client, init) -> {
+                                    if (!init) state.inventory.save();
+                                }))
                         .pos(115, 62))
                 .child(new ItemSlot()
                         .background(GTGuiTextures.SLOT)
                         .slot(new ModularSlot(state.inventory, State.SLOT_ASH)
                                 .slotGroup(group)
-                                .accessibility(false, true))
+                                .accessibility(false, true)
+                                .changeListener((newItem, onlyAmountChanged, client, init) -> {
+                                    if (!init) state.inventory.save();
+                                }))
                         .pos(115, 26))
                 .child(new ProgressWidget()
                         .value(new DoubleSyncValue(() -> state.fuelMaxBurnTime == 0 ? 0.0 :
