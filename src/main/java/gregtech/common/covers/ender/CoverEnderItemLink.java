@@ -248,7 +248,7 @@ public class CoverEnderItemLink extends CoverAbstractEnderLink<VirtualChest>
         UUID uuid = data.getPlayer().getUniqueID();
 
         var conveyorModeSync = new EnumSyncValue<>(CoverConveyor.ConveyorMode.class, this::getConveyorMode, mode -> {
-            if (data.isClient() || canAccess(uuid)) {
+            if (data.isClient() || (isAttachedToHost() && canAccess(uuid))) {
                 setConveyorMode(mode);
             }
         });
@@ -272,7 +272,7 @@ public class CoverEnderItemLink extends CoverAbstractEnderLink<VirtualChest>
         }
 
         private IItemHandlerModifiable delegate() {
-            if (!canAccess(viewerUuid) || resolveServerEntry(false) == null) {
+            if (!isAttachedToHost() || !canAccess(viewerUuid) || resolveServerEntry(false) == null) {
                 return DisabledItemHandler.INSTANCE;
             }
             return linkedShim;

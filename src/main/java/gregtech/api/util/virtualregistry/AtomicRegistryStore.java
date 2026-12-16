@@ -50,6 +50,7 @@ final class AtomicRegistryStore {
     private static final int HEADER_BYTES = 24;
     static final int MAX_COMPRESSED_BYTES = 32 * 1024 * 1024;
     static final int MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+    static final long MAX_NBT_TRACKER_BYTES = 256L * 1024L * 1024L;
     static final int MAX_TOTAL_ENTRIES = 100_000;
 
     private static final AtomicInteger IO_THREAD_COUNTER = new AtomicInteger();
@@ -59,16 +60,23 @@ final class AtomicRegistryStore {
     private final Path backupPath;
     private final Path tempPath;
     private final ExecutorService executor;
+    private final long maxNbtTrackerBytes;
 
     private long slotAGen;
     private long slotBGen;
     private long latestGeneration;
+    private volatile boolean closed;
 
     AtomicRegistryStore(@NotNull Path directory) {
+        this(directory, MAX_NBT_TRACKER_BYTES);
+    }
+
+    AtomicRegistryStore(@NotNull Path directory, long maxNbtTrackerBytes) {
         this.directory = directory;
         this.primaryPath = directory.resolve(PRIMARY_FILE_NAME);
         this.backupPath = directory.resolve(BACKUP_FILE_NAME);
         this.tempPath = directory.resolve(TEMP_FILE_NAME);
+        this.maxNbtTrackerBytes = maxNbtTrackerBytes;
         this.executor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "GT-VirtualEnderRegistry-IO-" + IO_THREAD_COUNTER.incrementAndGet());
             t.setDaemon(true);
@@ -76,29 +84,19 @@ final class AtomicRegistryStore {
         });
     }
 
-    Path getPrimaryPath() {
-        return primaryPath;
-    }
-
-    Path getBackupPath() {
-        return backupPath;
-    }
-
-    Path getTempPath() {
-        return tempPath;
-    }
-
     Future<?> submit(Runnable task) {
         return executor.submit(task);
     }
 
     void shutdown(long timeoutSeconds) {
+        this.closed = true;
         executor.shutdown();
         try {
             if (!executor.awaitTermination(timeoutSeconds, TimeUnit.SECONDS)) {
                 GTLog.logger.error("Timed out waiting {}s for VirtualEnderRegistry I/O executor in {}",
                         timeoutSeconds, directory);
                 executor.shutdownNow();
+                executor.awaitTermination(5L, TimeUnit.SECONDS);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -117,8 +115,8 @@ final class AtomicRegistryStore {
             return LoadResult.empty();
         }
 
-        Candidate primary = primaryExists ? readCandidate(primaryPath) : Candidate.missing();
-        Candidate backup = backupExists ? readCandidate(backupPath) : Candidate.missing();
+        Candidate primary = primaryExists ? readCandidate(primaryPath, maxNbtTrackerBytes) : Candidate.missing();
+        Candidate backup = backupExists ? readCandidate(backupPath, maxNbtTrackerBytes) : Candidate.missing();
 
         this.slotAGen = primary.valid ? primary.generation : 0L;
         this.slotBGen = backup.valid ? backup.generation : 0L;
@@ -146,18 +144,23 @@ final class AtomicRegistryStore {
         }
 
         GTLog.logger.error("VirtualEnderRegistry failed to load any valid snapshot in '{}'. " +
-                        "Primary ({}): {}; Backup ({}): {}. Entering read-only fault state to avoid overwriting disk.",
+                        "Primary ({}): {}; Backup ({}): {}. Entering fail-closed fault state.",
                 directory, primaryPath.getFileName(), primary.error, backupPath.getFileName(), backup.error);
         this.latestGeneration = 0L;
         return LoadResult.corrupted();
     }
 
     static byte[] serializeRootUncompressed(Map<UUID, VirtualRegistryMap> registries) throws IOException {
+        int totalEntries = 0;
         NBTTagCompound root = new NBTTagCompound();
         NBTTagCompound privateTag = new NBTTagCompound();
         for (Map.Entry<UUID, VirtualRegistryMap> entry : registries.entrySet()) {
             VirtualRegistryMap map = entry.getValue();
             if (map == null || map.isEmpty()) continue;
+            totalEntries += map.entryCount();
+            if (totalEntries > MAX_TOTAL_ENTRIES) {
+                throw new IOException("VirtualEnderRegistry exceeds max entry count: " + totalEntries);
+            }
             NBTTagCompound mapTag = map.serializeNBT();
             if (entry.getKey() == null) {
                 root.setTag(PUBLIC_KEY, mapTag);
@@ -172,10 +175,32 @@ final class AtomicRegistryStore {
             CompressedStreamTools.write(root, dos);
             dos.flush();
         }
-        return baos.toByteArray();
+        byte[] raw = baos.toByteArray();
+        if (raw.length > MAX_UNCOMPRESSED_BYTES) {
+            throw new IOException("Uncompressed VirtualEnderRegistry snapshot exceeds limit: " + raw.length);
+        }
+        return raw;
     }
 
     long writeNextGeneration(byte[] uncompressedNbt) throws IOException {
+        return writeNextGeneration(uncompressedNbt, true);
+    }
+
+    long writeNextGeneration(byte[] uncompressedNbt, boolean verifyReadable) throws IOException {
+        if (this.closed) {
+            throw new IOException("AtomicRegistryStore is closed");
+        }
+        if (uncompressedNbt.length > MAX_UNCOMPRESSED_BYTES) {
+            throw new IOException("Uncompressed payload exceeds limit: " + uncompressedNbt.length);
+        }
+        if (verifyReadable) {
+            try {
+                readNbtExact(uncompressedNbt, this.maxNbtTrackerBytes);
+            } catch (NbtBudgetExceededException | ReportedException | IllegalArgumentException e) {
+                throw new IOException("Snapshot failed reader budget verification: " + e.getMessage(), e);
+            }
+        }
+
         long nextGen = this.latestGeneration + 1L;
         boolean targetPrimary = this.slotAGen <= this.slotBGen;
         Path targetPath = targetPrimary ? this.primaryPath : this.backupPath;
@@ -190,6 +215,9 @@ final class AtomicRegistryStore {
     }
 
     private void writeGenerationToTarget(Path targetPath, long generation, byte[] uncompressedNbt) throws IOException {
+        if (this.closed) {
+            throw new IOException("AtomicRegistryStore is closed");
+        }
         Files.createDirectories(directory);
         byte[] gzipBytes = gzipCompress(uncompressedNbt);
         if (gzipBytes.length <= 0 || gzipBytes.length > MAX_COMPRESSED_BYTES) {
@@ -214,6 +242,9 @@ final class AtomicRegistryStore {
                     channel.write(envelope);
                 }
                 channel.force(true);
+            }
+            if (this.closed) {
+                throw new IOException("AtomicRegistryStore closed before commit");
             }
             moveAtomicallyWithFallback(tempPath, targetPath);
             moved = true;
@@ -254,7 +285,7 @@ final class AtomicRegistryStore {
         return (int) crc.getValue();
     }
 
-    private static Candidate readCandidate(Path path) {
+    private static Candidate readCandidate(Path path, long maxNbtTrackerBytes) {
         try {
             long fileSize = Files.size(path);
             if (fileSize < HEADER_BYTES || fileSize > HEADER_BYTES + (long) MAX_COMPRESSED_BYTES) {
@@ -291,10 +322,11 @@ final class AtomicRegistryStore {
             }
 
             byte[] uncompressed = gzipDecompressBounded(gzipBytes);
-            NBTTagCompound root = readNbtExact(uncompressed);
+            NBTTagCompound root = readNbtExact(uncompressed, maxNbtTrackerBytes);
             Map<UUID, VirtualRegistryMap> registries = parseAndValidateRoot(root);
             return Candidate.valid(generation, registries);
-        } catch (IOException | ReportedException | IllegalArgumentException | BufferUnderflowException e) {
+        } catch (IOException | ReportedException | IllegalArgumentException | BufferUnderflowException |
+                 NbtBudgetExceededException e) {
             return Candidate.invalid(e.getClass().getSimpleName() + ": " + e.getMessage());
         }
     }
@@ -316,9 +348,9 @@ final class AtomicRegistryStore {
         return out.toByteArray();
     }
 
-    private static NBTTagCompound readNbtExact(byte[] uncompressed) throws IOException {
+    private static NBTTagCompound readNbtExact(byte[] uncompressed, long maxNbtTrackerBytes) throws IOException {
         try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(uncompressed))) {
-            NBTTagCompound root = CompressedStreamTools.read(dis, new NBTSizeTracker(MAX_UNCOMPRESSED_BYTES));
+            NBTTagCompound root = CompressedStreamTools.read(dis, new BudgetedNbtTracker(maxNbtTrackerBytes));
             if (dis.read() != -1) {
                 throw new IOException("Trailing bytes after root NBT compound");
             }
@@ -365,6 +397,32 @@ final class AtomicRegistryStore {
             }
         }
         return result;
+    }
+
+    static final class NbtBudgetExceededException extends RuntimeException {
+
+        NbtBudgetExceededException(String message) {
+            super(message);
+        }
+    }
+
+    private static final class BudgetedNbtTracker extends NBTSizeTracker {
+
+        private final long maxBytes;
+        private long readBytes;
+
+        private BudgetedNbtTracker(long maxBytes) {
+            super(Long.MAX_VALUE);
+            this.maxBytes = maxBytes;
+        }
+
+        @Override
+        public void read(long bits) {
+            this.readBytes += bits / 8L;
+            if (this.readBytes > this.maxBytes) {
+                throw new NbtBudgetExceededException("NBT budget exceeded: " + this.readBytes + " > " + this.maxBytes);
+            }
+        }
     }
 
     static final class LoadResult {

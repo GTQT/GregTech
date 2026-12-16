@@ -27,6 +27,7 @@ public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
     private int descriptionRevision;
     private boolean invalidated;
     private @Nullable Runnable contentChangeListener;
+    private @Nullable Runnable metadataChangeListener;
 
     public abstract EntryTypes<? extends VirtualEntry> getType();
 
@@ -76,6 +77,23 @@ public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
         return sep >= 0 && isDisabledColor(name.substring(sep + 1));
     }
 
+    public static @Nullable String canonicalizeChannelName(@Nullable String name) {
+        if (name == null || name.isEmpty()) return null;
+        int sep = name.lastIndexOf('#');
+        if (sep < 0) {
+            return isDisabledColor(name) ? null : name;
+        }
+        String suffix = name.substring(sep + 1);
+        if (!isValidHexColor(suffix)) {
+            return null;
+        }
+        String upper = suffix.toUpperCase(Locale.ROOT);
+        if (isDisabledColor(upper)) {
+            return null;
+        }
+        return name.substring(0, sep + 1) + upper;
+    }
+
     public static boolean isValidDescription(@Nullable String description) {
         if (description == null) return false;
         return description.length() <= MAX_DESCRIPTION_LENGTH &&
@@ -123,9 +141,16 @@ public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
     public void setDescription(@NotNull String desc) {
         if (this.invalidated) return;
         String next = desc == null ? "" : desc;
+        if (!isValidDescription(next)) {
+            throw new IllegalArgumentException("Description exceeds limit");
+        }
         if (!this.description.equals(next)) {
             this.description = next;
             this.descriptionRevision++;
+            Runnable listener = this.metadataChangeListener;
+            if (listener != null) {
+                listener.run();
+            }
         }
     }
 
@@ -148,10 +173,15 @@ public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
     void invalidate() {
         this.invalidated = true;
         this.contentChangeListener = null;
+        this.metadataChangeListener = null;
     }
 
     void setContentChangeListener(@Nullable Runnable listener) {
         this.contentChangeListener = listener;
+    }
+
+    void setMetadataChangeListener(@Nullable Runnable listener) {
+        this.metadataChangeListener = listener;
     }
 
     protected void notifyContentChanged() {

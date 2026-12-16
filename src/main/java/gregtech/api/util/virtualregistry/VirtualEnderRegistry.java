@@ -29,6 +29,7 @@ public final class VirtualEnderRegistry {
     static final long METADATA_DEBOUNCE_TICKS = 20L;
     static final long METADATA_MAX_WAIT_TICKS = 100L;
     static final long CONTENT_MAX_WAIT_TICKS = 900L;
+    static final long MIN_SUBMIT_INTERVAL_TICKS = 20L;
     private static final long IO_WAIT_TIMEOUT_SECONDS = 30L;
 
     private static volatile @Nullable ServerRegistrySession activeSession;
@@ -37,7 +38,7 @@ public final class VirtualEnderRegistry {
 
     public static boolean isServerSessionActive(@Nullable World world) {
         ServerRegistrySession session = activeSession;
-        if (session == null) return false;
+        if (session == null || session.isCorrupted()) return false;
         if (world == null) return session.isTestSession();
         return !world.isRemote && session.matchesWorld(world);
     }
@@ -59,36 +60,40 @@ public final class VirtualEnderRegistry {
 
     public static @Nullable <T extends VirtualEntry> T getEntry(@Nullable UUID owner, EntryTypes<T> type, String name) {
         ServerRegistrySession session = activeSession;
-        if (session == null || VirtualEntry.isDisabledChannelName(name)) {
+        String canonical = VirtualEntry.canonicalizeChannelName(name);
+        if (session == null || session.isCorrupted() || canonical == null) {
             return null;
         }
-        return session.getEntry(owner, type, name);
+        return session.getEntry(owner, type, canonical);
     }
 
     public static void addEntry(@Nullable UUID owner, String name, VirtualEntry entry) {
-        if (VirtualEntry.isDisabledChannelName(name)) {
-            throw new IllegalArgumentException("Disabled channel cannot be registered: " + name);
+        String canonical = VirtualEntry.canonicalizeChannelName(name);
+        if (canonical == null) {
+            throw new IllegalArgumentException("Invalid or disabled channel name: " + name);
         }
         if (entry == null || entry.isInvalidated()) {
             throw new IllegalArgumentException("Entry must be non-null and active");
         }
-        requireSession().addEntry(owner, name, entry);
+        requireWritableSession().addEntry(owner, canonical, entry);
     }
 
     public static boolean hasEntry(@Nullable UUID owner, EntryTypes<?> type, String name) {
         ServerRegistrySession session = activeSession;
-        if (session == null || VirtualEntry.isDisabledChannelName(name)) {
+        String canonical = VirtualEntry.canonicalizeChannelName(name);
+        if (session == null || session.isCorrupted() || canonical == null) {
             return false;
         }
-        return session.hasEntry(owner, type, name);
+        return session.hasEntry(owner, type, canonical);
     }
 
     public static @NotNull <T extends VirtualEntry> T getOrCreateEntry(@Nullable UUID owner, EntryTypes<T> type,
                                                                        String name) {
-        if (VirtualEntry.isDisabledChannelName(name)) {
-            throw new IllegalArgumentException("Disabled channel cannot be created: " + name);
+        String canonical = VirtualEntry.canonicalizeChannelName(name);
+        if (canonical == null) {
+            throw new IllegalArgumentException("Invalid or disabled channel name: " + name);
         }
-        return requireSession().getOrCreateEntry(owner, type, name);
+        return requireWritableSession().getOrCreateEntry(owner, type, canonical);
     }
 
     public static void deleteEntry(@Nullable UUID owner, EntryTypes<?> type, String name) {
@@ -106,15 +111,16 @@ public final class VirtualEnderRegistry {
     public static <T extends VirtualEntry> boolean tryDeleteEntry(@Nullable UUID owner, EntryTypes<T> type,
                                                                   String name, Predicate<T> shouldDelete) {
         ServerRegistrySession session = activeSession;
-        if (session == null || VirtualEntry.isDisabledChannelName(name)) {
+        String canonical = VirtualEntry.canonicalizeChannelName(name);
+        if (session == null || session.isCorrupted() || canonical == null) {
             return false;
         }
-        return session.tryDeleteEntry(owner, type, name, shouldDelete);
+        return session.tryDeleteEntry(owner, type, canonical, shouldDelete);
     }
 
     public static Set<String> getEntryNames(@Nullable UUID owner, EntryTypes<?> type) {
         ServerRegistrySession session = activeSession;
-        if (session == null) {
+        if (session == null || session.isCorrupted()) {
             return Collections.emptySet();
         }
         return session.getEntryNames(owner, type);
@@ -124,13 +130,17 @@ public final class VirtualEnderRegistry {
                                                           long expectedEntryId, int expectedRevision,
                                                           @NotNull String newDescription) {
         ServerRegistrySession session = activeSession;
-        if (session == null || VirtualEntry.isDisabledChannelName(name)) {
+        if (session == null || session.isCorrupted()) {
+            return DescriptionEditResult.denied();
+        }
+        String canonical = VirtualEntry.canonicalizeChannelName(name);
+        if (canonical == null) {
             return DescriptionEditResult.notFound();
         }
         if (!VirtualEntry.isValidDescription(newDescription)) {
             return DescriptionEditResult.invalid();
         }
-        return session.updateDescription(owner, type, name, expectedEntryId, expectedRevision, newDescription);
+        return session.updateDescription(owner, type, canonical, expectedEntryId, expectedRevision, newDescription);
     }
 
     public static void initializeStorage(@Nullable World world) {
@@ -154,7 +164,8 @@ public final class VirtualEnderRegistry {
             current.flushAndShutdown();
         }
 
-        ServerRegistrySession next = new ServerRegistrySession(server, mapFile.getParentFile().toPath(), false);
+        ServerRegistrySession next = new ServerRegistrySession(server, mapFile.getParentFile().toPath(),
+                AtomicRegistryStore.MAX_NBT_TRACKER_BYTES, false);
         next.loadFromDisk();
         activeSession = next;
     }
@@ -199,9 +210,13 @@ public final class VirtualEnderRegistry {
         beginTestSession(null);
     }
 
-    static void beginTestSession(@Nullable Path saveDir) {
+    public static void beginTestSession(@Nullable Path saveDir) {
+        beginTestSession(saveDir, AtomicRegistryStore.MAX_NBT_TRACKER_BYTES);
+    }
+
+    static void beginTestSession(@Nullable Path saveDir, long maxNbtTrackerBytes) {
         onServerStopped();
-        ServerRegistrySession session = new ServerRegistrySession(null, saveDir, true);
+        ServerRegistrySession session = new ServerRegistrySession(null, saveDir, maxNbtTrackerBytes, true);
         if (saveDir != null) {
             session.loadFromDisk();
         }
@@ -219,6 +234,13 @@ public final class VirtualEnderRegistry {
         }
     }
 
+    static void requestWorldSaveForTest(boolean onMainThread) {
+        ServerRegistrySession session = activeSession;
+        if (session != null) {
+            session.requestWorldSave(onMainThread);
+        }
+    }
+
     static long getSavedMetadataRevisionForTest() {
         ServerRegistrySession session = activeSession;
         return session == null ? 0L : session.getSavedMetadataRevision();
@@ -229,10 +251,18 @@ public final class VirtualEnderRegistry {
         return session == null ? 0L : session.getSavedContentRevision();
     }
 
-    private static ServerRegistrySession requireSession() {
+    static long getWriteSubmitCountForTest() {
+        ServerRegistrySession session = activeSession;
+        return session == null ? 0L : session.getWriteSubmitCount();
+    }
+
+    private static ServerRegistrySession requireWritableSession() {
         ServerRegistrySession session = activeSession;
         if (session == null) {
             throw new IllegalStateException("VirtualEnderRegistry server session is not active");
+        }
+        if (session.isCorrupted()) {
+            throw new IllegalStateException("VirtualEnderRegistry is in corrupted fault state");
         }
         return session;
     }
@@ -307,24 +337,31 @@ public final class VirtualEnderRegistry {
         private long nextEntryId = 1L;
         private boolean corrupted;
         private volatile long tickCount;
-        private long metadataRevision;
-        private long contentRevision;
+        private volatile long metadataRevision;
+        private volatile long contentRevision;
         private long firstUnsavedMetadataTick = -1L;
         private long lastMetadataChangeTick = -1L;
         private long firstUnsavedContentTick = -1L;
+        private long lastSaveSubmitTick = -MIN_SUBMIT_INTERVAL_TICKS;
+        private long writeSubmitCount;
 
         private long savedMetadataRevision;
         private long savedContentRevision;
         private boolean writeInFlight;
         private @Nullable Future<?> inFlightFuture;
+        private boolean lastWriteFailed;
         private int consecutiveFailures;
         private long retryNotBeforeTick;
+        private boolean flushRequested;
+        private long flushTargetMetaRev;
+        private long flushTargetContentRev;
         private boolean shutdown;
 
-        ServerRegistrySession(@Nullable MinecraftServer server, @Nullable Path saveDir, boolean testSession) {
+        ServerRegistrySession(@Nullable MinecraftServer server, @Nullable Path saveDir,
+                              long maxNbtTrackerBytes, boolean testSession) {
             this.server = server;
             this.testSession = testSession;
-            this.store = saveDir == null ? null : new AtomicRegistryStore(saveDir);
+            this.store = saveDir == null ? null : new AtomicRegistryStore(saveDir, maxNbtTrackerBytes);
         }
 
         boolean isTestSession() {
@@ -352,6 +389,10 @@ public final class VirtualEnderRegistry {
             return contentRevision;
         }
 
+        long getWriteSubmitCount() {
+            return writeSubmitCount;
+        }
+
         long getSavedMetadataRevision() {
             synchronized (ioLock) {
                 return savedMetadataRevision;
@@ -374,6 +415,7 @@ public final class VirtualEnderRegistry {
                 map.forEachEntry(entry -> {
                     entry.assignEntryId(nextEntryId++);
                     entry.setContentChangeListener(this::markContentDirty);
+                    entry.setMetadataChangeListener(this::markMetadataDirty);
                 });
             }
         }
@@ -410,6 +452,7 @@ public final class VirtualEnderRegistry {
                 entry.assignEntryId(nextEntryId++);
             }
             entry.setContentChangeListener(this::markContentDirty);
+            entry.setMetadataChangeListener(this::markMetadataDirty);
             map.addEntry(name, entry);
             markMetadataDirty();
         }
@@ -463,7 +506,6 @@ public final class VirtualEnderRegistry {
                 return DescriptionEditResult.unchanged(entry.getDescription(), entry.getDescriptionRevision());
             }
             entry.setDescription(newDescription);
-            markMetadataDirty();
             return DescriptionEditResult.updated(entry.getDescription(), entry.getDescriptionRevision());
         }
 
@@ -494,35 +536,36 @@ public final class VirtualEnderRegistry {
 
         void onServerTick() {
             this.tickCount++;
-            long savedMeta;
-            long savedContent;
+            boolean pendingFlush;
+            boolean retryDue;
+            boolean hasDirty;
             synchronized (ioLock) {
-                savedMeta = this.savedMetadataRevision;
-                savedContent = this.savedContentRevision;
+                hasDirty = this.metadataRevision > this.savedMetadataRevision ||
+                        this.contentRevision > this.savedContentRevision;
+                pendingFlush = this.flushRequested && hasDirty;
+                retryDue = this.lastWriteFailed && hasDirty && this.tickCount >= this.retryNotBeforeTick;
             }
 
-            boolean metaDirty = this.metadataRevision > savedMeta;
-            boolean contentDirty = this.contentRevision > savedContent;
-            if (!metaDirty) {
+            if (!hasDirty) {
                 this.firstUnsavedMetadataTick = -1L;
                 this.lastMetadataChangeTick = -1L;
-            } else if (this.firstUnsavedMetadataTick < 0L) {
-                this.firstUnsavedMetadataTick = this.tickCount;
-            }
-            if (!contentDirty) {
                 this.firstUnsavedContentTick = -1L;
-            } else if (this.firstUnsavedContentTick < 0L) {
-                this.firstUnsavedContentTick = this.tickCount;
-            }
-
-            if (!metaDirty && !contentDirty) {
+                synchronized (ioLock) {
+                    this.flushRequested = false;
+                }
                 return;
             }
 
-            boolean metadataDue = metaDirty && (
+            if (pendingFlush || retryDue) {
+                submitSnapshotIfIdle(false);
+                return;
+            }
+
+            boolean intervalReady = this.tickCount - this.lastSaveSubmitTick >= MIN_SUBMIT_INTERVAL_TICKS;
+            boolean metadataDue = intervalReady && this.firstUnsavedMetadataTick >= 0L && (
                     this.tickCount - this.lastMetadataChangeTick >= METADATA_DEBOUNCE_TICKS ||
                             this.tickCount - this.firstUnsavedMetadataTick >= METADATA_MAX_WAIT_TICKS);
-            boolean contentDue = contentDirty &&
+            boolean contentDue = intervalReady && this.firstUnsavedContentTick >= 0L &&
                     (this.tickCount - this.firstUnsavedContentTick >= CONTENT_MAX_WAIT_TICKS);
 
             if (metadataDue || contentDue) {
@@ -531,15 +574,36 @@ public final class VirtualEnderRegistry {
         }
 
         void onWorldSave() {
-            if (hasUnsavedChanges()) {
+            boolean onMainThread = this.testSession ||
+                    (this.server != null && this.server.isCallingFromMinecraftThread());
+            requestWorldSave(onMainThread);
+        }
+
+        void requestWorldSave(boolean onMainThread) {
+            synchronized (ioLock) {
+                if (this.metadataRevision <= this.savedMetadataRevision &&
+                        this.contentRevision <= this.savedContentRevision) {
+                    return;
+                }
+                this.flushRequested = true;
+                this.flushTargetMetaRev = Math.max(this.flushTargetMetaRev, this.metadataRevision);
+                this.flushTargetContentRev = Math.max(this.flushTargetContentRev, this.contentRevision);
+            }
+            if (onMainThread) {
                 submitSnapshotIfIdle(false);
             }
         }
 
         void onServerStopping() {
-            if (hasUnsavedChanges()) {
-                submitSnapshotIfIdle(true);
+            synchronized (ioLock) {
+                if (this.metadataRevision > this.savedMetadataRevision ||
+                        this.contentRevision > this.savedContentRevision) {
+                    this.flushRequested = true;
+                    this.flushTargetMetaRev = Math.max(this.flushTargetMetaRev, this.metadataRevision);
+                    this.flushTargetContentRev = Math.max(this.flushTargetContentRev, this.contentRevision);
+                }
             }
+            submitSnapshotIfIdle(true);
         }
 
         private boolean hasUnsavedChanges() {
@@ -561,6 +625,7 @@ public final class VirtualEnderRegistry {
                 }
                 if (this.metadataRevision <= this.savedMetadataRevision &&
                         this.contentRevision <= this.savedContentRevision) {
+                    this.flushRequested = false;
                     return false;
                 }
                 if (!ignoreBackoff && this.tickCount < this.retryNotBeforeTick) {
@@ -584,6 +649,14 @@ public final class VirtualEnderRegistry {
                     return false;
                 }
                 this.writeInFlight = true;
+                this.lastSaveSubmitTick = this.tickCount;
+                this.firstUnsavedMetadataTick = -1L;
+                this.lastMetadataChangeTick = -1L;
+                this.firstUnsavedContentTick = -1L;
+                if (snapMeta >= this.flushTargetMetaRev && snapContent >= this.flushTargetContentRev) {
+                    this.flushRequested = false;
+                }
+                this.writeSubmitCount++;
                 this.inFlightFuture = this.store.submit(() -> executeWrite(uncompressedNbt, snapMeta, snapContent));
             }
             return true;
@@ -596,6 +669,7 @@ public final class VirtualEnderRegistry {
                 synchronized (ioLock) {
                     this.savedMetadataRevision = Math.max(this.savedMetadataRevision, snapMeta);
                     this.savedContentRevision = Math.max(this.savedContentRevision, snapContent);
+                    this.lastWriteFailed = false;
                     this.consecutiveFailures = 0;
                     this.retryNotBeforeTick = 0L;
                     this.writeInFlight = false;
@@ -615,6 +689,7 @@ public final class VirtualEnderRegistry {
 
         private void recordWriteFailure() {
             synchronized (ioLock) {
+                this.lastWriteFailed = true;
                 this.consecutiveFailures++;
                 long shift = Math.min(this.consecutiveFailures - 1, 4);
                 long backoff = Math.min(1200L, 100L << shift);
@@ -624,27 +699,29 @@ public final class VirtualEnderRegistry {
             }
         }
 
-        void awaitInFlight() {
+        boolean awaitInFlight() {
             Future<?> pending;
             synchronized (ioLock) {
                 pending = this.inFlightFuture;
             }
-            if (pending != null) {
-                try {
-                    pending.get(IO_WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    GTLog.logger.error("Interrupted waiting for VirtualEnderRegistry write task", e);
-                } catch (ExecutionException | TimeoutException e) {
-                    GTLog.logger.error("Error waiting for VirtualEnderRegistry write task", e);
-                }
+            if (pending == null) return true;
+            try {
+                pending.get(IO_WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                return true;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                GTLog.logger.error("Interrupted waiting for VirtualEnderRegistry write task", e);
+                return false;
+            } catch (ExecutionException | TimeoutException e) {
+                GTLog.logger.error("Error waiting for VirtualEnderRegistry write task", e);
+                return false;
             }
         }
 
         void flushAndShutdown() {
             if (this.store != null) {
-                awaitInFlight();
-                if (!this.corrupted && hasUnsavedChanges()) {
+                boolean drained = awaitInFlight();
+                if (drained && !this.corrupted && hasUnsavedChanges()) {
                     if (submitSnapshotIfIdle(true)) {
                         awaitInFlight();
                     }

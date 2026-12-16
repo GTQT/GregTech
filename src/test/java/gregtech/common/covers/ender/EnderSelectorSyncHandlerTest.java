@@ -8,15 +8,21 @@ import gregtech.testutil.ItemHandlerTestSupport;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.ItemStackHandler;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -24,7 +30,9 @@ import static gregtech.common.covers.ender.CoverEnderLinkLifecycleTest.newItemCo
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 class EnderSelectorSyncHandlerTest {
 
@@ -116,9 +124,53 @@ class EnderSelectorSyncHandlerTest {
         var denied = otherSh.computeServerPageSnapshot(0);
         assertFalse(denied.canEdit);
         assertTrue(denied.rows.isEmpty());
-        assertFalse(otherSh.handleSelect(0x00000002));
+        assertFalse(otherSh.handleSelect(c.getEntryId(), 0x00000001, "EILink#00000001"));
         assertEquals(2, otherSh.handleDelete(c.getEntryId(), "EILink#00000001"));
         assertEquals(VirtualEnderRegistry.EditStatus.DENIED,
                 otherSh.handleEditDescription(c.getEntryId(), "EILink#00000001", 0, "hack").getStatus());
+    }
+
+    @Test
+    void staleSelectionRejectsDeletedChannelAndChangedPrivacyScopeWithoutRecreating() {
+        VirtualChest pub = VirtualEnderRegistry.getOrCreateEntry(null, EntryTypes.ENDER_ITEM, "EILink#00000010");
+        long pubId = pub.getEntryId();
+        CoverEnderItemLink cover = newItemCover(new AtomicLong(0L), null);
+        EnderSelectorSyncHandler<VirtualChest> sh = new EnderSelectorSyncHandler<>(cover, EntryTypes.ENDER_ITEM, OWNER);
+
+        assertTrue(VirtualEnderRegistry.tryDeleteEntry(null, EntryTypes.ENDER_ITEM, "EILink#00000010", e -> true));
+        assertFalse(sh.handleSelect(pubId, 0x00000010, "EILink#00000010"));
+        assertNull(VirtualEnderRegistry.getEntry(null, EntryTypes.ENDER_ITEM, "EILink#00000010"));
+
+        VirtualChest pub2 = VirtualEnderRegistry.getOrCreateEntry(null, EntryTypes.ENDER_ITEM, "EILink#00000020");
+        cover.applyServerBindingChange(0xFFFFFFFF, true, OWNER, false);
+        assertFalse(sh.handleSelect(pub2.getEntryId(), 0x00000020, "EILink#00000020"));
+        assertNull(VirtualEnderRegistry.getEntry(OWNER, EntryTypes.ENDER_ITEM, "EILink#00000020"));
+    }
+
+    @Test
+    void detachedCoverRejectsOldWindowActionsAndCorruptedRegistryBlocksTransfers(@TempDir Path dir) throws IOException {
+        VirtualChest c = VirtualEnderRegistry.getOrCreateEntry(null, EntryTypes.ENDER_ITEM, "EILink#00000030");
+        CoverEnderItemLink coverA = newItemCover(new AtomicLong(0L), null);
+        CoverEnderItemLink replacement = newItemCover(new AtomicLong(0L), null);
+        EnderSelectorSyncHandler<VirtualChest> sh = new EnderSelectorSyncHandler<>(coverA, EntryTypes.ENDER_ITEM, OWNER);
+        when(coverA.getCoverableView().getCoverAtSide(EnumFacing.NORTH)).thenReturn(replacement);
+        assertFalse(coverA.applyServerBindingChange(0x00000030, false, OWNER, true));
+        assertFalse(sh.handleSelect(c.getEntryId(), 0x00000030, "EILink#00000030"));
+        assertEquals(2, sh.handleDelete(c.getEntryId(), "EILink#00000030"));
+        assertEquals(VirtualEnderRegistry.EditStatus.DENIED,
+                sh.handleEditDescription(c.getEntryId(), "EILink#00000030", 0, "stale").getStatus());
+
+        Files.write(dir.resolve("gregtech.virtual_entry_data.dat"), new byte[] { 1, 2, 3 });
+        VirtualEnderRegistry.endTestSession();
+        VirtualEnderRegistry.beginTestSession(dir);
+        ItemStackHandler hostInv = new ItemStackHandler(1);
+        hostInv.setStackInSlot(0, new ItemStack(Items.DIAMOND, 16));
+        AtomicLong timer = new AtomicLong(20L);
+        CoverEnderItemLink faultCover = newItemCover(timer, hostInv);
+        faultCover.setIoEnabled(true);
+        faultCover.updateColor("00000040");
+        faultCover.update();
+        assertFalse(faultCover.isLinked());
+        assertEquals(16, hostInv.getStackInSlot(0).getCount());
     }
 }

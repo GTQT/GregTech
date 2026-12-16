@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AtomicRegistryStoreTest {
@@ -104,7 +105,7 @@ class AtomicRegistryStoreTest {
     }
 
     @Test
-    void bothFilesCorruptEntersFaultStateAndRefusesEmptyOverwrite(@TempDir Path dir) throws IOException {
+    void bothFilesCorruptEntersFailClosedFaultStateAndRefusesEmptyOverwrite(@TempDir Path dir) throws IOException {
         Path primary = dir.resolve(AtomicRegistryStore.PRIMARY_FILE_NAME);
         Path backup = dir.resolve(AtomicRegistryStore.BACKUP_FILE_NAME);
         byte[] corruptA = new byte[] { 1, 2, 3, 4 };
@@ -114,7 +115,9 @@ class AtomicRegistryStoreTest {
 
         VirtualEnderRegistry.beginTestSession(dir);
         assertTrue(VirtualEnderRegistry.isCorrupted());
-        VirtualEnderRegistry.getOrCreateEntry(null, EntryTypes.ENDER_ITEM, "EILink#00000001");
+        assertFalse(VirtualEnderRegistry.isServerSessionActive(null));
+        assertThrows(IllegalStateException.class,
+                () -> VirtualEnderRegistry.getOrCreateEntry(null, EntryTypes.ENDER_ITEM, "EILink#00000001"));
         for (int i = 0; i < 120; i++) {
             VirtualEnderRegistry.onServerTick();
         }

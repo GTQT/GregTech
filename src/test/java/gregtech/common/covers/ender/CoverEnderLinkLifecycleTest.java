@@ -180,6 +180,8 @@ class CoverEnderLinkLifecycleTest {
                 return false;
             }
         };
+        when(host.isValid()).thenReturn(true);
+        when(host.getCoverAtSide(SIDE)).thenReturn(cover);
         cover.setConveyorMode(CoverConveyor.ConveyorMode.IMPORT);
         return cover;
     }
@@ -188,6 +190,9 @@ class CoverEnderLinkLifecycleTest {
         CoverableView host = mock(CoverableView.class);
         CoverDefinition def = new CoverDefinition(
                 new ResourceLocation("gregtech", "test_efl_lifecycle"), CoverEnderFluidLink::new, ItemStack.EMPTY);
-        return new CoverEnderFluidLink(def, host, SIDE);
+        CoverEnderFluidLink cover = new CoverEnderFluidLink(def, host, SIDE);
+        when(host.isValid()).thenReturn(true);
+        when(host.getCoverAtSide(SIDE)).thenReturn(cover);
+        return cover;
     }
 }

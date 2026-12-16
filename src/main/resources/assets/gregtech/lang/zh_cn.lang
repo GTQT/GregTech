@@ -1820,6 +1820,8 @@ cover.generic.ender.edit_not_found=频道已不存在
 cover.generic.ender.edit_denied=无权限
 cover.generic.ender.edit_invalid=描述过长
 cover.generic.ender.corrupted_warning=注册表存档已损坏，已暂停写盘
+cover.generic.ender.private.tooltip.disabled=切换至私有频道模式\n私有频道归属切换为私有的玩家（及其 FTB 队友）
+cover.generic.ender.private.tooltip.enabled=切换至公共频道模式
 
 cover.generic.advanced_detector.latched=锁存
 cover.generic.advanced_detector.continuous=线性

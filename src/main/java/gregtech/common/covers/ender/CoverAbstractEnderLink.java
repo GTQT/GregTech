@@ -9,6 +9,8 @@ import gregtech.api.cover.CoverableView;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.drawable.GTObjectDrawable;
+import gregtech.api.pipenet.tile.IPipeTile;
+import gregtech.api.pipenet.tile.PipeCoverableImplementation;
 import gregtech.api.util.virtualregistry.EntryTypes;
 import gregtech.api.util.virtualregistry.VirtualChest;
 import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
@@ -21,6 +23,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
@@ -65,6 +68,8 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
 
     protected @Nullable T activeEntry = null;
     protected int color = VirtualEntry.DEFAULT_COLOR_INT;
+    private String cachedColorStr = VirtualEntry.DEFAULT_COLOR;
+    private @Nullable String cachedChannelName;
     protected @Nullable UUID playerUUID = null;
     private boolean isPrivate = false;
     private boolean workingEnabled = true;
@@ -95,7 +100,15 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
     }
 
     public String getColorStr() {
-        return VirtualEntry.formatColor(this.color);
+        return this.cachedColorStr;
+    }
+
+    private void setColorInternal(int newColor) {
+        if (this.color != newColor) {
+            this.color = newColor;
+            this.cachedColorStr = VirtualEntry.formatColor(newColor);
+            this.cachedChannelName = null;
+        }
     }
 
     public boolean isDisabledColor() {
@@ -103,7 +116,10 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
     }
 
     protected final String createName() {
-        return identifier() + getColorStr();
+        if (this.cachedChannelName == null) {
+            this.cachedChannelName = identifier() + this.cachedColorStr;
+        }
+        return this.cachedChannelName;
     }
 
     protected final @Nullable UUID getOwner() {
@@ -114,12 +130,28 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         return playerUUID;
     }
 
+    protected boolean isAttachedToHost() {
+        CoverableView view = getCoverableView();
+        if (!view.isValid()) return false;
+        if (view.getCoverAtSide(getAttachedSide()) == this) return true;
+        if (view instanceof PipeCoverableImplementation pipeView) {
+            TileEntity te = pipeView.getTileEntityHere();
+            if (te instanceof IPipeTile<?, ?> pipe) {
+                return pipe.isValidTile() && pipe.getCoverableImplementation().getCoverAtSide(getAttachedSide()) == this;
+            }
+        }
+        return false;
+    }
+
     protected boolean hasValidBindingConfig() {
         if (isDisabledColor()) return false;
         return !this.isPrivate || this.playerUUID != null;
     }
 
     public boolean isLinked() {
+        if (VirtualEnderRegistry.isCorrupted()) {
+            return false;
+        }
         if (VirtualEnderRegistry.isServerSessionActive(getWorld())) {
             return resolveServerEntry(false) != null;
         }
@@ -127,7 +159,8 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
     }
 
     protected final @Nullable T resolveServerEntry(boolean createIfMissing) {
-        if (!VirtualEnderRegistry.isServerSessionActive(getWorld())) {
+        if (!isAttachedToHost() || !VirtualEnderRegistry.isServerSessionActive(getWorld())) {
+            setActiveEntry(null);
             return null;
         }
         if (!hasValidBindingConfig()) {
@@ -159,13 +192,13 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
 
     boolean applyServerBindingChange(int newColor, boolean newPrivate, @Nullable UUID newOwner,
                                      boolean createIfMissing) {
-        if (!VirtualEnderRegistry.isServerSessionActive(getWorld())) {
+        if (!isAttachedToHost() || !VirtualEnderRegistry.isServerSessionActive(getWorld())) {
             return false;
         }
         boolean configChanged = this.color != newColor ||
                 this.isPrivate != newPrivate ||
                 !Objects.equals(this.playerUUID, newOwner);
-        this.color = newColor;
+        setColorInternal(newColor);
         this.isPrivate = newPrivate;
         this.playerUUID = newOwner;
         resolveServerEntry(createIfMissing);
@@ -177,7 +210,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
     }
 
     private void syncBindingToClients() {
-        if (getWorld() != null && !getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote && isAttachedToHost()) {
             writeCustomData(GregtechDataCodes.UPDATE_PRIVATE, this::writeInitialSyncData);
         }
     }
@@ -185,7 +218,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
     private void applyClientBindingSnapshot(@Nullable UUID uuid, boolean priv, int col) {
         this.playerUUID = uuid;
         this.isPrivate = priv;
-        this.color = col;
+        setColorInternal(col);
     }
 
     protected boolean canAccess(@Nullable UUID other) {
@@ -236,7 +269,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         if (VirtualEnderRegistry.isServerSessionActive(getWorld())) {
             applyServerBindingChange(parsed, this.isPrivate, this.playerUUID, true);
         } else if (getWorld() != null && getWorld().isRemote) {
-            this.color = parsed;
+            setColorInternal(parsed);
         }
     }
 
@@ -244,18 +277,18 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         if (!VirtualEntry.isValidHexColor(str)) return;
         int parsed = VirtualEntry.parseColorStrict(str);
         if (isClient) {
-            if (canAccess(viewerUuid)) {
-                this.color = parsed;
+            if (!this.isPrivate || viewerUuid.equals(this.playerUUID)) {
+                setColorInternal(parsed);
             }
             return;
         }
-        if (!canAccess(viewerUuid)) return;
+        if (!isAttachedToHost() || !canAccess(viewerUuid)) return;
         applyServerBindingChange(parsed, this.isPrivate, this.playerUUID, true);
     }
 
     private void onUiPrivateChanged(boolean newPrivate, UUID viewerUuid, boolean isClient) {
         if (isClient) {
-            if (canAccess(viewerUuid)) {
+            if (!this.isPrivate || viewerUuid.equals(this.playerUUID)) {
                 if (newPrivate && !this.isPrivate) {
                     this.playerUUID = viewerUuid;
                 }
@@ -263,24 +296,29 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
             }
             return;
         }
-        if (!canAccess(viewerUuid)) return;
+        if (!isAttachedToHost() || !canAccess(viewerUuid)) return;
         UUID nextOwner = (newPrivate && !this.isPrivate) ? viewerUuid : this.playerUUID;
         applyServerBindingChange(this.color, newPrivate, nextOwner, true);
     }
 
     private void onUiIoChanged(boolean newIo, UUID viewerUuid, boolean isClient) {
         if (isClient) {
-            if (canAccess(viewerUuid)) {
+            if (!this.isPrivate || viewerUuid.equals(this.playerUUID)) {
                 this.ioEnabled = newIo;
             }
             return;
         }
-        if (!canAccess(viewerUuid)) return;
+        if (!isAttachedToHost() || !canAccess(viewerUuid)) return;
         setIoEnabled(newIo);
     }
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
+        settings.canInteractWith(player -> player != null &&
+                player.world == getWorld() &&
+                isAttachedToHost() &&
+                getPos() != null &&
+                player.getDistanceSq(getPos().getX() + 0.5, getPos().getY() + 0.5, getPos().getZ() + 0.5) <= 64.0);
         if (!guiData.isClient()) {
             resolveServerEntry(false);
         }
@@ -294,6 +332,9 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         UUID uuid = data.getPlayer().getUniqueID();
         boolean isClient = data.isClient();
 
+        BooleanSyncValue corruptedSync = new BooleanSyncValue(VirtualEnderRegistry::isCorrupted);
+        syncManager.syncValue("registry_corrupted", corruptedSync);
+
         StringSyncValue colorSync = new StringSyncValue(this::getColorStr,
                 str -> onUiColorChanged(str, uuid, isClient));
         IPanelHandler entrySelectorSH = syncManager.syncedPanel("entry_selector", true,
@@ -302,7 +343,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         Flow topRow = Flow.row().marginBottom(2)
                 .coverChildrenHeight()
                 .child(createPrivateButton(uuid, isClient))
-                .child(createColorIcon())
+                .child(createColorIcon(corruptedSync))
                 .child(new TextFieldWidget()
                         .height(18)
                         .value(colorSync)
@@ -333,6 +374,13 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
 
         Flow column = Flow.column().coverChildrenHeight().top(24)
                 .margin(7, 0).widthRel(1f)
+                .child(IKey.lang("cover.generic.ender.corrupted_warning")
+                        .color(0xCC3333)
+                        .asWidget()
+                        .height(10)
+                        .widthRel(1f)
+                        .marginBottom(1)
+                        .setEnabledIf(w -> corruptedSync.getBoolValue()))
                 .child(topRow);
 
         IWidget contentRow = createContentRow(data, syncManager, uuid);
@@ -351,7 +399,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         return null;
     }
 
-    protected IWidget createColorIcon() {
+    protected IWidget createColorIcon(BooleanSyncValue corruptedSync) {
         return new DynamicDrawable(() -> new Rectangle()
                 .color(this.color)
                 .asIcon().size(16))
@@ -359,7 +407,9 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
                 .background(GTGuiTextures.SLOT)
                 .tooltipAutoUpdate(true)
                 .tooltipBuilder(tooltip -> {
-                    if (isDisabledColor()) {
+                    if (corruptedSync.getBoolValue()) {
+                        tooltip.addLine(IKey.lang("cover.generic.ender.corrupted_warning"));
+                    } else if (isDisabledColor()) {
                         tooltip.addLine(IKey.lang("cover.generic.ender.disabled"));
                     } else {
                         tooltip.addLine(IKey.str("#" + getColorStr()));
@@ -378,8 +428,8 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
                 .hoverBackground(GTGuiTextures.PRIVATE_MODE_BUTTON[0])
                 .selectedBackground(GTGuiTextures.PRIVATE_MODE_BUTTON[1])
                 .selectedHoverBackground(GTGuiTextures.PRIVATE_MODE_BUTTON[1])
-                .addTooltip(true, IKey.lang("cover.ender_fluid_link.private.tooltip.enabled"))
-                .addTooltip(false, IKey.lang("cover.ender_fluid_link.private.tooltip.disabled"))
+                .addTooltip(true, IKey.lang("cover.generic.ender.private.tooltip.enabled"))
+                .addTooltip(false, IKey.lang("cover.generic.ender.private.tooltip.disabled"))
                 .marginRight(2);
     }
 
@@ -453,9 +503,9 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
                 nbt.getBoolean("WorkingAllowed");
         this.playerUUID = parseUuidSafe(nbt.getString("PlacedUUID"));
         if (nbt.hasKey("Frequency", Constants.NBT.TAG_INT)) {
-            this.color = nbt.getInteger("Frequency");
+            setColorInternal(nbt.getInteger("Frequency"));
         } else {
-            this.color = VirtualEntry.DEFAULT_COLOR_INT;
+            setColorInternal(VirtualEntry.DEFAULT_COLOR_INT);
         }
         this.activeEntry = null;
         onActiveEntryChanged(null);
@@ -508,13 +558,13 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
             }
 
             Flow headerRow = Flow.row()
-                    .size(164, 14)
+                    .size(148, 14)
                     .left(6)
                     .top(6)
                     .child(IKey.lang("cover.generic.ender.known_channels")
                             .color(UI_TITLE_COLOR)
                             .asWidget()
-                            .width(112)
+                            .width(96)
                             .height(12))
                     .child(new ButtonWidget<>()
                             .size(12, 12)
@@ -529,7 +579,7 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
                             .color(UI_TITLE_COLOR)
                             .alignment(Alignment.Center)
                             .asWidget()
-                            .size(28, 12))
+                            .size(26, 12))
                     .child(new ButtonWidget<>()
                             .size(12, 12)
                             .background(GTGuiTextures.MC_BUTTON)

@@ -45,7 +45,7 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
     private final EntryTypes<T> type;
     private final @Nullable UUID viewerUuid;
 
-    // Server tracking state
+    // Server tracking & sorted list cache
     private int serverPage;
     private boolean forceRefresh;
     private long lastMetadataRev = -1L;
@@ -56,6 +56,12 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
     private boolean lastCanEdit;
     private boolean lastCorrupted;
     private @Nullable PageSnapshot lastSentSnapshot;
+
+    private long cachedListMetadataRev = -1L;
+    private boolean cachedListPrivate;
+    private @Nullable UUID cachedListOwner;
+    private List<String> cachedNames = Collections.emptyList();
+    private List<T> cachedEntries = Collections.emptyList();
 
     // Client display & inline edit state
     private PageSnapshot clientSnapshot = PageSnapshot.empty();
@@ -82,6 +88,15 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
     }
 
     private void sendPageSnapshotIfNeeded(boolean force) {
+        if (!cover.isAttachedToHost()) {
+            PageSnapshot closed = PageSnapshot.empty();
+            if (!closed.sameAs(this.lastSentSnapshot)) {
+                this.lastSentSnapshot = closed;
+                syncToClient(S2C_PAGE_SNAPSHOT, buf -> writePageSnapshot(buf, closed));
+            }
+            return;
+        }
+
         boolean isPriv = cover.isPrivate();
         UUID owner = cover.getOwner();
         int coverColor = cover.getColor();
@@ -121,30 +136,23 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
     }
 
     PageSnapshot computeServerPageSnapshot(int requestedPage) {
-        boolean isPriv = cover.isPrivate();
-        boolean canEdit = cover.canAccess(viewerUuid);
         boolean corrupted = VirtualEnderRegistry.isCorrupted();
         int coverColor = cover.getColor();
+        if (!cover.isAttachedToHost()) {
+            return new PageSnapshot(0, 1, 0, coverColor, false, corrupted, Collections.emptyList());
+        }
 
-        if (isPriv && !canEdit) {
+        boolean isPriv = cover.isPrivate();
+        boolean canEdit = !corrupted && cover.canAccess(viewerUuid);
+        if (corrupted || (isPriv && !canEdit)) {
             return new PageSnapshot(0, 1, 0, coverColor, false, corrupted, Collections.emptyList());
         }
 
         UUID owner = cover.getOwner();
-        String prefix = cover.identifier();
-        Set<String> sortedNames = VirtualEnderRegistry.getEntryNames(owner, type);
-        List<T> matching = new ArrayList<>();
-        List<String> matchingNames = new ArrayList<>();
-        for (String name : sortedNames) {
-            if (!name.startsWith(prefix)) continue;
-            T entry = VirtualEnderRegistry.getEntry(owner, type, name);
-            if (entry != null && !entry.isInvalidated()) {
-                matching.add(entry);
-                matchingNames.add(name);
-            }
-        }
+        long metaRev = VirtualEnderRegistry.getMetadataRevision();
+        refreshSortedCacheIfNeeded(owner, isPriv, metaRev);
 
-        int totalEntries = matching.size();
+        int totalEntries = cachedEntries.size();
         int totalPages = Math.max(1, (totalEntries + PAGE_SIZE - 1) / PAGE_SIZE);
         int clampedPage = Math.max(0, Math.min(requestedPage, totalPages - 1));
         int start = clampedPage * PAGE_SIZE;
@@ -152,13 +160,37 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
 
         List<RowSnapshot> rows = new ArrayList<>(end - start);
         for (int i = start; i < end; i++) {
-            T entry = matching.get(i);
-            String name = matchingNames.get(i);
-            boolean canDelete = canEdit && !corrupted && entry.getColor() != coverColor && entry.isEmpty();
+            T entry = cachedEntries.get(i);
+            String name = cachedNames.get(i);
+            if (entry.isInvalidated()) continue;
+            boolean canDelete = canEdit && entry.getColor() != coverColor && entry.isEmpty();
             rows.add(buildRowSnapshot(name, entry, canDelete));
         }
 
-        return new PageSnapshot(clampedPage, totalPages, totalEntries, coverColor, canEdit, corrupted, rows);
+        return new PageSnapshot(clampedPage, totalPages, totalEntries, coverColor, canEdit, false, rows);
+    }
+
+    private void refreshSortedCacheIfNeeded(@Nullable UUID owner, boolean isPriv, long metaRev) {
+        if (cachedListMetadataRev == metaRev && cachedListPrivate == isPriv && Objects.equals(cachedListOwner, owner)) {
+            return;
+        }
+        String prefix = cover.identifier();
+        Set<String> sortedNames = VirtualEnderRegistry.getEntryNames(owner, type);
+        List<String> names = new ArrayList<>(sortedNames.size());
+        List<T> entries = new ArrayList<>(sortedNames.size());
+        for (String name : sortedNames) {
+            if (!name.startsWith(prefix)) continue;
+            T entry = VirtualEnderRegistry.getEntry(owner, type, name);
+            if (entry != null && !entry.isInvalidated()) {
+                names.add(name);
+                entries.add(entry);
+            }
+        }
+        this.cachedNames = names;
+        this.cachedEntries = entries;
+        this.cachedListMetadataRev = metaRev;
+        this.cachedListPrivate = isPriv;
+        this.cachedListOwner = owner;
     }
 
     private static RowSnapshot buildRowSnapshot(String name, VirtualEntry entry, boolean canDelete) {
@@ -194,8 +226,10 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
                 sendPageSnapshotIfNeeded(true);
             }
             case C2S_SELECT_CHANNEL -> {
+                long entryId = buf.readLong();
                 int color = buf.readInt();
-                handleSelect(color);
+                String name = NetworkUtils.readStringSafe(buf);
+                handleSelect(entryId, color, name);
                 this.forceRefresh = true;
                 sendPageSnapshotIfNeeded(true);
             }
@@ -225,14 +259,23 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
         }
     }
 
-    boolean handleSelect(int color) {
-        if (!cover.canAccess(viewerUuid)) return false;
-        return cover.applyServerBindingChange(color, cover.isPrivate(),
-                cover.isPrivate() ? cover.getPlayerUUID() : viewerUuid, true);
+    boolean handleSelect(long entryId, int color, @Nullable String name) {
+        if (!cover.isAttachedToHost() || VirtualEnderRegistry.isCorrupted() || !cover.canAccess(viewerUuid)) {
+            return false;
+        }
+        String expectedName = cover.identifier() + VirtualEntry.formatColor(color);
+        if (!expectedName.equals(name)) {
+            return false;
+        }
+        T entry = VirtualEnderRegistry.getEntry(cover.getOwner(), type, expectedName);
+        if (entry == null || entry.isInvalidated() || entry.getEntryId() != entryId) {
+            return false;
+        }
+        return cover.applyServerBindingChange(color, cover.isPrivate(), cover.getPlayerUUID(), false);
     }
 
-    byte handleDelete(long entryId, String name) {
-        if (!cover.canAccess(viewerUuid)) return 2;
+    byte handleDelete(long entryId, @Nullable String name) {
+        if (!cover.isAttachedToHost() || !cover.canAccess(viewerUuid)) return 2;
         if (VirtualEnderRegistry.isCorrupted()) return 1;
         if (name == null || !name.startsWith(cover.identifier()) || name.equals(cover.createName())) return 1;
         boolean deleted = VirtualEnderRegistry.tryDeleteEntry(cover.getOwner(), type, name,
@@ -240,9 +283,9 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
         return deleted ? (byte) 0 : (byte) 1;
     }
 
-    VirtualEnderRegistry.DescriptionEditResult handleEditDescription(long entryId, String name,
+    VirtualEnderRegistry.DescriptionEditResult handleEditDescription(long entryId, @Nullable String name,
                                                                      int baseRevision, String newDescription) {
-        if (!cover.canAccess(viewerUuid)) {
+        if (!cover.isAttachedToHost() || VirtualEnderRegistry.isCorrupted() || !cover.canAccess(viewerUuid)) {
             return VirtualEnderRegistry.DescriptionEditResult.denied();
         }
         if (name == null || !name.startsWith(cover.identifier())) {
@@ -328,10 +371,6 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
         return clientSnapshot.corrupted;
     }
 
-    int getClientActiveColor() {
-        return clientSnapshot.activeColor;
-    }
-
     boolean hasRow(int index) {
         return index >= 0 && index < clientSnapshot.rows.size();
     }
@@ -352,10 +391,6 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
 
     int getEditingColor() {
         return editingColor;
-    }
-
-    long getEditingEntryId() {
-        return editingEntryId;
     }
 
     int getEditingBaseRevision() {
@@ -390,7 +425,11 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
     void requestSelect(int index) {
         RowSnapshot row = getRow(index);
         if (row == null || !clientSnapshot.canEdit) return;
-        syncToServer(C2S_SELECT_CHANNEL, buf -> buf.writeInt(row.color));
+        syncToServer(C2S_SELECT_CHANNEL, buf -> {
+            buf.writeLong(row.entryId);
+            buf.writeInt(row.color);
+            NetworkUtils.writeStringSafe(buf, row.name);
+        });
     }
 
     void requestDelete(int index) {

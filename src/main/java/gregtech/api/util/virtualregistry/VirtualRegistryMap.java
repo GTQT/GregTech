@@ -2,6 +2,8 @@ package gregtech.api.util.virtualregistry;
 
 import gregtech.api.util.virtualregistry.entries.VirtualTank;
 
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraftforge.common.util.Constants;
@@ -69,6 +71,14 @@ public class VirtualRegistryMap implements INBTSerializable<NBTTagCompound> {
             return Collections.emptySet();
         }
         return Collections.unmodifiableSet(new TreeSet<>(entries.keySet()));
+    }
+
+    int entryCount() {
+        int count = 0;
+        for (Map<String, VirtualEntry> entries : registryMap.values()) {
+            count += entries.size();
+        }
+        return count;
     }
 
     void forEachEntry(Consumer<VirtualEntry> consumer) {
@@ -190,10 +200,13 @@ public class VirtualRegistryMap implements INBTSerializable<NBTTagCompound> {
             throw new IllegalArgumentException("Invalid Ender Item slot count for entry: " + name);
         }
         if (handlerTag.hasKey("Items")) {
-            if (handlerTag.getTagId("Items") != Constants.NBT.TAG_LIST) {
+            NBTBase itemsBase = handlerTag.getTag("Items");
+            if (!(itemsBase instanceof NBTTagList list)) {
                 throw new IllegalArgumentException("Invalid Items tag type for entry: " + name);
             }
-            NBTTagList list = handlerTag.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+            if (!list.isEmpty() && list.getTagType() != Constants.NBT.TAG_COMPOUND) {
+                throw new IllegalArgumentException("Invalid Items element type for entry: " + name);
+            }
             boolean[] seen = new boolean[VirtualChest.DEFAULT_SIZE];
             for (int i = 0; i < list.tagCount(); i++) {
                 NBTTagCompound itemTag = list.getCompoundTagAt(i);
@@ -203,6 +216,15 @@ public class VirtualRegistryMap implements INBTSerializable<NBTTagCompound> {
                 int slot = itemTag.getInteger("Slot");
                 if (slot < 0 || slot >= VirtualChest.DEFAULT_SIZE || seen[slot]) {
                     throw new IllegalArgumentException("Invalid or duplicate slot " + slot + " for entry: " + name);
+                }
+                if (!itemTag.hasKey("id", Constants.NBT.TAG_STRING) || itemTag.getString("id").isEmpty()) {
+                    throw new IllegalArgumentException("Missing item id in slot " + slot + " for entry: " + name);
+                }
+                if (!itemTag.hasKey("Count", Constants.NBT.TAG_ANY_NUMERIC) || itemTag.getInteger("Count") <= 0) {
+                    throw new IllegalArgumentException("Invalid item count in slot " + slot + " for entry: " + name);
+                }
+                if (new ItemStack(itemTag).isEmpty()) {
+                    throw new IllegalArgumentException("Unresolved item in slot " + slot + " for entry: " + name);
                 }
                 seen[slot] = true;
             }

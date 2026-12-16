@@ -124,14 +124,13 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
 
     @Override
     protected IWidget createInlineEntrySlot(GuiData data, PanelSyncManager syncManager, UUID viewerUuid) {
-        boolean editable = canAccess(viewerUuid);
         IFluidTank slotTank = data.isClient()
                 ? new FluidTank(VirtualTank.DEFAULT_CAPACITY)
                 : new AccessCheckedFluidTank(viewerUuid);
         return new GTFluidSlot()
                 .size(18)
                 .background(GTGuiTextures.FLUID_SLOT)
-                .syncHandler(GTFluidSlot.sync(slotTank).accessibility(editable, editable))
+                .syncHandler(GTFluidSlot.sync(slotTank).accessibility(true, true))
                 .marginRight(2);
     }
 
@@ -141,7 +140,7 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
         UUID uuid = data.getPlayer().getUniqueID();
 
         var pumpModeSync = new EnumSyncValue<>(CoverPump.PumpMode.class, this::getPumpMode, mode -> {
-            if (data.isClient() || canAccess(uuid)) {
+            if (data.isClient() || (isAttachedToHost() && canAccess(uuid))) {
                 setPumpMode(mode);
             }
         });
@@ -193,7 +192,7 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
         }
 
         private boolean allowed() {
-            if (!canAccess(viewerUuid)) return false;
+            if (!isAttachedToHost() || !canAccess(viewerUuid)) return false;
             return resolveServerEntry(false) != null;
         }
 

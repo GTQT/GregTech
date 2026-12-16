@@ -143,6 +143,8 @@ class EnderItemLinkTransferTest {
         CoverDefinition def = new CoverDefinition(
                 new ResourceLocation("gregtech", "test_ender_item_link"), CoverEnderItemLink::new, ItemStack.EMPTY);
         CoverEnderItemLink cover = new CoverEnderItemLink(def, host, SIDE);
+        when(host.isValid()).thenReturn(true);
+        when(host.getCoverAtSide(SIDE)).thenReturn(cover);
         NBTTagCompound tag = new NBTTagCompound();
         tag.setInteger("ConveyorMode", mode.ordinal());
         tag.setTag("Filter", new NBTTagCompound());

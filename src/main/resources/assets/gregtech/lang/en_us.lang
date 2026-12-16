@@ -1824,6 +1824,8 @@ cover.generic.ender.edit_not_found=Channel no longer exists
 cover.generic.ender.edit_denied=No permission
 cover.generic.ender.edit_invalid=Description too long
 cover.generic.ender.corrupted_warning=Registry file corrupted; saving paused
+cover.generic.ender.private.tooltip.disabled=Switch to private channel mode\nPrivate mode uses the player who enables it (and their FTB team)
+cover.generic.ender.private.tooltip.enabled=Switch to public channel mode
 
 cover.generic.advanced_detector.latched=Latched
 cover.generic.advanced_detector.continuous=Continuous
