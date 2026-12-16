@@ -1809,6 +1809,17 @@ cover.generic.ender.set_description.title=设置描述 [%s]
 cover.generic.ender.delete_entry=删除条目
 cover.generic.ender.iomode.enabled=已启用输入输出
 cover.generic.ender.iomode.disabled=已禁用输入输出
+cover.generic.ender.disabled=已禁用 (FFFFFFFF)
+cover.generic.ender.channel_empty=空
+cover.generic.ender.slots_used=已用 %s/%s 槽
+cover.generic.ender.save=保存
+cover.generic.ender.cancel=取消
+cover.generic.ender.edit_hint=点击齿轮编辑描述
+cover.generic.ender.edit_conflict=已被其他玩家修改：%s
+cover.generic.ender.edit_not_found=频道已不存在
+cover.generic.ender.edit_denied=无权限
+cover.generic.ender.edit_invalid=描述过长
+cover.generic.ender.corrupted_warning=注册表存档已损坏，已暂停写盘
 
 cover.generic.advanced_detector.latched=锁存
 cover.generic.advanced_detector.continuous=线性

@@ -1813,6 +1813,17 @@ cover.generic.ender.set_description.title=Set Description [%s]
 cover.generic.ender.delete_entry=Delete Entry
 cover.generic.ender.iomode.enabled=I/O Enabled
 cover.generic.ender.iomode.disabled=I/O Disabled
+cover.generic.ender.disabled=Disabled (FFFFFFFF)
+cover.generic.ender.channel_empty=Empty
+cover.generic.ender.slots_used=%s/%s slots
+cover.generic.ender.save=Save
+cover.generic.ender.cancel=Cancel
+cover.generic.ender.edit_hint=Click gear to edit description
+cover.generic.ender.edit_conflict=Updated by another player: %s
+cover.generic.ender.edit_not_found=Channel no longer exists
+cover.generic.ender.edit_denied=No permission
+cover.generic.ender.edit_invalid=Description too long
+cover.generic.ender.corrupted_warning=Registry file corrupted; saving paused
 
 cover.generic.advanced_detector.latched=Latched
 cover.generic.advanced_detector.continuous=Continuous

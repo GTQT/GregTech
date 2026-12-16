@@ -2,107 +2,97 @@ package gregtech.common.covers.ender;
 
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
-import gregtech.api.cover.CoverBase;
+import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
-import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTGuiTextures;
-import gregtech.api.mui.GTGuis;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.ItemContainerSwitchShim;
-import gregtech.api.util.virtualregistry.VirtualContainerRegistry;
+import gregtech.api.util.virtualregistry.DisabledItemHandler;
+import gregtech.api.util.virtualregistry.EntryTypes;
+import gregtech.api.util.virtualregistry.VirtualChest;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.filter.ItemFilterContainer;
 
-import net.minecraft.block.Block;
-import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.BlockRenderLayer;
-import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
-import net.minecraft.util.EnumHand;
 import net.minecraft.util.ITickable;
-import net.minecraft.util.NonNullList;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
+import net.minecraftforge.items.ItemStackHandler;
 
-import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
-import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
-import com.cleanroommc.modularui.drawable.DynamicDrawable;
-import com.cleanroommc.modularui.drawable.Rectangle;
 import com.cleanroommc.modularui.factory.GuiData;
-import com.cleanroommc.modularui.factory.SidedPosGuiData;
-import com.cleanroommc.modularui.screen.ModularPanel;
-import com.cleanroommc.modularui.screen.UISettings;
-import com.cleanroommc.modularui.utils.Color;
-import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
 import com.cleanroommc.modularui.value.sync.EnumSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
-import com.cleanroommc.modularui.value.sync.StringSyncValue;
-import com.cleanroommc.modularui.widgets.ToggleButton;
-import com.cleanroommc.modularui.widgets.layout.Column;
+import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.layout.Grid;
 import com.cleanroommc.modularui.widgets.layout.Row;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
-import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
-//TODO: get itemslots to sync properly so that itemslots can be used with mui
-//TODO: implement integration with terminal?
-//From:https://github.com/Synthitic/GCYL-CEu/pull/30
-public class CoverEnderItemLink extends CoverBase implements CoverWithUI, ITickable,
-                                 IControllable {
+public class CoverEnderItemLink extends CoverAbstractEnderLink<VirtualChest>
+        implements CoverWithUI, ITickable, IControllable {
 
     public static final int TRANSFER_RATE = 1000;
 
-    private static final Pattern COLOR_INPUT_PATTERN = Pattern.compile("[0-9a-fA-F]*");
     protected final ItemFilterContainer itemFilter;
     private final ItemContainerSwitchShim linkedShim;
     protected CoverConveyor.ConveyorMode conveyorMode = CoverConveyor.ConveyorMode.IMPORT;
     protected int itemsLeftToTransferLastSecond;
-    private int color = 0xFFFFFFFF;
-    private UUID playerUUID = null;
-    private boolean isPrivate = false;
-    private boolean workingEnabled = true;
-    private boolean ioEnabled = false;
-    private String tempColorStr;
-    private boolean isColorTemp;
 
     public CoverEnderItemLink(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
-                                 @NotNull EnumFacing attachedSide) {
+                              @NotNull EnumFacing attachedSide) {
         super(definition, coverableView, attachedSide);
-        this.linkedShim = new ItemContainerSwitchShim(
-                VirtualContainerRegistry.getContainerCreate(makeChestName(), null));
-        itemFilter = new ItemFilterContainer(this);
+        this.linkedShim = new ItemContainerSwitchShim(DisabledItemHandler.INSTANCE);
+        this.itemFilter = new ItemFilterContainer(this);
     }
 
-    private String makeChestName() {
-        return "EILink#" + Integer.toHexString(this.color).toUpperCase();
+    @Override
+    protected void onActiveEntryChanged(@Nullable VirtualChest entry) {
+        if (this.linkedShim != null) {
+            this.linkedShim.changeInventory(entry != null ? entry : DisabledItemHandler.INSTANCE);
+        }
     }
 
-    private UUID getChestUUID() {return isPrivate ? playerUUID : null;}
+    @Override
+    protected EntryTypes<VirtualChest> getType() {
+        return EntryTypes.ENDER_ITEM;
+    }
 
-    public ItemFilterContainer getItemFilterContainer() {return this.itemFilter;}
+    @Override
+    protected String identifier() {
+        return "EILink#";
+    }
 
-    public boolean isIOEnabled() {return this.ioEnabled;}
+    @Override
+    protected int getPanelHeight() {
+        return 208;
+    }
+
+    public ItemFilterContainer getItemFilterContainer() {
+        return this.itemFilter;
+    }
+
+    public boolean isIOEnabled() {
+        return isIoEnabled();
+    }
 
     @Override
     public boolean canAttach(@NotNull CoverableView coverable, @NotNull EnumFacing side) {
@@ -116,40 +106,21 @@ public class CoverEnderItemLink extends CoverBase implements CoverWithUI, ITicka
     }
 
     @Override
-    public @NotNull EnumActionResult onScrewdriverClick(@NotNull EntityPlayer playerIn, @NotNull EnumHand hand,
-                                                        @NotNull CuboidRayTraceResult hitResult) {
-        if (!getWorld().isRemote) {
-            openUI((EntityPlayerMP) playerIn);
-        }
-        return EnumActionResult.SUCCESS;
-    }
-
-    @Override
-    public void onAttachment(@NotNull CoverableView coverableView, @NotNull EnumFacing side,
-                             @Nullable EntityPlayer player, @NotNull ItemStack itemStack) {
-        super.onAttachment(coverableView, side, player, itemStack);
-        if (player != null) {
-            this.playerUUID = player.getUniqueID();
-        }
-    }
-
-    @Override
     public void onRemoval() {
-        NonNullList<ItemStack> drops = NonNullList.create();
-        MetaTileEntity.clearInventory(drops, itemFilter);
-        for (ItemStack itemStack : drops) {
-            Block.spawnAsEntity(this.getWorld(), this.getPos(), itemStack);
-        }
+        dropInventoryContents(this.itemFilter);
     }
 
     @Override
     public void update() {
         long timer = this.getOffsetTimer();
-        if (workingEnabled && ioEnabled && itemsLeftToTransferLastSecond > 0 && timer % 5 == 0) {
+        VirtualChest entry = resolveServerEntry(false);
+        if (entry != null && isWorkingEnabled() && isIoEnabled() && itemsLeftToTransferLastSecond > 0 &&
+                timer % 5 == 0) {
             IItemHandler targetInventory = getCoverableView().getCapability(
                     CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, getAttachedSide());
             if (targetInventory != null) {
-                int totalTransferred = doTransferItemsAny(targetInventory, linkedShim, itemsLeftToTransferLastSecond);
+                int totalTransferred = doTransferItemsAny(targetInventory, this.linkedShim,
+                        itemsLeftToTransferLastSecond);
                 this.itemsLeftToTransferLastSecond -= totalTransferred;
             }
         }
@@ -222,51 +193,27 @@ public class CoverEnderItemLink extends CoverBase implements CoverWithUI, ITicka
     }
 
     @Override
-    public void writeInitialSyncData(PacketBuffer packetBuffer) {
-        packetBuffer.writeInt(this.color);
-        packetBuffer.writeString(this.playerUUID == null ? "null" : this.playerUUID.toString());
-    }
-
-    @Override
-    public void readInitialSyncData(PacketBuffer packetBuffer) {
-        this.color = packetBuffer.readInt();
-        String uuidStr = packetBuffer.readString(36);
-        this.playerUUID = uuidStr.equals("null") ? null : UUID.fromString(uuidStr);
-    }
-
-    @Override
-    public void writeToNBT(NBTTagCompound tagCompound) {
+    public void writeToNBT(@NotNull NBTTagCompound tagCompound) {
         super.writeToNBT(tagCompound);
         tagCompound.setInteger("ConveyorMode", conveyorMode.ordinal());
         tagCompound.setTag("Filter", itemFilter.serializeNBT());
-        tagCompound.setBoolean("WorkingAllowed", workingEnabled);
-        tagCompound.setBoolean("IOAllowed", ioEnabled);
-        tagCompound.setBoolean("Private", isPrivate);
-        tagCompound.setString("PlacedUUID", playerUUID.toString());
-        tagCompound.setInteger("Frequency", color);
     }
 
     @Override
-    public void readFromNBT(NBTTagCompound tagCompound) {
+    public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
-        this.conveyorMode = CoverConveyor.ConveyorMode.values()[tagCompound.getInteger("ConveyorMode")];
+        CoverConveyor.ConveyorMode[] values = CoverConveyor.ConveyorMode.values();
+        int ordinal = tagCompound.getInteger("ConveyorMode");
+        this.conveyorMode = (ordinal >= 0 && ordinal < values.length) ? values[ordinal] :
+                CoverConveyor.ConveyorMode.IMPORT;
         this.itemFilter.deserializeNBT(tagCompound.getCompoundTag("Filter"));
-        this.workingEnabled = tagCompound.getBoolean("WorkingAllowed");
-        this.ioEnabled = tagCompound.getBoolean("IOAllowed");
-        this.isPrivate = tagCompound.getBoolean("Private");
-        this.playerUUID = UUID.fromString(tagCompound.getString("PlacedUUID"));
-        this.color = tagCompound.getInteger("Frequency");
-        updateChestLink();
     }
 
-    protected void updateChestLink() {
-        this.linkedShim.changeInventory(VirtualContainerRegistry.getContainerCreate(makeChestName(), getChestUUID()));
-        this.markDirty();
-    }
-
-    public <T> T getCapability(Capability<T> capability, T defaultValue) {
+    @Override
+    public <T> T getCapability(@NotNull Capability<T> capability, T defaultValue) {
         if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
-            return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(linkedShim);
+            resolveServerEntry(false);
+            return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(this.linkedShim);
         }
         if (capability == GregtechTileCapabilities.CAPABILITY_CONTROLLABLE) {
             return GregtechTileCapabilities.CAPABILITY_CONTROLLABLE.cast(this);
@@ -274,146 +221,104 @@ public class CoverEnderItemLink extends CoverBase implements CoverWithUI, ITicka
         return defaultValue;
     }
 
-    private boolean isPrivate() {
-        return isPrivate;
-    }
-
-    private void setPrivate(boolean isPrivate) {
-        this.isPrivate = isPrivate;
-        updateChestLink();
-    }
-
-    private void setIoEnabled(boolean ioEnabled) {
-        this.ioEnabled = ioEnabled;
-    }
-
     @Override
-    public boolean isWorkingEnabled() {
-        return workingEnabled;
-    }
+    protected IWidget createContentRow(GuiData data, PanelSyncManager syncManager, UUID viewerUuid) {
+        IItemHandlerModifiable slotHandler = data.isClient()
+                ? new ItemStackHandler(VirtualChest.DEFAULT_SIZE)
+                : new AccessCheckedItemHandler(viewerUuid);
+        syncManager.registerSlotGroup("item_inv", VirtualChest.DEFAULT_SIZE);
 
-    @Override
-    public void setWorkingEnabled(boolean isActivationAllowed) {
-        this.workingEnabled = isActivationAllowed;
-    }
-
-    @Override
-    public void openUI(EntityPlayerMP player) {
-        CoverWithUI.super.openUI(player);
-        isColorTemp = false;
-    }
-
-    @Override
-    public boolean usesMui2() {
-        return true;
-    }
-
-    @Override
-    public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        var panel = GTGuis.createPanel(this, 176, 208);
-
-        getItemFilterContainer().setMaxTransferSize(1);
-
-        return panel.child(CoverWithUI.createTitleRow(getPickItem()))
-                .bindPlayerInventory()
-                .child(createWidgets(guiData, guiSyncManager));
-    }
-
-    protected Column createWidgets(GuiData guiData, PanelSyncManager syncManager) {
-        var isPrivate = new BooleanSyncValue(this::isPrivate, this::setPrivate);
-        isPrivate.updateCacheFromSource(true);
-
-        var color = new StringSyncValue(this::getColorStr, this::updateColor);
-        color.updateCacheFromSource(true);
-
-        var conveyorMode = new EnumSyncValue<>(CoverConveyor.ConveyorMode.class, this::getConveyorMode,
-                this::setConveyorMode);
-        syncManager.syncValue("conveyor_mode", conveyorMode);
-        conveyorMode.updateCacheFromSource(true);
-
-        var ioEnabled = new BooleanSyncValue(this::isIOEnabled, this::setIoEnabled);
-
-        syncManager.registerSlotGroup("item_inv", this.linkedShim.getSlots());
-
-        int rowSize = this.linkedShim.getSlots();
-        List<IWidget> itemSlots = new ArrayList<>();
-        for (int i = 0; i < rowSize; i++) {
-            itemSlots.add(new ItemSlot().slot(new ModularSlot(this.linkedShim, i).accessibility(false, false)));
+        List<IWidget> itemSlots = new ArrayList<>(VirtualChest.DEFAULT_SIZE);
+        for (int i = 0; i < VirtualChest.DEFAULT_SIZE; i++) {
+            itemSlots.add(new ItemSlot().slot(new ModularSlot(slotHandler, i).accessibility(false, false)));
         }
 
-        return (Column) new Column().coverChildrenHeight().top(24)
-                .margin(7, 0).widthRel(1f)
-                .child(new Row().marginBottom(2)
-                        .coverChildrenHeight()
-                        .child(new ToggleButton()
-                                .tooltip(tooltip -> tooltip.setAutoUpdate(true))
-                                .background(GTGuiTextures.PRIVATE_MODE_BUTTON[0])
-                                .hoverBackground(GTGuiTextures.PRIVATE_MODE_BUTTON[0])
-                                .selectedBackground(GTGuiTextures.PRIVATE_MODE_BUTTON[1])
-                                .selectedHoverBackground(GTGuiTextures.PRIVATE_MODE_BUTTON[1])
-                                .tooltipBuilder(tooltip -> tooltip.addLine(IKey.lang(this.isPrivate ?
-                                        "cover.ender_fluid_link.private.tooltip.enabled" :
-                                        "cover.ender_fluid_link.private.tooltip.disabled")))
-                                .marginRight(2)
-                                .value(isPrivate))
-                        .child(new DynamicDrawable(() -> new Rectangle()
-                                .color(this.color)
-                                .asIcon().size(16))
-                                .asWidget()
-                                .background(GTGuiTextures.SLOT)
-                                .size(18).marginRight(2))
-                        .child(new TextFieldWidget().height(18)
-                                .value(color)
-                                .setValidator(s -> {
-                                    if (s.length() != 8) {
-                                        return color.getStringValue();
-                                    }
-                                    return s;
-                                })
-                                .setPattern(COLOR_INPUT_PATTERN)
-                                .widthRel(0.5f).marginRight(2)))
-                .child(new Row().marginBottom(2)
-                        .coverChildrenHeight()
-                        .child(new Grid()
-                                .height(18)
-                                .minElementMargin(0, 0)
-                                .minColWidth(18).minRowHeight(18)
-                                .row(itemSlots)))
-                .child(new Row().marginBottom(2)
-                        .coverChildrenHeight()
-                        .child(new ToggleButton()
-                                .value(ioEnabled)
-                                .overlay(IKey.dynamic(() -> IKey.lang(this.ioEnabled ?
-                                                "behaviour.soft_hammer.enabled" :
-                                                "behaviour.soft_hammer.disabled").get())
-                                        .color(Color.WHITE.darker(1)))
-                                .widthRel(0.6f)
-                                .left(0)))
-                // TODO UI AHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
-                .child(getItemFilterContainer().initUI(guiData, syncManager))
+        return new Row().marginBottom(2)
+                .coverChildrenHeight()
+                .child(new Grid()
+                        .height(18)
+                        .minElementMargin(0, 0)
+                        .minColWidth(18).minRowHeight(18)
+                        .row(itemSlots));
+    }
+
+    @Override
+    protected Flow createWidgets(GuiData data, PanelSyncManager syncManager) {
+        getItemFilterContainer().setMaxTransferSize(1);
+        UUID uuid = data.getPlayer().getUniqueID();
+
+        var conveyorModeSync = new EnumSyncValue<>(CoverConveyor.ConveyorMode.class, this::getConveyorMode, mode -> {
+            if (data.isClient() || canAccess(uuid)) {
+                setConveyorMode(mode);
+            }
+        });
+        syncManager.syncValue("conveyor_mode", conveyorModeSync);
+
+        return super.createWidgets(data, syncManager)
+                .child(getItemFilterContainer().initUI(data, syncManager))
                 .child(new EnumRowBuilder<>(CoverConveyor.ConveyorMode.class)
-                        .value(conveyorMode)
+                        .value(conveyorModeSync)
                         .overlay(GTGuiTextures.CONVEYOR_MODE_OVERLAY)
                         .lang("cover.pump.mode")
                         .build());
     }
 
-    public String getColorStr() {
-        return isColorTemp ? tempColorStr : Integer.toHexString(this.color).toUpperCase();
-    }
+    private final class AccessCheckedItemHandler implements IItemHandlerModifiable, ISlotModifiableHandler {
 
-    public void updateColor(String str) {
-        if (str.length() == 8) {
-            isColorTemp = false;
-            long tmp = Long.parseLong(str, 16);
-            if (tmp > 0x7FFFFFFF) {
-                tmp -= 0x100000000L;
+        private final UUID viewerUuid;
+
+        private AccessCheckedItemHandler(UUID viewerUuid) {
+            this.viewerUuid = viewerUuid;
+        }
+
+        private IItemHandlerModifiable delegate() {
+            if (!canAccess(viewerUuid) || resolveServerEntry(false) == null) {
+                return DisabledItemHandler.INSTANCE;
             }
-            this.color = (int) tmp;
-            updateChestLink();
-        } else {
-            tempColorStr = str;
-            isColorTemp = true;
+            return linkedShim;
+        }
+
+        @Override
+        public int getSlots() {
+            return VirtualChest.DEFAULT_SIZE;
+        }
+
+        @Override
+        public @NotNull ItemStack getStackInSlot(int slot) {
+            return delegate().getStackInSlot(slot);
+        }
+
+        @Override
+        public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+            return stack;
+        }
+
+        @Override
+        public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+            return ItemStack.EMPTY;
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return delegate().getSlotLimit(slot);
+        }
+
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            return false;
+        }
+
+        @Override
+        public void setStackInSlot(int slot, @NotNull ItemStack stack) {}
+
+        @Override
+        public boolean isSlotModifiable(int slot) {
+            return false;
+        }
+
+        @Override
+        public boolean isSlotInsertReversible(int slot) {
+            return false;
         }
     }
 }

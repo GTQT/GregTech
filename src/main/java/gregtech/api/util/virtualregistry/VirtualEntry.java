@@ -1,23 +1,86 @@
 package gregtech.api.util.virtualregistry;
 
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.INBTSerializable;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Objects;
 
 public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
 
+    public static final int DEFAULT_COLOR_INT = 0xFFFFFFFF;
     public static final String DEFAULT_COLOR = "FFFFFFFF";
+    public static final int MAX_DESCRIPTION_LENGTH = 128;
+    public static final int MAX_DESCRIPTION_UTF8_BYTES = 512;
     protected static final String COLOR_KEY = "color";
     protected static final String DESC_KEY = "description";
 
-    private int color = 0xFFFFFFFF;
+    private int color = DEFAULT_COLOR_INT;
     private String colorStr = DEFAULT_COLOR;
     private @NotNull String description = "";
+    private long entryId;
+    private int descriptionRevision;
+    private boolean invalidated;
+    private @Nullable Runnable contentChangeListener;
 
     public abstract EntryTypes<? extends VirtualEntry> getType();
+
+    public static String formatColor(int color) {
+        return String.format(Locale.ROOT, "%08X", color);
+    }
+
+    public static boolean isDisabledColor(int color) {
+        return color == DEFAULT_COLOR_INT;
+    }
+
+    public static boolean isDisabledColor(@Nullable String color) {
+        return color != null && DEFAULT_COLOR.equalsIgnoreCase(color);
+    }
+
+    public static boolean isValidHexColor(@Nullable String color) {
+        if (color == null || color.length() != 8) return false;
+        for (int i = 0; i < 8; i++) {
+            char c = color.charAt(i);
+            boolean hex = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+            if (!hex) return false;
+        }
+        return true;
+    }
+
+    public static boolean isCanonicalHexColor(@Nullable String color) {
+        if (color == null || color.length() != 8) return false;
+        for (int i = 0; i < 8; i++) {
+            char c = color.charAt(i);
+            boolean upperHex = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F');
+            if (!upperHex) return false;
+        }
+        return true;
+    }
+
+    public static int parseColorStrict(@NotNull String color) {
+        if (!isValidHexColor(color)) {
+            throw new IllegalArgumentException("Color must be 8 hexadecimal digits: " + color);
+        }
+        return (int) Long.parseLong(color, 16);
+    }
+
+    public static boolean isDisabledChannelName(@Nullable String name) {
+        if (name == null || name.isEmpty()) return true;
+        if (isDisabledColor(name)) return true;
+        int sep = name.lastIndexOf('#');
+        return sep >= 0 && isDisabledColor(name.substring(sep + 1));
+    }
+
+    public static boolean isValidDescription(@Nullable String description) {
+        if (description == null) return false;
+        return description.length() <= MAX_DESCRIPTION_LENGTH &&
+                description.getBytes(StandardCharsets.UTF_8).length <= MAX_DESCRIPTION_UTF8_BYTES;
+    }
 
     public String getColorStr() {
         return colorStr;
@@ -28,21 +91,29 @@ public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
     }
 
     public void setColor(String color) {
-        this.color = parseColor(color);
-        this.colorStr = color.toUpperCase();
+        if (this.invalidated) return;
+        this.color = parseColorFlexible(color);
+        this.colorStr = formatColor(this.color);
     }
 
     public void setColor(int color) {
-        setColor(Integer.toHexString(color));
+        if (this.invalidated) return;
+        this.color = color;
+        this.colorStr = formatColor(color);
     }
 
-    private int parseColor(String s) {
-        // stupid java not having actual unsigned ints
-        long tmp = Long.parseLong(s, 16);
-        if (tmp > 0x7FFFFFFF) {
-            tmp -= 0x100000000L;
+    private static int parseColorFlexible(String s) {
+        if (s == null || s.isEmpty() || s.length() > 8) {
+            throw new IllegalArgumentException("Invalid hexadecimal color: " + s);
         }
-        return (int) tmp;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean hex = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+            if (!hex) {
+                throw new IllegalArgumentException("Invalid hexadecimal color: " + s);
+            }
+        }
+        return (int) Long.parseLong(s, 16);
     }
 
     public @NotNull String getDescription() {
@@ -50,7 +121,48 @@ public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
     }
 
     public void setDescription(@NotNull String desc) {
-        this.description = desc;
+        if (this.invalidated) return;
+        String next = desc == null ? "" : desc;
+        if (!this.description.equals(next)) {
+            this.description = next;
+            this.descriptionRevision++;
+        }
+    }
+
+    public long getEntryId() {
+        return this.entryId;
+    }
+
+    void assignEntryId(long entryId) {
+        this.entryId = entryId;
+    }
+
+    public int getDescriptionRevision() {
+        return this.descriptionRevision;
+    }
+
+    public boolean isInvalidated() {
+        return this.invalidated;
+    }
+
+    void invalidate() {
+        this.invalidated = true;
+        this.contentChangeListener = null;
+    }
+
+    void setContentChangeListener(@Nullable Runnable listener) {
+        this.contentChangeListener = listener;
+    }
+
+    protected void notifyContentChanged() {
+        Runnable listener = this.contentChangeListener;
+        if (!this.invalidated && listener != null) {
+            listener.run();
+        }
+    }
+
+    public boolean isEmpty() {
+        return true;
     }
 
     @Override
@@ -72,17 +184,26 @@ public abstract class VirtualEntry implements INBTSerializable<NBTTagCompound> {
         var tag = new NBTTagCompound();
         tag.setString(COLOR_KEY, this.colorStr);
 
-        if (description != null && !description.isEmpty())
+        if (!this.description.isEmpty()) {
             tag.setString(DESC_KEY, this.description);
+        }
 
         return tag;
     }
 
     @Override
     public void deserializeNBT(NBTTagCompound nbt) {
-        setColor(nbt.getString(COLOR_KEY));
+        if (this.invalidated) return;
+        if (nbt.hasKey(COLOR_KEY, Constants.NBT.TAG_STRING)) {
+            setColor(nbt.getString(COLOR_KEY));
+        } else {
+            setColor(DEFAULT_COLOR_INT);
+        }
 
-        if (nbt.hasKey(DESC_KEY))
-            setDescription(nbt.getString(DESC_KEY));
+        if (nbt.hasKey(DESC_KEY, Constants.NBT.TAG_STRING)) {
+            this.description = nbt.getString(DESC_KEY);
+        } else {
+            this.description = "";
+        }
     }
 }

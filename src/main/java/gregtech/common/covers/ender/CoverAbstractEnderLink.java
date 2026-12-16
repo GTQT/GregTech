@@ -8,11 +8,12 @@ import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.mui.drawable.GTObjectDrawable;
 import gregtech.api.util.virtualregistry.EntryTypes;
+import gregtech.api.util.virtualregistry.VirtualChest;
 import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
 import gregtech.api.util.virtualregistry.VirtualEntry;
 import gregtech.common.mui.widget.GTTextFieldWidget;
-import gregtech.common.mui.widget.InteractableText;
 import gregtech.integration.ftb.utility.FTBTeamHelper;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -24,9 +25,11 @@ import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ITickable;
+import net.minecraftforge.common.util.Constants;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import com.cleanroommc.modularui.api.IPanelHandler;
+import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.DynamicDrawable;
@@ -34,25 +37,22 @@ import com.cleanroommc.modularui.drawable.GuiTextures;
 import com.cleanroommc.modularui.drawable.Rectangle;
 import com.cleanroommc.modularui.factory.GuiData;
 import com.cleanroommc.modularui.factory.SidedPosGuiData;
-import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.utils.Color;
 import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncHandler;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.StringSyncValue;
-import com.cleanroommc.modularui.value.sync.SyncHandler;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
-import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.ToggleButton;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -63,9 +63,9 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
 
     protected static final Pattern COLOR_INPUT_PATTERN = Pattern.compile("[0-9a-fA-F]*");
 
-    protected T activeEntry = null;
-    protected String color = VirtualEntry.DEFAULT_COLOR;
-    protected UUID playerUUID = null;
+    protected @Nullable T activeEntry = null;
+    protected int color = VirtualEntry.DEFAULT_COLOR_INT;
+    protected @Nullable UUID playerUUID = null;
     private boolean isPrivate = false;
     private boolean workingEnabled = true;
     private boolean ioEnabled = false;
@@ -73,49 +73,147 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
     public CoverAbstractEnderLink(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
                                   @NotNull EnumFacing attachedSide) {
         super(definition, coverableView, attachedSide);
-        updateLink();
-    }
-
-    protected void updateLink() {
-        this.activeEntry = VirtualEnderRegistry.getOrCreateEntry(getOwner(), getType(), createName());
-        this.activeEntry.setColor(this.color);
-        markDirty();
     }
 
     protected abstract EntryTypes<T> getType();
 
-    public String getColorStr() {
+    protected abstract String identifier();
+
+    protected abstract void onActiveEntryChanged(@Nullable T entry);
+
+    protected int getPanelHeight() {
+        return 192;
+    }
+
+    @Override
+    public boolean allowsCopyPasteTool() {
+        return false;
+    }
+
+    public int getColor() {
         return this.color;
     }
 
-    protected final String createName() {
-        return identifier() + this.color;
+    public String getColorStr() {
+        return VirtualEntry.formatColor(this.color);
     }
 
-    protected abstract String identifier();
+    public boolean isDisabledColor() {
+        return VirtualEntry.isDisabledColor(this.color);
+    }
 
-    protected final UUID getOwner() {
+    protected final String createName() {
+        return identifier() + getColorStr();
+    }
+
+    protected final @Nullable UUID getOwner() {
         return isPrivate ? playerUUID : null;
     }
 
-    protected boolean canAccess(UUID other) {
-        return this.playerUUID == null || this.playerUUID.equals(other) ||
-                FTBTeamHelper.isSameTeam(this.playerUUID, other);
+    protected final @Nullable UUID getPlayerUUID() {
+        return playerUUID;
+    }
+
+    protected boolean hasValidBindingConfig() {
+        if (isDisabledColor()) return false;
+        return !this.isPrivate || this.playerUUID != null;
+    }
+
+    public boolean isLinked() {
+        if (VirtualEnderRegistry.isServerSessionActive(getWorld())) {
+            return resolveServerEntry(false) != null;
+        }
+        return hasValidBindingConfig();
+    }
+
+    protected final @Nullable T resolveServerEntry(boolean createIfMissing) {
+        if (!VirtualEnderRegistry.isServerSessionActive(getWorld())) {
+            return null;
+        }
+        if (!hasValidBindingConfig()) {
+            setActiveEntry(null);
+            return null;
+        }
+        String name = createName();
+        UUID owner = getOwner();
+        T entry = VirtualEnderRegistry.getEntry(owner, getType(), name);
+        if (entry == null && createIfMissing) {
+            entry = VirtualEnderRegistry.getOrCreateEntry(owner, getType(), name);
+            entry.setColor(this.color);
+        }
+        if (entry != null && entry.isInvalidated()) {
+            entry = null;
+        }
+        setActiveEntry(entry);
+        return entry;
+    }
+
+    private void setActiveEntry(@Nullable T entry) {
+        if (this.activeEntry != entry) {
+            this.activeEntry = entry;
+            onActiveEntryChanged(entry);
+        } else if (entry == null) {
+            onActiveEntryChanged(null);
+        }
+    }
+
+    boolean applyServerBindingChange(int newColor, boolean newPrivate, @Nullable UUID newOwner,
+                                     boolean createIfMissing) {
+        if (!VirtualEnderRegistry.isServerSessionActive(getWorld())) {
+            return false;
+        }
+        boolean configChanged = this.color != newColor ||
+                this.isPrivate != newPrivate ||
+                !Objects.equals(this.playerUUID, newOwner);
+        this.color = newColor;
+        this.isPrivate = newPrivate;
+        this.playerUUID = newOwner;
+        resolveServerEntry(createIfMissing);
+        if (configChanged) {
+            markDirty();
+            syncBindingToClients();
+        }
+        return true;
+    }
+
+    private void syncBindingToClients() {
+        if (getWorld() != null && !getWorld().isRemote) {
+            writeCustomData(GregtechDataCodes.UPDATE_PRIVATE, this::writeInitialSyncData);
+        }
+    }
+
+    private void applyClientBindingSnapshot(@Nullable UUID uuid, boolean priv, int col) {
+        this.playerUUID = uuid;
+        this.isPrivate = priv;
+        this.color = col;
+    }
+
+    protected boolean canAccess(@Nullable UUID other) {
+        if (!this.isPrivate) {
+            return true;
+        }
+        if (this.playerUUID == null || other == null) {
+            return false;
+        }
+        return this.playerUUID.equals(other) || isSameTeam(this.playerUUID, other);
+    }
+
+    protected boolean isSameTeam(@NotNull UUID owner, @NotNull UUID other) {
+        return FTBTeamHelper.isSameTeam(owner, other);
     }
 
     @Override
     public void readCustomData(int discriminator, @NotNull PacketBuffer buf) {
         super.readCustomData(discriminator, buf);
         if (discriminator == GregtechDataCodes.UPDATE_PRIVATE) {
-            setPrivate(buf.readBoolean());
-            updateLink();
+            readInitialSyncData(buf);
         }
     }
 
     @Override
     public @NotNull EnumActionResult onScrewdriverClick(@NotNull EntityPlayer playerIn, @NotNull EnumHand hand,
                                                         @NotNull CuboidRayTraceResult hitResult) {
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             openUI((EntityPlayerMP) playerIn);
         }
         return EnumActionResult.SUCCESS;
@@ -131,87 +229,149 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
     }
 
     public void updateColor(String str) {
-        if (str.length() == 8) {
-            this.color = str.toUpperCase();
-            updateLink();
+        if (!VirtualEntry.isValidHexColor(str)) {
+            return;
         }
+        int parsed = VirtualEntry.parseColorStrict(str);
+        if (VirtualEnderRegistry.isServerSessionActive(getWorld())) {
+            applyServerBindingChange(parsed, this.isPrivate, this.playerUUID, true);
+        } else if (getWorld() != null && getWorld().isRemote) {
+            this.color = parsed;
+        }
+    }
+
+    private void onUiColorChanged(String str, UUID viewerUuid, boolean isClient) {
+        if (!VirtualEntry.isValidHexColor(str)) return;
+        int parsed = VirtualEntry.parseColorStrict(str);
+        if (isClient) {
+            if (canAccess(viewerUuid)) {
+                this.color = parsed;
+            }
+            return;
+        }
+        if (!canAccess(viewerUuid)) return;
+        applyServerBindingChange(parsed, this.isPrivate, this.playerUUID, true);
+    }
+
+    private void onUiPrivateChanged(boolean newPrivate, UUID viewerUuid, boolean isClient) {
+        if (isClient) {
+            if (canAccess(viewerUuid)) {
+                if (newPrivate && !this.isPrivate) {
+                    this.playerUUID = viewerUuid;
+                }
+                this.isPrivate = newPrivate;
+            }
+            return;
+        }
+        if (!canAccess(viewerUuid)) return;
+        UUID nextOwner = (newPrivate && !this.isPrivate) ? viewerUuid : this.playerUUID;
+        applyServerBindingChange(this.color, newPrivate, nextOwner, true);
+    }
+
+    private void onUiIoChanged(boolean newIo, UUID viewerUuid, boolean isClient) {
+        if (isClient) {
+            if (canAccess(viewerUuid)) {
+                this.ioEnabled = newIo;
+            }
+            return;
+        }
+        if (!canAccess(viewerUuid)) return;
+        setIoEnabled(newIo);
     }
 
     @Override
     public ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        if (!isPrivate()) {
-            // if we're public, we update the player uuid
-            // so when set to private, it'll use the latest player uuid
-            this.playerUUID = guiData.getPlayer().getUniqueID();
+        if (!guiData.isClient()) {
+            resolveServerEntry(false);
         }
-        return GTGuis.createPanel(this, 176, 192)
+        return GTGuis.createPanel(this, 176, getPanelHeight())
                 .child(CoverWithUI.createTitleRow(getPickItem()))
                 .child(createWidgets(guiData, guiSyncManager))
                 .bindPlayerInventory();
     }
 
     protected Flow createWidgets(GuiData data, PanelSyncManager syncManager) {
-        StringSyncValue name;
         UUID uuid = data.getPlayer().getUniqueID();
+        boolean isClient = data.isClient();
 
-        if (canAccess(uuid)) {
-            name = new StringSyncValue(this::getColorStr, this::updateColor);
-        } else {
-            name = new StringSyncValue(this::getColorStr);
+        StringSyncValue colorSync = new StringSyncValue(this::getColorStr,
+                str -> onUiColorChanged(str, uuid, isClient));
+        IPanelHandler entrySelectorSH = syncManager.syncedPanel("entry_selector", true,
+                entrySelector(getType(), uuid));
+
+        Flow topRow = Flow.row().marginBottom(2)
+                .coverChildrenHeight()
+                .child(createPrivateButton(uuid, isClient))
+                .child(createColorIcon())
+                .child(new TextFieldWidget()
+                        .height(18)
+                        .value(colorSync)
+                        .setTextColor(Color.WHITE.main)
+                        .setPattern(COLOR_INPUT_PATTERN)
+                        .setValidator(s -> VirtualEntry.isValidHexColor(s) ? s.toUpperCase(Locale.ROOT) : getColorStr())
+                        .widthRel(0.5f)
+                        .marginRight(2));
+
+        IWidget inlineSlot = createInlineEntrySlot(data, syncManager, uuid);
+        if (inlineSlot != null) {
+            topRow.child(inlineSlot);
         }
 
-        IPanelHandler entrySelectorSH = syncManager.syncedPanel("entry_selector", true, entrySelector(getType(), uuid));
+        topRow.child(new ButtonWidget<>()
+                .overlay(GTGuiTextures.MENU_OVERLAY)
+                .background(GTGuiTextures.MC_BUTTON)
+                .disableHoverBackground()
+                .addTooltipLine(IKey.lang("cover.generic.ender.open_selector"))
+                .onMousePressed(i -> {
+                    if (entrySelectorSH.isPanelOpen()) {
+                        entrySelectorSH.closePanel();
+                    } else {
+                        entrySelectorSH.openPanel();
+                    }
+                    return true;
+                }));
 
-        return Flow.column().coverChildrenHeight().top(24)
+        Flow column = Flow.column().coverChildrenHeight().top(24)
                 .margin(7, 0).widthRel(1f)
-                .child(Flow.row().marginBottom(2)
-                        .coverChildrenHeight()
-                        .child(createPrivateButton(uuid))
-                        .child(createColorIcon())
-                        .child(new TextFieldWidget()
-                                .height(18)
-                                .value(name)
-                                .setTextColor(Color.WHITE.main)
-                                .setPattern(COLOR_INPUT_PATTERN)
-                                .widthRel(0.5f)
-                                .marginRight(2))
-                        .child(createEntrySlot())
-                        .child(new ButtonWidget<>()
-                                .overlay(GTGuiTextures.MENU_OVERLAY)
-                                .background(GTGuiTextures.MC_BUTTON)
-                                .disableHoverBackground()
-                                .addTooltipLine(IKey.lang("cover.generic.ender.open_selector"))
-                                .onMousePressed(i -> {
-                                    if (entrySelectorSH.isPanelOpen()) {
-                                        entrySelectorSH.closePanel();
-                                        entrySelectorSH.deleteCachedPanel();
-                                    } else {
-                                        entrySelectorSH.openPanel();
-                                    }
-                                    return true;
-                                })))
-                .child(createIoRow(uuid));
+                .child(topRow);
+
+        IWidget contentRow = createContentRow(data, syncManager, uuid);
+        if (contentRow != null) {
+            column.child(contentRow);
+        }
+
+        return column.child(createIoRow(uuid, isClient));
     }
 
-    protected abstract IWidget createEntrySlot();
+    protected @Nullable IWidget createInlineEntrySlot(GuiData data, PanelSyncManager syncManager, UUID viewerUuid) {
+        return null;
+    }
+
+    protected @Nullable IWidget createContentRow(GuiData data, PanelSyncManager syncManager, UUID viewerUuid) {
+        return null;
+    }
 
     protected IWidget createColorIcon() {
         return new DynamicDrawable(() -> new Rectangle()
-                .color(this.activeEntry.getColor())
+                .color(this.color)
                 .asIcon().size(16))
                 .asWidget()
                 .background(GTGuiTextures.SLOT)
+                .tooltipAutoUpdate(true)
+                .tooltipBuilder(tooltip -> {
+                    if (isDisabledColor()) {
+                        tooltip.addLine(IKey.lang("cover.generic.ender.disabled"));
+                    } else {
+                        tooltip.addLine(IKey.str("#" + getColorStr()));
+                    }
+                })
                 .size(18)
                 .marginRight(2);
     }
 
-    protected IWidget createPrivateButton(UUID uniqueID) {
-        BooleanSyncValue syncValue;
-        if (canAccess(uniqueID))
-            syncValue = new BooleanSyncValue(this::isPrivate, this::setPrivate);
-        else {
-            syncValue = new BooleanSyncValue(this::isPrivate);
-        }
+    protected IWidget createPrivateButton(UUID uniqueID, boolean isClient) {
+        BooleanSyncValue syncValue = new BooleanSyncValue(this::isPrivate,
+                val -> onUiPrivateChanged(val, uniqueID, isClient));
         return new ToggleButton()
                 .value(syncValue)
                 .background(GTGuiTextures.PRIVATE_MODE_BUTTON[0])
@@ -223,13 +383,9 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
                 .marginRight(2);
     }
 
-    protected IWidget createIoRow(UUID uuid) {
-        BooleanSyncValue syncValue;
-        if (canAccess(uuid)) {
-            syncValue = new BooleanSyncValue(this::isIoEnabled, this::setIoEnabled);
-        } else {
-            syncValue = new BooleanSyncValue(this::isIoEnabled);
-        }
+    protected IWidget createIoRow(UUID uuid, boolean isClient) {
+        BooleanSyncValue syncValue = new BooleanSyncValue(this::isIoEnabled,
+                val -> onUiIoChanged(val, uuid, isClient));
         return Flow.row().marginBottom(2)
                 .coverChildrenHeight()
                 .child(new ToggleButton()
@@ -249,7 +405,10 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
 
     @Override
     public void setWorkingEnabled(boolean isActivationAllowed) {
-        this.workingEnabled = isActivationAllowed;
+        if (this.workingEnabled != isActivationAllowed) {
+            this.workingEnabled = isActivationAllowed;
+            markDirty();
+        }
     }
 
     public boolean isIoEnabled() {
@@ -257,31 +416,32 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
     }
 
     protected void setIoEnabled(boolean ioEnabled) {
-        this.ioEnabled = ioEnabled;
+        if (this.ioEnabled != ioEnabled) {
+            this.ioEnabled = ioEnabled;
+            markDirty();
+        }
     }
 
     protected boolean isPrivate() {
         return isPrivate;
     }
 
-    private void setPrivate(boolean isPrivate) {
-        this.isPrivate = isPrivate;
-        updateLink();
-        writeCustomData(GregtechDataCodes.UPDATE_PRIVATE, buffer -> buffer.writeBoolean(this.isPrivate));
-    }
-
     @Override
-    public void writeInitialSyncData(PacketBuffer packetBuffer) {
-        packetBuffer.writeString(this.playerUUID == null ? "null" : this.playerUUID.toString());
+    public void writeInitialSyncData(@NotNull PacketBuffer packetBuffer) {
+        packetBuffer.writeBoolean(this.playerUUID != null);
+        if (this.playerUUID != null) {
+            packetBuffer.writeUniqueId(this.playerUUID);
+        }
         packetBuffer.writeBoolean(this.isPrivate);
+        packetBuffer.writeInt(this.color);
     }
 
     @Override
-    public void readInitialSyncData(PacketBuffer packetBuffer) {
-        // does client even need uuid info? just in case
-        String uuidStr = packetBuffer.readString(36);
-        this.playerUUID = uuidStr.equals("null") ? null : UUID.fromString(uuidStr);
-        this.isPrivate = packetBuffer.readBoolean();
+    public void readInitialSyncData(@NotNull PacketBuffer packetBuffer) {
+        UUID uuid = packetBuffer.readBoolean() ? packetBuffer.readUniqueId() : null;
+        boolean priv = packetBuffer.readBoolean();
+        int col = packetBuffer.readInt();
+        applyClientBindingSnapshot(uuid, priv, col);
     }
 
     @Override
@@ -289,162 +449,251 @@ public abstract class CoverAbstractEnderLink<T extends VirtualEntry> extends Cov
         super.readFromNBT(nbt);
         this.ioEnabled = nbt.getBoolean("IOAllowed");
         this.isPrivate = nbt.getBoolean("Private");
-        this.workingEnabled = nbt.getBoolean("WorkingAllowed");
-        this.playerUUID = UUID.fromString(nbt.getString("PlacedUUID"));
-        int color = nbt.getInteger("Frequency");
-        this.color = Integer.toHexString(color).toUpperCase();
-        updateLink();
+        this.workingEnabled = !nbt.hasKey("WorkingAllowed", Constants.NBT.TAG_BYTE) ||
+                nbt.getBoolean("WorkingAllowed");
+        this.playerUUID = parseUuidSafe(nbt.getString("PlacedUUID"));
+        if (nbt.hasKey("Frequency", Constants.NBT.TAG_INT)) {
+            this.color = nbt.getInteger("Frequency");
+        } else {
+            this.color = VirtualEntry.DEFAULT_COLOR_INT;
+        }
+        this.activeEntry = null;
+        onActiveEntryChanged(null);
     }
 
     @Override
     public void writeToNBT(@NotNull NBTTagCompound nbt) {
         super.writeToNBT(nbt);
-        nbt.setBoolean("IOAllowed", ioEnabled);
-        nbt.setBoolean("Private", isPrivate);
-        nbt.setBoolean("WorkingAllowed", workingEnabled);
-        nbt.setString("PlacedUUID", playerUUID.toString());
-        nbt.setInteger("Frequency", activeEntry.getColor());
+        nbt.setBoolean("IOAllowed", this.ioEnabled);
+        nbt.setBoolean("Private", this.isPrivate);
+        nbt.setBoolean("WorkingAllowed", this.workingEnabled);
+        if (this.playerUUID != null) {
+            nbt.setString("PlacedUUID", this.playerUUID.toString());
+        }
+        nbt.setInteger("Frequency", this.color);
     }
 
-    protected PanelSyncHandler.IPanelBuilder entrySelector(EntryTypes<T> type, UUID uuid) {
-        return (syncManager, syncHandler) -> {
-            List<IWidget> rows = new ArrayList<>();
-            for (String name : VirtualEnderRegistry.getEntryNames(getOwner(), type)) {
-                rows.add(createRow(name, syncManager, type, uuid));
+    private static @Nullable UUID parseUuidSafe(@Nullable String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    protected PanelSyncHandler.IPanelBuilder entrySelector(EntryTypes<T> type, UUID viewerUuid) {
+        return (syncManager, panelSyncHandler) -> {
+            EnderSelectorSyncHandler<T> handler = new EnderSelectorSyncHandler<>(this, type, viewerUuid);
+            syncManager.syncValue("channels", handler);
+
+            GTTextFieldWidget editorField = new GTTextFieldWidget()
+                    .value(handler.getDraftValue())
+                    .setMaxLength(VirtualEntry.MAX_DESCRIPTION_LENGTH)
+                    .setTextColor(Color.WHITE.main)
+                    .onTextAccept(handler::submitEdit)
+                    .width(112)
+                    .height(18)
+                    .marginRight(2);
+
+            Flow rowsColumn = Flow.column()
+                    .background(GTGuiTextures.DISPLAY.asIcon().size(164, 84))
+                    .padding(3, 3)
+                    .size(164, 84)
+                    .left(6)
+                    .top(22);
+
+            for (int rowIndex = 0; rowIndex < EnderSelectorSyncHandler.PAGE_SIZE; rowIndex++) {
+                rowsColumn.child(createFixedSelectorRow(rowIndex, handler, editorField));
             }
-            return GTGuis.createPopupPanel("entry_selector", 168, 112, true)
+
+            Flow headerRow = Flow.row()
+                    .size(164, 14)
+                    .left(6)
+                    .top(6)
                     .child(IKey.lang("cover.generic.ender.known_channels")
                             .color(UI_TITLE_COLOR)
                             .asWidget()
-                            .top(6)
-                            .left(4))
-                    .child(new ListWidget<>()
-                            .children(rows)
-                            .background(GTGuiTextures.DISPLAY.asIcon()
-                                    .width(168 - 8)
-                                    .height(112 - 20))
-                            .paddingTop(1)
-                            .size(168 - 12, 112 - 24)
-                            .left(4)
-                            .bottom(6));
-        };
-    }
-
-    protected PanelSyncHandler.IPanelBuilder entryDescription(String key, T entry) {
-        return (syncManager, syncHandler) -> {
-            var sync = new StringSyncValue(entry::getDescription, entry::setDescription);
-            return GTGuis.createPopupPanel(key, 168, 36 + 6, true)
-                    .child(IKey.lang("cover.generic.ender.set_description.title", entry.getColorStr())
+                            .width(112)
+                            .height(12))
+                    .child(new ButtonWidget<>()
+                            .size(12, 12)
+                            .background(GTGuiTextures.MC_BUTTON)
+                            .overlay(IKey.str("<").color(Color.WHITE.main))
+                            .setEnabledIf(w -> handler.getClientPage() > 0)
+                            .onMousePressed(b -> {
+                                handler.requestPageChange(-1);
+                                return true;
+                            }))
+                    .child(IKey.dynamic(() -> (handler.getClientPage() + 1) + "/" + handler.getClientTotalPages())
                             .color(UI_TITLE_COLOR)
+                            .alignment(Alignment.Center)
                             .asWidget()
-                            .left(4)
-                            .top(6))
-                    .child(new GTTextFieldWidget()
-                            .onTextAccept(string -> {
-                                if (syncHandler.isPanelOpen()) {
-                                    syncHandler.closePanel();
-                                }
-                            })
-                            .setTextColor(Color.WHITE.darker(1))
-                            .value(sync)
-                            .widthRel(0.95f)
-                            .height(18)
-                            .alignX(0.5f)
-                            .bottom(6));
+                            .size(28, 12))
+                    .child(new ButtonWidget<>()
+                            .size(12, 12)
+                            .background(GTGuiTextures.MC_BUTTON)
+                            .overlay(IKey.str(">").color(Color.WHITE.main))
+                            .setEnabledIf(w -> handler.getClientPage() + 1 < handler.getClientTotalPages())
+                            .onMousePressed(b -> {
+                                handler.requestPageChange(1);
+                                return true;
+                            }));
+
+            IWidget statusWidget = IKey.dynamic(() -> formatSelectorStatus(handler))
+                    .color(() -> handler.isStatusError() ? 0xCC3333 : UI_TITLE_COLOR)
+                    .alignment(Alignment.CenterLeft)
+                    .asWidget()
+                    .size(164, 12)
+                    .left(6)
+                    .top(109);
+
+            Flow editorRow = Flow.row()
+                    .size(164, 18)
+                    .left(6)
+                    .top(124)
+                    .setEnabledIf(w -> handler.isEditing())
+                    .child(editorField)
+                    .child(new ButtonWidget<>()
+                            .size(24, 18)
+                            .marginRight(2)
+                            .background(GTGuiTextures.MC_BUTTON)
+                            .overlay(IKey.lang("cover.generic.ender.save").color(Color.WHITE.main))
+                            .onMousePressed(b -> {
+                                handler.submitEdit(editorField.getText());
+                                return true;
+                            }))
+                    .child(new ButtonWidget<>()
+                            .size(24, 18)
+                            .background(GTGuiTextures.MC_BUTTON)
+                            .overlay(IKey.lang("cover.generic.ender.cancel").color(Color.WHITE.main))
+                            .onMousePressed(b -> {
+                                handler.cancelEdit();
+                                editorField.setText("");
+                                return true;
+                            }));
+
+            return GTGuis.createPopupPanel("entry_selector", 176, 154, true)
+                    .child(headerRow)
+                    .child(rowsColumn)
+                    .child(statusWidget)
+                    .child(editorRow);
         };
     }
 
-    protected IWidget createRow(String name, PanelSyncManager syncManager,
-                                EntryTypes<T> type, UUID uuid) {
-        T entry = VirtualEnderRegistry.getEntry(getOwner(), type, name);
-        String key = String.format("entry#%s_description", entry.getColorStr());
-        String syncKey = PanelSyncManager.makeSyncKey(key, isPrivate ? 1 : 0);
-        IPanelHandler panelHandler = syncManager.syncedPanel(syncKey, true,
-                entryDescription(key, entry));
-
-        EnderCoverSyncHandler syncHandler = new EnderCoverSyncHandler();
-        syncManager.syncValue(key + "_handler", syncHandler);
-
+    private IWidget createFixedSelectorRow(int rowIndex, EnderSelectorSyncHandler<T> handler,
+                                           GTTextFieldWidget editorField) {
         return Flow.row()
-                .left(4)
-                .marginBottom(2)
                 .height(18)
-                .widthRel(0.98f)
-                .setEnabledIf(row -> VirtualEnderRegistry.hasEntry(getOwner(), type, name))
-                .child(new Rectangle()
-                        .color(entry.getColor())
-                        .asWidget()
-                        .marginRight(4)
-                        .size(16)
-                        .background(GTGuiTextures.SLOT.asIcon().size(18))
-                        .top(1))
-                .child(new InteractableText<>(entry, str -> {
-                    if (canAccess(uuid)) {
-                        updateColor(str);
-                        return true;
-                    }
-                    return false;
-                }).tooltipAutoUpdate(true)
-                        .tooltipBuilder(tooltip -> {
-                            String desc = entry.getDescription();
-                            if (!desc.isEmpty()) tooltip.add(desc);
-                        })
-                        .width(64)
-                        .height(16)
-                        .top(1)
-                        .marginRight(4))
+                .width(158)
+                .marginBottom(1)
+                .setEnabledIf(row -> handler.hasRow(rowIndex))
+                .child(new DynamicDrawable(() -> {
+                    EnderSelectorSyncHandler.RowSnapshot row = handler.getRow(rowIndex);
+                    int swatchColor = row == null ? VirtualEntry.DEFAULT_COLOR_INT : row.color;
+                    return new Rectangle().color(swatchColor).asIcon().size(14);
+                }).asWidget()
+                        .background(GTGuiTextures.SLOT)
+                        .size(18)
+                        .marginRight(2))
                 .child(new ButtonWidget<>()
-                        .overlay(GuiTextures.GEAR)
-                        .addTooltipLine(IKey.lang("cover.generic.ender.set_description.tooltip"))
-                        .onMousePressed(i -> {
-                            if (!canAccess(uuid)) return false;
-
-                            // open entry settings
-                            if (panelHandler.isPanelOpen()) {
-                                panelHandler.closePanel();
-                            } else {
-                                panelHandler.openPanel();
+                        .size(76, 18)
+                        .marginRight(2)
+                        .background(GTGuiTextures.MC_BUTTON)
+                        .overlay(IKey.dynamic(() -> formatRowLabel(handler.getRow(rowIndex)))
+                                .alignment(Alignment.CenterLeft)
+                                .color(Color.WHITE.main))
+                        .tooltipAutoUpdate(true)
+                        .tooltipBuilder(tooltip -> {
+                            EnderSelectorSyncHandler.RowSnapshot row = handler.getRow(rowIndex);
+                            if (row == null) return;
+                            tooltip.addLine(IKey.str("#" + VirtualEntry.formatColor(row.color)));
+                            if (!row.description.isEmpty()) {
+                                tooltip.addLine(IKey.str(row.description));
                             }
+                        })
+                        .onMousePressed(b -> {
+                            handler.requestSelect(rowIndex);
                             return true;
                         }))
-                .child(createSlotWidget(entry))
                 .child(new ButtonWidget<>()
+                        .size(18, 18)
+                        .marginRight(2)
+                        .overlay(GuiTextures.GEAR)
+                        .setEnabledIf(w -> handler.isClientCanEdit() && handler.hasRow(rowIndex))
+                        .addTooltipLine(IKey.lang("cover.generic.ender.set_description.tooltip"))
+                        .onMousePressed(b -> {
+                            handler.beginEdit(rowIndex);
+                            editorField.setText(handler.getDraftValue().getStringValue());
+                            return true;
+                        }))
+                .child(new DynamicDrawable(() -> createRowPreviewDrawable(handler.getRow(rowIndex)))
+                        .asWidget()
+                        .background(getType() == EntryTypes.ENDER_FLUID ? GTGuiTextures.FLUID_SLOT : GTGuiTextures.SLOT)
+                        .size(18)
+                        .marginRight(2)
+                        .tooltipAutoUpdate(true)
+                        .tooltipBuilder(tooltip -> buildPreviewTooltip(handler.getRow(rowIndex), tooltip)))
+                .child(new ButtonWidget<>()
+                        .size(18, 18)
                         .overlay(GTGuiTextures.BUTTON_CROSS)
-                        .setEnabledIf(w -> !Objects.equals(entry.getColor(), activeEntry.getColor()))
+                        .setEnabledIf(w -> handler.canDeleteRow(rowIndex))
                         .addTooltipLine(IKey.lang("cover.generic.ender.delete_entry"))
-                        .onMousePressed(i -> {
-                            if (!canAccess(uuid)) return false;
-
-                            // todo option to force delete, maybe as a popup?
-                            deleteEntry(getOwner(), name);
-                            syncHandler.syncToServer(1, buffer -> {
-                                NetworkUtils.writeStringSafe(buffer,
-                                        getOwner() == null ? "null" : getOwner().toString());
-                                NetworkUtils.writeStringSafe(buffer, name);
-                            });
+                        .onMousePressed(b -> {
+                            handler.requestDelete(rowIndex);
                             return true;
                         }));
     }
 
-    protected abstract IWidget createSlotWidget(T entry);
+    private static String formatSelectorStatus(EnderSelectorSyncHandler<?> handler) {
+        String key = handler.getStatusLangKey();
+        if (key != null) {
+            String arg = handler.getStatusArg();
+            return arg != null ? IKey.lang(key, arg).get() : IKey.lang(key).get();
+        }
+        if (handler.isEditing()) {
+            return IKey.lang("cover.generic.ender.set_description.title",
+                    VirtualEntry.formatColor(handler.getEditingColor())).get();
+        }
+        if (handler.isClientCorrupted()) {
+            return IKey.lang("cover.generic.ender.corrupted_warning").get();
+        }
+        return IKey.lang("cover.generic.ender.edit_hint").get();
+    }
 
-    protected abstract void deleteEntry(UUID player, String name);
+    private static String formatRowLabel(@Nullable EnderSelectorSyncHandler.RowSnapshot row) {
+        if (row == null) return "";
+        if (!row.description.isEmpty()) {
+            return row.description.length() > 11 ? row.description.substring(0, 10) + "…" : row.description;
+        }
+        return VirtualEntry.formatColor(row.color);
+    }
 
-    private final class EnderCoverSyncHandler extends SyncHandler {
+    private static IDrawable createRowPreviewDrawable(@Nullable EnderSelectorSyncHandler.RowSnapshot row) {
+        if (row == null) return IDrawable.EMPTY;
+        if (row.previewKind == EnderSelectorSyncHandler.PREVIEW_ITEM && !row.previewItem.isEmpty()) {
+            GTObjectDrawable drawable = new GTObjectDrawable(row.previewItem, row.previewItem.getCount());
+            drawable.setDrawBackground($ -> false);
+            return drawable;
+        }
+        if (row.previewKind == EnderSelectorSyncHandler.PREVIEW_FLUID && row.previewFluid != null) {
+            GTObjectDrawable drawable = new GTObjectDrawable(row.previewFluid, row.previewFluid.amount);
+            drawable.setDrawBackground($ -> false);
+            return drawable;
+        }
+        return IDrawable.EMPTY;
+    }
 
-        private static final int DELETE_ENTRY = 1;
-
-        @Override
-        public void readOnClient(int i, PacketBuffer packetBuffer) {}
-
-        @Override
-        public void readOnServer(int i, PacketBuffer packetBuffer) {
-            if (i == DELETE_ENTRY) {
-                var s = NetworkUtils.readStringSafe(packetBuffer);
-                UUID uuid = "null".equals(s) ? null : UUID.fromString(s);
-                String name = NetworkUtils.readStringSafe(packetBuffer);
-                deleteEntry(uuid, name);
-            }
+    private static void buildPreviewTooltip(@Nullable EnderSelectorSyncHandler.RowSnapshot row,
+                                            com.cleanroommc.modularui.screen.RichTooltip tooltip) {
+        if (row == null) return;
+        if (row.previewKind == EnderSelectorSyncHandler.PREVIEW_ITEM && !row.previewItem.isEmpty()) {
+            tooltip.addLine(IKey.str(row.previewItem.getDisplayName() + " x" + row.previewItem.getCount()));
+            tooltip.addLine(IKey.lang("cover.generic.ender.slots_used", row.occupiedSlots, VirtualChest.DEFAULT_SIZE));
+        } else if (row.previewKind == EnderSelectorSyncHandler.PREVIEW_FLUID && row.previewFluid != null) {
+            tooltip.addLine(IKey.str(row.previewFluid.getLocalizedName() + " (" + row.previewFluid.amount + " mB)"));
+        } else {
+            tooltip.addLine(IKey.lang("cover.generic.ender.channel_empty"));
         }
     }
 }

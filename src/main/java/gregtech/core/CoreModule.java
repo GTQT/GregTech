@@ -105,6 +105,7 @@ import net.minecraftforge.fml.common.event.FMLPostInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartedEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
+import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppedEvent;
 import net.minecraftforge.fml.relauncher.Side;
 
@@ -409,10 +410,15 @@ public class CoreModule implements IGregTechModule {
     }
 
     @Override
+    public void serverStopping(FMLServerStoppingEvent event) {
+        VirtualEnderRegistry.onServerStopping();
+    }
+
+    @Override
     public void serverStopped(FMLServerStoppedEvent event) {
         BedrockFluidVeinSaveData.clearWorld();
         BedrockOreVeinSaveData.clearWorld();
-        VirtualEnderRegistry.clearMaps();
+        VirtualEnderRegistry.onServerStopped();
         CapesRegistry.clearMaps();
         MoverSessionManager.INSTANCE.clearAll();
         PacketStructureBuildRequest.clearAllCooldowns();

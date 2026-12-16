@@ -173,7 +173,7 @@ public class CoverInfoProvider extends CapabilityInfoProvider<CoverHolder> {
      */
     private static void enderFluidLinkInfo(@NotNull IProbeInfo probeInfo, @NotNull CoverEnderFluidLink enderFluidLink) {
         transferRateText(probeInfo, enderFluidLink.getPumpMode(), " " + lang("cover.ender_fluid_link.transfer_unit"),
-                enderFluidLink.isIoEnabled() ? CoverEnderFluidLink.TRANSFER_RATE : 0, 20);
+                enderFluidLink.isIoEnabled() && enderFluidLink.isLinked() ? CoverEnderFluidLink.TRANSFER_RATE : 0, 20);
         fluidFilterText(probeInfo, enderFluidLink.getFluidFilterContainer().getFilter());
 
         if (!enderFluidLink.getColorStr().isEmpty()) {
@@ -184,7 +184,7 @@ public class CoverInfoProvider extends CapabilityInfoProvider<CoverHolder> {
 
     private static void enderIItemLinkInfo(@NotNull IProbeInfo probeInfo, @NotNull CoverEnderItemLink enderItemLink) {
         transferRateText(probeInfo, enderItemLink.getConveyorMode(), " " + lang("cover.ender_item_link.transfer_unit"),
-                enderItemLink.isIOEnabled() ? CoverEnderItemLink.TRANSFER_RATE : 0, 20);
+                enderItemLink.isIOEnabled() && enderItemLink.isLinked() ? CoverEnderItemLink.TRANSFER_RATE : 0, 20);
         itemFilterText(probeInfo, enderItemLink.getItemFilterContainer().getFilter());
 
         if (!enderItemLink.getColorStr().isEmpty()) {

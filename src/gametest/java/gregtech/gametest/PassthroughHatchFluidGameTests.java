@@ -3,7 +3,9 @@ package gregtech.gametest;
 import gregtech.api.cover.Cover;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntityHolder;
-import gregtech.api.util.virtualregistry.VirtualContainerRegistry;
+import gregtech.api.util.virtualregistry.EntryTypes;
+import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
+import gregtech.api.util.virtualregistry.VirtualEntry;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.detector.CoverDetectorItem;
 import gregtech.common.covers.detector.CoverDetectorItemAdvanced;
@@ -364,19 +366,18 @@ public final class PassthroughHatchFluidGameTests {
     }
 
     private static String channelKey(int frequency) {
-        return "EILink#" + Integer.toHexString(frequency).toUpperCase();
+        return "EILink#" + VirtualEntry.formatColor(frequency);
     }
 
     private static IItemHandler channelFor(GTGameTestHelper test, int frequency) {
         String key = channelKey(frequency);
-        boolean exists = VirtualContainerRegistry.getContainerMap().containsKey(null) &&
-                VirtualContainerRegistry.getContainerMap().get(null).containsKey(key);
+        boolean exists = VirtualEnderRegistry.hasEntry(null, EntryTypes.ENDER_ITEM, key);
         test.assertTrue(!exists, "Test channel already existed before test: " + key);
-        return VirtualContainerRegistry.getContainerCreate(key, null);
+        return VirtualEnderRegistry.getOrCreateEntry(null, EntryTypes.ENDER_ITEM, key);
     }
 
     private static void removeChannel(int frequency) {
-        VirtualContainerRegistry.delContainer(channelKey(frequency), null, true);
+        VirtualEnderRegistry.tryDeleteEntry(null, EntryTypes.ENDER_ITEM, channelKey(frequency), e -> true);
     }
 
     private static int countItem(IItemHandler handler, Item item) {

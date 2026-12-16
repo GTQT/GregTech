@@ -12,7 +12,6 @@ import gregtech.api.util.BlockUtility;
 import gregtech.api.util.CapesRegistry;
 import gregtech.api.util.DimensionHazardHandler;
 import gregtech.api.util.GTUtility;
-import gregtech.api.util.virtualregistry.VirtualContainerRegistry;
 import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
 import gregtech.api.worldgen.bedrockFluids.BedrockFluidVeinSaveData;
 import gregtech.common.entities.EntityGTExplosive;
@@ -347,9 +346,17 @@ public class EventHandlers {
 
     @SubscribeEvent
     public static void onWorldLoadEvent(WorldEvent.Load event) {
-        VirtualEnderRegistry.initializeStorage(event.getWorld());
-        VirtualContainerRegistry.initializeStorage(event.getWorld());
+        if (!event.getWorld().isRemote) {
+            VirtualEnderRegistry.initializeStorage(event.getWorld());
+        }
         CapesRegistry.checkAdvancements(event.getWorld());
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            VirtualEnderRegistry.onServerTick();
+        }
     }
 
     @SubscribeEvent
@@ -370,6 +377,7 @@ public class EventHandlers {
         BedrockFluidVeinSaveData.setDirty();
         if (!event.getWorld().isRemote) {
             LongDistanceNetwork.WorldData.get(event.getWorld()).markDirty();
+            VirtualEnderRegistry.onWorldSave(event.getWorld());
         }
     }
 

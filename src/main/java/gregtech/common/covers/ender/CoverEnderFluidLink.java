@@ -9,7 +9,6 @@ import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.util.FluidTankSwitchShim;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.virtualregistry.EntryTypes;
-import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
 import gregtech.api.util.virtualregistry.entries.VirtualTank;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.covers.CoverPump;
@@ -21,6 +20,10 @@ import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ITickable;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.FluidTank;
+import net.minecraftforge.fluids.FluidTankInfo;
+import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 
@@ -34,6 +37,7 @@ import com.cleanroommc.modularui.value.sync.EnumSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 
@@ -49,15 +53,15 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
     public CoverEnderFluidLink(@NotNull CoverDefinition definition, @NotNull CoverableView coverableView,
                                @NotNull EnumFacing attachedSide) {
         super(definition, coverableView, attachedSide);
-        this.linkedTank = new FluidTankSwitchShim(this.activeEntry);
+        this.linkedTank = new FluidTankSwitchShim(null);
         this.fluidFilter = new FluidFilterContainer(this);
     }
 
     @Override
-    protected void updateLink() {
-        super.updateLink();
-        if (this.linkedTank != null)
-            this.linkedTank.changeTank(this.activeEntry);
+    protected void onActiveEntryChanged(@Nullable VirtualTank entry) {
+        if (this.linkedTank != null) {
+            this.linkedTank.changeTank(entry);
+        }
     }
 
     @Override
@@ -92,19 +96,20 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
 
     @Override
     public void update() {
-        if (isWorkingEnabled() && isIoEnabled()) {
-            transferFluids();
+        VirtualTank entry = resolveServerEntry(false);
+        if (entry != null && isWorkingEnabled() && isIoEnabled()) {
+            transferFluids(entry);
         }
     }
 
-    protected void transferFluids() {
+    protected void transferFluids(VirtualTank entry) {
         IFluidHandler fluidHandler = getCoverableView().getCapability(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY,
                 getAttachedSide());
         if (fluidHandler == null) return;
         if (pumpMode == CoverPump.PumpMode.IMPORT) {
-            GTTransferUtils.transferFluids(fluidHandler, activeEntry, TRANSFER_RATE, fluidFilter::test);
+            GTTransferUtils.transferFluids(fluidHandler, entry, TRANSFER_RATE, fluidFilter::test);
         } else if (pumpMode == CoverPump.PumpMode.EXPORT) {
-            GTTransferUtils.transferFluids(activeEntry, fluidHandler, TRANSFER_RATE, fluidFilter::test);
+            GTTransferUtils.transferFluids(entry, fluidHandler, TRANSFER_RATE, fluidFilter::test);
         }
     }
 
@@ -118,67 +123,108 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
     }
 
     @Override
-    protected IWidget createSlotWidget(VirtualTank entry) {
-        var fluidTank = GTFluidSlot.sync(entry)
-                .accessibility(false, false);
-
+    protected IWidget createInlineEntrySlot(GuiData data, PanelSyncManager syncManager, UUID viewerUuid) {
+        boolean editable = canAccess(viewerUuid);
+        IFluidTank slotTank = data.isClient()
+                ? new FluidTank(VirtualTank.DEFAULT_CAPACITY)
+                : new AccessCheckedFluidTank(viewerUuid);
         return new GTFluidSlot()
                 .size(18)
                 .background(GTGuiTextures.FLUID_SLOT)
-                .syncHandler(fluidTank)
+                .syncHandler(GTFluidSlot.sync(slotTank).accessibility(editable, editable))
                 .marginRight(2);
     }
 
     @Override
-    protected void deleteEntry(UUID uuid, String name) {
-        VirtualEnderRegistry.deleteEntry(uuid, getType(), name, tank -> tank.getFluidAmount() == 0);
-    }
-
-    @Override
-    protected IWidget createEntrySlot() {
-        return new GTFluidSlot()
-                .size(18)
-                .background(GTGuiTextures.FLUID_SLOT)
-                .syncHandler(this.linkedTank)
-                .marginRight(2);
-    }
-
     protected Flow createWidgets(GuiData data, PanelSyncManager syncManager) {
         getFluidFilterContainer().setMaxTransferSize(1);
+        UUID uuid = data.getPlayer().getUniqueID();
 
-        var pumpMode = new EnumSyncValue<>(CoverPump.PumpMode.class, this::getPumpMode, this::setPumpMode);
-        syncManager.syncValue("pump_mode", pumpMode);
+        var pumpModeSync = new EnumSyncValue<>(CoverPump.PumpMode.class, this::getPumpMode, mode -> {
+            if (data.isClient() || canAccess(uuid)) {
+                setPumpMode(mode);
+            }
+        });
+        syncManager.syncValue("pump_mode", pumpModeSync);
 
         return super.createWidgets(data, syncManager)
                 .child(getFluidFilterContainer().initUI(data, syncManager))
                 .child(new EnumRowBuilder<>(CoverPump.PumpMode.class)
-                        .value(pumpMode)
+                        .value(pumpModeSync)
                         .overlay(GTGuiTextures.CONVEYOR_MODE_OVERLAY)
                         .lang("cover.pump.mode")
                         .build());
     }
 
     @Override
-    public void writeToNBT(NBTTagCompound tagCompound) {
+    public void writeToNBT(@NotNull NBTTagCompound tagCompound) {
         super.writeToNBT(tagCompound);
         tagCompound.setInteger("PumpMode", pumpMode.ordinal());
         tagCompound.setTag("Filter", fluidFilter.serializeNBT());
     }
 
     @Override
-    public void readFromNBT(NBTTagCompound tagCompound) {
+    public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
-        this.pumpMode = CoverPump.PumpMode.values()[tagCompound.getInteger("PumpMode")];
+        CoverPump.PumpMode[] values = CoverPump.PumpMode.values();
+        int ordinal = tagCompound.getInteger("PumpMode");
+        this.pumpMode = (ordinal >= 0 && ordinal < values.length) ? values[ordinal] : CoverPump.PumpMode.IMPORT;
         this.fluidFilter.deserializeNBT(tagCompound.getCompoundTag("Filter"));
     }
 
-    public <T> T getCapability(Capability<T> capability, T defaultValue) {
+    @Override
+    public <T> T getCapability(@NotNull Capability<T> capability, T defaultValue) {
         if (capability == CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY) {
-            return CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY.cast(this.activeEntry);
+            resolveServerEntry(false);
+            return CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY.cast(this.linkedTank);
         }
         if (capability == GregtechTileCapabilities.CAPABILITY_CONTROLLABLE) {
             return GregtechTileCapabilities.CAPABILITY_CONTROLLABLE.cast(this);
         }
         return defaultValue;
+    }
+
+    private final class AccessCheckedFluidTank implements IFluidTank {
+
+        private final UUID viewerUuid;
+
+        private AccessCheckedFluidTank(UUID viewerUuid) {
+            this.viewerUuid = viewerUuid;
+        }
+
+        private boolean allowed() {
+            if (!canAccess(viewerUuid)) return false;
+            return resolveServerEntry(false) != null;
+        }
+
+        @Override
+        public @Nullable FluidStack getFluid() {
+            return allowed() ? linkedTank.getFluid() : null;
+        }
+
+        @Override
+        public int getFluidAmount() {
+            return allowed() ? linkedTank.getFluidAmount() : 0;
+        }
+
+        @Override
+        public int getCapacity() {
+            return allowed() ? linkedTank.getCapacity() : 0;
+        }
+
+        @Override
+        public FluidTankInfo getInfo() {
+            return allowed() ? linkedTank.getInfo() : new FluidTankInfo(null, 0);
+        }
+
+        @Override
+        public int fill(FluidStack resource, boolean doFill) {
+            return allowed() ? linkedTank.fill(resource, doFill) : 0;
+        }
+
+        @Override
+        public @Nullable FluidStack drain(int maxDrain, boolean doDrain) {
+            return allowed() ? linkedTank.drain(maxDrain, doDrain) : null;
+        }
     }
 }
