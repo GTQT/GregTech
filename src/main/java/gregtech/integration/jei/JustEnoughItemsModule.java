@@ -88,7 +88,6 @@ import mezz.jei.api.ingredients.VanillaTypes;
 import mezz.jei.api.recipe.IRecipeCategory;
 import mezz.jei.api.recipe.IRecipeCategoryRegistration;
 import mezz.jei.api.recipe.VanillaRecipeCategoryUid;
-import mezz.jei.api.recipe.transfer.IRecipeTransferHandlerHelper;
 import mezz.jei.config.Constants;
 import mezz.jei.input.IShowsRecipeFocuses;
 import mezz.jei.input.InputHandler;
@@ -123,7 +122,6 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
     public static IIngredientRegistry ingredientRegistry;
     public static IJeiRuntime jeiRuntime;
     public static IGuiHelper guiHelper;
-    public static IRecipeTransferHandlerHelper transferHelper;
 
     /**
      * Comparator to sort certain GT categories to the front or back of the JEI category list.
@@ -263,9 +261,8 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
         registry.addRecipeRegistryPlugin(new OreVeinInfoPlugin());
         registerNuclearRecipes(registry);
 
-        // register transfer handler for all categories, but not for the crafting station
+        // register transfer handler for all categories
         ModularUIGuiHandler modularUIGuiHandler = new ModularUIGuiHandler(jeiHelpers.recipeTransferHandlerHelper());
-        transferHelper = jeiHelpers.recipeTransferHandlerHelper();
         modularUIGuiHandler.blacklistCategory(
                 IntCircuitCategory.UID,
                 MaterialTreeCategory.UID,
@@ -433,9 +430,6 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
                     "metaitem.circuit.integrated.jei_description");
         }
 
-        registry.addRecipeCatalyst(MetaTileEntities.WORKBENCH.getStackForm(), VanillaRecipeCategoryUid.CRAFTING);
-        registry.addRecipeCatalyst(MetaItems.COVER_CRAFTING.getStackForm(), VanillaRecipeCategoryUid.CRAFTING);
-
         for (MetaTileEntity machine : MetaTileEntities.CANNER) {
             if (machine == null) continue;
             registry.addIngredientInfo(machine.getStackForm(), VanillaTypes.ITEM,
@@ -454,8 +448,6 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
 
         // Refresh Ore Ingredients Cache
         GTRecipeOreInput.refreshStackCache();
-
-        transferHelper = jeiHelpers.recipeTransferHandlerHelper();
     }
 
     private static void registerNuclearRecipes(IModRegistry registry) {

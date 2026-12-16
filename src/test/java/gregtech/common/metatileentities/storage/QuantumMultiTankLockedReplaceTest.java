@@ -2,8 +2,6 @@ package gregtech.common.metatileentities.storage;
 
 import gregtech.api.util.DummyContainer;
 import gregtech.common.crafting.FluidReplaceRecipe;
-import gregtech.common.metatileentities.workbench.CraftingRecipeLogic;
-import gregtech.common.mui.widget.workbench.CraftingInputSlot;
 import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
@@ -15,7 +13,6 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.items.ItemStackHandler;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -26,7 +23,6 @@ import static gregtech.common.metatileentities.storage.QuantumMultiTankFluidRepl
 import static gregtech.common.metatileentities.storage.QuantumMultiTankFluidReplaceLogicTest.assertSlotFluid;
 import static gregtech.common.metatileentities.storage.QuantumMultiTankFluidReplaceLogicTest.capOf;
 import static gregtech.common.metatileentities.storage.QuantumMultiTankFluidReplaceLogicTest.concrete;
-import static gregtech.common.metatileentities.storage.QuantumMultiTankFluidReplaceLogicTest.concreteStep;
 import static gregtech.common.metatileentities.storage.QuantumMultiTankFluidReplaceLogicTest.createConcreteReplaceRecipe;
 import static gregtech.common.metatileentities.storage.QuantumMultiTankFluidReplaceLogicTest.lava;
 import static gregtech.common.metatileentities.storage.QuantumMultiTankFluidReplaceLogicTest.multiTankSlot1Only;
@@ -83,44 +79,6 @@ class QuantumMultiTankLockedReplaceTest {
             assertNotNull(lock);
             assertEquals(i == 0 ? water : lava, lock.getFluid());
         }
-    }
-
-    @Test
-    void craftingLogicSkipsAllLockedTankAndUsesUnlockedTankToCraftConcrete() {
-        FluidReplaceRecipe recipe = createConcreteReplaceRecipe();
-        ItemStackHandler storage = new ItemStackHandler(3);
-        storage.setStackInSlot(0, lockedWaterTank(true));
-        storage.setStackInSlot(1, multiTankSlot1Only(water, 1_000));
-        storage.setStackInSlot(2, new ItemStack(Items.CLAY_BALL));
-        ItemStackHandler matrix = new ItemStackHandler(9);
-        CraftingRecipeLogic logic = new CraftingRecipeLogic(null, storage, matrix);
-        CraftingInputSlot inputSlot0 = CraftingInputSlot.create(logic, matrix, 0);
-
-        assertTrue(logic.executeChainStep(concreteStep(recipe)));
-        assertTrue(inputSlot0.hasIngredients);
-        assertSlotFluid(storage.getStackInSlot(0), 0, water, 1_000);
-        assertAllFourSlotsLockedNonConcrete(storage.getStackInSlot(0));
-        assertSlotFluid(storage.getStackInSlot(1), 0, concrete, 1_000);
-        assertSlotFluid(storage.getStackInSlot(1), 1, null, 0);
-        assertTrue(storage.getStackInSlot(2).isEmpty());
-    }
-
-    @Test
-    void craftingLogicRejectsAllLockedTankWhenNoFallbackExists() {
-        FluidReplaceRecipe recipe = createConcreteReplaceRecipe();
-        ItemStackHandler storage = new ItemStackHandler(3);
-        storage.setStackInSlot(0, lockedWaterTank(true));
-        storage.setStackInSlot(1, new ItemStack(Items.CLAY_BALL));
-        ItemStackHandler matrix = new ItemStackHandler(9);
-        CraftingRecipeLogic logic = new CraftingRecipeLogic(null, storage, matrix);
-        CraftingInputSlot inputSlot0 = CraftingInputSlot.create(logic, matrix, 0);
-
-        assertFalse(logic.executeChainStep(concreteStep(recipe)));
-        assertFalse(inputSlot0.hasIngredients);
-        assertSlotFluid(storage.getStackInSlot(0), 0, water, 1_000);
-        assertAllFourSlotsLockedNonConcrete(storage.getStackInSlot(0));
-        assertEquals(1, storage.getStackInSlot(1).getCount());
-        assertTrue(storage.getStackInSlot(2).isEmpty());
     }
 
     @Test

@@ -1090,8 +1090,6 @@ metaitem.cover.facade.tooltip=可作为§f覆盖板§7加装的装饰性外壳�
 
 metaitem.cover.screen.name=电脑屏幕覆盖板
 metaitem.cover.screen.tooltip=作§f覆盖板§7时显示§f数据§7。
-metaitem.cover.crafting.name=工作台覆盖板
-metaitem.cover.crafting.tooltip=安装在机器侧面的§f覆盖板§7式§f高级工作台§7。
 metaitem.cover.shutter.name=扇板
 metaitem.cover.shutter.tooltip=作§f覆盖板§7时§f阻止§7机器侧面的任何§f传输§7行为。
 
@@ -1627,11 +1625,6 @@ metaitem.blacklight.tooltip=长波§d紫外线§7光源
 
 gui.widget.incrementButton.default_tooltip=按住Shift，Ctrl或两者来更改数量
 gui.widget.recipeProgressWidget.default_tooltip=显示配方
-
-gregtech.recipe_memory_widget.tooltip.0=使用次数：%d
-gregtech.recipe_memory_widget.tooltip.1=§7左键点击可自动将该配方输入至合成格
-gregtech.recipe_memory_widget.tooltip.2=§7按住Shift并点击以锁定或解锁该配方
-gregtech.recipe_memory_widget.tooltip.3=§7右击以移除未锁定的配方
 
 cover.filter.blacklist.disabled=白名单
 cover.filter.blacklist.enabled=黑名单
@@ -3885,21 +3878,6 @@ gregtech.crate.tooltip.taped_movement=可以用胶带打包库存，在破坏时
 gregtech.machine.locked_safe.name=上锁的保险柜
 gregtech.machine.locked_safe.malfunctioning=§c运行故障！
 gregtech.machine.locked_safe.requirements=§7替换部件需求：
-
-# Workbench
-gregtech.machine.workbench.name=合成站
-gregtech.machine.workbench.tooltip1=比林业的好
-gregtech.machine.workbench.tooltip2=能存物品，能放工具，能从最多24格范围内的相连物品容器里取出东西，还能保存配方。
-gregtech.machine.workbench.tab.workbench=合成界面
-gregtech.machine.workbench.tab.item_list=存储空间
-gregtech.machine.workbench.storage_note=（相邻的物品容器中/n可参与合成的物品）
-gregtech.machine.workbench.clear_grid=清除合成格
-gregtech.workbench.missing_ingredient=连接的库存中缺少该材料
-gregtech.workbench.chain_missing_header=§l[合成链] 缺失材料：
-gregtech.item_list.item_stored=§7储量：%,d
-
-gregtech.machine.workbench.tab.crafting=合成
-gregtech.machine.workbench.tab.container=存储
 
 # Tanks
 gregtech.machine.tank_valve.name=储罐阀门
@@ -6429,8 +6407,6 @@ gregtech.advancement.steam.15_lv_motor.name=低压马达
 gregtech.advancement.steam.15_lv_motor.desc=合成一个LV电动马达
 gregtech.advancement.steam.16_steel_boiler.name=高气压
 gregtech.advancement.steam.16_steel_boiler.desc=合成一台高压锅炉。
-gregtech.advancement.steam.81_crafting_station.name=合成站
-gregtech.advancement.steam.81_crafting_station.desc=合成一个合成站，使复杂的合成更易于管理。
 gregtech.advancement.steam.83_hp_solar_boiler.name=太阳能这么强还不削？
 gregtech.advancement.steam.83_hp_solar_boiler.desc=合成一台高压太阳能锅炉。
 gregtech.advancement.steam.85_steam_vent_death.name=快躲一边儿去！

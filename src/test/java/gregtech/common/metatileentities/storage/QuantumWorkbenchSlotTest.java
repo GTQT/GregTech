@@ -1,14 +1,12 @@
 package gregtech.common.metatileentities.storage;
 
 import gregtech.common.metatileentities.storage.QuantumStorageTestHarness.QuantumTestWorld;
-import gregtech.common.metatileentities.workbench.CraftingRecipeLogic;
 import gregtech.testutil.HeadlessMteTestExtension;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
-import net.minecraftforge.items.IItemHandlerModifiable;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -74,49 +72,6 @@ class QuantumWorkbenchSlotTest {
             view.setStackInSlot(0, other);
             assertTrue(ItemStack.areItemStacksEqual(iron, view.extractItem(0, 1, false)));
         }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "export", "combined", "controller", "workbench" })
-    void shiftTransferRespectsVirtualContentsBeforeTakingTheSource(String route) {
-        try (var world = new QuantumTestWorld()) {
-            var chest = QuantumStorageTestHarness.newChest();
-            world.place(POS, chest);
-            var combined = (IItemHandlerModifiable) chest.getCombinedInventory();
-            var iron = new ItemStack(Items.IRON_INGOT, 64);
-            assertTrue(combined.insertItem(1, iron.copy(), false).isEmpty());
-            var target = switch (route) {
-                case "export" -> chest.getExportItems();
-                case "combined" -> combined;
-                case "controller" -> controllerInventory(world);
-                default -> QuantumWorkbenchInventory.combine(Collections.singletonList(combined));
-            };
-            var coal = new ItemStack(Items.COAL);
-            world.resetDirtyCounts();
-            assertEquals(1, target.insertItem(0, coal, true).getCount());
-            assertFalse(CraftingRecipeLogic.transferToShiftSlots(
-                    CraftingRecipeLogic.ShiftTransferSlot.fromHandler(target), coal));
-            assertEquals(1, coal.getCount());
-            assertTrue(combined.getStackInSlot(0).isEmpty());
-            assertTrue(ItemStack.areItemStacksEqual(iron, combined.getStackInSlot(1)));
-            assertEquals(0, world.dirtyCount(POS));
-
-            var refill = new ItemStack(Items.IRON_INGOT);
-            assertTrue(CraftingRecipeLogic.transferToShiftSlots(
-                    CraftingRecipeLogic.ShiftTransferSlot.fromHandler(target), refill));
-            assertTrue(refill.isEmpty());
-            assertEquals(1, combined.getStackInSlot(0).getCount());
-        }
-    }
-
-    private static IItemHandlerModifiable controllerInventory(QuantumTestWorld world) {
-        var controller = QuantumStorageTestHarness.newController();
-        world.place(POS.west(), controller);
-        world.place(POS.west(2), QuantumStorageTestHarness.newEnergyHatch(10_000L));
-        controller.onPlacement(null);
-        controller.update();
-        assertTrue(controller.isPowered());
-        return controller.getHandler().getItemDelegate();
     }
 
     @Test

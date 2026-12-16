@@ -1090,8 +1090,6 @@ metaitem.cover.facade.tooltip=Decorative Outfit §fCover§7.
 
 metaitem.cover.screen.name=Computer Monitor
 metaitem.cover.screen.tooltip=Displays §fData§7 as §fCover§7.
-metaitem.cover.crafting.name=Crafting Table Cover
-metaitem.cover.crafting.tooltip=§fAdvanced Workbench§7 on a Machine as §fCover§7.
 metaitem.cover.shutter.name=Shutter Module
 metaitem.cover.shutter.tooltip=§fBlocks Transfer§7 through attached Side as §fCover§7.
 
@@ -1631,11 +1629,6 @@ metaitem.blacklight.tooltip=Long-Wave §dUltraviolet§7 light source
 
 gui.widget.incrementButton.default_tooltip=Hold Shift, Ctrl or both to change the amount
 gui.widget.recipeProgressWidget.default_tooltip=Show Recipes
-
-gregtech.recipe_memory_widget.tooltip.0=Times used: %d
-gregtech.recipe_memory_widget.tooltip.1=§7Left click to automatically input this recipe into the crafting grid
-gregtech.recipe_memory_widget.tooltip.2=§7Shift click to lock/unlock this recipe
-gregtech.recipe_memory_widget.tooltip.3=§7Right click to remove this recipe if it is unlocked
 
 cover.filter.blacklist.disabled=Whitelist
 cover.filter.blacklist.enabled=Blacklist
@@ -3860,21 +3853,6 @@ gregtech.crate.tooltip.taped_movement=Can be Taped to keep inventory contents wh
 gregtech.machine.locked_safe.name=Locked Safe
 gregtech.machine.locked_safe.malfunctioning=§cMalfunctioning!
 gregtech.machine.locked_safe.requirements=§7Replacements required:
-
-# Workbench
-gregtech.machine.workbench.name=Crafting Station
-gregtech.machine.workbench.tooltip1=Better than Forestry
-gregtech.machine.workbench.tooltip2=Has Item Storage, Tool Storage, pulls from nearby connected Inventories (up to 24 blocks), and saves Recipes.
-gregtech.machine.workbench.tab.workbench=Crafting
-gregtech.machine.workbench.tab.item_list=Storage
-gregtech.machine.workbench.storage_note=(Available items from connected\ninventories usable for crafting)
-gregtech.machine.workbench.clear_grid=Clear Crafting Grid
-gregtech.workbench.missing_ingredient=Missing ingredient in connected inventories
-gregtech.workbench.chain_missing_header=§l[Chain] Missing materials:
-gregtech.item_list.item_stored=§7Stored: %,d
-
-gregtech.machine.workbench.tab.crafting=Crafting
-gregtech.machine.workbench.tab.container=Container
 
 # Tanks
 gregtech.machine.tank_valve.name=Tank Valve
@@ -6426,8 +6404,6 @@ gregtech.advancement.steam.15_lv_motor.name=Low Voltage Motor
 gregtech.advancement.steam.15_lv_motor.desc=Craft a Low Voltage Motor.
 gregtech.advancement.steam.16_steel_boiler.name=High Pressure
 gregtech.advancement.steam.16_steel_boiler.desc=Craft a High Pressure Boiler.
-gregtech.advancement.steam.81_crafting_station.name=Crafting Station
-gregtech.advancement.steam.81_crafting_station.desc=Craft a Crafting Station to make complex crafts much more manageable.
 gregtech.advancement.steam.83_hp_solar_boiler.name=Solar OP Pls Nerf
 gregtech.advancement.steam.83_hp_solar_boiler.desc=Craft a High Pressure Solar Boiler.
 gregtech.advancement.steam.85_steam_vent_death.name=Get out of the way!

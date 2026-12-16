@@ -41,7 +41,6 @@ import gregtech.common.metatileentities.storage.MetaTileEntityQuantumMultiTank;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumProxy;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumStorageController;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumTank;
-import gregtech.common.metatileentities.workbench.MetaTileEntityWorkbench;
 import gregtech.common.pipelike.fluidpipe.longdistance.MetaTileEntityLDFluidEndpoint;
 import gregtech.common.pipelike.itempipe.longdistance.MetaTileEntityLDItemEndpoint;
 
@@ -89,9 +88,7 @@ public final class InfrastructureRegistration {
         // 4001
         CHARCOAL_PILE_IGNITER = registerMetaTileEntity(4001,
                 new MetaTileEntityCharcoalPileIgniter(gregtechId("charcoal_pile")));
-        // 4002
-        WORKBENCH = registerMetaTileEntity(4002,
-                new MetaTileEntityWorkbench(gregtechId("workbench")));
+        // 4002: Reserved (retired workbench; do not reuse)
         // 4003
         CREATIVE_ENERGY = registerMetaTileEntity(4003,
                 new MetaTileEntityCreativeEnergy());

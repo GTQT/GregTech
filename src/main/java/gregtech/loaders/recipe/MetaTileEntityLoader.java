@@ -902,11 +902,6 @@ public class MetaTileEntityLoader {
                 'W', new UnificationEntry(OrePrefix.cableGtSingle, Materials.Gold),
                 'G', new UnificationEntry(OrePrefix.gear, Materials.StainlessSteel));
 
-        ModHandler.addShapedRecipe(true, "workbench_bronze", MetaTileEntities.WORKBENCH.getStackForm(), "CSC", "PWP",
-                "PsP", 'C', OreDictNames.chestWood, 'W', new ItemStack(Blocks.CRAFTING_TABLE), 'S',
-                new UnificationEntry(OrePrefix.slab, Materials.Wood), 'P',
-                new UnificationEntry(OrePrefix.plank, Materials.Wood));
-
         ModHandler.addShapedRecipe(true, "magic_energy_absorber.lv", MetaTileEntities.MAGIC_ENERGY_ABSORBER[0].getStackForm(),
                 "PCP", "PMP", "PCP", 'M', MetaTileEntities.HULL[GTValues.LV].getStackForm(), 'P', MetaItems.SENSOR_LV,
                 'C', new UnificationEntry(OrePrefix.circuit, Tier.LV));

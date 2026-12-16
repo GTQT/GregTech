@@ -8,9 +8,6 @@ import gregtech.common.covers.ItemFilterMode;
 import gregtech.common.covers.ManualImportExportMode;
 import gregtech.common.covers.filter.ItemFilterContainer;
 import gregtech.common.covers.filter.SimpleItemFilter;
-import gregtech.common.metatileentities.workbench.CraftingRecipeLogic;
-import gregtech.common.metatileentities.workbench.CraftingRecipeLogic.ShiftTransferSlot;
-import gregtech.common.mui.widget.workbench.InventoryViewHandler;
 import gregtech.testutil.ItemHandlerTestSupport;
 
 import net.minecraft.init.Blocks;
@@ -72,10 +69,9 @@ class ItemHandlerListAndWrapperContractTest {
         DualHandler dual = new DualHandler(inner, new FluidTankList(false), false);
         FilteredExportItemHandler filtered = new FilteredExportItemHandler(inner, null);
         ItemContainerSwitchShim shim = new ItemContainerSwitchShim(inner);
-        InventoryViewHandler view = new InventoryViewHandler(() -> inner, 2, 2);
         ItemHandlerList outer = new ItemHandlerList(
                 dual, new ItemHandlerProxy(new ItemStackHandler(1), new ItemStackHandler(1)),
-                filtered, shim, view, ItemHandlerTestSupport.wrapGuardedModifiable(inner, false));
+                filtered, shim, ItemHandlerTestSupport.wrapGuardedModifiable(inner, false));
 
         assertTrue(ItemHandlerList.isSlotModifiable(outer, 0));
         assertFalse(ItemHandlerList.isSlotModifiable(outer, 1));
@@ -85,9 +81,8 @@ class ItemHandlerListAndWrapperContractTest {
         assertFalse(ItemHandlerList.isSlotModifiable(outer, 5));
         assertTrue(ItemHandlerList.isSlotModifiable(outer, 6));
         assertFalse(ItemHandlerList.isSlotModifiable(outer, 7));
-        assertTrue(ItemHandlerList.isSlotModifiable(outer, 8));
+        assertFalse(ItemHandlerList.isSlotModifiable(outer, 8));
         assertFalse(ItemHandlerList.isSlotModifiable(outer, 9));
-        assertFalse(ItemHandlerList.isSlotModifiable(outer, 10));
         assertFalse(ItemHandlerList.isSlotModifiable(outer, -1));
         assertFalse(ItemHandlerList.isSlotModifiable(null, 0));
     }
@@ -160,7 +155,7 @@ class ItemHandlerListAndWrapperContractTest {
         assertFalse(importFiltered.isItemValid(0, new ItemStack(Items.COAL)));
     }
 
-    @Test void wrapperIsItemValidDelegatesAndBlocksShiftTransferFilterBypass() {
+    @Test void wrapperIsItemValidDelegatesAcrossFilterDualAndShim() {
         ItemStackHandler backing = new ItemStackHandler(1);
         ItemFilterContainer filter = new ItemFilterContainer(() -> {});
         SimpleItemFilter itemFilter = new SimpleItemFilter(new ItemStack(Items.PAPER));
@@ -173,10 +168,6 @@ class ItemHandlerListAndWrapperContractTest {
 
         assertFalse(filtered.isItemValid(0, dirt) || dual.isItemValid(0, dirt) || shim.isItemValid(0, dirt));
         assertTrue(filtered.isItemValid(0, iron) && dual.isItemValid(0, iron) && shim.isItemValid(0, iron));
-        CraftingRecipeLogic.transferToShiftSlots(ShiftTransferSlot.fromHandler(filtered), dirt.copy());
-        assertTrue(backing.getStackInSlot(0).isEmpty());
-        CraftingRecipeLogic.transferToShiftSlots(ShiftTransferSlot.fromHandler(filtered), iron.copy());
-        assertEquals(4, backing.getStackInSlot(0).getCount());
     }
 
     private static final class ResizableHandler extends ItemStackHandler {
