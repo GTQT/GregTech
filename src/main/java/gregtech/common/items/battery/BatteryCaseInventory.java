@@ -5,6 +5,8 @@ import gregtech.api.capability.IElectricItem;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 
@@ -32,17 +34,42 @@ public class BatteryCaseInventory extends ItemStackHandler {
 
     /** The battery case stack the contents belong to; the NBT is always read through it, never cached. */
     private final ItemStack owner;
+    private NBTTagCompound loadedTag;
 
     public BatteryCaseInventory(ItemStack owner) {
         super(SIZE);
         this.owner = owner;
-        load();
+        NBTTagCompound tag = owner.getTagCompound();
+        this.loadedTag = tag;
+        loadFromTag(tag);
     }
 
-    private void load() {
-        NBTTagCompound tag = owner.getTagCompound();
-        if (tag != null && tag.hasKey(NBT_KEY, 10)) {
-            deserializeNBT(tag.getCompoundTag(NBT_KEY));
+    void ensureLoaded() {
+        NBTTagCompound current = owner.getTagCompound();
+        if (current == loadedTag) {
+            return;
+        }
+        loadedTag = current;
+        loadFromTag(current);
+    }
+
+    private void loadFromTag(@Nullable NBTTagCompound tag) {
+        setSize(SIZE);
+        if (tag != null && tag.hasKey(NBT_KEY, Constants.NBT.TAG_COMPOUND)) {
+            NBTTagCompound invTag = tag.getCompoundTag(NBT_KEY);
+            if (!invTag.hasKey("Size", Constants.NBT.TAG_INT) || invTag.getInteger("Size") == SIZE) {
+                super.deserializeNBT(invTag);
+            } else {
+                NBTTagList tagList = invTag.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+                for (int i = 0; i < tagList.tagCount(); i++) {
+                    NBTTagCompound itemTags = tagList.getCompoundTagAt(i);
+                    int slot = itemTags.getInteger("Slot");
+                    if (slot >= 0 && slot < SIZE) {
+                        stacks.set(slot, new ItemStack(itemTags));
+                    }
+                }
+                onLoad();
+            }
         }
     }
 
@@ -51,11 +78,13 @@ public class BatteryCaseInventory extends ItemStackHandler {
      * the whole {@link NBTTagCompound} instance from the outside cannot lose the contents.
      */
     public void save() {
+        ensureLoaded();
         NBTTagCompound tag = owner.getTagCompound();
         if (tag == null) {
             tag = new NBTTagCompound();
             owner.setTagCompound(tag);
         }
+        this.loadedTag = tag;
         tag.setTag(NBT_KEY, serializeNBT());
     }
 
@@ -64,8 +93,54 @@ public class BatteryCaseInventory extends ItemStackHandler {
         save();
     }
 
+    @Override
+    public int getSlots() {
+        ensureLoaded();
+        return super.getSlots();
+    }
+
+    @NotNull
+    @Override
+    public ItemStack getStackInSlot(int slot) {
+        ensureLoaded();
+        return super.getStackInSlot(slot);
+    }
+
+    @NotNull
+    @Override
+    public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+        ensureLoaded();
+        return super.insertItem(slot, stack, simulate);
+    }
+
+    @NotNull
+    @Override
+    public ItemStack extractItem(int slot, int amount, boolean simulate) {
+        ensureLoaded();
+        return super.extractItem(slot, amount, simulate);
+    }
+
+    @Override
+    public void setStackInSlot(int slot, @NotNull ItemStack stack) {
+        ensureLoaded();
+        super.setStackInSlot(slot, stack);
+    }
+
+    @Override
+    public int getSlotLimit(int slot) {
+        ensureLoaded();
+        return super.getSlotLimit(slot);
+    }
+
+    @Override
+    public NBTTagCompound serializeNBT() {
+        ensureLoaded();
+        return super.serializeNBT();
+    }
+
     /** @return the voltage tier of the batteries inside, or {@code -1} when the case is empty. */
     public int getTier() {
+        ensureLoaded();
         for (int i = 0; i < getSlots(); i++) {
             IElectricItem item = getBattery(getStackInSlot(i));
             if (item != null) {
@@ -77,6 +152,7 @@ public class BatteryCaseInventory extends ItemStackHandler {
 
     /** @return the summed charge of the four slots. */
     public long getTotalCharge() {
+        ensureLoaded();
         long total = 0L;
         for (int i = 0; i < getSlots(); i++) {
             IElectricItem item = getBattery(getStackInSlot(i));
@@ -89,6 +165,7 @@ public class BatteryCaseInventory extends ItemStackHandler {
 
     /** @return the summed capacity of the four slots. */
     public long getTotalMaxCharge() {
+        ensureLoaded();
         long total = 0L;
         for (int i = 0; i < getSlots(); i++) {
             IElectricItem item = getBattery(getStackInSlot(i));
@@ -101,6 +178,7 @@ public class BatteryCaseInventory extends ItemStackHandler {
 
     /** @return the number of occupied slots. */
     public int getBatteryCount() {
+        ensureLoaded();
         int count = 0;
         for (int i = 0; i < getSlots(); i++) {
             if (!getStackInSlot(i).isEmpty()) {
@@ -128,6 +206,7 @@ public class BatteryCaseInventory extends ItemStackHandler {
 
     @Override
     public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        ensureLoaded();
         // Nesting a battery case inside another one would be self referencing nonsense, so refuse it.
         if (stack.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null) instanceof BatteryCaseInventory) {
             return false;

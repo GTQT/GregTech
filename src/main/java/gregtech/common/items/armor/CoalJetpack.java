@@ -29,6 +29,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.EntityEquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntityFurnace;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.DamageSource;
@@ -44,6 +45,7 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.ISpecialArmor;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ICapabilityProvider;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.FluidUtil;
@@ -73,6 +75,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.awt.*;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * The coal jetpack: a bronze age boiler strapped to the back.
@@ -423,9 +426,11 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
         @Override
         public <T> T getCapability(@NotNull Capability<T> capability, @Nullable EnumFacing facing) {
             if (capability == CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY) {
+                state.ensureLoaded();
                 return CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY.cast(state);
             }
             if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
+                state.inventory.ensureLoaded();
                 return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(state.inventory);
             }
             return null;
@@ -461,22 +466,49 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
         private int fuelMaxBurnTime;
         private int timeBeforeCoolingDown;
         private boolean hasNoWater;
+        private NBTTagCompound loadedTag;
 
         public State(ItemStack container) {
             this.container = container;
-            this.inventory = new Inventory(container);
-
+            this.inventory = new Inventory(container, this::bindInitialTag);
             NBTTagCompound data = container.getTagCompound();
+            this.loadedTag = data;
+            loadFromTag(data);
+        }
+
+        void ensureLoaded() {
+            NBTTagCompound current = container.getTagCompound();
+            if (current == loadedTag) {
+                return;
+            }
+            loadedTag = current;
+            loadFromTag(current);
+        }
+
+        private void bindInitialTag(NBTTagCompound tag) {
+            if (this.loadedTag == null) {
+                this.loadedTag = tag;
+            }
+        }
+
+        private void loadFromTag(@Nullable NBTTagCompound data) {
+            this.currentTemperature = 0;
+            this.fuelBurnTimeLeft = 0;
+            this.fuelMaxBurnTime = 0;
+            this.timeBeforeCoolingDown = 0;
+            this.hasNoWater = false;
+            this.waterTank.setFluid(null);
+            this.steamTank.setFluid(null);
             if (data != null) {
                 this.currentTemperature = data.getInteger(NBT_TEMPERATURE);
                 this.fuelBurnTimeLeft = data.getInteger(NBT_FUEL_BURN_TIME_LEFT);
                 this.fuelMaxBurnTime = data.getInteger(NBT_FUEL_MAX_BURN_TIME);
                 this.timeBeforeCoolingDown = data.getInteger(NBT_TIME_BEFORE_COOLING_DOWN);
                 this.hasNoWater = data.getBoolean(NBT_HAS_NO_WATER);
-                if (data.hasKey(NBT_WATER_TANK)) {
+                if (data.hasKey(NBT_WATER_TANK, Constants.NBT.TAG_COMPOUND)) {
                     this.waterTank.readFromNBT(data.getCompoundTag(NBT_WATER_TANK));
                 }
-                if (data.hasKey(NBT_STEAM_TANK)) {
+                if (data.hasKey(NBT_STEAM_TANK, Constants.NBT.TAG_COMPOUND)) {
                     this.steamTank.readFromNBT(data.getCompoundTag(NBT_STEAM_TANK));
                 }
             }
@@ -484,7 +516,9 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
 
         /** Writes the whole state back into the NBT tag of the stack. */
         public void save() {
+            ensureLoaded();
             NBTTagCompound data = GTUtility.getOrCreateNbtCompound(container);
+            this.loadedTag = data;
             data.setInteger(NBT_TEMPERATURE, currentTemperature);
             data.setInteger(NBT_FUEL_BURN_TIME_LEFT, fuelBurnTimeLeft);
             data.setInteger(NBT_FUEL_MAX_BURN_TIME, fuelMaxBurnTime);
@@ -573,11 +607,13 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
 
         @Override
         public IFluidTankProperties[] getTankProperties() {
+            ensureLoaded();
             return new IFluidTankProperties[] { waterTank.getTankProperties()[0], steamTank.getTankProperties()[0] };
         }
 
         @Override
         public int fill(FluidStack resource, boolean doFill) {
+            ensureLoaded();
             if (resource == null || !waterTank.canFillFluidType(resource)) {
                 return 0;
             }
@@ -591,6 +627,7 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
         @Nullable
         @Override
         public FluidStack drain(FluidStack resource, boolean doDrain) {
+            ensureLoaded();
             if (resource == null || !resource.isFluidEqual(steamTank.getFluid())) {
                 return null;
             }
@@ -604,6 +641,7 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
         @Nullable
         @Override
         public FluidStack drain(int maxDrain, boolean doDrain) {
+            ensureLoaded();
             FluidStack drained = steamTank.drain(maxDrain, doDrain);
             if (doDrain && drained != null) {
                 save();
@@ -621,27 +659,114 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
     /** The slots of the jetpack, stored in the NBT tag of the stack. */
     public static class Inventory extends ItemStackHandler {
 
+        private static final int SIZE = 4;
         private static final String NBT_KEY = "CoalJetpackInv";
 
         private final ItemStack owner;
+        private final @Nullable Consumer<NBTTagCompound> onTagBound;
+        private NBTTagCompound loadedTag;
 
         public Inventory(ItemStack owner) {
-            super(4);
+            this(owner, null);
+        }
+
+        Inventory(ItemStack owner, @Nullable Consumer<NBTTagCompound> onTagBound) {
+            super(SIZE);
             this.owner = owner;
+            this.onTagBound = onTagBound;
             NBTTagCompound data = owner.getTagCompound();
-            if (data != null && data.hasKey(NBT_KEY, 10)) {
-                deserializeNBT(data.getCompoundTag(NBT_KEY));
+            this.loadedTag = data;
+            loadFromTag(data);
+        }
+
+        void ensureLoaded() {
+            NBTTagCompound current = owner.getTagCompound();
+            if (current == loadedTag) {
+                return;
+            }
+            loadedTag = current;
+            loadFromTag(current);
+        }
+
+        private void loadFromTag(@Nullable NBTTagCompound data) {
+            setSize(SIZE);
+            if (data != null && data.hasKey(NBT_KEY, Constants.NBT.TAG_COMPOUND)) {
+                NBTTagCompound invTag = data.getCompoundTag(NBT_KEY);
+                if (!invTag.hasKey("Size", Constants.NBT.TAG_INT) || invTag.getInteger("Size") == SIZE) {
+                    super.deserializeNBT(invTag);
+                } else {
+                    NBTTagList tagList = invTag.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+                    for (int i = 0; i < tagList.tagCount(); i++) {
+                        NBTTagCompound itemTags = tagList.getCompoundTagAt(i);
+                        int slot = itemTags.getInteger("Slot");
+                        if (slot >= 0 && slot < SIZE) {
+                            stacks.set(slot, new ItemStack(itemTags));
+                        }
+                    }
+                    onLoad();
+                }
             }
         }
 
         @Override
         protected void onContentsChanged(int slot) {
+            boolean createdTag = owner.getTagCompound() == null;
             NBTTagCompound data = GTUtility.getOrCreateNbtCompound(owner);
+            this.loadedTag = data;
+            if (createdTag && onTagBound != null) {
+                onTagBound.accept(data);
+            }
             data.setTag(NBT_KEY, serializeNBT());
         }
 
         @Override
+        public int getSlots() {
+            ensureLoaded();
+            return super.getSlots();
+        }
+
+        @NotNull
+        @Override
+        public ItemStack getStackInSlot(int slot) {
+            ensureLoaded();
+            return super.getStackInSlot(slot);
+        }
+
+        @NotNull
+        @Override
+        public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+            ensureLoaded();
+            return super.insertItem(slot, stack, simulate);
+        }
+
+        @NotNull
+        @Override
+        public ItemStack extractItem(int slot, int amount, boolean simulate) {
+            ensureLoaded();
+            return super.extractItem(slot, amount, simulate);
+        }
+
+        @Override
+        public void setStackInSlot(int slot, @NotNull ItemStack stack) {
+            ensureLoaded();
+            super.setStackInSlot(slot, stack);
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            ensureLoaded();
+            return super.getSlotLimit(slot);
+        }
+
+        @Override
+        public NBTTagCompound serializeNBT() {
+            ensureLoaded();
+            return super.serializeNBT();
+        }
+
+        @Override
         public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            ensureLoaded();
             if (slot == State.SLOT_FUEL) {
                 return FluidUtil.getFluidHandler(stack) == null && TileEntityFurnace.getItemBurnTime(stack) > 0;
             }
