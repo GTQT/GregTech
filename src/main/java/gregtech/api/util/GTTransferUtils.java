@@ -394,7 +394,8 @@ public class GTTransferUtils {
         if (sourceInventory == null || remainder.isEmpty() || depth > 8) {
             return remainder.isEmpty() ? ItemStack.EMPTY : remainder;
         }
-        ItemStack leftover = remainder.copy();
+        ItemStack copied = safeCopyStack(remainder);
+        ItemStack leftover = copied != null ? copied : remainder.copy();
         if (sourceInventory instanceof ItemHandlerDelegate delegate &&
                 (sourceInventory.getClass() == ItemHandlerDelegate.class ||
                         (allowFilterUnwrap && sourceInventory instanceof ItemHandlerDelegate.SlotPreservingFilter))) {
@@ -1130,7 +1131,7 @@ public class GTTransferUtils {
         if (canAcceptContainerOutput(importItems, -1, product)) {
             return true;
         }
-        if (containsItemHandlerProxy(importItems, 0)) {
+        if (isSlotBackedByProxy(importItems, inputSlot, 0)) {
             return false;
         }
         ItemStack slotStack = importItems.getStackInSlot(inputSlot);
@@ -1140,6 +1141,31 @@ public class GTTransferUtils {
         ItemStack simCopy = safeCopyStack(product);
         return simCopy != null && importItems.isItemValid(inputSlot, simCopy) &&
                 importItems.getSlotLimit(inputSlot) >= simCopy.getCount();
+    }
+
+    private static boolean isSlotBackedByProxy(@Nullable IItemHandler handler, int slot, int depth) {
+        if (handler == null || slot < 0 || slot >= handler.getSlots()) {
+            return false;
+        }
+        if (depth >= 8) {
+            return true;
+        }
+        if (handler instanceof ItemHandlerProxy) {
+            return true;
+        }
+        if (handler instanceof ItemHandlerDelegate delegate) {
+            return isSlotBackedByProxy(delegate.delegate, slot, depth + 1);
+        }
+        if (handler instanceof ItemHandlerList list) {
+            for (IItemHandler child : list.getBackingHandlers()) {
+                int offset = list.getIndexOffset(child);
+                int slots = list.getSlotCount(child);
+                if (offset >= 0 && slot >= offset && slot < offset + slots) {
+                    return isSlotBackedByProxy(child, slot - offset, depth + 1);
+                }
+            }
+        }
+        return false;
     }
 
     private static int findMergeFirstTargetSlot(@NotNull IItemHandlerModifiable exportItems,
@@ -1556,7 +1582,7 @@ public class GTTransferUtils {
             return ItemStack.EMPTY;
         }
         try {
-            if (stack.hasTagCompound() && stack.getItem().getRegistryName() != null) {
+            if (stack.hasTagCompound() && stack.getItem() != null && stack.getItem().getRegistryName() != null) {
                 NBTTagCompound nbt = stack.writeToNBT(new NBTTagCompound()).copy();
                 nbt.setByte("Count", (byte) Math.min(count, 127));
                 ItemStack rebuilt = new ItemStack(nbt);
@@ -1900,8 +1926,8 @@ public class GTTransferUtils {
         if (leftover.isEmpty()) {
             return;
         }
-        boolean hasProxy = containsItemHandlerProxy(importItems, 0);
-        if (hasProxy || importItems instanceof ItemHandlerDelegate) {
+        boolean slotHasProxy = isSlotBackedByProxy(importItems, slot, 0);
+        if (slotHasProxy || importItems instanceof ItemHandlerDelegate) {
             try {
                 leftover = tryReturnItemsToSource(importItems, slot, leftover, 0, allowMultiSlotFallback, false);
                 if (leftover.isEmpty()) {
@@ -1913,7 +1939,8 @@ public class GTTransferUtils {
                         leftover, importItems, slot, e);
             }
         }
-        if (!hasProxy && ItemHandlerList.isSlotModifiable(importItems, slot) && importItems.isItemValid(slot, leftover)) {
+        if (!slotHasProxy && ItemHandlerList.isSlotModifiable(importItems, slot) &&
+                importItems.isItemValid(slot, leftover)) {
             ItemStack current = importItems.getStackInSlot(slot);
             if (current.isEmpty()) {
                 importItems.setStackInSlot(slot, leftover);
@@ -1934,7 +1961,7 @@ public class GTTransferUtils {
                 }
             }
         }
-        if (allowMultiSlotFallback && !hasProxy) {
+        if (allowMultiSlotFallback && !slotHasProxy) {
             ItemInsertResult fallback = insertItemDetailed(importItems, leftover, false);
             leftover = fallback.contractViolated ? leftover : fallback.remainder;
             if (leftover.isEmpty()) {
