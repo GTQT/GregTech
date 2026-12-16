@@ -61,7 +61,6 @@ public class MetaTileEntityReservoirHatch extends MetaTileEntityMultiblockNotifi
                    IGhostSlotConfigurable {
 
     private static final int FLUID_AMOUNT = 2_000_000_000;
-    static FluidStack waterStack = new FluidStack(FluidRegistry.WATER, FLUID_AMOUNT);
     private final InfiniteWaterTank fluidTank;
     private GhostCircuitItemStackHandler circuitInventory;
 
@@ -273,20 +272,27 @@ public class MetaTileEntityReservoirHatch extends MetaTileEntityMultiblockNotifi
         this.circuitInventory.removeNotifiableMetaTileEntity(controllerBase);
     }
 
+    private static FluidStack createFullWaterStack() {
+        return new FluidStack(FluidRegistry.WATER, FLUID_AMOUNT);
+    }
+
     private static class InfiniteWaterTank extends NotifiableFluidTank {
 
         public InfiniteWaterTank(int capacity, MetaTileEntity entityToNotify) {
             super(capacity, entityToNotify, false);
             // start with the full amount
-            setFluid(waterStack);
+            setFluid(createFullWaterStack());
             // don't allow external callers to fill this tank
             setCanFill(false);
         }
 
         private void refillWater() {
-            if (getFluidAmount() < FLUID_AMOUNT) {
-                // call super since our overrides don't allow any kind of filling
-                super.fillInternal(waterStack, true);
+            if (this.fluid == null || this.fluid.getFluid() != FluidRegistry.WATER || this.fluid.tag != null ||
+                    this.fluid.amount <= 0) {
+                setFluid(createFullWaterStack());
+                onContentsChanged();
+            } else if (this.fluid.amount < FLUID_AMOUNT) {
+                super.fillInternal(new FluidStack(FluidRegistry.WATER, FLUID_AMOUNT - this.fluid.amount), true);
             }
         }
 
