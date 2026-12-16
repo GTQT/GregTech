@@ -32,9 +32,11 @@ import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.Map;
 import java.util.Set;
 
@@ -71,10 +73,16 @@ public class OreDictionaryItemFilter extends BaseFilter {
 
     @Override
     public @NotNull ModularPanel createPopupPanel(PanelSyncManager syncManager, String panelName) {
+        return createPopupPanel(syncManager, panelName, null);
+    }
+
+    @Override
+    public @NotNull ModularPanel createPopupPanel(PanelSyncManager syncManager, String panelName,
+                                                  @Nullable BooleanSupplier canEdit) {
         return GTGuis.createPopupPanel(panelName, 188, 76, false)
                 .padding(7)
                 .child(CoverWithUI.createTitleRow(getContainerStack()))
-                .child(createWidgets(syncManager).top(22));
+                .child(createWidgets(syncManager, canEdit).top(22));
     }
 
     @Override
@@ -84,10 +92,20 @@ public class OreDictionaryItemFilter extends BaseFilter {
 
     @Override
     public @NotNull Widget<?> createWidgets(PanelSyncManager syncManager) {
+        return createWidgets(syncManager, null);
+    }
+
+    @Override
+    public @NotNull Widget<?> createWidgets(PanelSyncManager syncManager, @Nullable BooleanSupplier canEdit) {
+        BooleanSupplier allowed = () -> syncManager.isClient() || canEdit == null || canEdit.getAsBoolean();
         List<OreFilterTestSlot> oreSlots = new ArrayList<>();
-        var expression = new StringSyncValue(this.filterReader::getExpression, this.filterReader::setExpression);
+        var expression = new StringSyncValue(this.filterReader::getExpression,
+                expr -> {
+                    if (allowed.getAsBoolean()) this.filterReader.setExpression(expr);
+                });
 
         BooleanConsumer setCaseSensitive = b -> {
+            if (!allowed.getAsBoolean()) return;
             this.filterReader.setCaseSensitive(b);
             if (!syncManager.isClient()) return;
             for (var slot : oreSlots) {
@@ -96,6 +114,7 @@ public class OreDictionaryItemFilter extends BaseFilter {
         };
 
         BooleanConsumer setMatchAll = b -> {
+            if (!allowed.getAsBoolean()) return;
             this.clearCache();
             this.filterReader.setMatchAll(b);
             if (!syncManager.isClient()) return;
@@ -158,7 +177,7 @@ public class OreDictionaryItemFilter extends BaseFilter {
                                         IKey.lang("cover.ore_dictionary_filter.button.match_all.disabled"))
                                 .addTooltip(1,
                                         IKey.lang("cover.ore_dictionary_filter.button.match_all.enabled")))
-                        .child(createBlacklistUI()));
+                        .child(createBlacklistUI(allowed)));
     }
 
     protected void getStatusIcon(Widget<?> widget) {

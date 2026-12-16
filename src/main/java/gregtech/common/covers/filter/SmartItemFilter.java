@@ -24,6 +24,9 @@ import com.cleanroommc.modularui.widgets.ToggleButton;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.function.BooleanSupplier;
 
 import java.util.Collections;
 
@@ -89,9 +92,15 @@ public class SmartItemFilter extends BaseFilter {
 
     @Override
     public @NotNull ModularPanel createPopupPanel(PanelSyncManager syncManager, String panelName) {
+        return createPopupPanel(syncManager, panelName, null);
+    }
+
+    @Override
+    public @NotNull ModularPanel createPopupPanel(PanelSyncManager syncManager, String panelName,
+                                                  @Nullable BooleanSupplier canEdit) {
         return GTGuis.createPopupPanel(panelName, 98 + 27, 81, false)
                 .child(CoverWithUI.createTitleRow(getContainerStack()))
-                .child(createWidgets(syncManager).top(22).left(4));
+                .child(createWidgets(syncManager, canEdit).top(22).left(4));
     }
 
     @Override
@@ -101,8 +110,16 @@ public class SmartItemFilter extends BaseFilter {
 
     @Override
     public @NotNull Widget<?> createWidgets(PanelSyncManager syncManager) {
+        return createWidgets(syncManager, null);
+    }
+
+    @Override
+    public @NotNull Widget<?> createWidgets(PanelSyncManager syncManager, @Nullable BooleanSupplier canEdit) {
+        BooleanSupplier allowed = () -> syncManager.isClient() || canEdit == null || canEdit.getAsBoolean();
         var filterMode = new EnumSyncValue<>(SmartFilteringMode.class, filterReader::getFilteringMode,
-                filterReader::setFilteringMode);
+                mode -> {
+                    if (allowed.getAsBoolean()) filterReader.setFilteringMode(mode);
+                });
         syncManager.syncValue("filter_mode", filterMode);
 
         return Flow.row().coverChildren()
@@ -110,7 +127,7 @@ public class SmartItemFilter extends BaseFilter {
                         .child(createFilterModeButton(filterMode, SmartFilteringMode.ELECTROLYZER))
                         .child(createFilterModeButton(filterMode, SmartFilteringMode.CENTRIFUGE))
                         .child(createFilterModeButton(filterMode, SmartFilteringMode.SIFTER)))
-                .child(createBlacklistUI());
+                .child(createBlacklistUI(allowed));
     }
 
     private Widget<ToggleButton> createFilterModeButton(EnumSyncValue<SmartFilteringMode> value,

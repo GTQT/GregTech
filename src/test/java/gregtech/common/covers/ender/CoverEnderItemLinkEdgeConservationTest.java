@@ -4,6 +4,7 @@ import gregtech.api.capability.impl.ItemHandlerDelegate;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.util.virtualregistry.VirtualChest;
+import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.filter.SimpleItemFilter;
 import gregtech.testutil.ItemHandlerTestSupport;
@@ -12,7 +13,6 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.capabilities.Capability;
-import net.minecraftforge.common.util.INBTSerializable;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.ItemStackHandler;
@@ -21,43 +21,40 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
-import static gregtech.common.covers.ender.CoverEnderItemLinkConservationTest.DEFAULT_KEY;
-import static gregtech.common.covers.ender.CoverEnderItemLinkConservationTest.clearChannels;
 import static gregtech.common.covers.ender.CoverEnderItemLinkConservationTest.countItem;
+import static gregtech.common.covers.ender.CoverEnderItemLinkConservationTest.createChannel;
 import static gregtech.common.covers.ender.CoverEnderItemLinkConservationTest.createLink;
-import static gregtech.common.covers.ender.CoverEnderItemLinkConservationTest.hasChannel;
-import static gregtech.common.covers.ender.CoverEnderItemLinkConservationTest.restoreDefaultAndCap;
 import static gregtech.common.covers.ender.CoverEnderItemLinkConservationTest.tickRange;
-import static gregtech.common.covers.ender.CoverEnderItemLinkConservationTest.trackChannel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoverEnderItemLinkEdgeConservationTest {
 
     private static Capability<IItemHandler> prevCap;
-    private static boolean hadDefault;
-    private final List<String> created = new ArrayList<>();
 
     @BeforeAll
     static void setUpStatic() {
         prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        hadDefault = hasChannel(DEFAULT_KEY);
+    }
+
+    @BeforeEach
+    void setUpSession() {
+        VirtualEnderRegistry.beginTestSession();
     }
 
     @AfterEach
-    void tearDownChannels() {
-        clearChannels(created);
+    void tearDownSession() {
+        VirtualEnderRegistry.endTestSession();
     }
 
     @AfterAll
     static void tearDownStatic() {
-        restoreDefaultAndCap(hadDefault, prevCap);
+        ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
     @Test
@@ -74,8 +71,8 @@ class CoverEnderItemLinkEdgeConservationTest {
             }
         };
         AtomicLong timer = new AtomicLong(0L);
-        IItemHandler channel = trackChannel(created, 0x9B100005);
-        CoverEnderItemLink cover = createLink(created, timer, buggy, CoverConveyor.ConveyorMode.EXPORT, 0x9B100005);
+        IItemHandler channel = createChannel(0x9B100005);
+        CoverEnderItemLink cover = createLink(timer, buggy, CoverConveyor.ConveyorMode.EXPORT, 0x9B100005);
         channel.insertItem(0, new ItemStack(Items.STICK, 8), false);
         channel.insertItem(1, new ItemStack(Items.IRON_INGOT, 4), false);
 
@@ -95,8 +92,8 @@ class CoverEnderItemLinkEdgeConservationTest {
             }
         };
         AtomicLong timer = new AtomicLong(0L);
-        IItemHandler channel = trackChannel(created, 0x9B100006);
-        CoverEnderItemLink cover = createLink(created, timer, selective, CoverConveyor.ConveyorMode.EXPORT, 0x9B100006);
+        IItemHandler channel = createChannel(0x9B100006);
+        CoverEnderItemLink cover = createLink(timer, selective, CoverConveyor.ConveyorMode.EXPORT, 0x9B100006);
         channel.insertItem(0, new ItemStack(Items.STICK, 8), false);
         channel.insertItem(1, new ItemStack(Items.IRON_INGOT, 4), false);
 
@@ -114,8 +111,8 @@ class CoverEnderItemLinkEdgeConservationTest {
         hostInv.setStackInSlot(0, new ItemStack(Items.STICK, 8));
         hostInv.setStackInSlot(1, new ItemStack(Items.COAL, 5));
         AtomicLong timer = new AtomicLong(0L);
-        IItemHandler channel = trackChannel(created, 0x9B100007);
-        CoverEnderItemLink cover = createLink(created, timer, hostInv, CoverConveyor.ConveyorMode.IMPORT, 0x9B100007);
+        IItemHandler channel = createChannel(0x9B100007);
+        CoverEnderItemLink cover = createLink(timer, hostInv, CoverConveyor.ConveyorMode.IMPORT, 0x9B100007);
         SimpleItemFilter filter = new SimpleItemFilter(new ItemStack(Items.PAPER));
         filter.getFilterReader().setStackInSlot(0, new ItemStack(Items.STICK));
         cover.getItemFilterContainer().setFilter(filter);
@@ -140,7 +137,7 @@ class CoverEnderItemLinkEdgeConservationTest {
         IItemHandler dualAlias = new ItemHandlerList(
                 new ItemHandlerDelegate(backing), new ItemHandlerDelegate(backing));
         AtomicLong timer = new AtomicLong(0L);
-        CoverEnderItemLink cover = createLink(created, timer, null, CoverConveyor.ConveyorMode.IMPORT, 0x9B100008);
+        CoverEnderItemLink cover = createLink(timer, null, CoverConveyor.ConveyorMode.IMPORT, 0x9B100008);
         SimpleItemFilter filter = new SimpleItemFilter(new ItemStack(Items.PAPER));
         filter.getFilterReader().setStackInSlot(0, new ItemStack(Items.STICK));
         cover.getItemFilterContainer().setFilter(filter);
@@ -155,15 +152,7 @@ class CoverEnderItemLinkEdgeConservationTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void enderChannelAndVirtualChestNbtDeserializationRestoresCustomSlotSize() {
-        IItemHandler channel = trackChannel(created, 0x9B100009);
-        INBTSerializable<NBTTagCompound> nbtCap = (INBTSerializable<NBTTagCompound>) channel;
-        NBTTagCompound channelTag = nbtCap.serializeNBT();
-        channelTag.setInteger("Size", 8);
-        nbtCap.deserializeNBT(channelTag);
-        assertEquals(8, channel.getSlots());
-
+    void virtualChestNbtDeserializationRestoresCustomSlotSize() {
         VirtualChest chest = new VirtualChest();
         NBTTagCompound chestTag = chest.serializeNBT();
         chestTag.getCompoundTag("handler").setInteger("Size", 8);

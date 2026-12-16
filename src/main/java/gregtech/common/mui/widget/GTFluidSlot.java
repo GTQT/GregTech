@@ -93,7 +93,8 @@ public final class GTFluidSlot extends Widget<GTFluidSlot> implements Interactab
 
         if (!this.syncHandler.drawAlwaysFull()) {
             float amt = content == null ? 0f : content.amount;
-            float newHeight = height * (amt / this.syncHandler.getCapacity());
+            int capacity = this.syncHandler.getCapacity();
+            float newHeight = capacity <= 0 ? 0f : height * (amt / capacity);
             y += (int) (height - newHeight);
             height = (float) Math.ceil(newHeight);
         }

@@ -14,11 +14,18 @@ import com.cleanroommc.modularui.widget.Widget;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.function.BooleanSupplier;
+
 public interface IFilter {
 
     /** Uses Cleanroom MUI */
     @NotNull
     ModularPanel createPopupPanel(PanelSyncManager syncManager, String panelName);
+
+    default @NotNull ModularPanel createPopupPanel(PanelSyncManager syncManager, String panelName,
+                                                   @Nullable BooleanSupplier canEdit) {
+        return createPopupPanel(syncManager, panelName);
+    }
 
     /** Uses Cleanroom MUI */
     @NotNull
@@ -29,11 +36,20 @@ public interface IFilter {
     @NotNull
     Widget<?> createWidgets(PanelSyncManager syncManager);
 
+    default @NotNull Widget<?> createWidgets(PanelSyncManager syncManager, @Nullable BooleanSupplier canEdit) {
+        return createWidgets(syncManager);
+    }
+
     default IPanelHandler createPanelHandler(PanelSyncManager syncManager, int id) {
+        return createPanelHandler(syncManager, id, null);
+    }
+
+    default IPanelHandler createPanelHandler(PanelSyncManager syncManager, int id, @Nullable BooleanSupplier canEdit) {
         String translationKey = getContainerStack().getTranslationKey();
         return syncManager.getOrCreateSyncHandler(translationKey, id, PanelSyncHandler.class, () -> {
             String key = PanelSyncManager.makeSyncKey(translationKey, id);
-            return (PanelSyncHandler) syncManager.syncedPanel(key, true, (psm, $) -> createPopupPanel(psm, key));
+            return (PanelSyncHandler) syncManager.syncedPanel(key, true,
+                    (psm, $) -> createPopupPanel(psm, key, canEdit));
         });
     }
 

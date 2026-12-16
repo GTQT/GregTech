@@ -4,7 +4,9 @@ import gregtech.api.capability.impl.ItemHandlerDelegate;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverableView;
-import gregtech.api.util.virtualregistry.VirtualContainerRegistry;
+import gregtech.api.util.virtualregistry.EntryTypes;
+import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
+import gregtech.api.util.virtualregistry.VirtualEntry;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.CoverItemVoiding;
 import gregtech.testutil.ItemHandlerTestSupport;
@@ -23,11 +25,9 @@ import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -40,25 +40,26 @@ class CoverEnderItemLinkConservationTest {
 
     static final EnumFacing SIDE = EnumFacing.EAST;
     static final UUID PLACER = new UUID(0L, 92L);
-    static final String DEFAULT_KEY = "EILink#FFFFFFFF";
     private static Capability<IItemHandler> prevCap;
-    private static boolean hadDefault;
-    private final List<String> created = new ArrayList<>();
 
     @BeforeAll
     static void setUpStatic() {
         prevCap = ItemHandlerTestSupport.initItemHandlerCapability();
-        hadDefault = hasChannel(DEFAULT_KEY);
+    }
+
+    @BeforeEach
+    void setUpSession() {
+        VirtualEnderRegistry.beginTestSession();
     }
 
     @AfterEach
-    void tearDownChannels() {
-        clearChannels(created);
+    void tearDownSession() {
+        VirtualEnderRegistry.endTestSession();
     }
 
     @AfterAll
     static void tearDownStatic() {
-        restoreDefaultAndCap(hadDefault, prevCap);
+        ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
     }
 
     @Test
@@ -68,8 +69,8 @@ class CoverEnderItemLinkConservationTest {
         IItemHandler dualAlias = new ItemHandlerList(
                 new ItemHandlerDelegate(backing), new ItemHandlerDelegate(backing));
         AtomicLong timer = new AtomicLong(0L);
-        IItemHandler channel = trackChannel(created, 0x9B100001);
-        CoverEnderItemLink cover = createLink(created, timer, dualAlias, CoverConveyor.ConveyorMode.EXPORT, 0x9B100001);
+        IItemHandler channel = createChannel(0x9B100001);
+        CoverEnderItemLink cover = createLink(timer, dualAlias, CoverConveyor.ConveyorMode.EXPORT, 0x9B100001);
         channel.insertItem(0, new ItemStack(Items.STICK, 8), false);
 
         tickRange(timer, cover, 20L, 25L);
@@ -87,8 +88,8 @@ class CoverEnderItemLinkConservationTest {
         ItemStackHandler full = new ItemStackHandler(1);
         full.setStackInSlot(0, new ItemStack(Items.STICK, 64));
         AtomicLong timer = new AtomicLong(0L);
-        IItemHandler channel = trackChannel(created, 0x9B100002);
-        CoverEnderItemLink cover = createLink(created, timer, full, CoverConveyor.ConveyorMode.EXPORT, 0x9B100002);
+        IItemHandler channel = createChannel(0x9B100002);
+        CoverEnderItemLink cover = createLink(timer, full, CoverConveyor.ConveyorMode.EXPORT, 0x9B100002);
         channel.insertItem(0, new ItemStack(Items.STICK, 8), false);
 
         tickRange(timer, cover, 20L, 25L);
@@ -101,8 +102,8 @@ class CoverEnderItemLinkConservationTest {
     void exportToEmptyAndActiveVoidingTargetsTransfersAllEight() {
         ItemStackHandler empty = new ItemStackHandler(1);
         AtomicLong timer = new AtomicLong(0L);
-        IItemHandler chanA = trackChannel(created, 0x9B100003);
-        CoverEnderItemLink coverA = createLink(created, timer, empty, CoverConveyor.ConveyorMode.EXPORT, 0x9B100003);
+        IItemHandler chanA = createChannel(0x9B100003);
+        CoverEnderItemLink coverA = createLink(timer, empty, CoverConveyor.ConveyorMode.EXPORT, 0x9B100003);
         chanA.insertItem(0, new ItemStack(Items.STICK, 8), false);
         tickRange(timer, coverA, 20L, 25L);
         assertEquals(8, empty.getStackInSlot(0).getCount());
@@ -113,17 +114,17 @@ class CoverEnderItemLinkConservationTest {
                 new ResourceLocation("gregtech", "test_void"), (d, v, s) -> null, ItemStack.EMPTY);
         IItemHandler voiding = new CoverItemVoiding(voidDef, mock(CoverableView.class), SIDE)
                 .getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
-        IItemHandler chanB = trackChannel(created, 0x9B100004);
-        CoverEnderItemLink coverB = createLink(created, timer, voiding, CoverConveyor.ConveyorMode.EXPORT, 0x9B100004);
+        IItemHandler chanB = createChannel(0x9B100004);
+        CoverEnderItemLink coverB = createLink(timer, voiding, CoverConveyor.ConveyorMode.EXPORT, 0x9B100004);
         chanB.insertItem(0, new ItemStack(Items.STICK, 8), false);
         tickRange(timer, coverB, 20L, 25L);
         assertEquals(0, countItem(chanB, Items.STICK));
         assertEquals(CoverEnderItemLink.TRANSFER_RATE - 8, coverB.itemsLeftToTransferLastSecond);
     }
 
-    static CoverEnderItemLink createLink(List<String> created, AtomicLong timer, IItemHandler hostInv,
+    static CoverEnderItemLink createLink(AtomicLong timer, IItemHandler hostInv,
                                          CoverConveyor.ConveyorMode mode, int frequency) {
-        trackChannel(created, frequency);
+        createChannel(frequency);
         AtomicReference<IItemHandler> ref = new AtomicReference<>(hostInv);
         CoverableView host = mock(CoverableView.class);
         when(host.getOffsetTimer()).thenAnswer(inv -> timer.get());
@@ -131,6 +132,8 @@ class CoverEnderItemLinkConservationTest {
         CoverDefinition def = new CoverDefinition(
                 new ResourceLocation("gregtech", "test_eil_cons"), CoverEnderItemLink::new, ItemStack.EMPTY);
         CoverEnderItemLink cover = new CoverEnderItemLink(def, host, SIDE);
+        when(host.isValid()).thenReturn(true);
+        when(host.getCoverAtSide(SIDE)).thenReturn(cover);
         NBTTagCompound tag = new NBTTagCompound();
         tag.setInteger("ConveyorMode", mode.ordinal());
         tag.setTag("Filter", new NBTTagCompound());
@@ -143,29 +146,16 @@ class CoverEnderItemLinkConservationTest {
         return cover;
     }
 
-    static IItemHandler trackChannel(List<String> created, int frequency) {
-        String key = "EILink#" + Integer.toHexString(frequency).toUpperCase();
-        if (!hasChannel(key) && !created.contains(key)) created.add(key);
-        return VirtualContainerRegistry.getContainerCreate(key, null);
-    }
-
-    static boolean hasChannel(String key) {
-        Map<String, ?> map = VirtualContainerRegistry.getContainerMap().get(null);
-        return map != null && map.containsKey(key);
-    }
-
-    static void clearChannels(List<String> created) {
-        for (String key : created) VirtualContainerRegistry.delContainer(key, null, true);
-        created.clear();
-    }
-
-    static void restoreDefaultAndCap(boolean hadDefault, Capability<IItemHandler> prevCap) {
-        if (!hadDefault && hasChannel(DEFAULT_KEY)) VirtualContainerRegistry.delContainer(DEFAULT_KEY, null, true);
-        ItemHandlerTestSupport.restoreItemHandlerCapability(prevCap);
+    static IItemHandler createChannel(int frequency) {
+        String key = "EILink#" + VirtualEntry.formatColor(frequency);
+        return VirtualEnderRegistry.getOrCreateEntry(null, EntryTypes.ENDER_ITEM, key);
     }
 
     static void tickRange(AtomicLong timer, CoverEnderItemLink cover, long from, long to) {
-        for (long t = from; t <= to; t++) { timer.set(t); cover.update(); }
+        for (long t = from; t <= to; t++) {
+            timer.set(t);
+            cover.update();
+        }
     }
 
     static int countItem(IItemHandler h, Item item) {

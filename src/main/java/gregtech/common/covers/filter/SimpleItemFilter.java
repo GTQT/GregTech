@@ -10,7 +10,9 @@ import gregtech.common.covers.TransferMode;
 import gregtech.common.covers.VoidingMode;
 import gregtech.common.covers.filter.readers.SimpleItemFilterReader;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.PacketBuffer;
 import net.minecraftforge.items.IItemHandler;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
@@ -18,6 +20,7 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.utils.Color;
 import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.value.sync.PhantomItemSlotSH;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.CycleButtonWidget;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
@@ -26,6 +29,10 @@ import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.PhantomItemSlot;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
+import java.util.function.BooleanSupplier;
 
 public class SimpleItemFilter extends BaseFilter {
 
@@ -76,9 +83,15 @@ public class SimpleItemFilter extends BaseFilter {
 
     @Override
     public @NotNull ModularPanel createPopupPanel(PanelSyncManager syncManager, String panelName) {
+        return createPopupPanel(syncManager, panelName, null);
+    }
+
+    @Override
+    public @NotNull ModularPanel createPopupPanel(PanelSyncManager syncManager, String panelName,
+                                                  @Nullable BooleanSupplier canEdit) {
         return GTGuis.createPopupPanel(panelName, 98, 81, false)
                 .child(CoverWithUI.createTitleRow(getContainerStack()))
-                .child(createWidgets(syncManager).top(22).left(4));
+                .child(createWidgets(syncManager, canEdit).top(22).left(4));
     }
 
     @Override
@@ -86,12 +99,24 @@ public class SimpleItemFilter extends BaseFilter {
         return GTGuis.createPanel("simple_item_filter", 176, 166);
     }
 
-    @SuppressWarnings("UnstableApiUsage")
     @Override
     public @NotNull Widget<?> createWidgets(PanelSyncManager syncManager) {
+        return createWidgets(syncManager, null);
+    }
+
+    @SuppressWarnings("UnstableApiUsage")
+    @Override
+    public @NotNull Widget<?> createWidgets(PanelSyncManager syncManager, @Nullable BooleanSupplier canEdit) {
+        BooleanSupplier allowed = () -> syncManager.isClient() || canEdit == null || canEdit.getAsBoolean();
         SlotGroup filterInventory = new SlotGroup("filter_inv", 3, 1000, true);
-        var ignoreDamage = new BooleanSyncValue(this.filterReader::isIgnoreDamage, this.filterReader::setIgnoreDamage);
-        var ignoreNBT = new BooleanSyncValue(this.filterReader::isIgnoreNBT, this.filterReader::setIgnoreNBT);
+        var ignoreDamage = new BooleanSyncValue(this.filterReader::isIgnoreDamage,
+                b -> {
+                    if (allowed.getAsBoolean()) this.filterReader.setIgnoreDamage(b);
+                });
+        var ignoreNBT = new BooleanSyncValue(this.filterReader::isIgnoreNBT,
+                b -> {
+                    if (allowed.getAsBoolean()) this.filterReader.setIgnoreNBT(b);
+                });
 
         syncManager.registerSlotGroup(filterInventory);
 
@@ -101,14 +126,38 @@ public class SimpleItemFilter extends BaseFilter {
                                 "XXX",
                                 "XXX")
                         .key('X', index -> new PhantomItemSlot()
-                                .slot(new ModularSlot(this.filterReader, index)
+                                .syncHandler(new PhantomItemSlotSH(new ModularSlot(this.filterReader, index) {
+
+                                    @Override
+                                    public boolean isItemValid(@NotNull ItemStack stack) {
+                                        return allowed.getAsBoolean() && super.isItemValid(stack);
+                                    }
+
+                                    @Override
+                                    public boolean canTakeStack(EntityPlayer playerIn) {
+                                        return allowed.getAsBoolean() && super.canTakeStack(playerIn);
+                                    }
+
+                                    @Override
+                                    public void putStack(@NotNull ItemStack stack) {
+                                        if (!allowed.getAsBoolean()) return;
+                                        super.putStack(stack);
+                                    }
+                                }
                                         .ignoreMaxStackSize(true)
                                         .slotGroup(filterInventory)
                                         .changeListener((newItem, onlyAmountChanged, client, init) -> {
                                             if (onlyAmountChanged && !init) {
                                                 markDirty();
                                             }
-                                        }))
+                                        })) {
+
+                                    @Override
+                                    public void readOnServer(int id, PacketBuffer buf) throws IOException {
+                                        if (!allowed.getAsBoolean()) return;
+                                        super.readOnServer(id, buf);
+                                    }
+                                })
                                 .tooltipAutoUpdate(true)
                                 .tooltipTextColor(Color.GREY.main)
                                 .tooltipBuilder(tooltip -> {
@@ -127,7 +176,7 @@ public class SimpleItemFilter extends BaseFilter {
                                 }))
                         .build().marginRight(4))
                 .child(Flow.column().width(18).coverChildren()
-                        .child(createBlacklistUI())
+                        .child(createBlacklistUI(allowed))
                         .child(new CycleButtonWidget()
                                 .value(ignoreDamage)
                                 .stateBackground(0, GTGuiTextures.BUTTON_IGNORE_DAMAGE[0])

@@ -5,7 +5,9 @@ import gregtech.api.cover.CoverDefinition;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.Materials;
 import gregtech.api.util.ItemContainerSwitchShim;
-import gregtech.api.util.virtualregistry.VirtualContainerRegistry;
+import gregtech.api.util.virtualregistry.EntryTypes;
+import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
+import gregtech.api.util.virtualregistry.VirtualEntry;
 import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.CoverItemVoiding;
@@ -35,7 +37,6 @@ import net.minecraftforge.items.IItemHandler;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -130,7 +131,7 @@ public final class EnderItemLinkConservationGameTests {
         });
         if (verifyPersistence) {
             test.runAtTick(60, () -> {
-                IItemHandler persisted = VirtualContainerRegistry.getContainer(channelKey(freq), null);
+                IItemHandler persisted = VirtualEnderRegistry.getEntry(null, EntryTypes.ENDER_ITEM, channelKey(freq));
                 test.assertEquals(64, chest.getStackInSlot(0).getCount(), label + ": chest stays 64");
                 test.assertEquals(expectedChannel, countItem(persisted, Items.STICK), label + ": channel persists");
                 test.assertEquals(groundBefore, countGroundEntities(test), label + ": no late drops");
@@ -173,7 +174,8 @@ public final class EnderItemLinkConservationGameTests {
         tag.setBoolean("WorkingAllowed", false); tag.setBoolean("IOAllowed", true); tag.setBoolean("Private", false);
         tag.setString("PlacedUUID", PLACER.toString()); tag.setInteger("Frequency", freq);
         active.readFromNBT(tag);
-        return new Rig(tickingPipe, active, VirtualContainerRegistry.getContainerCreate(channelKey(freq), null));
+        return new Rig(tickingPipe, active,
+                VirtualEnderRegistry.getOrCreateEntry(null, EntryTypes.ENDER_ITEM, channelKey(freq)));
     }
 
     private static void connect(TileEntityItemPipe pipe, EnumFacing side) { pipe.setConnection(side, true, false); }
@@ -214,10 +216,9 @@ public final class EnderItemLinkConservationGameTests {
     }
 
     private static void finishRig(Rig rig, int freq, boolean[] done) { rig.cover.setWorkingEnabled(false); removeChannel(freq); done[0] = true; }
-    private static String channelKey(int freq) { return "EILink#" + Integer.toHexString(freq).toUpperCase(); }
+    private static String channelKey(int freq) { return "EILink#" + VirtualEntry.formatColor(freq); }
     private static void removeChannel(int freq) {
-        Map<String, ?> map = VirtualContainerRegistry.getContainerMap().get(null);
-        if (map != null && map.containsKey(channelKey(freq))) VirtualContainerRegistry.delContainer(channelKey(freq), null, true);
+        VirtualEnderRegistry.tryDeleteEntry(null, EntryTypes.ENDER_ITEM, channelKey(freq), e -> true);
     }
 
     private static int countItem(IItemHandler h, Item item) {

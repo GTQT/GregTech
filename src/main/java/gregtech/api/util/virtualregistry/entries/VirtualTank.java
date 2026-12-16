@@ -17,7 +17,9 @@ public class VirtualTank extends VirtualEntry implements IFluidTank, IFluidHandl
 
     protected static final String CAPACITY_KEY = "capacity";
     protected static final String FLUID_KEY = "fluid";
-    private static final int DEFAULT_CAPACITY = 64000; // 64B
+    public static final int DEFAULT_CAPACITY = 64000; // 64B
+    private static final FluidTankInfo EMPTY_INFO = new FluidTankInfo(null, 0);
+    private static final IFluidTankProperties[] EMPTY_PROPS = new IFluidTankProperties[0];
 
     @Nullable
     private FluidStack fluidStack = null;
@@ -27,7 +29,7 @@ public class VirtualTank extends VirtualEntry implements IFluidTank, IFluidHandl
     };
 
     public VirtualTank(int capacity) {
-        this.capacity = capacity;
+        this.capacity = Math.max(0, capacity);
     }
 
     public VirtualTank() {
@@ -40,32 +42,43 @@ public class VirtualTank extends VirtualEntry implements IFluidTank, IFluidHandl
     }
 
     @Override
-    public FluidStack getFluid() {
-        return this.fluidStack;
+    public @Nullable FluidStack getFluid() {
+        return isInvalidated() ? null : this.fluidStack;
     }
 
-    public void setFluid(FluidStack fluid) {
-        this.fluidStack = fluid;
+    public void setFluid(@Nullable FluidStack fluid) {
+        if (isInvalidated()) return;
+        FluidStack normalized = (fluid != null && fluid.amount > 0) ? fluid : null;
+        if (!FluidStackHashStrategy.comparingAll().equals(this.fluidStack, normalized)) {
+            this.fluidStack = normalized;
+            notifyContentChanged();
+        }
     }
 
     @Override
     public int getFluidAmount() {
-        return fluidStack == null ? 0 : fluidStack.amount;
+        if (isInvalidated() || this.fluidStack == null) return 0;
+        return this.fluidStack.amount;
     }
 
     @Override
     public int getCapacity() {
-        return this.capacity;
+        return isInvalidated() ? 0 : this.capacity;
+    }
+
+    @Override
+    public boolean isEmpty() {
+        return getFluidAmount() <= 0;
     }
 
     @Override
     public FluidTankInfo getInfo() {
-        return new FluidTankInfo(this);
+        return isInvalidated() ? EMPTY_INFO : new FluidTankInfo(this);
     }
 
     @Override
     public IFluidTankProperties[] getTankProperties() {
-        return this.props;
+        return isInvalidated() ? EMPTY_PROPS : this.props;
     }
 
     /**
@@ -99,20 +112,29 @@ public class VirtualTank extends VirtualEntry implements IFluidTank, IFluidHandl
 
     @Override
     public void deserializeNBT(NBTTagCompound nbt) {
+        if (isInvalidated()) return;
         super.deserializeNBT(nbt);
-        this.capacity = nbt.getInteger(CAPACITY_KEY);
+        this.capacity = Math.max(0, nbt.getInteger(CAPACITY_KEY));
 
-        if (nbt.hasKey(FLUID_KEY))
-            setFluid(FluidStack.loadFluidStackFromNBT(nbt.getCompoundTag(FLUID_KEY)));
+        if (nbt.hasKey(FLUID_KEY)) {
+            FluidStack loaded = FluidStack.loadFluidStackFromNBT(nbt.getCompoundTag(FLUID_KEY));
+            this.fluidStack = (loaded != null && loaded.amount > 0) ? loaded : null;
+        } else {
+            this.fluidStack = null;
+        }
     }
 
     @Override
     public int fill(FluidStack fluidStack, boolean doFill) {
-        if (fluidStack == null || fluidStack.amount <= 0 ||
-                (this.fluidStack != null && !fluidStack.isFluidEqual(this.fluidStack)))
+        if (isInvalidated() || fluidStack == null || fluidStack.amount <= 0 ||
+                (this.fluidStack != null && !fluidStack.isFluidEqual(this.fluidStack))) {
             return 0;
+        }
 
         int fillAmt = Math.min(fluidStack.amount, getCapacity() - this.getFluidAmount());
+        if (fillAmt <= 0) {
+            return 0;
+        }
 
         if (doFill) {
             if (this.fluidStack == null) {
@@ -120,6 +142,7 @@ public class VirtualTank extends VirtualEntry implements IFluidTank, IFluidHandl
             } else {
                 this.fluidStack.amount += fillAmt;
             }
+            notifyContentChanged();
         }
         return fillAmt;
     }
@@ -127,22 +150,28 @@ public class VirtualTank extends VirtualEntry implements IFluidTank, IFluidHandl
     @Nullable
     @Override
     public FluidStack drain(FluidStack resource, boolean doDrain) {
+        if (isInvalidated()) return null;
         return resource == null || !resource.isFluidEqual(this.fluidStack) ? null : drain(resource.amount, doDrain);
     }
 
     @Nullable
     @Override
     public FluidStack drain(int amount, boolean doDrain) {
-        if (this.fluidStack == null || amount <= 0)
+        if (isInvalidated() || this.fluidStack == null || amount <= 0) {
             return null;
+        }
 
         int drainAmt = Math.min(this.getFluidAmount(), amount);
+        if (drainAmt <= 0) {
+            return null;
+        }
         FluidStack drainedFluid = new FluidStack(this.fluidStack, drainAmt);
         if (doDrain) {
             this.fluidStack.amount -= drainAmt;
             if (this.fluidStack.amount <= 0) {
                 this.fluidStack = null;
             }
+            notifyContentChanged();
         }
         return drainedFluid;
     }
@@ -164,22 +193,22 @@ public class VirtualTank extends VirtualEntry implements IFluidTank, IFluidHandl
 
             @Override
             public boolean canFill() {
-                return true;
+                return !tank.isInvalidated() && tank.getCapacity() > 0;
             }
 
             @Override
             public boolean canDrain() {
-                return true;
+                return !tank.isInvalidated() && tank.getCapacity() > 0;
             }
 
             @Override
             public boolean canFillFluidType(FluidStack fluidStack) {
-                return true;
+                return canFill();
             }
 
             @Override
             public boolean canDrainFluidType(FluidStack fluidStack) {
-                return true;
+                return canDrain();
             }
         };
     }
