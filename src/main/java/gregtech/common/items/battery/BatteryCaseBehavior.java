@@ -262,9 +262,11 @@ public class BatteryCaseBehavior implements IItemComponent, IItemCapabilityProvi
         @Override
         public <T> T getCapability(@NotNull Capability<T> capability, @Nullable EnumFacing facing) {
             if (capability == GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM) {
+                inventory.ensureLoaded();
                 return GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM.cast(energy);
             }
             if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
+                inventory.ensureLoaded();
                 return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(inventory);
             }
             return null;
