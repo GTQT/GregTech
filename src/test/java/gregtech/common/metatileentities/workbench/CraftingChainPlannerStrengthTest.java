@@ -39,10 +39,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CraftingChainPlannerStrengthTest {
 
     @BeforeAll
-    static void initializeVanillaItems() { AutoWorkbenchFluidReplaceTest.setUpClass(); }
+    static void initializeVanillaItems() { CraftingChainFluidTestHelper.setUpClass(); }
 
     @AfterAll
-    static void tearDownFixtures() { AutoWorkbenchFluidReplaceTest.tearDownClass(); }
+    static void tearDownFixtures() { CraftingChainFluidTestHelper.tearDownClass(); }
 
     @Test
     void sharesOnlyTheActualSurplusOfMultiOutputIntermediateCrafts() {
@@ -176,15 +176,15 @@ class CraftingChainPlannerStrengthTest {
 
     @Test
     void multiTankAndBrokenToolAndPlainMapComparisonHonorExactBoundaries() {
-        ItemStack tankA = AutoWorkbenchFluidReplaceTest.multiTankWith(
-                AutoWorkbenchFluidReplaceTest.water, 2_000, AutoWorkbenchFluidReplaceTest.lava, 1_000);
-        ItemStack tankB = AutoWorkbenchFluidReplaceTest.multiTankWith(
-                AutoWorkbenchFluidReplaceTest.water, 1_000, null, 0);
+        ItemStack tankA = CraftingChainFluidTestHelper.multiTankWith(
+                CraftingChainFluidTestHelper.water, 2_000, CraftingChainFluidTestHelper.lava, 1_000);
+        ItemStack tankB = CraftingChainFluidTestHelper.multiTankWith(
+                CraftingChainFluidTestHelper.water, 1_000, null, 0);
         IRecipe gtFluid = new GTShapedOreRecipe(false, new ResourceLocation("gregtech", "chain_mt_test"),
                 new ItemStack(Items.STICK), "F", 'F', tankB);
         assertEquals(Boolean.TRUE, CraftingChainSolver.directReusableClassification(gtFluid, tankA));
         assertTrue(CraftingChainSolver.isReusableLeftover(tankB,
-                AutoWorkbenchFluidReplaceTest.multiTankWith(null, 0, null, 0)));
+                CraftingChainFluidTestHelper.multiTankWith(null, 0, null, 0)));
         Item brokenTool = Mockito.mock(Item.class, Mockito.withSettings().useConstructor()
                 .defaultAnswer(Mockito.CALLS_REAL_METHODS).extraInterfaces(IGTTool.class));
         Mockito.doReturn(false).when(brokenTool).hasContainerItem(Mockito.any());

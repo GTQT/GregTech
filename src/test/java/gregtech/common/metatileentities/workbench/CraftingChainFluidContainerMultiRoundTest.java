@@ -44,7 +44,7 @@ class CraftingChainFluidContainerMultiRoundTest {
 
     @BeforeAll
     static void setUpClass() {
-        AutoWorkbenchFluidReplaceTest.setUpClass();
+        CraftingChainFluidTestHelper.setUpClass();
         fluidCell = new Item() {
             { setMaxStackSize(16); }
             @Override public boolean hasContainerItem(@NotNull ItemStack stack) { return true; }
@@ -57,7 +57,7 @@ class CraftingChainFluidContainerMultiRoundTest {
 
     @AfterAll
     static void tearDownClass() {
-        AutoWorkbenchFluidReplaceTest.tearDownClass();
+        CraftingChainFluidTestHelper.tearDownClass();
     }
 
     @Test

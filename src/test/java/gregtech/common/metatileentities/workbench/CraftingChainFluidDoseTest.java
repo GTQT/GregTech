@@ -45,7 +45,7 @@ class CraftingChainFluidDoseTest {
 
     @BeforeAll
     static void setUpClass() {
-        AutoWorkbenchFluidReplaceTest.setUpClass();
+        CraftingChainFluidTestHelper.setUpClass();
         largeFluidCell = new Item() {
             { setMaxStackSize(16); }
             @Override public boolean hasContainerItem(@NotNull ItemStack stack) { return true; }
@@ -58,7 +58,7 @@ class CraftingChainFluidDoseTest {
 
     @AfterAll
     static void tearDownClass() {
-        AutoWorkbenchFluidReplaceTest.tearDownClass();
+        CraftingChainFluidTestHelper.tearDownClass();
     }
 
     @Test
