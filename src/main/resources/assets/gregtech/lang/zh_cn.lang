@@ -3901,36 +3901,6 @@ gregtech.item_list.item_stored=§7储量：%,d
 gregtech.machine.workbench.tab.crafting=合成
 gregtech.machine.workbench.tab.container=存储
 
-# Auto Workbench
-gregtech.machine.auto_workbench.lv.name=自动工作台 (LV)
-gregtech.machine.auto_workbench.mv.name=自动工作台 (MV)
-gregtech.machine.auto_workbench.hv.name=自动工作台 (HV)
-gregtech.machine.auto_workbench.ev.name=自动工作台 (EV)
-gregtech.machine.auto_workbench.iv.name=自动工作台 (IV)
-gregtech.machine.auto_workbench.tooltip=自动使用自带的 18 格缓冲区合成物品，成品从背面输出。
-gregtech.machine.auto_workbench.tooltip.mode=共有 %d 种合成模式，可用模式按钮切换。
-gregtech.machine.auto_workbench.tool_action.wrench=§8使用扳手设置输出面，潜行时设置正面
-gregtech.machine.auto_workbench.tooltip.enabled=§a开启
-gregtech.machine.auto_workbench.tooltip.disabled=§c关闭
-gregtech.machine.auto_workbench.throughput.item_output=物品自动输出：%s
-gregtech.machine.auto_workbench.throughput.energy_output=能量输出：%s
-gregtech.machine.auto_workbench.mode.tooltip=模式：%s
-gregtech.machine.auto_workbench.mode.0=普通工作台
-gregtech.machine.auto_workbench.mode.1=自动识别
-gregtech.machine.auto_workbench.mode.2=1x1
-gregtech.machine.auto_workbench.mode.3=2x2
-gregtech.machine.auto_workbench.mode.4=3x3
-gregtech.machine.auto_workbench.mode.5=统一
-gregtech.machine.auto_workbench.mode.6=粉
-gregtech.machine.auto_workbench.mode.7=粒
-gregtech.machine.auto_workbench.mode.8=修复
-gregtech.machine.auto_workbench.mode.9=环形
-gregtech.machine.auto_workbench.slot.input=输入 / 合成网格
-gregtech.machine.auto_workbench.slot.template=合成模板（仅模式 0 使用）
-gregtech.machine.auto_workbench.slot.preview=配方预览
-gregtech.machine.auto_workbench.slot.result=合成产物
-gregtech.machine.auto_workbench.slot.tank=内部储罐
-
 # Tanks
 gregtech.machine.tank_valve.name=储罐阀门
 gregtech.machine.tank_valve.wood.name=木制储罐阀门

@@ -3876,36 +3876,6 @@ gregtech.item_list.item_stored=§7Stored: %,d
 gregtech.machine.workbench.tab.crafting=Crafting
 gregtech.machine.workbench.tab.container=Container
 
-# Auto Workbench
-gregtech.machine.auto_workbench.lv.name=Auto Workbench (LV)
-gregtech.machine.auto_workbench.mv.name=Auto Workbench (MV)
-gregtech.machine.auto_workbench.hv.name=Auto Workbench (HV)
-gregtech.machine.auto_workbench.ev.name=Auto Workbench (EV)
-gregtech.machine.auto_workbench.iv.name=Auto Workbench (IV)
-gregtech.machine.auto_workbench.tooltip=Automatically crafts items from its own 18 slot buffer, and pushes the result out of the back.
-gregtech.machine.auto_workbench.tooltip.mode=Has %d crafting modes, use the mode button to switch.
-gregtech.machine.auto_workbench.tool_action.wrench=§8Use Wrench to set the Output Side, sneak to set Facing
-gregtech.machine.auto_workbench.tooltip.enabled=§aEnabled
-gregtech.machine.auto_workbench.tooltip.disabled=§cDisabled
-gregtech.machine.auto_workbench.throughput.item_output=Item Auto-Output: %s
-gregtech.machine.auto_workbench.throughput.energy_output=Energy Output: %s
-gregtech.machine.auto_workbench.mode.tooltip=Mode: %s
-gregtech.machine.auto_workbench.mode.0=Normal Crafting Table
-gregtech.machine.auto_workbench.mode.1=Auto Detect
-gregtech.machine.auto_workbench.mode.2=1x1
-gregtech.machine.auto_workbench.mode.3=2x2
-gregtech.machine.auto_workbench.mode.4=3x3
-gregtech.machine.auto_workbench.mode.5=Unifier
-gregtech.machine.auto_workbench.mode.6=Dust
-gregtech.machine.auto_workbench.mode.7=Nugget
-gregtech.machine.auto_workbench.mode.8=Repair
-gregtech.machine.auto_workbench.mode.9=Circle
-gregtech.machine.auto_workbench.slot.input=Input / Crafting Grid
-gregtech.machine.auto_workbench.slot.template=Crafting Template (used by Mode 0)
-gregtech.machine.auto_workbench.slot.preview=Recipe Preview
-gregtech.machine.auto_workbench.slot.result=Crafting Result
-gregtech.machine.auto_workbench.slot.tank=Internal Tank
-
 # Tanks
 gregtech.machine.tank_valve.name=Tank Valve
 gregtech.machine.tank_valve.wood.name=Wooden Tank Valve
