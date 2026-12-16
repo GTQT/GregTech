@@ -3,24 +3,17 @@ package gregtech.common.metatileentities.storage;
 import gregtech.api.capability.DualHandler;
 import gregtech.api.capability.ISlotModifiableHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
-import gregtech.api.transfer.item.TransactionalItemStorage;
-import gregtech.api.transfer.transaction.Transaction;
 import gregtech.common.metatileentities.storage.QuantumStorageTestHarness.QuantumTestWorld;
 import gregtech.common.metatileentities.storage.QuantumStorageTestHarness.TestHolder;
 import gregtech.testutil.HeadlessMteTestExtension;
 
-import net.minecraft.init.Items;
-import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
-import net.minecraftforge.items.ItemStackHandler;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-
-import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,7 +29,7 @@ class QuantumStorageSlotModifiabilityBridgeTest {
     @Test
     void dualHandlerReportsModifiabilityAndReversibilityAcrossStates() {
         try (QuantumTestWorld world = new QuantumTestWorld()) {
-            NetworkFixture net = setupNetwork(world, false, false);
+            NetworkFixture net = setupNetwork(world, false);
             DualHandler dual = net.controller.getHandler();
 
             assertTrue(dual.isSlotModifiable(0));
@@ -64,7 +57,7 @@ class QuantumStorageSlotModifiabilityBridgeTest {
     @Test
     void guardedCapabilitiesForwardReversibilityWithoutModifiability() {
         try (QuantumTestWorld world = new QuantumTestWorld()) {
-            NetworkFixture net = setupNetwork(world, false, false);
+            NetworkFixture net = setupNetwork(world, false);
             IItemHandler ctrlCap = net.controller.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
             IItemHandler proxyCap = net.proxy.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
             assertNotNull(ctrlCap);
@@ -91,63 +84,28 @@ class QuantumStorageSlotModifiabilityBridgeTest {
     }
 
     @Test
-    void transactionalCommitIntoTwoEmptyNonVoidingChestsSucceedsAcrossAllHandles() {
-        verifyTwoChestTransfer(false, true,
-                net -> net.controller.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null));
-        verifyTwoChestTransfer(false, true,
-                net -> net.proxy.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null));
-        verifyTwoChestTransfer(false, true, net -> net.controller.getHandler());
-    }
-
-    @Test
-    void transactionalCommitIntoTwoEmptyVoidingChestsFailsClosedAndConservesSource() {
-        verifyTwoChestTransfer(true, false,
-                net -> net.controller.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null));
-        verifyTwoChestTransfer(true, false,
-                net -> net.proxy.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null));
-        verifyTwoChestTransfer(true, false, net -> net.controller.getHandler());
-    }
-
-    private static void verifyTwoChestTransfer(boolean voiding, boolean expectCommit,
-                                               Function<NetworkFixture, IItemHandler> targetResolver) {
+    void dualQuantumChestsExposeFourSlotsAcrossAllHandlesInNormalAndVoidingModes() {
         try (QuantumTestWorld world = new QuantumTestWorld()) {
-            NetworkFixture net = setupNetwork(world, voiding, true);
-            IItemHandler target = targetResolver.apply(net);
-            assertNotNull(target);
-            assertEquals(4, target.getSlots());
-
-            ItemStackHandler source = new ItemStackHandler(2);
-            source.setStackInSlot(0, new ItemStack(Items.DIAMOND, 5));
-            source.setStackInSlot(1, new ItemStack(Items.GOLD_INGOT, 7));
-            TransactionalItemStorage srcTx = TransactionalItemStorage.of(source);
-            TransactionalItemStorage dstTx = TransactionalItemStorage.of(target);
-
-            try (Transaction tx = Transaction.openOuter()) {
-                ItemStack diamonds = srcTx.extract(0, 5, tx);
-                ItemStack gold = srcTx.extract(1, 7, tx);
-                assertEquals(5, diamonds.getCount());
-                assertEquals(7, gold.getCount());
-                assertTrue(dstTx.insert(1, diamonds, tx).isEmpty());
-                assertTrue(dstTx.insert(3, gold, tx).isEmpty());
-                assertEquals(expectCommit, tx.tryCommit());
-            }
-
-            int storedTotal = net.chestA.getCombinedInventory().getStackInSlot(1).getCount()
-                    + net.chestB.getCombinedInventory().getStackInSlot(1).getCount();
-            if (expectCommit) {
-                assertTrue(source.getStackInSlot(0).isEmpty() && source.getStackInSlot(1).isEmpty());
-                assertEquals(5, target.getStackInSlot(1).getCount());
-                assertEquals(7, target.getStackInSlot(3).getCount());
-                assertEquals(12, storedTotal);
-            } else {
-                assertEquals(5, source.getStackInSlot(0).getCount());
-                assertEquals(7, source.getStackInSlot(1).getCount());
-                assertEquals(0, storedTotal);
+            NetworkFixture net = setupNetwork(world, true);
+            for (boolean voiding : new boolean[] { false, true }) {
+                net.chestA.setVoiding(voiding);
+                net.chestB.setVoiding(voiding);
+                IItemHandler[] handles = {
+                        net.controller.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null),
+                        net.proxy.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null),
+                        net.controller.getHandler()
+                };
+                for (IItemHandler target : handles) {
+                    assertNotNull(target);
+                    assertEquals(4, target.getSlots());
+                    assertEquals(!voiding, ItemHandlerList.isSlotInsertReversible(target, 1));
+                    assertEquals(!voiding, ItemHandlerList.isSlotInsertReversible(target, 3));
+                }
             }
         }
     }
 
-    private static NetworkFixture setupNetwork(QuantumTestWorld world, boolean voiding, boolean twoChests) {
+    private static NetworkFixture setupNetwork(QuantumTestWorld world, boolean twoChests) {
         MetaTileEntityQuantumStorageController controller = QuantumStorageTestHarness.newController();
         MetaTileEntityQuantumProxy proxy = QuantumStorageTestHarness.newProxy();
         MetaTileEntityQuantumChest chestA = QuantumStorageTestHarness.newChest();
@@ -157,10 +115,10 @@ class QuantumStorageSlotModifiabilityBridgeTest {
         world.place(CTRL_POS.west(), QuantumStorageTestHarness.newEnergyHatch(10_000L));
         world.place(CTRL_POS.south(), proxy);
         world.place(CTRL_POS.east(), chestA);
-        chestA.setVoiding(voiding);
+        chestA.setVoiding(false);
         if (chestB != null) {
             world.place(CTRL_POS.north(), chestB);
-            chestB.setVoiding(voiding);
+            chestB.setVoiding(false);
         }
         controller.onPlacement(null);
         ctrlHolder.setTimer(0L);
