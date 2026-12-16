@@ -71,6 +71,8 @@ public class ItemPipeNet extends PipeNet<ItemPipeProperties> {
 
     @Override
     protected ItemPipeProperties readNodeData(NBTTagCompound tagCompound) {
-        return new ItemPipeProperties(tagCompound.getInteger("Range"), tagCompound.getFloat("Rate"));
+        int priority = tagCompound.hasKey("Resistance") ? tagCompound.getInteger("Resistance") :
+                tagCompound.getInteger("Range");
+        return new ItemPipeProperties(priority, tagCompound.getFloat("Rate"));
     }
 }

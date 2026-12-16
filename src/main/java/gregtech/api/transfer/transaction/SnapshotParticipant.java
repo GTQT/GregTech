@@ -113,9 +113,6 @@ public abstract class SnapshotParticipant<T> {
 
     boolean commitNestedLevel(int depth) {
         T snapshot = snapshots.set(depth, null);
-        if (snapshot == null) {
-            return false;
-        }
         if (snapshots.get(depth - 1) == null) {
             snapshots.set(depth - 1, snapshot);
             return true;
@@ -126,20 +123,15 @@ public abstract class SnapshotParticipant<T> {
 
     void abortLevel(int depth) {
         T snapshot = snapshots.set(depth, null);
-        if (snapshot != null) {
-            try {
-                readSnapshot(snapshot);
-            } finally {
-                releaseSnapshot(snapshot);
-            }
+        try {
+            readSnapshot(snapshot);
+        } finally {
+            releaseSnapshot(snapshot);
         }
     }
 
     void releaseOuterSnapshot() {
-        T snapshot = snapshots.set(0, null);
-        if (snapshot != null) {
-            releaseSnapshot(snapshot);
-        }
+        releaseSnapshot(snapshots.set(0, null));
     }
 
     boolean invokeTryFinalExtractCommit() {

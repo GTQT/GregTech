@@ -4,12 +4,7 @@ import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.cover.Cover;
 import gregtech.api.cover.CoverableView;
-import gregtech.api.fluids.FluidConstants;
-import gregtech.api.fluids.FluidState;
-import gregtech.api.fluids.attribute.AttributedFluid;
-import gregtech.api.fluids.attribute.FluidAttribute;
 import gregtech.api.metatileentity.IDataInfoProvider;
-import gregtech.api.unification.material.properties.FluidPipeProperties;
 import gregtech.api.util.EntityDamageUtil;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.common.covers.CoverPump;
@@ -30,7 +25,6 @@ import net.minecraft.util.text.Style;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.common.capabilities.Capability;
-import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
@@ -179,37 +173,9 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
     }
 
     public void checkAndDestroy(@NotNull FluidStack stack) {
-        Fluid fluid = stack.getFluid();
-        FluidPipeProperties prop = getNodeData();
-
-        boolean burning = prop.getMaxFluidTemperature() < fluid.getTemperature(stack);
-        boolean leaking = !prop.isGasProof() && fluid.isGaseous(stack);
-        boolean shattering = !prop.isCryoProof() && fluid.getTemperature() < FluidConstants.CRYOGENIC_FLUID_THRESHOLD;
-        boolean corroding = false;
-        boolean melting = false;
-
-        if (fluid instanceof AttributedFluid attributedFluid) {
-            FluidState state = attributedFluid.getState();
-            if (!prop.canContain(state)) {
-                leaking = state == FluidState.GAS;
-                melting = state == FluidState.PLASMA;
-            }
-
-            // carrying plasmas which are too hot when plasma proof does not burn pipes
-            if (burning && state == FluidState.PLASMA && prop.canContain(FluidState.PLASMA)) {
-                burning = false;
-            }
-
-            for (FluidAttribute attribute : attributedFluid.getAttributes()) {
-                if (!prop.canContain(attribute)) {
-                    // corrodes if the pipe can't handle the attribute, even if it's not an acid
-                    corroding = true;
-                }
-            }
-        }
-
-        if (burning || leaking || corroding || shattering || melting) {
-            destroyPipe(stack, burning, leaking, corroding, shattering, melting);
+        FluidPipeHazard hazard = FluidPipeHazard.evaluate(getNodeData(), stack);
+        if (hazard.hasHazard()) {
+            destroyPipe(stack, hazard.burning, hazard.leaking, hazard.corroding, hazard.shattering, hazard.melting);
         }
     }
 
@@ -225,7 +191,7 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
                     7 + GTValues.RNG.nextInt(2));
 
             // voids 10%
-            stack.amount = Math.max(0, stack.amount * 9 / 10);
+            stack.amount = FluidPipeHazard.retainFraction(stack.amount, 9, 10);
 
             // apply heat damage in area surrounding the pipe
             if (getOffsetTimer() % 20 == 0) {
@@ -244,7 +210,7 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
                     3 + GTValues.RNG.nextInt(2));
 
             // voids 25%
-            stack.amount = Math.max(0, stack.amount * 3 / 4);
+            stack.amount = FluidPipeHazard.retainFraction(stack.amount, 3, 4);
 
             // apply chemical damage in area surrounding the pipe
             if (getOffsetTimer() % 20 == 0) {
@@ -264,7 +230,7 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
                     (isMelting ? 7 : 3) + GTValues.RNG.nextInt(2));
 
             // voids 75%
-            stack.amount = Math.max(0, stack.amount / 4);
+            stack.amount = FluidPipeHazard.retainFraction(stack.amount, 1, 4);
 
             // 1/4 chance to burn everything around it
             if (GTValues.RNG.nextInt(4) == 0) {
@@ -289,7 +255,7 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
                     3 + GTValues.RNG.nextInt(2));
 
             // voids 75%
-            stack.amount = Math.max(0, stack.amount / 4);
+            stack.amount = FluidPipeHazard.retainFraction(stack.amount, 1, 4);
 
             // apply frost damage in area surrounding the pipe
             if (getOffsetTimer() % 20 == 0) {

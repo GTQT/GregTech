@@ -16,6 +16,7 @@ import gregtech.client.renderer.pipe.CableRenderer;
 import gregtech.client.renderer.pipe.PipeRenderer;
 import gregtech.common.creativetab.GTCreativeTabs;
 import gregtech.common.pipelike.cable.net.WorldENet;
+import gregtech.common.pipelike.cable.tile.CableThermalMath;
 import gregtech.common.pipelike.cable.tile.TileEntityCable;
 import gregtech.common.pipelike.cable.tile.TileEntityCableTickable;
 import gregtech.core.advancement.AdvancementTriggers;
@@ -81,15 +82,7 @@ public class BlockCable extends BlockMaterialPipe<Insulation, WireProperties, Wo
     public int getLightValue(@NotNull IBlockState state, IBlockAccess world, @NotNull BlockPos pos) {
         TileEntity tile = world.getTileEntity(pos);
         if (tile instanceof TileEntityCable cable) {
-            int temp = cable.getTemperature();
-            // max light at 5000 K
-            // min light at 500 K
-            if (temp >= 5000) {
-                return 15;
-            }
-            if (temp > 500) {
-                return (temp - 500) * 15 / (4500);
-            }
+            return CableThermalMath.computeLightValue(cable.getTemperature());
         }
         return 0;
     }
@@ -141,7 +134,8 @@ public class BlockCable extends BlockMaterialPipe<Insulation, WireProperties, Wo
                 long voltage = cable.getCurrentMaxVoltage();
                 double amperage = cable.getAverageAmperage();
                 if (voltage > 0L && amperage > 0L) {
-                    float damageAmount = (float) ((GTUtility.getTierByVoltage(voltage) + 1) * amperage * 4);
+                    float damageAmount = CableThermalMath.computeElectrocutionDamage(
+                            GTUtility.getTierByVoltage(voltage), amperage);
                     Hazard.ELECTRIC.applyTo(entityLiving, damageAmount);
                     if (entityLiving instanceof EntityPlayerMP) {
                         AdvancementTriggers.ELECTROCUTION_DEATH.trigger((EntityPlayerMP) entityLiving);

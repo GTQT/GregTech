@@ -14,6 +14,7 @@ import gregtech.client.renderer.pipe.PipeRenderer;
 import gregtech.client.utils.RenderUtil;
 import gregtech.common.creativetab.GTCreativeTabs;
 import gregtech.common.pipelike.heat.net.WorldHNet;
+import gregtech.common.pipelike.heat.tile.HeatTransferMath;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductorTickable;
 
@@ -80,14 +81,7 @@ public class BlockHeatConductor extends BlockMaterialPipe<HeatConductorType, Hea
     public int getLightValue(@NotNull IBlockState state, IBlockAccess world, @NotNull BlockPos pos) {
         TileEntity tile = world.getTileEntity(pos);
         if (tile instanceof TileEntityHeatConductor heatConductor) {
-            int temp = heatConductor.getTemperature();
-            // 管道发光逻辑，温度越高光越亮
-            if (temp >= 2000) {
-                return 15;
-            }
-            if (temp > 500) {
-                return (temp - 500) * 15 / 1500;
-            }
+            return HeatTransferMath.computeLightValue(heatConductor.getTemperature());
         }
         return 0;
     }

@@ -3,6 +3,7 @@ package gregtech.common.pipelike.heat.net;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
 import gregtech.api.pipenet.PipeNetWalker;
+import gregtech.common.pipelike.heat.tile.HeatTransferMath;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 
 import net.minecraft.tileentity.TileEntity;
@@ -24,7 +25,7 @@ public class HeatNetWalker extends PipeNetWalker<TileEntityHeatConductor> {
     }
 
     static HeatNetWalker findRoutes(World world, BlockPos sourcePipe) {
-        if (!world.isBlockLoaded(sourcePipe, false) ||
+        if (world == null || !world.isBlockLoaded(sourcePipe, false) ||
                 !(world.getTileEntity(sourcePipe) instanceof TileEntityHeatConductor)) {
             return null;
         }
@@ -57,8 +58,9 @@ public class HeatNetWalker extends PipeNetWalker<TileEntityHeatConductor> {
     @Override
     protected void checkPipe(TileEntityHeatConductor pipeTile, BlockPos pos) {
         conductors = ArrayUtils.add(conductors, pipeTile);
-        totalLoss *= (1.0f - pipeTile.getNodeData().getHeatLossPerBlock());
-        minHeatTransfer = Math.min(minHeatTransfer, pipeTile.getNodeData().getHeatTransfer());
+        totalLoss = HeatTransferMath.applySegmentLoss(totalLoss, pipeTile.getNodeData().getHeatLossPerBlock());
+        minHeatTransfer = HeatTransferMath.combineTransferBottleneck(minHeatTransfer,
+                pipeTile.getNodeData().getHeatTransfer());
     }
 
     @Override

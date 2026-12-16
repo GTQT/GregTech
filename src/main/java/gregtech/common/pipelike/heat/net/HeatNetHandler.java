@@ -2,6 +2,8 @@ package gregtech.common.pipelike.heat.net;
 
 import gregtech.api.capability.IHeatable;
 import gregtech.api.util.GTLog;
+import gregtech.api.util.GTUtility;
+import gregtech.common.pipelike.heat.tile.HeatTransferMath;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 
 import net.minecraft.util.EnumFacing;
@@ -53,7 +55,7 @@ public class HeatNetHandler implements IHeatable {
      */
     @Override
     public long transferHeat(long heatToTransfer, int sourceTemperature) {
-        if (transfer || facing == null || heatToTransfer <= 0) return 0;
+        if (net == null || transfer || facing == null || heatToTransfer <= 0) return 0;
 
         World world = conductor.getWorld();
         if (world == null || world.isRemote) return 0;
@@ -76,26 +78,32 @@ public class HeatNetHandler implements IHeatable {
             for (HeatRoutePath path : routes) {
                 if (budget <= 0) break;
 
+                if (GTUtility.arePosEqual(conductor.getPos(), path.getTargetPipePos()) &&
+                        facing == path.getTargetFacing()) {
+                    continue;
+                }
+
                 IHeatable target = path.getHandler();
                 if (target == null || !target.canAcceptHeat()) continue;
 
-                // 沿途按段连乘得到的效率（HeatNetWalker 里算好的）
                 float efficiency = path.getEfficiency();
                 if (efficiency <= 0.0f) continue;
 
-                // 串联管路的吞吐由路径上最差的那根管子决定
                 long routeBudget = Math.min(budget, path.getMinHeatTransfer());
                 if (routeBudget <= 0) continue;
 
-                long offered = (long) (routeBudget * efficiency);
+                long offered = HeatTransferMath.computeOfferedHeat(routeBudget, efficiency);
                 if (offered <= 0) continue;
 
                 long accepted = target.transferHeat(offered, sourceTemperature);
-                if (accepted <= 0) continue;
+                if (accepted < 0 || accepted > offered) {
+                    GTLog.logger.error("Heat container {} returned {} HU from a {} HU pipe transfer at {}",
+                            target.getClass().getName(), accepted, offered, path.getTargetPipePos());
+                    accepted = Math.max(0L, Math.min(accepted, offered));
+                }
+                if (accepted == 0) continue;
 
-                // 目标收到 accepted，按效率反推源头实际消耗了多少预算
-                long spent = efficiency >= 1.0f ? accepted : (long) Math.ceil(accepted / efficiency);
-                if (spent > budget) spent = budget;
+                long spent = HeatTransferMath.computeSourceHeatConsumed(accepted, routeBudget, efficiency);
 
                 budget -= spent;
                 consumed += spent;

@@ -3,14 +3,10 @@ package gregtech.common.pipelike.cable.net;
 import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
+import gregtech.common.pipelike.cable.tile.CableThermalMath;
 import gregtech.common.pipelike.cable.tile.TileEntityCable;
 
-import net.minecraft.init.Blocks;
 import net.minecraft.util.EnumFacing;
-import net.minecraft.util.EnumParticleTypes;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldServer;
 
 import com.google.common.math.LongMath;
 
@@ -39,13 +35,12 @@ public class EnergyNetHandler implements IEnergyContainer {
 
     @Override
     public long getInputPerSec() {
-        return net.getEnergyFluxInputPerSec();
+        return net != null ? net.getEnergyFluxInputPerSec() : 0L;
     }
 
     @Override
     public long getOutputPerSec() {
-        // 目的地收到的是"扣掉沿途压降后的电压 × 电流"，而源侧扣的是全电压，两者之差就是线损。
-        return net.getEnergyFluxOutputPerSec();
+        return net != null ? net.getEnergyFluxOutputPerSec() : 0L;
     }
 
     @Override
@@ -55,7 +50,7 @@ public class EnergyNetHandler implements IEnergyContainer {
 
     @Override
     public long acceptEnergyFromNetwork(EnumFacing side, long voltage, long amperage) {
-        if (transfer || voltage <= 0 || amperage <= 0) return 0;
+        if (net == null || transfer || voltage <= 0 || amperage <= 0) return 0;
         if (side == null) {
             if (facing == null) return 0;
             side = facing;
@@ -85,9 +80,9 @@ public class EnergyNetHandler implements IEnergyContainer {
             boolean cableBroken = false;
             for (TileEntityCable cable : path.getPath()) {
                 if (cable.getMaxVoltage() < voltage) {
-                    int tiersAboveLimit = Math.max(1, GTUtility.getTierByVoltage(voltage) -
+                    int heat = CableThermalMath.computeOverVoltageHeat(
+                            GTUtility.getTierByVoltage(voltage),
                             GTUtility.getTierByVoltage(cable.getMaxVoltage()));
-                    int heat = (int) (Math.log(tiersAboveLimit) * 45 + 36.5);
                     cable.applyHeat(heat);
 
                     cableBroken = cable.isInvalid();
@@ -136,15 +131,6 @@ public class EnergyNetHandler implements IEnergyContainer {
 
         net.addEnergyFluxPerSec(energySupplied, energyDelivered);
         return amperesUsed;
-    }
-
-    private void burnCable(World world, BlockPos pos) {
-        world.setBlockState(pos, Blocks.FIRE.getDefaultState());
-        if (!world.isRemote) {
-            ((WorldServer) world).spawnParticle(EnumParticleTypes.SMOKE_LARGE,
-                    pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-                    5 + world.rand.nextInt(3), 0.0, 0.0, 0.0, 0.1);
-        }
     }
 
     @Override

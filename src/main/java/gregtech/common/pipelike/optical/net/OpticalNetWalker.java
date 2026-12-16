@@ -91,11 +91,11 @@ public class OpticalNetWalker extends PipeNetWalker<TileEntityOpticalPipe> {
                 faceToNeighbour.getOpposite());
         if (dataFirst ? foundData : foundComputation) {
             root.routePath = new OpticalRoutePath(pipeTile, faceToNeighbour, distance,
-                    foundData ? OpticalRoutePath.Kind.DATA : OpticalRoutePath.Kind.COMPUTATION);
+                    dataFirst ? OpticalRoutePath.Kind.DATA : OpticalRoutePath.Kind.COMPUTATION);
             stop();
         } else if (dataFirst ? foundComputation : foundData) {
             root.routePath = new OpticalRoutePath(pipeTile, faceToNeighbour, distance,
-                    foundComputation ? OpticalRoutePath.Kind.COMPUTATION : OpticalRoutePath.Kind.DATA);
+                    dataFirst ? OpticalRoutePath.Kind.COMPUTATION : OpticalRoutePath.Kind.DATA);
             stop();
         }
     }

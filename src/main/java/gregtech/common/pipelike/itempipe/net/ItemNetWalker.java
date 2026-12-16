@@ -97,12 +97,8 @@ public class ItemNetWalker extends PipeNetWalker<TileEntityItemPipe> {
         IItemHandler handler = neighbourTile.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
                 faceToNeighbour.getOpposite());
         if (handler != null) {
-            List<Predicate<ItemStack>> filters = new ArrayList<>(this.filters);
-            List<Predicate<ItemStack>> moreFilters = nextFilters.get(faceToNeighbour);
-            if (moreFilters != null && !moreFilters.isEmpty()) {
-                filters.addAll(moreFilters);
-            }
-            inventories.add(new ItemRoutePath(pipeTile, faceToNeighbour, getWalkedBlocks(), minProperties, filters));
+            inventories.add(new ItemRoutePath(pipeTile, faceToNeighbour, getWalkedBlocks(), minProperties,
+                    new ArrayList<>(this.filters)));
         }
     }
 

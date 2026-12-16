@@ -158,23 +158,17 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
 
     @Override
     public int getNumConnections() {
-        int count = 0;
-        int connections = getConnections();
-        while (connections > 0) {
-            count++;
-            connections = connections & (connections - 1);
-        }
-        return count;
+        return PipeTopologyMath.countConnections(getConnections());
     }
 
     @Override
     public int getBlockedConnections() {
-        return canHaveBlockedFaces() ? blockedConnections : 0;
+        return PipeTopologyMath.effectiveBlockedConnections(blockedConnections, canHaveBlockedFaces());
     }
 
     @Override
     public int getPaintingColor() {
-        return isPainted() ? paintingColor : getDefaultPaintingColor();
+        return PipeTopologyMath.resolvePaintingColor(paintingColor, getDefaultPaintingColor());
     }
 
     @Override
@@ -189,12 +183,12 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
 
     @Override
     public boolean isPainted() {
-        return this.paintingColor != -1;
+        return PipeTopologyMath.isPainted(this.paintingColor);
     }
 
     @Override
     public int getDefaultPaintingColor() {
-        return 0xFFFFFF;
+        return PipeTopologyMath.DEFAULT_PAINTING_COLOR;
     }
 
     @Override
@@ -203,7 +197,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
     }
 
     public static boolean isConnected(int connections, EnumFacing side) {
-        return (connections & 1 << side.getIndex()) > 0;
+        return PipeTopologyMath.isSideConnected(connections, side);
     }
 
     @Override
@@ -215,9 +209,9 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
                 return;
             }
             TileEntity tile = isNeighborLoaded(side) ? getNeighbor(side) : null;
-            // block connections if Pipe Types do not match
-            if (connected && tile instanceof IPipeTile<?, ?>pipeTile &&
-                    pipeTile.getPipeType().getClass() != this.getPipeType().getClass()) {
+            Class<?> neighborTypeClass = tile instanceof IPipeTile<?, ?> pipeTile ? pipeTile.getPipeType().getClass() :
+                    null;
+            if (!PipeTopologyMath.canConnectPipeTypes(connected, this.getPipeType().getClass(), neighborTypeClass)) {
                 return;
             }
             connections = withSideConnection(connections, side, connected);
@@ -226,7 +220,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
             writeCustomData(UPDATE_CONNECTIONS, buffer -> buffer.writeVarInt(connections));
             markDirty();
 
-            if (!fromNeighbor && tile instanceof IPipeTile<?, ?>pipeTile) {
+            if (!fromNeighbor && tile instanceof IPipeTile<?, ?> pipeTile) {
                 syncPipeConnections(side, pipeTile);
             }
         }
@@ -234,11 +228,11 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
 
     private void syncPipeConnections(EnumFacing side, IPipeTile<?, ?> pipe) {
         EnumFacing oppositeSide = side.getOpposite();
+        boolean selfConnected = isConnected(side);
         boolean neighbourOpen = pipe.isConnected(oppositeSide);
-        if (isConnected(side) == neighbourOpen) {
-            return;
-        }
-        if (!neighbourOpen || pipe.getCoverableImplementation().getCoverAtSide(oppositeSide) == null) {
+        boolean neighbourHasCover = selfConnected != neighbourOpen && neighbourOpen &&
+                pipe.getCoverableImplementation().getCoverAtSide(oppositeSide) != null;
+        if (PipeTopologyMath.shouldSyncNeighborConnection(selfConnected, neighbourOpen, neighbourHasCover)) {
             pipe.setConnection(oppositeSide, !neighbourOpen, true);
         }
     }
@@ -249,12 +243,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
     }
 
     protected int withSideConnection(int blockedConnections, EnumFacing side, boolean connected) {
-        int index = 1 << side.getIndex();
-        if (connected) {
-            return blockedConnections | index;
-        } else {
-            return blockedConnections & ~index;
-        }
+        return PipeTopologyMath.withSideBit(blockedConnections, side, connected);
     }
 
     @Override
@@ -275,12 +264,11 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
 
     @Override
     public boolean isFaceBlocked(EnumFacing side) {
-        if (side == null) return true; // says hey, you can't insert from nowhere
-        return isFaceBlocked(blockedConnections, side);
+        return PipeTopologyMath.isFaceBlocked(blockedConnections, side);
     }
 
     public static boolean isFaceBlocked(int blockedConnections, EnumFacing side) {
-        return (blockedConnections & (1 << side.getIndex())) > 0;
+        return PipeTopologyMath.isFaceBlocked(blockedConnections, side);
     }
 
     @Override
@@ -297,7 +285,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
     }
 
     private int getCableMark() {
-        return paintingColor == -1 ? 0 : paintingColor;
+        return PipeTopologyMath.computeCableMark(paintingColor);
     }
 
     /**
@@ -308,19 +296,21 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
     public int getVisualConnections() {
         int connections = getConnections();
         float selfThickness = getPipeType().getThickness();
-        for (EnumFacing facing : EnumFacing.values()) {
+        int thinnerNeighborMask = 0;
+        int coverMask = 0;
+        for (EnumFacing facing : EnumFacing.VALUES) {
             if (isConnected(facing)) {
                 if (isNeighborLoaded(facing) && getNeighbor(facing) instanceof IPipeTile<?, ?> pipeTile &&
-                        pipeTile.isConnected(facing.getOpposite()) &&
-                        pipeTile.getPipeType().getThickness() < selfThickness) {
-                    connections |= 1 << (facing.getIndex() + 6);
+                        PipeTopologyMath.isThinnerConnectedNeighbor(pipeTile.isConnected(facing.getOpposite()),
+                                pipeTile.getPipeType().getThickness(), selfThickness)) {
+                    thinnerNeighborMask = PipeTopologyMath.withSideBit(thinnerNeighborMask, facing, true);
                 }
                 if (getCoverableImplementation().getCoverAtSide(facing) != null) {
-                    connections |= 1 << (facing.getIndex() + 12);
+                    coverMask = PipeTopologyMath.withSideBit(coverMask, facing, true);
                 }
             }
         }
-        return connections;
+        return PipeTopologyMath.computeVisualConnections(connections, thinnerNeighborMask, coverMask);
     }
 
     public boolean isNeighborLoaded(@NotNull EnumFacing side) {
@@ -345,21 +335,10 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
         }
 
         Cover cover = facing == null ? null : coverableImplementation.getCoverAtSide(facing);
-        if (cover == null) {
-            if (facing == null || isConnected(facing)) {
-                return pipeCapability;
-            }
-            return null;
-        }
-
-        T coverCapability = cover.getCapability(capability, pipeCapability);
-        if (coverCapability == pipeCapability) {
-            if (isConnected(facing)) {
-                return pipeCapability;
-            }
-            return null;
-        }
-        return coverCapability;
+        T coverCapability = cover == null ? null : cover.getCapability(capability, pipeCapability);
+        boolean connected = facing != null && isConnected(facing);
+        return PipeTopologyMath.resolvePipeCapability(facing, connected, cover != null, pipeCapability,
+                coverCapability);
     }
 
     @Override
@@ -401,16 +380,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
         }
         this.pipeType = getPipeTypeClass().getEnumConstants()[compound.getInteger("PipeType")];
 
-        if (compound.hasKey("Connections")) {
-            connections = compound.getInteger("Connections");
-        } else if (compound.hasKey("BlockedConnectionsMap")) {
-            connections = 0;
-            NBTTagCompound blockedConnectionsTag = compound.getCompoundTag("BlockedConnectionsMap");
-            for (String attachmentTypeKey : blockedConnectionsTag.getKeySet()) {
-                int blockedConnections = blockedConnectionsTag.getInteger(attachmentTypeKey);
-                connections |= blockedConnections;
-            }
-        }
+        connections = PipeTopologyMath.readConnectionsFromNBT(compound, connections);
         blockedConnections = compound.getInteger("BlockedConnections");
 
         if (compound.hasKey("InsulationColor")) {
@@ -465,7 +435,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
         this.paintingColor = buf.readInt();
         int registryId = buf.readVarInt();
         int frameMaterialId = buf.readVarInt();
-        if (registryId >= 0 && frameMaterialId >= 0) {
+        if (PipeTopologyMath.hasValidFrameMaterialIds(registryId, frameMaterialId)) {
             this.frameMaterial = GregTechAPI.materialManager.getRegistry(registryId).getObjectById(frameMaterialId);
         } else {
             this.frameMaterial = null;
@@ -500,7 +470,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
         } else if (discriminator == UPDATE_FRAME_MATERIAL) {
             int registryId = buf.readVarInt();
             int frameMaterialId = buf.readVarInt();
-            if (registryId >= 0 && frameMaterialId >= 0) {
+            if (PipeTopologyMath.hasValidFrameMaterialIds(registryId, frameMaterialId)) {
                 this.frameMaterial = GregTechAPI.materialManager.getRegistry(registryId).getObjectById(frameMaterialId);
             } else {
                 this.frameMaterial = null;

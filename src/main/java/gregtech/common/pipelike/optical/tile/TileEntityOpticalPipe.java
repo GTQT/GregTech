@@ -90,7 +90,7 @@ public class TileEntityOpticalPipe extends TileEntityMaterialPipeBase<OpticalPip
         if (toA < 0 || toB < 0) return 0.0d;
 
         // the whole span has to fit inside the material's reach
-        if (toA > decayDistance || toB > decayDistance) return 0.0d;
+        if (toA + toB - 1 > decayDistance) return 0.0d;
 
         // distance from whichever end the signal entered at; both ends count block for block
         int distanceFromSource = Math.max(1, Math.min(toA, toB));
@@ -133,11 +133,13 @@ public class TileEntityOpticalPipe extends TileEntityMaterialPipeBase<OpticalPip
      */
     @Nullable
     private static EnumFacing nextCableFacing(@NotNull TileEntityOpticalPipe pipe, @NotNull EnumFacing cameFrom) {
+        EnumFacing next = null;
         for (EnumFacing facing : EnumFacing.VALUES) {
-            if (facing == cameFrom || !pipe.isConnected(facing) || !pipe.isNeighborLoaded(facing)) continue;
-            if (pipe.getNeighbor(facing) instanceof TileEntityOpticalPipe) return facing;
+            if (facing == cameFrom || !pipe.isConnected(facing)) continue;
+            if (next != null) return null;
+            next = facing;
         }
-        return null;
+        return next;
     }
 
     private void initHandlers() {

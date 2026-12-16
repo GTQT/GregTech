@@ -44,9 +44,6 @@ import static gregtech.api.capability.GregtechDataCodes.CONDUCTOR_TEMPERATURE;
 public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatConductorType, HeatConductorProperties>
         implements IDataInfoProvider {
 
-    /** 超过材料上限的这个倍数就直接炸管。 */
-    private static final float OVERHEAT_EXPLODE_FACTOR = 1.2f;
-
     private final EnumMap<EnumFacing, HeatNetHandler> handlers = new EnumMap<>(EnumFacing.class);
     private final IHeatable clientCapability = IHeatable.DEFAULT;
     private HeatNetHandler defaultHandler;
@@ -94,7 +91,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     }
 
     public int getDefaultTemp() {
-        return HeatNet.AMBIENT_TEMPERATURE;
+        return HeatTransferMath.AMBIENT_TEMPERATURE;
     }
 
     public int getTemperature() {
@@ -119,7 +116,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
             transferBudgetTick = now;
             transferBudgetUsed = 0L;
         }
-        return Math.max(0L, getNodeData().getHeatTransfer() - transferBudgetUsed);
+        return HeatTransferMath.computeRemainingBudget(getNodeData().getHeatTransfer(), transferBudgetUsed);
     }
 
     /** 记下本 tick 实际通过的热量。 */
@@ -137,20 +134,13 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
      * 永远返回 true（永不结束），并且强引用 TileEntity，区块卸载后既泄漏内存又重复注册。
      */
     public void setTemperature(int temperature) {
-        int ambient = getDefaultTemp();
-        if (temperature < ambient) {
-            temperature = ambient;
-        }
-
+        int normalized = Math.max(getDefaultTemp(), temperature);
         int maxTemperature = getNodeData().getMaxTemperature();
-        if (temperature > maxTemperature) {
-            if (temperature >= maxTemperature * OVERHEAT_EXPLODE_FACTOR) {
-                overheat();
-                return;
-            }
-            // 20% 余量以内只封顶
-            temperature = maxTemperature;
+        if (HeatTransferMath.shouldOverheatExplode(normalized, maxTemperature)) {
+            overheat();
+            return;
         }
+        temperature = HeatTransferMath.clampOperatingTemperature(normalized, maxTemperature);
 
         if (this.temperature == temperature) return;
         this.temperature = temperature;

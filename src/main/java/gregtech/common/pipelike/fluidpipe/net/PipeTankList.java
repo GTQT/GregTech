@@ -41,12 +41,12 @@ public class PipeTankList implements IFluidHandler, Iterable<FluidTank> {
     }
 
     private int findChannel(FluidStack stack) {
-        if (stack == null || tanks == null)
+        if (tanks == null)
             return -1;
         int empty = -1;
         for (int i = tanks.length - 1; i >= 0; i--) {
             FluidStack f = tanks[i].getFluid();
-            if (f == null)
+            if (f == null || f.amount <= 0)
                 empty = i;
             else if (f.isFluidEqual(stack))
                 return i;
@@ -64,12 +64,7 @@ public class PipeTankList implements IFluidHandler, Iterable<FluidTank> {
         return fill(resource, doFill, channel);
     }
 
-    private int fullCapacity() {
-        return tanks.length * pipe.getCapacityPerTank();
-    }
-
     private int fill(FluidStack resource, boolean doFill, int channel) {
-        if (channel >= tanks.length) return 0;
         FluidTank tank = tanks[channel];
         FluidStack currentFluid = tank.getFluid();
 
@@ -84,16 +79,14 @@ public class PipeTankList implements IFluidHandler, Iterable<FluidTank> {
             }
             return toAdd;
         }
-        if (currentFluid.isFluidEqual(resource)) {
-            int toAdd = Math.min(tank.getCapacity() - currentFluid.amount, resource.amount);
-            if (toAdd > 0) {
-                if (doFill) {
-                    currentFluid.amount += toAdd;
-                    pipe.receivedFrom(facing);
-                    pipe.checkAndDestroy(currentFluid);
-                }
-                return toAdd;
+        int toAdd = Math.min(tank.getCapacity() - currentFluid.amount, resource.amount);
+        if (toAdd > 0) {
+            if (doFill) {
+                currentFluid.amount += toAdd;
+                pipe.receivedFrom(facing);
+                pipe.checkAndDestroy(currentFluid);
             }
+            return toAdd;
         }
 
         return 0;

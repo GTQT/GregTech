@@ -465,7 +465,7 @@ public class StorageDrawersTransactionalStorage
                 return true;
             }
             Object target = reflector.setStoredItem(pool.pendingInsertDrawer, pool.pendingInsertProto);
-            return applyAdjustment(target, pool.pendingInsertProto, pool.pendingInsertCount);
+            return applyAdjustmentAfterBind(target, pool.pendingInsertProto, pool.pendingInsertCount);
         }
         if (pool.unlimitedVending || pool.smallestMember == null) {
             return true;
@@ -494,7 +494,7 @@ public class StorageDrawersTransactionalStorage
                 return true;
             }
             Object target = reflector.setStoredItem(std.drawer, std.currentProto);
-            return applyAdjustment(target, std.currentProto, std.currentCount);
+            return applyAdjustmentAfterBind(target, std.currentProto, std.currentCount);
         }
         boolean sameProto = !std.currentProto.isEmpty() &&
                 ItemStackHashStrategy.comparingAllButCount().equals(std.initialProto, std.currentProto);
@@ -512,9 +512,21 @@ public class StorageDrawersTransactionalStorage
         }
         if (std.currentCount > 0) {
             Object target = reflector.setStoredItem(std.drawer, std.currentProto);
-            return applyAdjustment(target, std.currentProto, std.currentCount);
+            return applyAdjustmentAfterBind(target, std.currentProto, std.currentCount);
         }
         return true;
+    }
+
+    private boolean applyAdjustmentAfterBind(@NotNull Object target, @NotNull ItemStack prototype, int count) {
+        boolean ok = false;
+        try {
+            ok = applyAdjustment(target, prototype, count);
+            return ok;
+        } finally {
+            if (!ok && reflector.getStoredItemCount(target) == 0) {
+                reflector.setStoredItem(target, ItemStack.EMPTY);
+            }
+        }
     }
 
     private boolean applyAdjustment(@NotNull Object drawer, @NotNull ItemStack prototype, int delta) {

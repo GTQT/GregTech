@@ -108,10 +108,8 @@ public class PipeCoverableImplementation implements CoverHolder {
 
     @Override
     public final int getInputRedstoneSignal(@NotNull EnumFacing side, boolean ignoreCover) {
-        if (!ignoreCover && getCoverAtSide(side) != null) {
-            return 0; // covers block input redstone signal for machine
-        }
-        return sidedRedstoneInput[side.getIndex()];
+        boolean hasCover = !ignoreCover && getCoverAtSide(side) != null;
+        return PipeTopologyMath.resolveInputRedstoneSignal(sidedRedstoneInput[side.getIndex()], hasCover, ignoreCover);
     }
 
     public void updateInputRedstoneSignals() {
@@ -143,14 +141,7 @@ public class PipeCoverableImplementation implements CoverHolder {
 
     @Override
     public double getCoverPlateThickness() {
-        float thickness = holder.getPipeType().getThickness();
-        // no cover plate for pipes >= 1 block thick
-        if (thickness >= 1) return 0;
-
-        // If the available space for the cover is less than the regular cover plate thickness, use that
-
-        // need to divide by 2 because thickness is centered on the block, so the space is half on each side of the pipe
-        return Math.min(1.0 / 8.0, (1.0 - thickness) / 2);
+        return PipeTopologyMath.computeCoverPlateThickness(holder.getPipeType().getThickness());
     }
 
     @Override
