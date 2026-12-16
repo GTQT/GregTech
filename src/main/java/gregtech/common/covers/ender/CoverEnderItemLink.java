@@ -170,6 +170,9 @@ public class CoverEnderItemLink extends CoverBase implements CoverWithUI, ITicka
 
     protected int moveInventoryItems(IItemHandler sourceInventory, IItemHandler targetInventory,
                                      int maxTransferAmount) {
+        if (sourceInventory == null || targetInventory == null || maxTransferAmount <= 0) {
+            return 0;
+        }
         int itemsLeftToTransfer = maxTransferAmount;
         for (int srcIndex = 0; srcIndex < sourceInventory.getSlots(); srcIndex++) {
             ItemStack sourceStack = sourceInventory.extractItem(srcIndex, itemsLeftToTransfer, true);
@@ -179,16 +182,28 @@ public class CoverEnderItemLink extends CoverBase implements CoverWithUI, ITicka
             if (!itemFilter.test(sourceStack)) {
                 continue;
             }
-            ItemStack remainder = GTTransferUtils.insertItem(targetInventory, sourceStack, true);
-            int amountToInsert = sourceStack.getCount() - remainder.getCount();
+            GTTransferUtils.ItemInsertResult simResult = GTTransferUtils.insertItemDetailed(
+                    targetInventory, sourceStack.copy(), true);
+            if (simResult.contractViolated) {
+                break;
+            }
+            int amountToInsert = Math.min(itemsLeftToTransfer,
+                    Math.min(simResult.confirmedInserted, sourceStack.getCount() - simResult.remainder.getCount()));
 
             if (amountToInsert > 0) {
                 sourceStack = sourceInventory.extractItem(srcIndex, amountToInsert, false);
                 if (!sourceStack.isEmpty()) {
-                    GTTransferUtils.insertItem(targetInventory, sourceStack, false);
-                    itemsLeftToTransfer -= sourceStack.getCount();
+                    GTTransferUtils.ItemInsertResult insertResult = GTTransferUtils.insertItemDetailed(
+                            targetInventory, sourceStack.copy(), false);
+                    ItemStack unreturned = ItemStack.EMPTY;
+                    if (!insertResult.remainder.isEmpty()) {
+                        unreturned = GTTransferUtils.returnItemsToSource(
+                                sourceInventory, srcIndex, insertResult.remainder);
+                    }
+                    int delivered = insertResult.confirmedInserted;
+                    itemsLeftToTransfer = Math.max(0, itemsLeftToTransfer - delivered);
 
-                    if (itemsLeftToTransfer == 0) {
+                    if (itemsLeftToTransfer == 0 || insertResult.contractViolated || !unreturned.isEmpty()) {
                         break;
                     }
                 }
