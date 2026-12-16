@@ -153,9 +153,9 @@ public abstract class PipeNet<NodeDataType> implements INBTSerializable<NBTTagCo
             if (isBlocked) {
                 // need to unblock node before doing canNodesConnectCheck
                 setBlocked(selfNode, facing, false);
-                if (canNodesConnect(selfNode, facing, getNodeAt(offsetPos), this)) {
-                    // now block again to call findAllConnectedBlocks
-                    setBlocked(selfNode, facing, true);
+                boolean couldConnect = canNodesConnect(selfNode, facing, getNodeAt(offsetPos), this);
+                setBlocked(selfNode, facing, true);
+                if (couldConnect) {
                     HashMap<BlockPos, Node<NodeDataType>> thisENet = findAllConnectedBlocks(nodePos);
                     if (!getAllNodes().equals(thisENet)) {
                         // node visibility has changed, split network into 2
@@ -209,6 +209,7 @@ public abstract class PipeNet<NodeDataType> implements INBTSerializable<NBTTagCo
                 // if it is same network, just update mask and paths
                 if (otherPipeNet != this) {
                     uniteNetworks(otherPipeNet);
+                    selfConnectedBlocks = null;
                 }
                 // marks are incompatible now, and this net is connected with it
             } else if (otherPipeNet == this) {
