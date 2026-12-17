@@ -13,6 +13,7 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.drawable.ItemDrawable;
 import com.cleanroommc.modularui.integration.recipeviewer.RecipeViewerIngredientProvider;
@@ -27,6 +28,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntFunction;
 
 public class GhostCircuitSlotWidget extends Widget<GhostCircuitSlotWidget> implements Interactable,
                                                                                       RecipeViewerIngredientProvider {
@@ -110,6 +114,19 @@ public class GhostCircuitSlotWidget extends Widget<GhostCircuitSlotWidget> imple
         if (this.selectorPanel == null) {
             this.selectorPanel = IPanelHandler.simple(getPanel(), (mainPanel, player) -> {
                 ItemDrawable circuitPreview = new ItemDrawable(this.syncHandler.getCircuitStack());
+                List<List<IWidget>> options = buildOptionMatrix(9, IntCircuitIngredient.CIRCUIT_MAX + 1,
+                        value -> new ButtonWidget<>()
+                                .size(18)
+                                .background(GTGuiTextures.SLOT, new ItemDrawable(
+                                        IntCircuitIngredient.getIntegratedCircuit(value)).asIcon())
+                                .disableHoverBackground()
+                                .onMousePressed(mouseButton -> {
+                                    getSyncHandler().syncToServer(SYNC_CIRCUIT_INDEX,
+                                            buf -> buf.writeShort(value));
+                                    circuitPreview.setItem(IntCircuitIngredient.getIntegratedCircuit(value));
+                                    if (Interactable.hasShiftDown()) this.selectorPanel.closePanel();
+                                    return true;
+                                }));
 
                 return GTGuis.createPopupPanel("circuit_selector", 176, 120)
                         .child(IKey.lang("metaitem.circuit.integrated.gui").asWidget().pos(5, 5))
@@ -120,23 +137,33 @@ public class GhostCircuitSlotWidget extends Widget<GhostCircuitSlotWidget> imple
                                 .background(GTGuiTextures.SLOT, GTGuiTextures.INT_CIRCUIT_OVERLAY))
                         .child(new Grid()
                                 .left(7).right(7).top(41).height(4 * 18)
-                                .mapTo(9, 33, value -> new ButtonWidget<>()
-                                        .size(18)
-                                        .background(GTGuiTextures.SLOT, new ItemDrawable(
-                                                IntCircuitIngredient.getIntegratedCircuit(value)).asIcon())
-                                        .disableHoverBackground()
-                                        .onMousePressed(mouseButton -> {
-                                            getSyncHandler().syncToServer(SYNC_CIRCUIT_INDEX,
-                                                    buf -> buf.writeShort(value));
-                                            circuitPreview.setItem(IntCircuitIngredient.getIntegratedCircuit(value));
-                                            if (Interactable.hasShiftDown()) this.selectorPanel.closePanel();
-                                            return true;
-                                        }))
+                                .matrix(options)
                                 .minColWidth(18).minRowHeight(18)
                                 .minElementMargin(0, 0));
             }, true);
         }
         return this.selectorPanel;
+    }
+
+    static <T> List<List<T>> buildOptionMatrix(int columns, int count, IntFunction<T> elementFactory) {
+        if (columns <= 0) {
+            throw new IllegalArgumentException("columns must be positive: " + columns);
+        }
+        if (count < 0) {
+            throw new IllegalArgumentException("count must be non-negative: " + count);
+        }
+        int rows = (count + columns - 1) / columns;
+        List<List<T>> options = new ArrayList<>(rows);
+        for (int rowIndex = 0; rowIndex < rows; rowIndex++) {
+            List<T> row = new ArrayList<>(columns);
+            for (int colIndex = 0; colIndex < columns; colIndex++) {
+                int index = rowIndex * columns + colIndex;
+                if (index >= count) break;
+                row.add(elementFactory.apply(index));
+            }
+            options.add(row);
+        }
+        return options;
     }
 
     @Override

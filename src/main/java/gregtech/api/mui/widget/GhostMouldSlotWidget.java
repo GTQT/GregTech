@@ -13,6 +13,7 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.drawable.ItemDrawable;
 import com.cleanroommc.modularui.integration.recipeviewer.RecipeViewerIngredientProvider;
@@ -27,6 +28,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.List;
 
 public class GhostMouldSlotWidget extends Widget<GhostMouldSlotWidget> implements Interactable,
                                                                                       RecipeViewerIngredientProvider {
@@ -110,6 +112,19 @@ public class GhostMouldSlotWidget extends Widget<GhostMouldSlotWidget> implement
         if (this.selectorPanel == null) {
             this.selectorPanel = IPanelHandler.simple(getPanel(), (mainPanel, player) -> {
                 ItemDrawable circuitPreview = new ItemDrawable(this.syncHandler.getCircuitStack());
+                List<List<IWidget>> options = GhostCircuitSlotWidget.buildOptionMatrix(9, MetaItems.SHAPE_MOLDS.length,
+                        value -> new ButtonWidget<>()
+                                .size(18)
+                                .background(GTGuiTextures.SLOT, new ItemDrawable(
+                                        MetaItems.SHAPE_MOLDS[value].getStackForm()).asIcon())
+                                .disableHoverBackground()
+                                .onMousePressed(mouseButton -> {
+                                    getSyncHandler().syncToServer(SYNC_CIRCUIT_INDEX,
+                                            buf -> buf.writeShort(value));
+                                    circuitPreview.setItem(MetaItems.SHAPE_MOLDS[value].getStackForm());
+                                    if (Interactable.hasShiftDown()) this.selectorPanel.closePanel();
+                                    return true;
+                                }));
 
                 return GTGuis.createPopupPanel("mold_selector", 176, 120)
                         .child(IKey.str("模具配置").asWidget().pos(5, 5))
@@ -120,18 +135,7 @@ public class GhostMouldSlotWidget extends Widget<GhostMouldSlotWidget> implement
                                 .background(GTGuiTextures.SLOT, GTGuiTextures.MOLD_OVERLAY))
                         .child(new Grid()
                                 .left(7).right(7).top(41).height(4 * 18)
-                                .mapTo(9, MetaItems.SHAPE_MOLDS.length, value -> new ButtonWidget<>()
-                                        .size(18)
-                                        .background(GTGuiTextures.SLOT, new ItemDrawable(
-                                                MetaItems.SHAPE_MOLDS[value].getStackForm()).asIcon())
-                                        .disableHoverBackground()
-                                        .onMousePressed(mouseButton -> {
-                                            getSyncHandler().syncToServer(SYNC_CIRCUIT_INDEX,
-                                                    buf -> buf.writeShort(value));
-                                            circuitPreview.setItem(MetaItems.SHAPE_MOLDS[value].getStackForm());
-                                            if (Interactable.hasShiftDown()) this.selectorPanel.closePanel();
-                                            return true;
-                                        }))
+                                .matrix(options)
                                 .minColWidth(18).minRowHeight(18)
                                 .minElementMargin(0, 0));
             }, true);

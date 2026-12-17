@@ -6,7 +6,11 @@ import net.minecraft.util.SoundEvent;
 import it.unimi.dsi.fastutil.objects.ObjectArraySet;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -24,6 +28,7 @@ public abstract class ToolBuilder<T extends IGTTool> {
     protected boolean playSoundOnBlockDestroy;
     protected Character symbol = null;
     protected Supplier<ItemStack> markerItem;
+    protected boolean onlyExtraToolMaterials;
 
     public ToolBuilder(String domain, String id) {
         this.domain = domain;
@@ -92,6 +97,11 @@ public abstract class ToolBuilder<T extends IGTTool> {
 
     public ToolBuilder<T> markerItem(Supplier<ItemStack> markerItem) {
         this.markerItem = markerItem;
+        return this;
+    }
+
+    public ToolBuilder<T> onlyExtraToolMaterials() {
+        this.onlyExtraToolMaterials = true;
         return this;
     }
 

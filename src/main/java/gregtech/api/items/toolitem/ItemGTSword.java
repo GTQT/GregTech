@@ -1,5 +1,6 @@
 package gregtech.api.items.toolitem;
 
+import gregtech.api.unification.material.Material;
 import gregtech.api.util.LocalizationUtils;
 import gregtech.common.creativetab.GTCreativeTabs;
 
@@ -50,10 +51,19 @@ public class ItemGTSword extends ItemSword implements IGTTool {
     private final String oredict;
     private final List<String> secondaryOreDicts;
     private final Supplier<ItemStack> markerItem;
+    private final boolean onlyExtraToolMaterials;
 
     protected ItemGTSword(String domain, String id, int tier, IGTToolDefinition toolStats, SoundEvent sound,
                           boolean playSoundOnBlockDestroy, Set<String> toolClasses, String oreDict,
                           List<String> secondaryOreDicts, Supplier<ItemStack> markerItem) {
+        this(domain, id, tier, toolStats, sound, playSoundOnBlockDestroy, toolClasses, oreDict, secondaryOreDicts,
+                markerItem, false);
+    }
+
+    protected ItemGTSword(String domain, String id, int tier, IGTToolDefinition toolStats, SoundEvent sound,
+                          boolean playSoundOnBlockDestroy, Set<String> toolClasses, String oreDict,
+                          List<String> secondaryOreDicts, Supplier<ItemStack> markerItem,
+                          boolean onlyExtraToolMaterials) {
         super(ToolMaterial.STONE);
         this.domain = domain;
         this.id = id;
@@ -65,6 +75,7 @@ public class ItemGTSword extends ItemSword implements IGTTool {
         this.oredict = oreDict;
         this.secondaryOreDicts = secondaryOreDicts;
         this.markerItem = markerItem;
+        this.onlyExtraToolMaterials = onlyExtraToolMaterials;
         setMaxStackSize(1);
         setCreativeTab(GTCreativeTabs.TAB_GREGTECH_TOOLS);
         setTranslationKey("gt.tool." + id + ".name");
@@ -129,6 +140,14 @@ public class ItemGTSword extends ItemSword implements IGTTool {
     @Override
     public Supplier<ItemStack> getMarkerItem() {
         return markerItem;
+    }
+
+    @Override
+    public boolean isValidToolMaterial(@NotNull Material material) {
+        if (this.onlyExtraToolMaterials) {
+            return IGTTool.hasExtraToolOverride(material, getToolId());
+        }
+        return IGTTool.super.isValidToolMaterial(material);
     }
 
     @Override
@@ -321,7 +340,7 @@ public class ItemGTSword extends ItemSword implements IGTTool {
         @Override
         public Supplier<ItemGTSword> supply() {
             return () -> new ItemGTSword(domain, id, tier, toolStats, sound, playSoundOnBlockDestroy, toolClasses,
-                    oreDict, secondaryOreDicts, markerItem);
+                    oreDict, secondaryOreDicts, markerItem, onlyExtraToolMaterials);
         }
     }
 }

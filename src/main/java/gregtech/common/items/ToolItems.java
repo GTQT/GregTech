@@ -12,7 +12,6 @@ import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.items.toolitem.ToolOreDict;
 import gregtech.api.unification.OreDictUnifier;
-import gregtech.api.unification.material.Materials;
 import gregtech.client.renderer.handler.ToolbeltRenderer;
 import gregtech.common.items.behaviors.PipeNetWalkerBehavior;
 import gregtech.common.items.tool.BlockRotatingBehavior;
@@ -219,7 +218,7 @@ public final class ToolItems {
                 .sound(GTSoundEvents.SOFT_MALLET_TOOL)
                 .symbol('r')
                 .toolClasses(ToolClasses.SOFT_MALLET)
-                .markerItem(() -> SOFT_MALLET.get(Materials.Wood)));
+                .onlyExtraToolMaterials());
 
         MINING_HAMMER = register(ItemGTTool.Builder.of(GTValues.MODID, "mining_hammer")
                 .toolStats(b -> b.blockBreaking().aoe(1, 1, 0)
@@ -546,7 +545,7 @@ public final class ToolItems {
                 .sound(GTSoundEvents.PLUNGER_TOOL)
                 .oreDict(ToolOreDict.toolPlunger)
                 .toolClasses(ToolClasses.PLUNGER)
-                .markerItem(() -> PLUNGER.get(Materials.Rubber)));
+                .onlyExtraToolMaterials());
 
         WIRECUTTER_LV = register(ItemGTTool.Builder.of(GTValues.MODID, "wire_cutter_lv")
                 .toolStats(b -> b.blockBreaking().crafting().damagePerCraftingAction(4)

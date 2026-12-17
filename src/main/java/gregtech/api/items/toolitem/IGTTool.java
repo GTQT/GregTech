@@ -730,14 +730,36 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
         return ActionResult.newResult(EnumActionResult.PASS, stack);
     }
 
-    default void definition$getSubItems(@NotNull NonNullList<ItemStack> items) {
+    /**
+     * Whether {@code material} is a legal variant for this tool during sub-item and JEI group enumeration.
+     * Checks {@link PropertyKey#TOOL} or an explicit {@link PropertyKey#EXTRATOOL} override for {@link #getToolId()}
+     * without synthesizing default tool properties.
+     */
+    default boolean isValidToolMaterial(@NotNull Material material) {
+        return material.hasProperty(PropertyKey.TOOL) || hasExtraToolOverride(material, getToolId());
+    }
+
+    static boolean hasExtraToolOverride(@NotNull Material material, @NotNull String toolId) {
+        return material.hasProperty(PropertyKey.EXTRATOOL) &&
+                material.getProperty(PropertyKey.EXTRATOOL).hasOverrideProperty(toolId);
+    }
+
+    /**
+     * Enumerates all legal display/sub-item variants for this tool. Shared by creative tab / JEI sub-item
+     * expansion ({@link #definition$getSubItems}) and collapsible tool groups.
+     */
+    @NotNull
+    default List<ItemStack> getSubItemVariants() {
         Supplier<ItemStack> markerItem = getMarkerItem();
         if (markerItem != null) {
-            items.add(markerItem.get());
-            return;
+            ItemStack marker = markerItem.get();
+            return marker.isEmpty() ? Collections.emptyList() : Collections.singletonList(marker);
         }
+        return ToolSubItemCache.get(this);
+    }
 
-        items.addAll(ToolSubItemCache.get(this));
+    default void definition$getSubItems(@NotNull NonNullList<ItemStack> items) {
+        items.addAll(getSubItemVariants());
     }
 
     /**
@@ -750,6 +772,16 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
         private static int cachedMaterialCount = -1;
 
         private ToolSubItemCache() {}
+
+        @NotNull
+        public static List<ItemStack> collectVariants(@NotNull IGTTool tool, @NotNull Collection<Material> materials) {
+            Supplier<ItemStack> markerItem = tool.getMarkerItem();
+            if (markerItem != null) {
+                ItemStack marker = markerItem.get();
+                return marker.isEmpty() ? Collections.emptyList() : Collections.singletonList(marker);
+            }
+            return buildMaterialVariants(tool, materials);
+        }
 
         @NotNull
         private static synchronized List<ItemStack> get(@NotNull IGTTool tool) {
@@ -768,17 +800,22 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
                 return cachedItems;
             }
 
+            cachedItems = buildMaterialVariants(tool, materials);
+            CACHED_SUB_ITEMS.put(tool, cachedItems);
+            return cachedItems;
+        }
+
+        @NotNull
+        private static List<ItemStack> buildMaterialVariants(@NotNull IGTTool tool,
+                                                             @NotNull Collection<Material> materials) {
             List<ItemStack> generatedItems = new ArrayList<>();
             boolean electric = tool.isElectric();
             for (Material material : materials) {
-                if (material.hasProperty(PropertyKey.TOOL)) {
+                if (tool.isValidToolMaterial(material)) {
                     generatedItems.add(electric ? tool.get(material, Long.MAX_VALUE) : tool.get(material));
                 }
             }
-
-            cachedItems = Collections.unmodifiableList(generatedItems);
-            CACHED_SUB_ITEMS.put(tool, cachedItems);
-            return cachedItems;
+            return Collections.unmodifiableList(generatedItems);
         }
     }
 

@@ -8,6 +8,8 @@ import gregtech.api.capability.IMultipleRecipeMaps;
 import gregtech.api.capability.impl.AbstractRecipeLogic;
 import gregtech.api.gui.resources.TextureArea;
 import gregtech.api.items.metaitem.MetaItem;
+import gregtech.api.items.toolitem.IGTTool;
+import gregtech.api.items.toolitem.ItemGTToolbelt;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.SteamMetaTileEntity;
 import gregtech.api.metatileentity.multiblock.nuclear.fission.CoolantRegistry;
@@ -64,6 +66,7 @@ import gregtech.integration.jei.utils.MachineSubtypeHandler;
 import gregtech.integration.jei.utils.MetaItemSubtypeHandler;
 import gregtech.integration.jei.utils.ModularUIGuiHandler;
 import gregtech.integration.jei.utils.MultiblockInfoRecipeFocusShower;
+import gregtech.integration.jei.utils.ToolSubtypeHandler;
 import gregtech.modules.GregTechModules;
 
 import net.minecraft.client.resources.I18n;
@@ -217,6 +220,12 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
         for (MTERegistry registry : GregTechAPI.mteManager.getRegistries()) {
             subtypeRegistry.registerSubtypeInterpreter(Item.getItemFromBlock(registry.getBlock()),
                     new MachineSubtypeHandler());
+        }
+        ToolSubtypeHandler toolSubtype = new ToolSubtypeHandler();
+        for (IGTTool tool : ToolItems.getAllTools()) {
+            if (!(tool instanceof ItemGTToolbelt)) {
+                subtypeRegistry.registerSubtypeInterpreter(tool.get(), toolSubtype);
+            }
         }
     }
 
