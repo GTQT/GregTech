@@ -14,7 +14,7 @@ import static net.minecraftforge.fml.common.Loader.isModLoaded;
 public class DistillationRecipes {
 
     public static void init() {
-        if(!isModLoaded(GTFO)) {
+        if (!isModLoaded(GTFO) && !isModLoaded("drtech")) {
             DISTILLATION_RECIPES.recipeBuilder()
                     .fluidInputs(Creosote.getFluid(24))
                     .fluidOutputs(Lubricant.getFluid(12))

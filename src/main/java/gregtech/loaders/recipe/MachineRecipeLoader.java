@@ -31,6 +31,7 @@ import gregtech.common.blocks.StoneVariantBlock;
 import gregtech.common.blocks.StoneVariantBlock.StoneVariant;
 import gregtech.common.items.MetaItems;
 import gregtech.common.metatileentities.MetaTileEntities;
+import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityMultiblockPart;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumChest;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumTank;
 import gregtech.loaders.recipe.chemistry.AssemblerRecipeLoader;
@@ -1632,66 +1633,49 @@ public class MachineRecipeLoader {
         ModHandler.addShapelessNBTClearingRecipe("clipboard_nbt", CLIPBOARD.getStackForm(), CLIPBOARD.getStackForm());
     }
 
+    @FunctionalInterface
+    interface HatchConversionRegistrar {
+
+        void register(String recipeName, ItemStack output, ItemStack input);
+    }
+
+    static void registerHatchConversions(String prefix, MetaTileEntityMultiblockPart[] importHatches,
+                                         MetaTileEntityMultiblockPart[] exportHatches,
+                                         HatchConversionRegistrar registrar) {
+        int count = Math.min(importHatches.length, exportHatches.length);
+        for (int i = 0; i < count; i++) {
+            if (importHatches[i] != null && exportHatches[i] != null) {
+                registrar.register(prefix + "_output_to_input_" + importHatches[i].getTier(),
+                        importHatches[i].getStackForm(), exportHatches[i].getStackForm());
+                registrar.register(prefix + "_input_to_output_" + exportHatches[i].getTier(),
+                        exportHatches[i].getStackForm(), importHatches[i].getStackForm());
+            }
+        }
+    }
+
+    static void registerMultiFluidHatchConversions(MetaTileEntityMultiblockPart[] quadrupleImport,
+                                                   MetaTileEntityMultiblockPart[] quadrupleExport,
+                                                   MetaTileEntityMultiblockPart[] nonupleImport,
+                                                   MetaTileEntityMultiblockPart[] nonupleExport,
+                                                   MetaTileEntityMultiblockPart[] sixteenImport,
+                                                   MetaTileEntityMultiblockPart[] sixteenExport,
+                                                   HatchConversionRegistrar registrar) {
+        registerHatchConversions("quadruple_fluid_hatch", quadrupleImport, quadrupleExport, registrar);
+        registerHatchConversions("nonuple_fluid_hatch", nonupleImport, nonupleExport, registrar);
+        registerHatchConversions("sixteen_fluid_hatch", sixteenImport, sixteenExport, registrar);
+    }
+
     private static void ConvertHatchToHatch() {
-        for (int i = 0; i < FLUID_IMPORT_HATCH.length; i++) {
-            if (FLUID_IMPORT_HATCH[i] != null && FLUID_EXPORT_HATCH[i] != null) {
-
-                ModHandler.addShapedRecipe("fluid_hatch_output_to_input_" + FLUID_IMPORT_HATCH[i].getTier(),
-                        FLUID_IMPORT_HATCH[i].getStackForm(),
-                        "d", "B", 'B', FLUID_EXPORT_HATCH[i].getStackForm());
-                ModHandler.addShapedRecipe("fluid_hatch_input_to_output_" + FLUID_EXPORT_HATCH[i].getTier(),
-                        FLUID_EXPORT_HATCH[i].getStackForm(),
-                        "d", "B", 'B', FLUID_IMPORT_HATCH[i].getStackForm());
-            }
-        }
-        for (int i = 0; i < ITEM_IMPORT_BUS.length; i++) {
-            if (ITEM_IMPORT_BUS[i] != null && ITEM_EXPORT_BUS[i] != null) {
-
-                ModHandler.addShapedRecipe("item_bus_output_to_input_" + ITEM_IMPORT_BUS[i].getTier(),
-                        ITEM_IMPORT_BUS[i].getStackForm(),
-                        "d", "B", 'B', ITEM_EXPORT_BUS[i].getStackForm());
-                ModHandler.addShapedRecipe("item_bus_input_to_output_" + ITEM_EXPORT_BUS[i].getTier(),
-                        ITEM_EXPORT_BUS[i].getStackForm(),
-                        "d", "B", 'B', ITEM_IMPORT_BUS[i].getStackForm());
-
-                // 巨型总线的IO互转已在 HatchHandlers 中处理 (2D数组)
-            }
-        }
-
-        for (int i = 0; i < QUADRUPLE_IMPORT_HATCH.length; i++) {
-            if (QUADRUPLE_IMPORT_HATCH[i] != null && QUADRUPLE_EXPORT_HATCH[i] != null) {
-                ModHandler.addShapedRecipe(
-                        "quadruple_fluid_hatch_output_to_input_" + QUADRUPLE_IMPORT_HATCH[i].getTier(),
-                        QUADRUPLE_IMPORT_HATCH[i].getStackForm(),
-                        "d", "B", 'B', QUADRUPLE_EXPORT_HATCH[i].getStackForm());
-                ModHandler.addShapedRecipe(
-                        "quadruple_fluid_hatch_input_to_output_" + QUADRUPLE_EXPORT_HATCH[i].getTier(),
-                        QUADRUPLE_EXPORT_HATCH[i].getStackForm(),
-                        "d", "B", 'B', QUADRUPLE_IMPORT_HATCH[i].getStackForm());
-            }
-        }
-
-        for (int i = 0; i < NONUPLE_IMPORT_HATCH.length; i++) {
-            if (NONUPLE_IMPORT_HATCH[i] != null && NONUPLE_EXPORT_HATCH[i] != null) {
-                ModHandler.addShapedRecipe("nonuple_fluid_hatch_output_to_input_" + NONUPLE_IMPORT_HATCH[i].getTier(),
-                        NONUPLE_IMPORT_HATCH[i].getStackForm(),
-                        "d", "B", 'B', NONUPLE_EXPORT_HATCH[i].getStackForm());
-                ModHandler.addShapedRecipe("nonuple_fluid_hatch_input_to_output_" + NONUPLE_EXPORT_HATCH[i].getTier(),
-                        NONUPLE_EXPORT_HATCH[i].getStackForm(),
-                        "d", "B", 'B', NONUPLE_IMPORT_HATCH[i].getStackForm());
-            }
-        }
-
-        for (int i = 0; i < SIXTEEN_IMPORT_HATCH.length; i++) {
-            if (SIXTEEN_IMPORT_HATCH[i] != null && SIXTEEN_EXPORT_HATCH[i] != null) {
-                ModHandler.addShapedRecipe("sixteen_fluid_hatch_output_to_input_" + SIXTEEN_IMPORT_HATCH[i].getTier(),
-                        SIXTEEN_IMPORT_HATCH[i].getStackForm(),
-                        "d", "B", 'B', NONUPLE_EXPORT_HATCH[i].getStackForm());
-                ModHandler.addShapedRecipe("sixteen_fluid_hatch_input_to_output_" + SIXTEEN_EXPORT_HATCH[i].getTier(),
-                        SIXTEEN_EXPORT_HATCH[i].getStackForm(),
-                        "d", "B", 'B', SIXTEEN_IMPORT_HATCH[i].getStackForm());
-            }
-        }
+        HatchConversionRegistrar shapedRegistrar = (name, output, input) -> ModHandler.addShapedRecipe(
+                name, output, "d", "B", 'B', input);
+        registerHatchConversions("fluid_hatch", FLUID_IMPORT_HATCH, FLUID_EXPORT_HATCH, shapedRegistrar);
+        // 巨型总线的IO互转已在 HatchHandlers 中处理 (2D数组)
+        registerHatchConversions("item_bus", ITEM_IMPORT_BUS, ITEM_EXPORT_BUS, shapedRegistrar);
+        registerMultiFluidHatchConversions(
+                QUADRUPLE_IMPORT_HATCH, QUADRUPLE_EXPORT_HATCH,
+                NONUPLE_IMPORT_HATCH, NONUPLE_EXPORT_HATCH,
+                SIXTEEN_IMPORT_HATCH, SIXTEEN_EXPORT_HATCH,
+                shapedRegistrar);
 
         if (STEAM_EXPORT_BUS != null && STEAM_IMPORT_BUS != null) {
             // Steam

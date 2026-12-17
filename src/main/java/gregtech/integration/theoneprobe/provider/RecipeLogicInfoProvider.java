@@ -8,6 +8,8 @@ import gregtech.api.capability.IRecipeControl;
 import gregtech.api.capability.ISteamMachine;
 import gregtech.api.capability.impl.AbstractRecipeLogic;
 import gregtech.api.capability.impl.PrimitiveRecipeLogic;
+import gregtech.api.capability.impl.RecipeFailure;
+import gregtech.api.capability.impl.RecipeFailureCode;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.unification.material.Materials;
@@ -16,6 +18,8 @@ import gregtech.api.util.TextFormattingUtil;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.common.capabilities.Capability;
 
@@ -23,8 +27,6 @@ import mcjty.theoneprobe.api.IProbeHitData;
 import mcjty.theoneprobe.api.IProbeInfo;
 import mcjty.theoneprobe.api.TextStyleClass;
 import org.jetbrains.annotations.NotNull;
-
-import java.util.Objects;
 
 public class RecipeLogicInfoProvider extends CapabilityInfoProvider<AbstractRecipeLogic> {
 
@@ -98,13 +100,25 @@ public class RecipeLogicInfoProvider extends CapabilityInfoProvider<AbstractReci
                             TextFormatting.BLUE + parallel);
                 }
             }
-        } else if (!Objects.equals(capability.getWhyFailed(), "")) {
-            if (capability.getWhyFailed().equals("NoneRecipes")) {
-                if(player.isSneaking())probeInfo.text(TextStyleClass.INFO + "当前输入不构成配方");
-            } else {
-                String text = TextFormatting.RED + capability.getWhyFailed();
-                probeInfo.text(TextStyleClass.INFO + "配方失败原因：" + text);
-            }
+        } else {
+            addFailureProbeInfo(capability, probeInfo, player.isSneaking());
         }
+    }
+
+    static void addFailureProbeInfo(@NotNull AbstractRecipeLogic capability, @NotNull IProbeInfo probeInfo,
+                                    boolean sneaking) {
+        RecipeFailure failure = capability.getRecipeFailure();
+        if (failure.isNone()) {
+            return;
+        }
+        if (failure.getCode() == RecipeFailureCode.NO_RECIPE) {
+            if (sneaking) {
+                probeInfo.text(failure.toTextComponent());
+            }
+            return;
+        }
+        ITextComponent reason = failure.toTextComponent();
+        reason.getStyle().setColor(TextFormatting.RED);
+        probeInfo.text(new TextComponentTranslation("gregtech.top.recipe_failure.prefix", reason));
     }
 }

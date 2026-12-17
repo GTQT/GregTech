@@ -8,6 +8,7 @@ import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.mui.GTGuiTextures;
+import gregtech.api.mui.sync.GTFluidSyncHandler;
 import gregtech.api.unification.material.Materials;
 import gregtech.client.particle.VanillaParticleEffects;
 import gregtech.client.renderer.texture.Textures;
@@ -125,10 +126,14 @@ public class SteamLavaBoiler extends SteamBoiler {
 
     @Override
     public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager panelSyncManager, UISettings settings) {
+        GTFluidSyncHandler fuelSync = GTFluidSlot.sync(fuelFluidTank)
+                .showAmountOnSlot(false)
+                .drawAlwaysFull(false);
         return super.buildUI(guiData, panelSyncManager, settings)
                 .child(new GTFluidSlot()
-                        .syncHandler(GTFluidSlot.sync(fuelFluidTank)
-                                .showAmountOnSlot(false))
+                        .syncHandler(fuelSync)
+                        .tooltipBuilder(tooltip -> appendEmptyTankTooltip(tooltip, fuelSync,
+                                "gregtech.gui.boiler.fuel_tank"))
                         .pos(119, 26)
                         .size(10, 54)
                         .background(isHighPressure ?

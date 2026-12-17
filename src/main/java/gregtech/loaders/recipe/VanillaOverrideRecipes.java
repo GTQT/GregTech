@@ -866,19 +866,28 @@ public class VanillaOverrideRecipes {
                 .outputs(new ItemStack(Items.COMPASS))
                 .duration(100).EUt(16).buildAndRegister();
 
-        ModHandler.removeRecipeByName(new ResourceLocation("minecraft:fishing_rod"));
-        ModHandler.addShapedRecipe("fishing_rod", new ItemStack(Items.FISHING_ROD), "  S", " SL", "SxR",
-                'S', new UnificationEntry(OrePrefix.stickLong, Materials.Wood),
-                'L', new ItemStack(Items.STRING),
-                'R', new UnificationEntry(OrePrefix.ring, Materials.Iron));
+        if (!ConfigHolder.recipes.hardIronRecipes) {
+            ModHandler.removeRecipeByName(new ResourceLocation("minecraft:fishing_rod"));
+            ModHandler.addShapedRecipe("fishing_rod", new ItemStack(Items.FISHING_ROD), "  S", " SL", "SxR",
+                    'S', new UnificationEntry(OrePrefix.stickLong, Materials.Wood),
+                    'L', new ItemStack(Items.STRING),
+                    'R', new UnificationEntry(OrePrefix.ring, Materials.Iron));
 
-        ModHandler.removeRecipeByName(new ResourceLocation("minecraft:clock"));
-        ModHandler.addShapedRecipe("clock", new ItemStack(Items.CLOCK), "RPR", "BCB", "dSw",
-                'R', new UnificationEntry(OrePrefix.ring, Materials.Gold),
-                'P', new UnificationEntry(OrePrefix.plate, Materials.Gold),
-                'B', new UnificationEntry(OrePrefix.bolt, Materials.Gold),
-                'C', new ItemStack(Items.COMPARATOR),
-                'S', new UnificationEntry(OrePrefix.screw, Materials.Gold));
+            ModHandler.removeRecipeByName(new ResourceLocation("minecraft:clock"));
+            ModHandler.addShapedRecipe("clock", new ItemStack(Items.CLOCK), "RPR", "BCB", "dSw",
+                    'R', new UnificationEntry(OrePrefix.ring, Materials.Gold),
+                    'P', new UnificationEntry(OrePrefix.plate, Materials.Gold),
+                    'B', new UnificationEntry(OrePrefix.bolt, Materials.Gold),
+                    'C', new ItemStack(Items.COMPARATOR),
+                    'S', new UnificationEntry(OrePrefix.screw, Materials.Gold));
+
+            ModHandler.removeRecipeByName(new ResourceLocation("minecraft:shears"));
+            ModHandler.addShapedRecipe("shears", new ItemStack(Items.SHEARS), "PSP", "hRf", "TdT",
+                    'P', new UnificationEntry(OrePrefix.plate, Materials.Iron),
+                    'S', new UnificationEntry(OrePrefix.screw, Materials.Iron),
+                    'R', new UnificationEntry(OrePrefix.ring, Materials.Iron),
+                    'T', new ItemStack(Items.STICK));
+        }
 
         RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
                 .input(OrePrefix.plate, Materials.Gold)
@@ -888,13 +897,6 @@ public class VanillaOverrideRecipes {
                 .inputs(new ItemStack(Items.COMPARATOR))
                 .outputs(new ItemStack(Items.CLOCK))
                 .duration(100).EUt(16).buildAndRegister();
-
-        ModHandler.removeRecipeByName(new ResourceLocation("minecraft:shears"));
-        ModHandler.addShapedRecipe("shears", new ItemStack(Items.SHEARS), "PSP", "hRf", "TdT",
-                'P', new UnificationEntry(OrePrefix.plate, Materials.Iron),
-                'S', new UnificationEntry(OrePrefix.screw, Materials.Iron),
-                'R', new UnificationEntry(OrePrefix.ring, Materials.Iron),
-                'T', new ItemStack(Items.STICK));
 
         ModHandler.removeRecipeByName(new ResourceLocation("minecraft:shield"));
         ModHandler.addShapedRecipe("shield", new ItemStack(Items.SHIELD), "BRB", "LPL", "BRB",

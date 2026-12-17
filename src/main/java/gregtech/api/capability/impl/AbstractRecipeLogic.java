@@ -98,6 +98,8 @@ public abstract class AbstractRecipeLogic extends MTETrait
     protected boolean invalidInputsForRecipes;
     protected boolean hasPerfectOC;
     protected String whyFailed = "";
+    private RecipeFailure structuredFailure = RecipeFailure.NONE;
+    private String structuredFailureText = "";
     private double euDiscount = -1;
     private double euEfficiency = 1;
     private double speedBonus = -1;
@@ -180,11 +182,59 @@ public abstract class AbstractRecipeLogic extends MTETrait
     }
 
     public String getWhyFailed() {
-        return whyFailed;
+        return whyFailed == null ? "" : whyFailed;
     }
 
-    public void setWhyFailed(String whyFailed) {
-        this.whyFailed = whyFailed;
+    public void setWhyFailed(@Nullable String whyFailed) {
+        String normalized = whyFailed == null ? "" : whyFailed;
+        this.whyFailed = normalized;
+        this.structuredFailure = RecipeFailure.fromLegacyMessage(normalized);
+        this.structuredFailureText = normalized;
+    }
+
+    @NotNull
+    protected RecipeFailureCode getPowerFailureCode() {
+        return RecipeFailureCode.LOW_POWER;
+    }
+
+    @NotNull
+    public RecipeFailure getRecipeFailure() {
+        String current = this.whyFailed;
+        if (current == null || current.isEmpty()) {
+            if (this.structuredFailure != RecipeFailure.NONE) {
+                this.structuredFailure = RecipeFailure.NONE;
+                this.structuredFailureText = "";
+            }
+            return RecipeFailure.NONE;
+        }
+        if (current.equals(this.structuredFailureText) && this.structuredFailure != RecipeFailure.NONE) {
+            return this.structuredFailure;
+        }
+        RecipeFailure derived = RecipeFailure.fromLegacyMessage(current);
+        this.structuredFailure = derived;
+        this.structuredFailureText = current;
+        return derived;
+    }
+
+    protected void setRecipeFailure(@NotNull RecipeFailureCode code, Object... args) {
+        RecipeFailure failure = RecipeFailure.of(code, args);
+        String legacy = failure.toLegacyMessage();
+        this.structuredFailure = failure;
+        this.structuredFailureText = legacy;
+        this.whyFailed = legacy;
+    }
+
+    protected void clearRecipeFailure() {
+        if (this.structuredFailure != RecipeFailure.NONE ||
+                (this.whyFailed != null && !this.whyFailed.isEmpty())) {
+            this.structuredFailure = RecipeFailure.NONE;
+            this.structuredFailureText = "";
+            this.whyFailed = "";
+        }
+    }
+
+    protected boolean shouldReportConditionFailureFallback() {
+        return true;
     }
 
     public long getOverclockVoltage() {
@@ -510,7 +560,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
     @Override
     public void invalidateOutputs() {
         this.isOutputsFull = true;
-        whyFailed = "输出仓已满，产物无法继续输出（清空或设置销毁产物）";
+        setRecipeFailure(RecipeFailureCode.OUTPUT_FULL);
     }
 
     public int getParallelRecipesPerformed() {
@@ -672,9 +722,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         boolean energyOk = drawEnergy(recipeEUt, true);
         if (canRecipeProgress && energyOk) {
             this.isPaused = false;
-            if (!this.whyFailed.isEmpty()) {
-                this.whyFailed = "";
-            }
+            clearRecipeFailure();
             drawEnergy(recipeEUt, false);
             if (ctx != null) {
                 for (IRecipeCondition cond : recipeConditions) {
@@ -691,9 +739,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
                 // only set hasNotEnoughEnergy if this recipe is consuming recipe
                 // generators always have enough energy
                 this.hasNotEnoughEnergy = true;
-                if (this.isPaused) {
-                    this.whyFailed = "";
-                }
+                setRecipeFailure(getPowerFailureCode());
             }
             if (energyShortage || (!canRecipeProgress && recipeEUt > 0)) {
                 boolean pause = false;
@@ -802,17 +848,21 @@ public abstract class AbstractRecipeLogic extends MTETrait
         } else {
             // If no recipe was found, then inputs were invalid.
             this.invalidInputsForRecipes = true;
-            whyFailed = getLockedRecipe() != null ? "无法运行锁定的配方" : "NoneRecipes";
+            if (getLockedRecipe() != null) {
+                setWhyFailed("无法运行锁定的配方");
+            } else {
+                setRecipeFailure(RecipeFailureCode.NO_RECIPE);
+            }
             return;
         }
 
         // proceed if we have a usable recipe.
+        clearRecipeFailure();
         if (checkRecipe(currentRecipe)) {
             final Recipe recipeToRun = currentRecipe;
             prepareCheckedRecipe(() -> prepareRecipe(recipeToRun));
-        } else {
-            if (whyFailed.isEmpty())
-                whyFailed = "配方的特殊条件不满足（例如温度，算力等额外条件）";
+        } else if (shouldReportConditionFailureFallback() && getRecipeFailure().isNone()) {
+            setWhyFailed("配方的特殊条件不满足（例如温度，算力等额外条件）");
         }
     }
 
@@ -861,7 +911,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         if (list.checkDimension(this.getMetaTileEntity().getWorld().provider.getDimension())) {
             return true;
         }
-        whyFailed = "当前配方需要特定的维度!";
+        setWhyFailed("当前配方需要特定的维度!");
         return false;
     }
 
@@ -887,14 +937,14 @@ public abstract class AbstractRecipeLogic extends MTETrait
         recipe = Recipe.trimRecipeOutputs(recipe, map, metaTileEntity.getItemOutputLimit(),
                 metaTileEntity.getFluidOutputLimit());
         if (recipe == null) {
-            whyFailed = "配方输出数量超过机器限制（物品输出槽:" + metaTileEntity.getItemOutputLimit() +
-                    ", 流体输出槽:" + metaTileEntity.getFluidOutputLimit() + "）";
+            setRecipeFailure(RecipeFailureCode.OUTPUT_LIMIT, metaTileEntity.getItemOutputLimit(),
+                    metaTileEntity.getFluidOutputLimit());
             return false;
         }
 
         if (!skipConditions && !canStartConditions(recipe, inputInventory, inputFluidInventory)) {
-            if (whyFailed.isEmpty()) {
-                whyFailed = "配方的特殊条件不满足（例如温度，算力等额外条件）";
+            if (getRecipeFailure().isNone()) {
+                setWhyFailed("配方的特殊条件不满足（例如温度，算力等额外条件）");
             }
             return false;
         }
@@ -1169,7 +1219,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
     protected Recipe findRecipe(long maxVoltage, IItemHandlerModifiable inputs, IMultipleTankHandler fluidInputs) {
         RecipeMap<?> map = getRecipeMap();
         if (map == null || !isRecipeMapValid(map)) {
-            whyFailed = "非法的配方列表";
+            setWhyFailed("非法的配方列表");
             return null;
         }
 
@@ -1240,7 +1290,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
                 recipe = subTickOC(ocResult, recipe, importInventory, importFluids);
                 if (recipe == null) {
                     invalidateInputs();
-                    whyFailed = "并行处理失败，输入材料、输出空间或电压不足，无法执行多次配方";
+                    setWhyFailed("并行处理失败，输入材料、输出空间或电压不足，无法执行多次配方");
                     return null;
                 }
                 currentOps = (int) Math.min(Integer.MAX_VALUE,
@@ -1264,7 +1314,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         // 检查电力是否满足配方需求
         if (!hasEnoughPower(ocResult.eut(), ocResult.duration())) {
             ocResult.reset();
-            whyFailed = "电力不足，无法满足当前配方的运行需求";
+            setRecipeFailure(getPowerFailureCode());
             return null;
         }
 
@@ -1277,7 +1327,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
                 this.metaTileEntity.addNotifiedInput(importInventory);
                 return recipe;
             } else {
-                whyFailed = "配方匹配失败：输入可能被共用仓口的机器取走";
+                setRecipeFailure(RecipeFailureCode.INPUT_CHANGED);
                 return null;
             }
         }
@@ -1305,7 +1355,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         if (!metaTileEntity.canVoidRecipeItemOutputs() &&
                 !GTTransferUtils.addItemsToItemHandler(exportInventory, true, recipe.getAllItemOutputs())) {
             this.isOutputsFull = true;
-            whyFailed = "当前物品输出条件无法满足配方需求";
+            setRecipeFailure(RecipeFailureCode.ITEM_OUTPUT_BLOCKED);
             return false;
         }
         return true;
@@ -1321,7 +1371,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         if (!metaTileEntity.canVoidRecipeFluidOutputs() &&
                 !checkOutputFluidSpace(recipe.getAllFluidOutputs(), exportFluids)) {
             this.isOutputsFull = true;
-            whyFailed = "当前流体输出条件无法满足配方需求";
+            setRecipeFailure(RecipeFailureCode.FLUID_OUTPUT_BLOCKED);
             return false;
         }
         return true;
@@ -1674,7 +1724,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         this.progressTime = 1;
         this.canRecipeProgress = true;
         this.isPaused = false;
-        whyFailed = "";
+        clearRecipeFailure();
         setMaxProgress(ocResult.duration());
         this.recipeEUt = ocResult.eut();
         this.showRecipes = recipe;

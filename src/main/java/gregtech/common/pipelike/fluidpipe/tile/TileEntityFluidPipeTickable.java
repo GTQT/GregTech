@@ -111,7 +111,7 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
             byte side = (byte) ((i + j) % 6);
             EnumFacing facing = EnumFacing.VALUES[side];
 
-            if (!isConnected(facing) || isFaceBlocked(facing) || (lastReceivedFrom & (1 << side)) != 0 ||
+            if (!isConnected(facing) || (lastReceivedFrom & (1 << side)) != 0 ||
                     !isNeighborLoaded(facing)) {
                 continue;
             }

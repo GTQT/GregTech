@@ -110,6 +110,21 @@ gregtech.top.batch_disable=批处理模式 §c已禁用§r
 gregtech.top.lock_enable=锁定模式 §a已启用§r
 gregtech.top.lock_disable=锁定模式 §c已禁用§r
 
+gregtech.top.recipe_failure.prefix=配方失败原因：%s
+gregtech.top.recipe_failure.no_recipe=当前输入不构成配方
+gregtech.top.recipe_failure.input_changed=配方匹配失败：输入可能被共用仓口的机器取走
+gregtech.top.recipe_failure.output_full=输出仓已满，产物无法继续输出（清空或设置销毁产物）
+gregtech.top.recipe_failure.item_output_blocked=当前物品输出条件无法满足配方需求
+gregtech.top.recipe_failure.fluid_output_blocked=当前流体输出条件无法满足配方需求
+gregtech.top.recipe_failure.output_limit=配方输出数量超过机器限制
+gregtech.top.recipe_failure.output_limit_detail=配方输出数量超过机器限制（物品输出槽：%s，流体输出槽：%s）
+gregtech.top.recipe_failure.low_power=电力不足，无法满足当前配方的运行需求
+gregtech.top.recipe_failure.vent_blocked=排气受阻，请清理排气口阻挡方块
+gregtech.top.recipe_failure.low_temperature=温度过低，无法满足配方需求
+gregtech.top.recipe_failure.low_temperature_amount=温度过低，配方需求至少 %sK 温度
+gregtech.top.recipe_failure.low_heat=热量不足，无法满足当前配方的运行需求
+gregtech.top.recipe_failure.low_heat_amount=热量不足，配方需求至少 %s HU/t 热量
+
 gregtech.top.pollution=污染：
 gregtech.top.face=面向：
 gregtech.top.v=电压：
@@ -1404,6 +1419,7 @@ metaitem.coal_jetpack.name=燃煤喷气背包
 gregtech.tooltip.coal_jetpack.steam=§7蒸汽：§e%s §7/ §e%s §7mB
 gregtech.tooltip.coal_jetpack.water=§7水：§e%s §7/ §e%s §7mB
 gregtech.tooltip.coal_jetpack.heat=§7温度：§e%s §7/ §e%s §7K
+gregtech.tooltip.coal_jetpack.heat_tooltip=温度：%,d K / %,d K
 gregtech.tooltip.coal_jetpack.flight=温度高于§e%s K§7才能飞行，温度越高升力越大
 gregtech.tooltip.coal_jetpack.fuel=燃烧固体燃料，把水烧成蒸汽
 gregtech.tooltip.coal_jetpack.open_ui=潜行右击打开锅炉界面
@@ -4062,6 +4078,9 @@ gregtech.machine.steam_boiler_lava_steel.tooltip=比小型液体燃料锅炉要�
 
 gregtech.machine.steam_boiler.heat_amount=热容：%s %%
 gregtech.machine.steam_boiler.heat_tooltip=热量: %,d°C / %,d°C
+gregtech.gui.boiler.water_tank=水箱
+gregtech.gui.boiler.steam_tank=蒸汽仓
+gregtech.gui.boiler.fuel_tank=燃料箱
 
 gregtech.machine.steam_extractor_bronze.name=蒸汽提取机
 gregtech.machine.steam_extractor_bronze.tooltip=提取你的第一块橡胶
@@ -6117,7 +6136,7 @@ gregtech.machine.fisher.uiv.name=史诗捕鱼机 III
 gregtech.machine.fisher.uxv.name=史诗捕鱼机 IV
 gregtech.machine.fisher.opv.name=传奇捕鱼机
 gregtech.machine.fisher.tooltip=消耗线捕鱼。每次运行消耗一根线。
-gregtech.machine.fisher.speed=每%d刻获得一条鱼（或者其它什么东西）
+gregtech.machine.fisher.speed=每%,d刻获得一条鱼（或者其它什么东西）
 gregtech.machine.fisher.requirement=需要在正下方以机器为中心放置 %,d × %,d 格静止水。
 
 # World Accelerator
@@ -6677,7 +6696,7 @@ gregtech.machine.miner.lv.name=基础采矿机
 gregtech.machine.miner.mv.name=进阶采矿机
 gregtech.machine.miner.hv.name=进阶采矿机 II
 gregtech.machine.miner.tooltip=只挖掘机器下方的矿石！工作范围默认为§f%sx%s§7。
-gregtech.machine.miner.per_block=§7每个方块需要§f%d§7秒。
+gregtech.machine.miner.per_block=§7每个方块需要§f%,d§7秒。
 
 gregtech.machine.large_miner.ev.name=基础采矿场
 gregtech.machine.large_miner.iv.name=进阶采矿场
@@ -8625,7 +8644,7 @@ gregtech.universal.tooltip.item_stored=§d内含物品：§f%2$,d + %3$,d 个%1$
 gregtech.universal.tooltip.item_transfer_rate=§b传输速率：§f%,d件物品/s
 gregtech.universal.tooltip.item_transfer_rate_stacks=§b传输速率：§f%,d组物品/s
 gregtech.universal.tooltip.fluid_storage_capacity=§9流体容量：§f%,d L
-gregtech.universal.tooltip.fluid_storage_capacity_mult=§9流体容量：§7共§f%d§7个流体槽，每个§f%dL§7
+gregtech.universal.tooltip.fluid_storage_capacity_mult=§9流体容量：§7共§f%,d§7个流体槽，每个§f%,dL§7
 gregtech.universal.tooltip.fluid_stored=§d内含流体：§f%2$,d L %1$s
 gregtech.universal.tooltip.fluid_transfer_rate=§b传输速率：§f%,d L/t
 gregtech.universal.tooltip.parallel=§d最大并行：§f%d
@@ -9257,7 +9276,7 @@ gregtech.multiblock.large_boiler.throttle.tooltip=锅炉可以节流，以减少
 gregtech.multiblock.large_boiler.throttle_increment=节流阀§a+5%%§r/n§7减少燃料消耗与蒸汽产出，并且不损失效率，不影响加热时间。
 gregtech.multiblock.large_boiler.throttle_decrement=节流阀§c-5%%§r/n§7减少燃料消耗与蒸汽产出，并且不损失效率，不影响加热时间。
 gregtech.multiblock.large_boiler.rate_tooltip=§7每块§1煤炭§7可以生产§f%dL§7的蒸汽
-gregtech.multiblock.large_boiler.heat_time_tooltip=§7需要§f%d秒§7预热
+gregtech.multiblock.large_boiler.heat_time_tooltip=§7需要§f%,d秒§7预热
 gregtech.multiblock.large_boiler.explosion_tooltip=无水时提供燃料将爆炸
 gregtech.multiblock.large_boiler.water_bar_hover=§7供水量：§9%,d / %,d L
 gregtech.multiblock.large_boiler.no_water=§e缺水！

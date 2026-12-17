@@ -161,6 +161,8 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
     protected void trySearchNewRecipeDistinct() {
         long maxVoltage = getMaxVoltage();
         List<IItemHandlerModifiable> importInventory = getInputBuses();
+        boolean matchedAnyRecipe = false;
+        clearRecipeFailure();
 
         // Our caching implementation
         // This guarantees that if we get a recipe cache hit, our efficiency is no different from other machines
@@ -168,11 +170,14 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
             IItemHandlerModifiable previousBus = importInventory.get(lastRecipeIndex);
             IMultipleTankHandler previousFluids = getInputTank(previousBus);
             Recipe cached = previousRecipe;
-            if (checkPreviousRecipeDistinct(previousBus) &&
-                    runWithScopedInputs(previousBus, previousFluids, () -> checkRecipe(cached))) {
-                currentDistinctInputBus = previousBus;
-                if (prepareCheckedRecipe(() -> prepareRecipe(cached, previousBus, previousFluids))) {
-                    return;
+            if (checkPreviousRecipeDistinct(previousBus)) {
+                matchedAnyRecipe = true;
+                clearRecipeFailure();
+                if (runWithScopedInputs(previousBus, previousFluids, () -> checkRecipe(cached))) {
+                    currentDistinctInputBus = previousBus;
+                    if (prepareCheckedRecipe(() -> prepareRecipe(cached, previousBus, previousFluids))) {
+                        return;
+                    }
                 }
             }
         }
@@ -189,19 +194,31 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
             IMultipleTankHandler busFluids = getInputTank(bus);
             Recipe currentRecipe = findRecipe(maxVoltage, bus, busFluids);
             // Cache the current recipe, if one is found
-            if (currentRecipe != null &&
-                    runWithScopedInputs(bus, busFluids, () -> checkRecipe(currentRecipe))) {
-                this.previousRecipe = currentRecipe;
-                currentDistinctInputBus = bus;
-                if (prepareCheckedRecipe(() -> prepareRecipe(currentRecipe, bus, busFluids))) {
-                    lastRecipeIndex = i;
-                    return;
+            if (currentRecipe != null) {
+                matchedAnyRecipe = true;
+                clearRecipeFailure();
+                if (runWithScopedInputs(bus, busFluids, () -> checkRecipe(currentRecipe))) {
+                    this.previousRecipe = currentRecipe;
+                    currentDistinctInputBus = bus;
+                    if (prepareCheckedRecipe(() -> prepareRecipe(currentRecipe, bus, busFluids))) {
+                        lastRecipeIndex = i;
+                        return;
+                    }
                 }
-            }
-            if (currentRecipe == null) {
+            } else {
                 // no valid recipe found, invalidate this bus
                 invalidatedInputList.add(bus);
             }
+        }
+
+        if (!matchedAnyRecipe) {
+            if (getLockedRecipe() != null) {
+                setWhyFailed("无法运行锁定的配方");
+            } else if (getRecipeFailure().isNone()) {
+                setRecipeFailure(RecipeFailureCode.NO_RECIPE);
+            }
+        } else if (shouldReportConditionFailureFallback() && getRecipeFailure().isNone()) {
+            setWhyFailed("配方的特殊条件不满足（例如温度，算力等额外条件）");
         }
     }
 
@@ -436,6 +453,11 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
             world.playSound(null, posX, posY, posZ, SoundEvents.BLOCK_LAVA_EXTINGUISH, SoundCategory.BLOCKS, 1.0f,
                     1.0f);
         }
+    }
+
+    @Override
+    protected @NotNull RecipeFailureCode getPowerFailureCode() {
+        return RecipeFailureCode.LOW_STEAM;
     }
 
     @Override

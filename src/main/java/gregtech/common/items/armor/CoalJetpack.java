@@ -12,12 +12,14 @@ import gregtech.api.items.metaitem.stats.IItemHUDProvider;
 import gregtech.api.items.metaitem.stats.ISubItemHandler;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.mui.sync.GTFluidSyncHandler;
 import gregtech.api.recipes.ModHandler;
 import gregtech.api.unification.material.Materials;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.GradientUtil;
 import gregtech.api.util.TextFormattingUtil;
+import gregtech.common.metatileentities.steam.boiler.SteamBoiler;
 import gregtech.common.mui.widget.GTFluidSlot;
 
 import net.minecraft.client.resources.I18n;
@@ -858,29 +860,39 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
         SlotGroup group = new SlotGroup("coal_jetpack", 4);
         guiSyncManager.registerSlotGroup(group);
 
+        GTFluidSyncHandler waterSync = GTFluidSlot.sync(state.waterTank)
+                .showAmountOnSlot(false)
+                .drawAlwaysFull(false)
+                .accessibility(false, false);
+        GTFluidSyncHandler steamSync = GTFluidSlot.sync(state.steamTank)
+                .showAmountOnSlot(false)
+                .drawAlwaysFull(false)
+                .accessibility(false, false);
+
         return GTGuis.createPanel(stack.getTranslationKey(), 176, 166)
                 .child(IKey.str(stack.getDisplayName()).asWidget().pos(5, 5))
                 .child(new ProgressWidget()
                         .texture(GTGuiTextures.PROGRESS_BAR_BOILER_EMPTY_BRONZE, GTGuiTextures.PROGRESS_BAR_BOILER_HEAT,
-                                -1)
+                                54)
                         .direction(ProgressWidget.Direction.UP)
-                        .tooltipBuilder(tooltip -> tooltip.addLine(IKey.lang("gregtech.machine.steam_boiler.heat_tooltip",
+                        .tooltipAutoUpdate(true)
+                        .tooltipBuilder(tooltip -> tooltip.addLine(IKey.lang("gregtech.tooltip.coal_jetpack.heat_tooltip",
                                 temperature.getIntValue(), MAX_TEMPERATURE)))
                         .value(new DoubleSyncValue(() -> state.currentTemperature / (MAX_TEMPERATURE * 1.0)))
                         .pos(96, 26)
                         .size(10, 54))
                 .child(new GTFluidSlot()
                         .background(GTGuiTextures.PROGRESS_BAR_BOILER_EMPTY_BRONZE)
-                        .syncHandler(GTFluidSlot.sync(state.waterTank)
-                                .showAmountOnSlot(false)
-                                .accessibility(false, false))
+                        .syncHandler(waterSync)
+                        .tooltipBuilder(tooltip -> SteamBoiler.appendEmptyTankTooltip(tooltip, waterSync,
+                                "gregtech.gui.boiler.water_tank"))
                         .pos(83, 26)
                         .size(10, 54))
                 .child(new GTFluidSlot()
                         .background(GTGuiTextures.PROGRESS_BAR_BOILER_EMPTY_BRONZE)
-                        .syncHandler(GTFluidSlot.sync(state.steamTank)
-                                .showAmountOnSlot(false)
-                                .accessibility(false, false))
+                        .syncHandler(steamSync)
+                        .tooltipBuilder(tooltip -> SteamBoiler.appendEmptyTankTooltip(tooltip, steamSync,
+                                "gregtech.gui.boiler.steam_tank"))
                         .pos(70, 26)
                         .size(10, 54))
                 .child(new ItemSlot()

@@ -297,8 +297,10 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         }
 
         this.hasNotEnoughEnergy = scheduler.isHasNotEnoughEnergy();
-        if (this.isPaused && (scheduler.hasWorkingSlots() || completedParallel > 0 || this.hasNotEnoughEnergy)) {
-            this.whyFailed = "";
+        if (this.hasNotEnoughEnergy) {
+            setRecipeFailure(getPowerFailureCode());
+        } else if (scheduler.hasWorkingSlots() || completedParallel > 0) {
+            clearRecipeFailure();
         }
 
         if (usesParallelScheduler() && scheduler.canAcceptMoreRecipes()) {
@@ -724,6 +726,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 metaTileEntity.canVoidRecipeFluidOutputs());
         if (outputParallel == 0) {
             this.isOutputsFull = true;
+            setRecipeFailure(RecipeFailureCode.OUTPUT_FULL);
             return null;
         }
 
@@ -792,6 +795,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         subTickGroups = Math.min(subTickGroups, outputOperations / inputParallel);
         if (subTickGroups <= 0) {
             this.isOutputsFull = true;
+            setRecipeFailure(RecipeFailureCode.OUTPUT_FULL);
             return false;
         }
 
@@ -875,6 +879,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             return true;
         }
         this.hasNotEnoughEnergy = true;
+        setRecipeFailure(getPowerFailureCode());
         return false;
     }
 
@@ -1423,7 +1428,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     private void trySearchSingleByColorChannels(short mask) {
         long maxVoltage = getMaxVoltage();
         boolean matchedAnyRecipe = false;
-        this.whyFailed = "";
+        clearRecipeFailure();
         for (int color : getChannelOrder(mask)) {
             IItemHandlerModifiable channelInventory = new ItemHandlerList(getInputBusesForColor(color));
             IMultipleTankHandler channelFluids = getInputTankForColor(color);
@@ -1433,6 +1438,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             if (currentRecipe != null) {
                 matchedAnyRecipe = true;
                 this.previousRecipe = currentRecipe;
+                clearRecipeFailure();
                 if (checkRecipe(currentRecipe, channelInventory, channelFluids) &&
                         prepareCheckedRecipe(() -> prepareRecipe(currentRecipe, channelInventory, channelFluids))) {
                     this.lastColorChannel = color;
@@ -1442,9 +1448,13 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         }
         if (!matchedAnyRecipe) {
             this.invalidInputsForRecipes = true;
-            this.whyFailed = getLockedRecipe() != null ? "无法运行锁定的配方" : "NoneRecipes";
-        } else if (this.whyFailed.isEmpty()) {
-            this.whyFailed = "配方的特殊条件不满足（例如温度，算力等额外条件）";
+            if (getLockedRecipe() != null) {
+                setWhyFailed("无法运行锁定的配方");
+            } else {
+                setRecipeFailure(RecipeFailureCode.NO_RECIPE);
+            }
+        } else if (shouldReportConditionFailureFallback() && getRecipeFailure().isNone()) {
+            setWhyFailed("配方的特殊条件不满足（例如温度，算力等额外条件）");
         }
     }
 
@@ -1457,9 +1467,17 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 this.previousRecipe.matches(false, channelInventory, channelFluids);
     }
 
+    private enum DistinctSearchResult {
+        NO_CANDIDATE,
+        CANDIDATE_FAILED,
+        STARTED
+    }
+
     private void trySearchSingleDistinct(short mask) {
         long maxVoltage = getMaxVoltage();
         this.routedRecipeMap = null;
+        boolean matchedAnyRecipe = false;
+        clearRecipeFailure();
 
         if (mask == 0) {
             List<IItemHandlerModifiable> importInventory = getInputBuses();
@@ -1469,19 +1487,27 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 IMultipleTankHandler previousFluids = getInputTank(previousBus);
                 if (previousRecipe != null && previousMap != null && previousMap == previousDistinctRecipeMap &&
                         previousMap.ownsRecipe(previousRecipe) && previousRecipe.getEUt() <= maxVoltage &&
-                        previousRecipe.matches(false, previousBus, previousFluids) &&
-                        tryStartSingleDistinctRecipe(previousRecipe, previousMap, previousBus, previousFluids,
-                                lastRecipeIndex, UNTRACKED_CHANNEL)) {
-                    return;
+                        previousRecipe.matches(false, previousBus, previousFluids)) {
+                    matchedAnyRecipe = true;
+                    if (tryStartSingleDistinctRecipe(previousRecipe, previousMap, previousBus, previousFluids,
+                            lastRecipeIndex, UNTRACKED_CHANNEL)) {
+                        return;
+                    }
                 }
             }
             for (int i = 0; i < importInventory.size(); i++) {
                 IItemHandlerModifiable bus = importInventory.get(i);
                 if (invalidatedInputList.contains(bus)) continue;
-                if (searchDistinctBus(bus, getInputTank(bus), maxVoltage, i, UNTRACKED_CHANNEL, null, null)) {
+                DistinctSearchResult result = searchDistinctBus(bus, getInputTank(bus), maxVoltage, i,
+                        UNTRACKED_CHANNEL, null, null);
+                if (result == DistinctSearchResult.STARTED) {
                     return;
                 }
+                if (result == DistinctSearchResult.CANDIDATE_FAILED) {
+                    matchedAnyRecipe = true;
+                }
             }
+            finalizeDistinctSearchFailure(matchedAnyRecipe);
             return;
         }
 
@@ -1501,28 +1527,45 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                         matchedPublicBuses = new ReferenceOpenHashSet<>();
                     }
                 }
-                if (searchDistinctBus(bus, getBusFluidsInChannel(bus, channelFluids), maxVoltage, -1, color,
-                        failedPublicBuses, matchedPublicBuses)) {
+                DistinctSearchResult result = searchDistinctBus(bus, getBusFluidsInChannel(bus, channelFluids),
+                        maxVoltage, -1, color, failedPublicBuses, matchedPublicBuses);
+                if (result == DistinctSearchResult.STARTED) {
                     return;
+                }
+                if (result == DistinctSearchResult.CANDIDATE_FAILED) {
+                    matchedAnyRecipe = true;
                 }
             }
         }
         if (failedPublicBuses != null) {
             invalidateFailedPublicBuses(failedPublicBuses, null, matchedPublicBuses, invalidatedInputList);
         }
+        finalizeDistinctSearchFailure(matchedAnyRecipe);
     }
 
-    private boolean searchDistinctBus(@NotNull IItemHandlerModifiable bus,
-                                      @NotNull IMultipleTankHandler busFluids,
-                                      long maxVoltage,
-                                      int busIndex,
-                                      int colorChannel,
-                                      @Nullable Set<IItemHandlerModifiable> failedPublicBuses,
-                                      @Nullable Set<IItemHandlerModifiable> matchedPublicBuses) {
+    private void finalizeDistinctSearchFailure(boolean matchedAnyRecipe) {
+        if (!matchedAnyRecipe) {
+            if (getLockedRecipe() != null) {
+                setWhyFailed("无法运行锁定的配方");
+            } else if (getRecipeFailure().isNone()) {
+                setRecipeFailure(RecipeFailureCode.NO_RECIPE);
+            }
+        } else if (shouldReportConditionFailureFallback() && getRecipeFailure().isNone()) {
+            setWhyFailed("配方的特殊条件不满足（例如温度，算力等额外条件）");
+        }
+    }
+
+    private DistinctSearchResult searchDistinctBus(@NotNull IItemHandlerModifiable bus,
+                                                   @NotNull IMultipleTankHandler busFluids,
+                                                   long maxVoltage,
+                                                   int busIndex,
+                                                   int colorChannel,
+                                                   @Nullable Set<IItemHandlerModifiable> failedPublicBuses,
+                                                   @Nullable Set<IItemHandlerModifiable> matchedPublicBuses) {
         RecipeMap<?> recipeMap = getRecipeMapForInput(bus);
         if (recipeMap == null) {
             invalidatedInputList.add(bus);
-            return false;
+            return DistinctSearchResult.NO_CANDIDATE;
         }
         boolean started = false;
         this.routedRecipeMap = recipeMap;
@@ -1534,7 +1577,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 }
                 started = tryStartSingleDistinctRecipe(currentRecipe, recipeMap, bus, busFluids,
                         busIndex, colorChannel);
-                return started;
+                return started ? DistinctSearchResult.STARTED : DistinctSearchResult.CANDIDATE_FAILED;
             }
         } finally {
             if (!started) {
@@ -1546,7 +1589,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         } else {
             invalidatedInputList.add(bus);
         }
-        return false;
+        return DistinctSearchResult.NO_CANDIDATE;
     }
 
     private boolean tryStartSingleDistinctRecipe(@NotNull Recipe recipe,
@@ -1556,8 +1599,10 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                                                  int busIndex,
                                                  int colorChannel) {
         boolean started = false;
+        RecipeFailure priorBusFailure = getRecipeFailure();
         this.routedRecipeMap = recipeMap;
         try {
+            clearRecipeFailure();
             if (checkRecipe(recipe, bus, busFluids)) {
                 this.previousRecipe = recipe;
                 this.previousDistinctRecipeMap = recipeMap;
@@ -1573,11 +1618,22 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                     return true;
                 }
             }
+            if (getRecipeFailure().isNone() && !priorBusFailure.isNone()) {
+                restoreDistinctFailure(priorBusFailure);
+            }
             return false;
         } finally {
             if (!started) {
                 this.routedRecipeMap = null;
             }
+        }
+    }
+
+    private void restoreDistinctFailure(@NotNull RecipeFailure failure) {
+        if (failure.getCode() == RecipeFailureCode.CUSTOM) {
+            setWhyFailed(failure.getCustomMessage());
+        } else {
+            setRecipeFailure(failure.getCode(), failure.getArgs().toArray());
         }
     }
 
@@ -1589,7 +1645,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             this.recipeEUt = scheduler.getTotalEnergyConsumption();
             this.parallelRecipesPerformed = scheduler.getTotalParallelCount();
             this.isPaused = !scheduler.hasWorkingSlots();
-            this.whyFailed = "";
+            clearRecipeFailure();
             crossRecipeSchedulerActive = true;
             if (this.wasActiveAndNeedsUpdate) {
                 this.wasActiveAndNeedsUpdate = false;

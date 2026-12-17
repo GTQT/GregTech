@@ -117,11 +117,16 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
     }
 
     @Override
+    protected @NotNull RecipeFailureCode getPowerFailureCode() {
+        return RecipeFailureCode.LOW_HEAT;
+    }
+
+    @Override
     public boolean checkRecipe(@NotNull Recipe recipe) {
         recipeTemperature = recipe.getProperty(TemperatureProperty.getInstance(), 0);
         if (metaTileEntity.getTemperature() >= recipeTemperature)
             return super.checkRecipe(recipe);
-        setWhyFailed("温度过低，配方需求至少 " + recipeTemperature + "K 温度");
+        setRecipeFailure(RecipeFailureCode.LOW_TEMPERATURE, recipeTemperature);
         return false;
     }
 
@@ -134,12 +139,16 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
     @Override
     protected void updateRecipeProgress() {
         if (canRecipeProgress && drawHeat(recipeHeat, true)) {
+            clearRecipeFailure();
             drawHeat(recipeHeat, false);
             // as recipe starts with progress on 1 this has to be > only not => to compensate for it
             if (++progressTime > maxProgressTime) {
                 completeRecipe();
             }
         } else if (recipeHeat > 0) {
+            if (canRecipeProgress) {
+                setRecipeFailure(RecipeFailureCode.LOW_HEAT, appendEfficiency(recipeHeat));
+            }
             decreaseProgress();
         }
     }

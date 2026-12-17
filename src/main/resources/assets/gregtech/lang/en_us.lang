@@ -109,6 +109,21 @@ gregtech.top.batch_disable=Batch Mode Off
 gregtech.top.lock_enable=Lock Mode On
 gregtech.top.lock_disable=Lock Mode Off
 
+gregtech.top.recipe_failure.prefix=Failure Reason: %s
+gregtech.top.recipe_failure.no_recipe=Current inputs do not match any recipe
+gregtech.top.recipe_failure.input_changed=Recipe matching failed: inputs may have been taken by a shared hatch
+gregtech.top.recipe_failure.output_full=Outputs are full (empty outputs or enable voiding)
+gregtech.top.recipe_failure.item_output_blocked=Insufficient item output space
+gregtech.top.recipe_failure.fluid_output_blocked=Insufficient fluid output space
+gregtech.top.recipe_failure.output_limit=Recipe outputs exceed machine limit
+gregtech.top.recipe_failure.output_limit_detail=Recipe outputs exceed machine limit (Items: %s, Fluids: %s)
+gregtech.top.recipe_failure.low_power=Not enough power to run recipe
+gregtech.top.recipe_failure.vent_blocked=Venting blocked: clear obstruction in front of exhaust vent
+gregtech.top.recipe_failure.low_temperature=Temperature too low to run recipe
+gregtech.top.recipe_failure.low_temperature_amount=Temperature too low, requires at least %sK
+gregtech.top.recipe_failure.low_heat=Not enough heat to run recipe
+gregtech.top.recipe_failure.low_heat_amount=Not enough heat, requires at least %s HU/t
+
 gregtech.top.pollution=Pollution：
 gregtech.top.face=Face：
 gregtech.top.v=Voltage：
@@ -1408,6 +1423,7 @@ metaitem.coal_jetpack.name=Coal Jetpack
 gregtech.tooltip.coal_jetpack.steam=§7Steam: §e%s §7/ §e%s §7mB
 gregtech.tooltip.coal_jetpack.water=§7Water: §e%s §7/ §e%s §7mB
 gregtech.tooltip.coal_jetpack.heat=§7Heat: §e%s §7/ §e%s §7K
+gregtech.tooltip.coal_jetpack.heat_tooltip=Heat: %,d K / %,d K
 gregtech.tooltip.coal_jetpack.flight=Flies above §e%s §7K, and the hotter it runs the faster it lifts
 gregtech.tooltip.coal_jetpack.fuel=Burns furnace fuel to boil water into steam
 gregtech.tooltip.coal_jetpack.open_ui=Sneak + right-click to open the boiler UI
@@ -4038,6 +4054,9 @@ gregtech.machine.steam_boiler_lava_steel.tooltip=Faster than Small Steam Liquid 
 
 gregtech.machine.steam_boiler.heat_amount=Heat Capacity: %s %%
 gregtech.machine.steam_boiler.heat_tooltip=Heat: %,d°C / %,d°C
+gregtech.gui.boiler.water_tank=Water Tank
+gregtech.gui.boiler.steam_tank=Steam Tank
+gregtech.gui.boiler.fuel_tank=Fuel Tank
 
 gregtech.machine.steam_extractor_bronze.name=Steam Extractor
 gregtech.machine.steam_extractor_bronze.tooltip=Extracting your first Rubber

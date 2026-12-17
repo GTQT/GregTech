@@ -11,6 +11,7 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuiTheme;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.mui.sync.GTFluidSyncHandler;
 import gregtech.api.unification.material.Materials;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
@@ -37,6 +38,7 @@ import net.minecraft.util.SoundEvent;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.fluids.FluidTank;
@@ -50,6 +52,7 @@ import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.api.drawable.IRichTextBuilder;
 import com.cleanroommc.modularui.drawable.UITexture;
 import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
@@ -353,12 +356,21 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
     public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager panelSyncManager, UISettings settings) {
         IntSyncValue temp = new IntSyncValue(this::getCurrentTemperature);
         panelSyncManager.syncValue("temperature", temp);
+        GTFluidSyncHandler waterSync = GTFluidSlot.sync(waterFluidTank)
+                .showAmountOnSlot(false)
+                .drawAlwaysFull(false)
+                .accessibility(false, false);
+        GTFluidSyncHandler steamSync = GTFluidSlot.sync(steamFluidTank)
+                .showAmountOnSlot(false)
+                .drawAlwaysFull(false)
+                .accessibility(false, false);
         return GTGuis.defaultPanel(this)
                 .child(IKey.lang(getMetaFullName()).asWidget().pos(5, 5))
                 .child(new ProgressWidget()
-                        .texture(getEmptyBarDrawable(), GTGuiTextures.PROGRESS_BAR_BOILER_HEAT, -1)
+                        .texture(getEmptyBarDrawable(), GTGuiTextures.PROGRESS_BAR_BOILER_HEAT, 54)
                         .direction(ProgressWidget.Direction.UP)
                         .name("temp")
+                        .tooltipAutoUpdate(true)
                         .tooltipBuilder(
                                 tooltip -> tooltip.addLine(IKey.lang("gregtech.machine.steam_boiler.heat_tooltip",
                                         temp.getIntValue(), getMaxTemperate())))
@@ -368,17 +380,17 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
                 .child(new GTFluidSlot()
                         .name("water")
                         .background(getEmptyBarDrawable())
-                        .syncHandler(GTFluidSlot.sync(waterFluidTank)
-                                .showAmountOnSlot(false)
-                                .accessibility(false, false))
+                        .syncHandler(waterSync)
+                        .tooltipBuilder(tooltip -> appendEmptyTankTooltip(tooltip, waterSync,
+                                "gregtech.gui.boiler.water_tank"))
                         .pos(83, 26)
                         .size(10, 54))
                 .child(new GTFluidSlot()
                         .name("steam")
                         .background(getEmptyBarDrawable())
-                        .syncHandler(GTFluidSlot.sync(steamFluidTank)
-                                .showAmountOnSlot(false)
-                                .accessibility(false, false))
+                        .syncHandler(steamSync)
+                        .tooltipBuilder(tooltip -> appendEmptyTankTooltip(tooltip, steamSync,
+                                "gregtech.gui.boiler.steam_tank"))
                         .pos(70, 26)
                         .size(10, 54))
                 .child(new ItemSlot()
@@ -399,6 +411,16 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
                         .background(isHighPressure ? GTGuiTextures.CANISTER_OVERLAY_STEEL :
                                 GTGuiTextures.CANISTER_OVERLAY_BRONZE))
                 .bindPlayerInventory();
+    }
+
+    public static void appendEmptyTankTooltip(@NotNull IRichTextBuilder<?> tooltip,
+                                              @NotNull GTFluidSyncHandler syncHandler,
+                                              @NotNull String titleKey) {
+        if (GTUtility.isEmpty(syncHandler.getFluid()) && GTUtility.isEmpty(syncHandler.getLockedFluid())) {
+            tooltip.addLine(IKey.lang(titleKey));
+            tooltip.addLine(IKey.lang("gregtech.fluid.empty").style(TextFormatting.GRAY));
+            tooltip.addLine(IKey.lang("gregtech.fluid.amount", 0, syncHandler.getCapacity()));
+        }
     }
 
     @Override

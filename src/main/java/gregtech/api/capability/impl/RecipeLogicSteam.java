@@ -26,6 +26,7 @@ import net.minecraft.util.EnumParticleTypes;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.fluids.IFluidTank;
 
@@ -72,7 +73,13 @@ public class RecipeLogicSteam extends AbstractRecipeLogic implements IVentable {
 
     public void setVentingStuck(boolean ventingStuck) {
         this.ventingStuck = ventingStuck;
-        if (!metaTileEntity.getWorld().isRemote) {
+        if (this.needsVenting && ventingStuck) {
+            setRecipeFailure(RecipeFailureCode.VENT_BLOCKED);
+        } else if (!ventingStuck && getRecipeFailure().getCode() == RecipeFailureCode.VENT_BLOCKED) {
+            clearRecipeFailure();
+        }
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
             metaTileEntity.markDirty();
             writeCustomData(GregtechDataCodes.VENTING_STUCK, buf -> buf.writeBoolean(ventingStuck));
         }
@@ -81,9 +88,17 @@ public class RecipeLogicSteam extends AbstractRecipeLogic implements IVentable {
     @Override
     public void setNeedsVenting(boolean needsVenting) {
         this.needsVenting = needsVenting;
-        if (!needsVenting && ventingStuck)
-            setVentingStuck(false);
-        if (!metaTileEntity.getWorld().isRemote) {
+        if (!needsVenting) {
+            if (ventingStuck) {
+                setVentingStuck(false);
+            } else if (getRecipeFailure().getCode() == RecipeFailureCode.VENT_BLOCKED) {
+                clearRecipeFailure();
+            }
+        } else if (ventingStuck) {
+            setRecipeFailure(RecipeFailureCode.VENT_BLOCKED);
+        }
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
             metaTileEntity.markDirty();
             writeCustomData(GregtechDataCodes.NEEDS_VENTING, buf -> buf.writeBoolean(needsVenting));
         }
@@ -91,7 +106,8 @@ public class RecipeLogicSteam extends AbstractRecipeLogic implements IVentable {
 
     public void setVentingSide(EnumFacing ventingSide) {
         this.ventingSide = ventingSide;
-        if (!metaTileEntity.getWorld().isRemote) {
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
             metaTileEntity.markDirty();
             writeCustomData(GregtechDataCodes.VENTING_SIDE, buf -> buf.writeByte(ventingSide.getIndex()));
         }
@@ -179,8 +195,42 @@ public class RecipeLogicSteam extends AbstractRecipeLogic implements IVentable {
     }
 
     @Override
+    protected @NotNull RecipeFailureCode getPowerFailureCode() {
+        return RecipeFailureCode.LOW_STEAM;
+    }
+
+    @Override
+    protected boolean shouldReportConditionFailureFallback() {
+        return !(this.needsVenting && !this.ventingStuck);
+    }
+
+    @Override
+    protected boolean shouldSearchForRecipes() {
+        if (this.needsVenting) {
+            if (this.ventingStuck) {
+                setRecipeFailure(RecipeFailureCode.VENT_BLOCKED);
+            } else if (getRecipeFailure().getCode() == RecipeFailureCode.VENT_BLOCKED) {
+                clearRecipeFailure();
+            }
+            return false;
+        }
+        return super.shouldSearchForRecipes();
+    }
+
+    @Override
     public boolean checkRecipe(@NotNull Recipe recipe) {
-        return super.checkRecipe(recipe) && !this.needsVenting;
+        if (!super.checkRecipe(recipe)) {
+            return false;
+        }
+        if (this.needsVenting) {
+            if (this.ventingStuck) {
+                setRecipeFailure(RecipeFailureCode.VENT_BLOCKED);
+            } else {
+                clearRecipeFailure();
+            }
+            return false;
+        }
+        return true;
     }
 
     @Override

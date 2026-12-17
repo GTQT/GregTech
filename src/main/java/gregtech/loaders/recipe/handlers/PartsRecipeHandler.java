@@ -121,10 +121,6 @@ public class PartsRecipeHandler {
         int workingTier = material.getWorkingTier();
 
         if (!material.hasFlag(NO_SMASHING) && workingTier <= HV) {
-            ModHandler.addShapedRecipe(String.format("foil_%s", material),
-                    OreDictUnifier.get(foilPrefix, material, 2),
-                    "hP ", 'P', new UnificationEntry(plate, material));
-
             ModHandler.addShapedRecipe(String.format("bending_foil_%s", material),
                     OreDictUnifier.get(OrePrefix.foil, material, 2),
                     "hPe",
@@ -440,11 +436,6 @@ public class PartsRecipeHandler {
 
         if (!material.hasFlag(NO_SMASHING)) {
             if (workingTier <= HV) {
-                ModHandler.addShapedRecipe(String.format("ring_%s", material),
-                        OreDictUnifier.get(ringPrefix, material),
-                        "h ", " X",
-                        'X', new UnificationEntry(OrePrefix.stick, material));
-
                 ModHandler.addShapedRecipe(String.format("bending_ring_%s", material),
                         OreDictUnifier.get(OrePrefix.ring, material),
                         "h", "S", "e",
@@ -465,10 +456,6 @@ public class PartsRecipeHandler {
         int workingTier = material.getWorkingTier();
 
         if (workingTier <= HV) {
-            ModHandler.addShapedRecipe(String.format("spring_small_%s", material),
-                    OreDictUnifier.get(springSmall, material),
-                    " s ", "fRx", 'R', new UnificationEntry(stick, material));
-
             ModHandler.addShapedRecipe(String.format("bending_small_spring_%s", material),
                     OreDictUnifier.get(OrePrefix.springSmall, material),
                     "hSe",
@@ -496,10 +483,6 @@ public class PartsRecipeHandler {
                 .buildAndRegister();
 
         if (workingTier <= HV) {
-            ModHandler.addShapedRecipe(String.format("spring_%s", material),
-                    OreDictUnifier.get(spring, material),
-                    " s ", "fRx", " R ", 'R', new UnificationEntry(stickLong, material));
-
             ModHandler.addShapedRecipe(String.format("bending_spring_%s", material),
                     OreDictUnifier.get(OrePrefix.spring, material),
                     "hSb",
