@@ -53,10 +53,15 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
                                                                             IWorldNameable {
 
     public static final int TRACKED_TICKS = 20;
+    private static final long RECOVERY_COOLDOWN_TICKS = 20L;
     protected static final DecimalFormat tricorderFormat = new DecimalFormat("#.#########");
     private final int[] timeStatistics = new int[TRACKED_TICKS];
     MetaTileEntity metaTileEntity;
     private boolean needToUpdateLightning = false;
+    private boolean receivingDataPacketBatch = false;
+    private boolean rejectedUninitializedDataInBatch = false;
+    private boolean recoveryRequested = false;
+    private long lastRecoveryWorldTime = Long.MIN_VALUE;
     private String customName;
     @SideOnly(Side.CLIENT)
     private GTNameTagParticle nameTagParticle;
@@ -175,6 +180,7 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
 
     @Override
     public void invalidate() {
+        clearRecoveryState();
         if (metaTileEntity != null) {
             metaTileEntity.invalidate();
         }
@@ -210,7 +216,7 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
         if (metaTileEntity != null) {
             metaTileEntity.update();
         } else if (world.isRemote) { // recover the mte
-            GregTechAPI.networkHandler.sendToServer(new PacketRecoverMTE(world.provider.getDimension(), getPos()));
+            requestRecoveryIfAllowed();
         } else { // remove the block
             if (world.getBlockState(pos).getBlock() instanceof BlockMachine) {
                 world.setBlockToAir(pos);
@@ -402,12 +408,70 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
     }
 
     @Override
+    void onDataPacketStart() {
+        this.receivingDataPacketBatch = true;
+        this.rejectedUninitializedDataInBatch = false;
+    }
+
+    @Override
+    void onDataPacketEnd(boolean completed) {
+        boolean shouldRecover = completed && this.rejectedUninitializedDataInBatch && this.metaTileEntity == null;
+        this.receivingDataPacketBatch = false;
+        this.rejectedUninitializedDataInBatch = false;
+        if (shouldRecover) {
+            requestRecoveryIfAllowed();
+        }
+    }
+
+    @Override
     public void receiveCustomData(int discriminator, @NotNull PacketBuffer buffer) {
         if (discriminator == INITIALIZE_MTE) {
             receiveMTEInitializationData(buffer);
         } else if (metaTileEntity != null) {
             metaTileEntity.receiveCustomData(discriminator, buffer);
+        } else {
+            rejectUninitializedCustomData(discriminator, buffer);
         }
+    }
+
+    private void rejectUninitializedCustomData(int discriminator, @NotNull PacketBuffer buffer) {
+        int readableBytes = buffer.readableBytes();
+        GTLog.logger.warn(
+                "Rejected custom data [{}] ({} bytes) for uninitialized MetaTileEntityHolder in dimension {} at {}",
+                GregtechDataCodes.getNameFor(discriminator), readableBytes, dimensionLabel(), getPos());
+        // Drain only this rejected entry so checkData still catches unread bytes on initialized MTEs.
+        if (readableBytes > 0) {
+            buffer.skipBytes(readableBytes);
+        }
+        if (this.receivingDataPacketBatch) {
+            this.rejectedUninitializedDataInBatch = true;
+        } else {
+            requestRecoveryIfAllowed();
+        }
+    }
+
+    private String dimensionLabel() {
+        return world != null && world.provider != null ? String.valueOf(world.provider.getDimension()) : "unknown";
+    }
+
+    private void requestRecoveryIfAllowed() {
+        if (world == null || !world.isRemote || isInvalid() || world.provider == null ||
+                GregTechAPI.networkHandler == null) {
+            return;
+        }
+        long currentWorldTime = world.getTotalWorldTime();
+        if (this.recoveryRequested && currentWorldTime >= this.lastRecoveryWorldTime &&
+                (currentWorldTime - this.lastRecoveryWorldTime) < RECOVERY_COOLDOWN_TICKS) {
+            return;
+        }
+        this.recoveryRequested = true;
+        this.lastRecoveryWorldTime = currentWorldTime;
+        GregTechAPI.networkHandler.sendToServer(new PacketRecoverMTE(world.provider.getDimension(), getPos()));
+    }
+
+    private void clearRecoveryState() {
+        this.recoveryRequested = false;
+        this.lastRecoveryWorldTime = Long.MIN_VALUE;
     }
 
     /**
@@ -422,6 +486,7 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
         setMetaTileEntity(registry.getObjectById(metaTileEntityId));
         this.metaTileEntity.onPlacement();
         this.metaTileEntity.receiveInitialSyncData(buf);
+        clearRecoveryState();
         scheduleRenderUpdate();
         this.needToUpdateLightning = true;
     }
@@ -464,6 +529,7 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
 
     @Override
     public void onChunkUnload() {
+        clearRecoveryState();
         super.onChunkUnload();
         if (metaTileEntity != null) {
             metaTileEntity.onUnload();

@@ -118,6 +118,7 @@ public class MachineRecipeLoader {
 
         registerDecompositionRecipes();
         registerBlastFurnaceRecipes();
+        registerRoasterRecipes();
         registerAssemblerRecipes();
         registerAlloyRecipes();
         registerBendingCompressingRecipes();
@@ -1206,6 +1207,15 @@ public class MachineRecipeLoader {
                 .output(dust, outputMaterial)
                 .chancedOutput(dust, Ash, 1111, 0)
                 .fluidOutputs(SulfurDioxide.getFluid(sulfurDioxideAmount))
+                .buildAndRegister();
+    }
+
+    public static void registerRoasterRecipes() {
+        ROASTER_RECIPES.recipeBuilder()
+                .input(dust, Magnesite, 5)
+                .output(dust, Magnesia, 2)
+                .EUt(VA[ULV])
+                .duration(4 * SECOND)
                 .buildAndRegister();
     }
 

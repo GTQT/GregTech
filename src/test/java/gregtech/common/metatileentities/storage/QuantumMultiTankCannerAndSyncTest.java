@@ -3,10 +3,13 @@ package gregtech.common.metatileentities.storage;
 import gregtech.api.GregTechAPI;
 import gregtech.api.block.machines.BlockMachine;
 import gregtech.api.block.machines.MachineItemBlock;
+import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.metatileentity.registry.MTERegistry;
+import gregtech.api.network.PacketDataList;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.builders.SimpleRecipeBuilder;
 import gregtech.api.recipes.machines.RecipeMapFluidCanner;
+import gregtech.api.util.GTLog;
 import gregtech.common.metatileentities.storage.QuantumStorageTestHarness.QuantumTestWorld;
 import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.RecipeUnitTestFixtures;
@@ -16,6 +19,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.network.play.server.SPacketUpdateTileEntity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.common.capabilities.Capability;
@@ -24,14 +28,19 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -161,5 +170,31 @@ class QuantumMultiTankCannerAndSyncTest {
         assertTrue(client.isSlotLocked(1));
         client.setLocked(false);
         assertFalse(client.isLocked() || client.isSlotLocked(0) || client.isSlotLocked(1));
+    }
+
+    @Test
+    void invalidSlotFluidUpdateDrainsTruncatedAndFullPayloadsBeforeValidEntry() {
+        Logger prev = GTLog.logger;
+        List<String> errors = new ArrayList<>();
+        try (QuantumTestWorld world = new QuantumTestWorld()) {
+            GTLog.logger = Mockito.mock(Logger.class, inv -> {
+                if ("error".equals(inv.getMethod().getName())) errors.add(Arrays.toString(inv.getArguments()));
+                return inv.getMethod().getReturnType() == boolean.class ? Boolean.FALSE : null;
+            });
+            var tank = QuantumStorageTestHarness.newMultiTank();
+            var holder = world.place(new BlockPos(0, 64, 0), tank);
+            PacketDataList batch = new PacketDataList();
+            ByteBuf b1 = Unpooled.buffer(); new PacketBuffer(b1).writeInt(4);
+            ByteBuf b2 = Unpooled.buffer(); PacketBuffer p2 = new PacketBuffer(b2);
+            p2.writeInt(4); p2.writeCompoundTag(new FluidStack(water, 1_000).writeToNBT(new NBTTagCompound()));
+            ByteBuf b3 = Unpooled.buffer(); PacketBuffer p3 = new PacketBuffer(b3);
+            p3.writeInt(0); p3.writeCompoundTag(new FluidStack(lava, 750).writeToNBT(new NBTTagCompound()));
+            for (ByteBuf b : new ByteBuf[] { b1, b2, b3 }) batch.add(GregtechDataCodes.UPDATE_FLUID, Arrays.copyOfRange(b.array(), 0, b.writerIndex()));
+            NBTTagCompound pktTag = new NBTTagCompound(); pktTag.setTag("d", batch.dumpToNbt());
+            holder.onDataPacket(null, new SPacketUpdateTileEntity(new BlockPos(0, 64, 0), 0, pktTag));
+            assertEquals(2, errors.size());
+            assertTrue(errors.stream().allMatch(e -> e.contains("Invalid fluid update slot") && !e.contains("failed to finish reading")));
+            assertEquals(lava, tank.getTypeValue().getTankAt(0).getFluid().getFluid()); assertEquals(750, tank.getTypeValue().getTankAt(0).getFluidAmount());
+        } finally { GTLog.logger = prev; }
     }
 }

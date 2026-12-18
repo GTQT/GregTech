@@ -171,11 +171,13 @@ class QuantumMultiTankLegacyMigrationTest {
             PacketBuffer badSlot = new PacketBuffer(Unpooled.buffer());
             badSlot.writeInt(4);
             tank.receiveCustomData(GregtechDataCodes.UPDATE_FLUID, badSlot);
+            assertEquals(0, badSlot.readableBytes());
             PacketBuffer negAmt = new PacketBuffer(Unpooled.buffer());
             negAmt.writeInt(0);
             negAmt.writeInt(-50);
             negAmt.writeBoolean(false);
             tank.receiveCustomData(GregtechDataCodes.UPDATE_FLUID_AMOUNT, negAmt);
+            assertEquals(0, negAmt.readableBytes());
             assertEquals(600_000_000, tank.getTypeValue().getTankAt(0).getFluidAmount());
         }
     }

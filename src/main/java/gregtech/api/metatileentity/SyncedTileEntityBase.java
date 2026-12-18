@@ -97,15 +97,26 @@ public abstract class SyncedTileEntityBase extends BlockStateTileEntity implemen
     public final void onDataPacket(@NotNull NetworkManager net, @NotNull SPacketUpdateTileEntity pkt) {
         NBTTagCompound updateTag = pkt.getNbtCompound();
         NBTTagList listTag = updateTag.getTagList("d", Constants.NBT.TAG_COMPOUND);
-        for (NBTBase entryBase : listTag) {
-            NBTTagCompound entryTag = (NBTTagCompound) entryBase;
-            for (String discriminatorKey : entryTag.getKeySet()) {
-                ByteBuf backedBuffer = Unpooled.copiedBuffer(entryTag.getByteArray(discriminatorKey));
-                int dataId = Integer.parseInt(discriminatorKey);
-                ISyncedTileEntity.addCode(dataId, this);
-                receiveCustomData(dataId, new PacketBuffer(backedBuffer));
-                ISyncedTileEntity.checkData(backedBuffer);
+        onDataPacketStart();
+        boolean completed = false;
+        try {
+            for (NBTBase entryBase : listTag) {
+                NBTTagCompound entryTag = (NBTTagCompound) entryBase;
+                for (String discriminatorKey : entryTag.getKeySet()) {
+                    ByteBuf backedBuffer = Unpooled.copiedBuffer(entryTag.getByteArray(discriminatorKey));
+                    int dataId = Integer.parseInt(discriminatorKey);
+                    ISyncedTileEntity.addCode(dataId, this);
+                    try {
+                        receiveCustomData(dataId, new PacketBuffer(backedBuffer));
+                        ISyncedTileEntity.checkData(backedBuffer);
+                    } finally {
+                        ISyncedTileEntity.reset();
+                    }
+                }
             }
+            completed = true;
+        } finally {
+            onDataPacketEnd(completed);
         }
     }
 
@@ -135,4 +146,9 @@ public abstract class SyncedTileEntityBase extends BlockStateTileEntity implemen
     void writeAdditionalUpdateTag(@NotNull NBTTagCompound tag) {}
 
     void readAdditionalUpdateTag(@NotNull NBTTagCompound tag) {}
+
+    // Batch lifecycle hooks let MetaTileEntityHolder defer recovery until same-batch INITIALIZE_MTE entries run.
+    void onDataPacketStart() {}
+
+    void onDataPacketEnd(boolean completed) {}
 }

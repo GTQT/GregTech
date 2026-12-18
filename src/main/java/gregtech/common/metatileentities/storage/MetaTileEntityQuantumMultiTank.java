@@ -790,7 +790,14 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             try {
                 int slotIndex = buf.readInt();
                 if (slotIndex < 0 || slotIndex >= TANK_COUNT) {
-                    GTLog.logger.error("Invalid fluid update slot {} for quantum multi-tank at {}", slotIndex, getPos());
+                    int remaining = buf.readableBytes();
+                    GTLog.logger.error(
+                            "Invalid fluid update slot {} ({} unread bytes) for quantum multi-tank at {}",
+                            slotIndex, remaining, getPos());
+                    // Drain only this isolated invalid entry so truncated and full payloads never trip checkData.
+                    if (remaining > 0) {
+                        buf.skipBytes(remaining);
+                    }
                     return;
                 }
                 FluidTank tank = getTankAt(slotIndex);
