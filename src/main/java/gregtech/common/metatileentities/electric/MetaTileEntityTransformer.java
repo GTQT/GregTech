@@ -22,6 +22,8 @@ import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -64,7 +66,8 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
     }
 
     public int getCurrentHighAmperage() {
-        return highAmperages != null ? highAmperages[ampIndex] : 4; // funny fallback moment
+        return highAmperages != null && highAmperages.length > 0 ?
+                highAmperages[ElectricMachineHelper.clampAmpIndex(ampIndex, highAmperages.length)] : 4;
     }
 
     @Override
@@ -82,7 +85,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
         super.readFromNBT(data);
         this.isTransformUp = data.getBoolean("Inverted");
         if (hasMultipleAmperages()) {
-            this.ampIndex = data.getInteger("ampIndex");
+            this.ampIndex = ElectricMachineHelper.clampAmpIndex(data.getInteger("ampIndex"), highAmperages.length);
         }
         reinitializeEnergyContainer();
     }
@@ -101,7 +104,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
         super.receiveInitialSyncData(buf);
         this.isTransformUp = buf.readBoolean();
         if (hasMultipleAmperages()) {
-            this.ampIndex = buf.readInt();
+            this.ampIndex = ElectricMachineHelper.clampAmpIndex(buf.readInt(), highAmperages.length);
         }
     }
 
@@ -112,7 +115,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
             this.isTransformUp = buf.readBoolean();
             scheduleRenderUpdate();
         } else if (dataId == AMP_INDEX) {
-            this.ampIndex = buf.readInt();
+            this.ampIndex = ElectricMachineHelper.clampAmpIndex(buf.readInt(), highAmperages.length);
             scheduleRenderUpdate();
         }
     }
@@ -133,10 +136,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
 
     protected void incrementAmpIndex() {
         if (hasMultipleAmperages()) {
-            this.ampIndex++;
-            if (this.ampIndex >= highAmperages.length) {
-                this.ampIndex = 0;
-            }
+            this.ampIndex = ElectricMachineHelper.nextAmpIndex(this.ampIndex, highAmperages.length);
             if (!getWorld().isRemote) {
                 reinitializeEnergyContainer();
                 writeCustomData(AMP_INDEX, b -> b.writeInt(ampIndex));
@@ -149,18 +149,20 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
     @Override
     protected void reinitializeEnergyContainer() {
         long tierVoltage = GTValues.V[getTier()];
+        long highSideVoltage = ElectricMachineHelper.computeHighSideVoltage(tierVoltage);
         int highAmperage = getCurrentHighAmperage();
         int lowAmperage = highAmperage * 4;
+        long bufferCapacity = ElectricMachineHelper.computeTransformerBufferCapacity(tierVoltage, lowAmperage);
 
         if (isTransformUp) {
             // storage = 1 amp high; input = tier / 4; amperage = 4; output = tier; amperage = 1
-            this.energyContainer = new EnergyContainerHandler(this, tierVoltage * 8L * lowAmperage, tierVoltage,
-                    lowAmperage, tierVoltage * 4, highAmperage);
+            this.energyContainer = new EnergyContainerHandler(this, bufferCapacity, tierVoltage,
+                    lowAmperage, highSideVoltage, highAmperage);
             ((EnergyContainerHandler) this.energyContainer).setSideInputCondition(s -> s != getFrontFacing());
             ((EnergyContainerHandler) this.energyContainer).setSideOutputCondition(s -> s == getFrontFacing());
         } else {
             // storage = 1 amp high; input = tier; amperage = 1; output = tier / 4; amperage = 4
-            this.energyContainer = new EnergyContainerHandler(this, tierVoltage * 8L * lowAmperage, tierVoltage * 4,
+            this.energyContainer = new EnergyContainerHandler(this, bufferCapacity, highSideVoltage,
                     highAmperage, tierVoltage, lowAmperage);
             ((EnergyContainerHandler) this.energyContainer).setSideInputCondition(s -> s == getFrontFacing());
             ((EnergyContainerHandler) this.energyContainer).setSideOutputCondition(s -> s != getFrontFacing());
@@ -168,6 +170,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
 
@@ -251,6 +254,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         String lowerTierName = GTValues.VNF[getTier()];
@@ -276,6 +280,7 @@ public class MetaTileEntityTransformer extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         if (hasMultipleAmperages()) {
             tooltip.add(I18n.format("gregtech.tool_action.screwdriver.toggle_mode_covers"));

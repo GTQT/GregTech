@@ -239,7 +239,7 @@ public final class MultiblockDismantler {
     }
 
     @NotNull
-    private static List<ItemStack> mergeDrops(@NotNull List<ItemStack> drops) {
+    static List<ItemStack> mergeDrops(@NotNull List<ItemStack> drops) {
         if (drops.isEmpty()) {
             return Collections.emptyList();
         }

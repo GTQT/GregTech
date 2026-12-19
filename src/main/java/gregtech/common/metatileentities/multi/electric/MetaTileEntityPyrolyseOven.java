@@ -147,7 +147,7 @@ public class MetaTileEntityPyrolyseOven extends RecipeMapMultiblockController {
                     if (!isStructureFormed()) return;
                     int tier = syncer.syncInt(coilTier);
 
-                    int processingSpeed = tier == 0 ? 75 : 50 * (tier + 1);
+                    int processingSpeed = MultiblockOverclockHelper.computePyrolyseSpeed(tier);
                     IKey speed = KeyUtil.number(() -> getSpeedColor(processingSpeed), processingSpeed, "%");
 
                     IKey body = KeyUtil.lang(TextFormatting.GRAY,
@@ -163,6 +163,7 @@ public class MetaTileEntityPyrolyseOven extends RecipeMapMultiblockController {
         builder.addCrossRecipeOrProgressDisplay(recipeMapWorkable);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -216,16 +217,10 @@ public class MetaTileEntityPyrolyseOven extends RecipeMapMultiblockController {
             super.modifyOverclockPost(ocResult, storage);
 
             int coilTier = ((MetaTileEntityPyrolyseOven) metaTileEntity).getCoilTier();
-            if (coilTier == -1)
+            if (coilTier < 0)
                 return;
 
-            if (coilTier == 0) {
-                // 75% speed with cupronickel (coilTier = 0)
-                ocResult.setDuration(Math.max(1, (int) (ocResult.duration() * 4.0 / 3)));
-            } else {
-                // each coil above kanthal (coilTier = 1) is 50% faster
-                ocResult.setDuration(Math.max(1, (int) (ocResult.duration() * 2.0 / (coilTier + 1))));
-            }
+            ocResult.setDuration(MultiblockOverclockHelper.scalePyrolyseDuration(ocResult.duration(), coilTier));
         }
     }
 }

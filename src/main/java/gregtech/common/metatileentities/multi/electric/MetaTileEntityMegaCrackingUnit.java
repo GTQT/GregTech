@@ -101,6 +101,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
         return STRUCTURE_DEFINITION;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart iMultiblockPart) {
         return Textures.WATERTIGHT_CASING;
@@ -111,7 +112,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
         if (isStructureFormed()) {
             // Coil energy discount line
             IKey energyDiscount = KeyUtil.number(TextFormatting.AQUA,
-                    syncer.syncLong(MetaTileEntityCrackingUnit.getCoilEnergyPercent(getCoilTier())), "%");
+                    syncer.syncLong(MultiblockOverclockHelper.computeCrackingEnergyPercent(getCoilTier())), "%");
 
             IKey base = KeyUtil.lang(TextFormatting.GRAY,
                     "gregtech.multiblock.cracking_unit.energy",
@@ -145,6 +146,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
         return new MetaTileEntityMegaCrackingUnit(this.metaTileEntityId);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     protected @NotNull OrientedOverlayRenderer getFrontOverlay() {
         return Textures.MEGA_CHEMICAL_REACTOR;
@@ -185,7 +187,10 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
             super.modifyOverclockPost(ocResult, storage);
 
             int coilTier = ((MetaTileEntityMegaCrackingUnit) metaTileEntity).getCoilTier();
-            MetaTileEntityCrackingUnit.applyCoilEnergyDiscount(ocResult, coilTier);
+            if (coilTier <= 0)
+                return;
+
+            ocResult.setEut(MultiblockOverclockHelper.scaleCrackingEUt(ocResult.eut(), coilTier));
         }
     }
 }

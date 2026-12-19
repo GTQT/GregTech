@@ -153,6 +153,7 @@ public class MetaTileEntityMultiblockTank extends MultiblockWithDisplayBase {
                 });
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -166,6 +167,7 @@ public class MetaTileEntityMultiblockTank extends MultiblockWithDisplayBase {
         return Textures.MULTIBLOCK_TANK_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {

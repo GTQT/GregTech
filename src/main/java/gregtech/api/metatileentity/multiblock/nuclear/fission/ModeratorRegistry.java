@@ -13,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 
 public class ModeratorRegistry {
 
@@ -55,12 +56,15 @@ public class ModeratorRegistry {
 
         @Override
         public int hashCode() {
-            return registryName.hashCode() + meta * 1000;
+            return Objects.hash(registryName, meta);
         }
 
         @Override
         public boolean equals(Object obj) {
-            return obj instanceof ModeratorInfo && ((ModeratorInfo) obj).registryName.equals(registryName) && ((ModeratorInfo) obj).meta == meta;
+            if (this == obj) return true;
+            if (!(obj instanceof ModeratorInfo)) return false;
+            ModeratorInfo other = (ModeratorInfo) obj;
+            return meta == other.meta && Objects.equals(registryName, other.registryName);
         }
     }
 }

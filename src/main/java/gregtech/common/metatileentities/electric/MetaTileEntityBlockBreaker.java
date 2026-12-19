@@ -30,10 +30,11 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
@@ -104,6 +105,7 @@ public class MetaTileEntityBlockBreaker extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.ROCK_BREAKER_OVERLAY.renderOrientedState(renderState, translation, pipeline, getFrontFacing(), false,
@@ -230,7 +232,7 @@ public class MetaTileEntityBlockBreaker extends TieredMetaTileEntity {
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.outputFacing = EnumFacing.VALUES[data.getInteger("OutputFacing")];
+        this.outputFacing = EnumFacing.byIndex(data.getInteger("OutputFacing"));
         this.breakProgressTicksLeft = data.getInteger("BlockBreakProgress");
         this.currentBlockHardness = data.getFloat("BlockHardness");
     }
@@ -244,14 +246,14 @@ public class MetaTileEntityBlockBreaker extends TieredMetaTileEntity {
     @Override
     public void receiveInitialSyncData(@NotNull PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        this.outputFacing = EnumFacing.VALUES[buf.readByte()];
+        this.outputFacing = EnumFacing.byIndex(buf.readByte());
     }
 
     @Override
     public void receiveCustomData(int dataId, @NotNull PacketBuffer buf) {
         super.receiveCustomData(dataId, buf);
         if (dataId == UPDATE_OUTPUT_FACING) {
-            this.outputFacing = EnumFacing.VALUES[buf.readByte()];
+            this.outputFacing = EnumFacing.byIndex(buf.readByte());
             scheduleRenderUpdate();
         }
     }
@@ -289,19 +291,15 @@ public class MetaTileEntityBlockBreaker extends TieredMetaTileEntity {
     }
 
     protected int getInventorySize() {
-        int sizeRoot = (1 + getTier());
-        return sizeRoot * sizeRoot;
+        return ElectricMachineHelper.computeSquareInventorySize(getTier());
     }
 
     public int getTicksPerBlockBreak(float blockHardness) {
-        int ticksPerOneDurability = 5;
-        int totalTicksPerBlock = (int) Math.ceil(ticksPerOneDurability * blockHardness);
-        float efficiencyMultiplier = 1.0f - getEfficiencyMultiplier();
-        return (int) Math.ceil(totalTicksPerBlock * efficiencyMultiplier);
+        return ElectricMachineHelper.computeBlockBreakerTicks(blockHardness, getEfficiencyMultiplier());
     }
 
     public float getEfficiencyMultiplier() {
-        return 1.0f - MathHelper.clamp(1.0f - 0.2f * (getTier() - 1.0f), 0.1f, 1.0f);
+        return ElectricMachineHelper.computeBlockBreakerEfficiency(getTier());
     }
 
     public int getBreakProgressTicksLeft() {
@@ -354,6 +352,7 @@ public class MetaTileEntityBlockBreaker extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
@@ -374,6 +373,7 @@ public class MetaTileEntityBlockBreaker extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));

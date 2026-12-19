@@ -270,12 +270,12 @@ public class MetaTileEntityNuclearReactor extends MetaTileEntityBaseWithControl 
     }
 
     private static int clampWidth(int width) {
-        return Math.max(BASE_REACTOR_WIDTH, Math.min(width, MAX_REACTOR_WIDTH));
+        return NuclearReactorHelper.clampWidth(width);
     }
 
     /** @return the grid width implied by a component slot count, used to migrate saves from the fixed 9x6 grid. */
     private static int widthFromSlotCount(int slotCount) {
-        return clampWidth(slotCount <= 0 ? BASE_REACTOR_WIDTH : slotCount / REACTOR_HEIGHT);
+        return NuclearReactorHelper.widthFromSlotCount(slotCount);
     }
 
     @Override
@@ -410,7 +410,7 @@ public class MetaTileEntityNuclearReactor extends MetaTileEntityBaseWithControl 
 
     /** @return the energy one full simulation step (one second) produces, in EU. */
     private long getOutputPerSecond() {
-        return currentOutput * UPDATE_TICK_RATE;
+        return NuclearReactorHelper.computeOutputPerSecond(currentOutput, UPDATE_TICK_RATE);
     }
 
     /**
@@ -435,17 +435,10 @@ public class MetaTileEntityNuclearReactor extends MetaTileEntityBaseWithControl 
     }
 
     private float calculateExplosionPower() {
-        float basePower = 20.0f;
-
-        int heat = reactorSimulator.getCurrentHeat();
-        int fuelRods = reactorSimulator.getTotalFuelRods();
-
-        float heatFactor = Math.min(heat / 10000.0f, 2.0f);
-        float fuelFactor = Math.min(fuelRods / 5.0f, 2.0f);
-        // Reactor plating absorbs part of the blast.
-        float containment = 1.0f - reactorSimulator.getExplosionResistance();
-
-        return basePower * (1.0f + heatFactor + fuelFactor) * containment;
+        return NuclearReactorHelper.computeIcExplosionPower(
+                reactorSimulator.getCurrentHeat(),
+                reactorSimulator.getTotalFuelRods(),
+                reactorSimulator.getExplosionResistance());
     }
 
     @Override
@@ -1012,6 +1005,7 @@ public class MetaTileEntityNuclearReactor extends MetaTileEntityBaseWithControl 
         return GTSoundEvents.FURNACE;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, World world, @NotNull List<String> tooltip,
                                boolean advanced) {

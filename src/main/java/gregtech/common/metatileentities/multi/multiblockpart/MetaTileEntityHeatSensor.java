@@ -14,11 +14,14 @@ import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -46,15 +49,15 @@ public class MetaTileEntityHeatSensor extends MetaTileEntityMultiblockPart imple
     @Override
     public void update() {
         super.update();
-        if (getController() != null && getController() instanceof IHeatMachine heatMachine) {
+        if (getWorld() != null && !getWorld().isRemote && getController() instanceof IHeatMachine heatMachine) {
             int temp = heatMachine.getTemperature();
-            // 温度每超过373k 200k则增加一级红石信号（最高15）
-            int tier = (temp - 373) / 200;
-            setOutputRedstoneSignal(getFrontFacing(), reverse ? tier : 15 - tier);
+            // 温度每超过373k 200k则增加一级红石信号（限制在0..15）
+            setOutputRedstoneSignal(getFrontFacing(), HatchTierConfigMath.heatSensorSignal(temp, reverse));
         }
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -63,6 +66,7 @@ public class MetaTileEntityHeatSensor extends MetaTileEntityMultiblockPart imple
     }
 
     @NotNull
+    @SideOnly(Side.CLIENT)
     private SimpleOverlayRenderer getOverlay() {
         return Textures.ENERGY_OUT;
     }
@@ -87,13 +91,40 @@ public class MetaTileEntityHeatSensor extends MetaTileEntityMultiblockPart imple
     @SuppressWarnings("DuplicatedCode")
     public void setReverse(boolean inverted) {
         reverse = inverted;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
 
             writeCustomData(GregtechDataCodes.TOGGLE_REVERSE,
                     packetBuffer -> packetBuffer.writeBoolean(reverse));
             notifyBlockUpdate();
             markDirty();
         }
+    }
+
+    @Override
+    public NBTTagCompound writeToNBT(NBTTagCompound data) {
+        super.writeToNBT(data);
+        data.setBoolean("Reverse", this.reverse);
+        return data;
+    }
+
+    @Override
+    public void readFromNBT(NBTTagCompound data) {
+        super.readFromNBT(data);
+        if (data.hasKey("Reverse")) {
+            this.reverse = data.getBoolean("Reverse");
+        }
+    }
+
+    @Override
+    public void writeInitialSyncData(PacketBuffer buf) {
+        super.writeInitialSyncData(buf);
+        buf.writeBoolean(this.reverse);
+    }
+
+    @Override
+    public void receiveInitialSyncData(PacketBuffer buf) {
+        super.receiveInitialSyncData(buf);
+        this.reverse = buf.readBoolean();
     }
 
     @Override
@@ -105,6 +136,7 @@ public class MetaTileEntityHeatSensor extends MetaTileEntityMultiblockPart imple
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);

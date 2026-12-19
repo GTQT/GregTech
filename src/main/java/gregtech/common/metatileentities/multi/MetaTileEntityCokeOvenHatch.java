@@ -24,6 +24,8 @@ import net.minecraft.world.World;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 
@@ -42,6 +44,7 @@ public class MetaTileEntityCokeOvenHatch extends MetaTileEntityMultiblockPart {
         super(metaTileEntityId, 0);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture() {
         if(getController()==null)
@@ -49,6 +52,7 @@ public class MetaTileEntityCokeOvenHatch extends MetaTileEntityMultiblockPart {
         return super.getBaseTexture();
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -114,6 +118,7 @@ public class MetaTileEntityCokeOvenHatch extends MetaTileEntityMultiblockPart {
         return false;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));

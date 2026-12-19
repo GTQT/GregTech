@@ -16,6 +16,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -55,6 +57,7 @@ public class MetaTileEntityNuclearExtend extends MetaTileEntityMultiblockPart
         return false;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -67,10 +70,12 @@ public class MetaTileEntityNuclearExtend extends MetaTileEntityMultiblockPart
         }
     }
 
+    @SideOnly(Side.CLIENT)
     protected @NotNull ICubeRenderer getFrontOverlay() {
         return Textures.NUCLEAR_REACTOR_EXTEND_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, World world, @NotNull List<String> tooltip,
                                boolean advanced) {

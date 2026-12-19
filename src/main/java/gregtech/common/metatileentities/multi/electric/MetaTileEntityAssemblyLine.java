@@ -42,7 +42,6 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundEvent;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -58,7 +57,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.function.Function;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.BACK;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 public class MetaTileEntityAssemblyLine extends RecipeMapMultiblockController {
 
@@ -148,18 +149,6 @@ public class MetaTileEntityAssemblyLine extends RecipeMapMultiblockController {
         return Elements.block(getGrateState());
     }
 
-    private static boolean isRecipeAvailable(@NotNull Iterable<? extends IDataAccessHatch> hatches,
-                                             @NotNull Recipe recipe) {
-        for (IDataAccessHatch hatch : hatches) {
-            // creative hatches do not need to check, they always have the recipe
-            if (hatch.isCreative()) return true;
-
-            // hatches need to have the recipe available
-            if (hatch.isRecipeAvailable(recipe)) return true;
-        }
-        return false;
-    }
-
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity tileEntity) {
         return new MetaTileEntityAssemblyLine(metaTileEntityId);
@@ -210,6 +199,7 @@ public class MetaTileEntityAssemblyLine extends RecipeMapMultiblockController {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         getFrontOverlay().renderOrientedState(renderState, translation, pipeline, getFrontFacing(),
@@ -224,16 +214,17 @@ public class MetaTileEntityAssemblyLine extends RecipeMapMultiblockController {
     @Override
     public void update() {
         super.update();
-        if (ConfigHolder.client.shader.assemblyLineParticles) {
+        if (!getWorld().isRemote && ConfigHolder.client.shader.assemblyLineParticles) {
             if (getRecipeMapWorkable().isWorking()) {
                 int maxBeams = getAbilities(MultiblockAbility.IMPORT_ITEMS).size() + 1;
                 int maxProgress = getRecipeMapWorkable().getMaxProgress();
 
                 // Each beam should be visible for an equal amount of time, which is derived from the maximum number of
                 // beams and the maximum progress in the recipe.
-                int beamTime = Math.max(1, maxProgress / maxBeams);
+                int beamTime = AssemblyLineHelper.computeBeamTime(maxProgress, maxBeams);
 
-                int beamCount = Math.min(maxBeams, getRecipeMapWorkable().getProgress() / beamTime + 1);
+                int beamCount = AssemblyLineHelper.computeBeamCount(
+                        getRecipeMapWorkable().getProgress(), beamTime, maxBeams);
 
                 if (beamCount != this.beamCount) {
                     if (beamCount < this.beamCount) {
@@ -379,27 +370,18 @@ public class MetaTileEntityAssemblyLine extends RecipeMapMultiblockController {
             List<GTRecipeInput> inputs = recipe.getInputs();
             List<IItemHandlerModifiable> itemInputInventory = getAbilities(MultiblockAbility.IMPORT_ITEMS);
 
-            // 物品槽位数量不足
-            if (itemInputInventory.size() < inputs.size()) {
+            int itemStatus = AssemblyLineHelper.checkOrderedItems(inputs, itemInputInventory);
+            if (itemStatus == AssemblyLineHelper.ORDER_NOT_ENOUGH_SLOTS) {
                 recipeMapWorkable.setWhyFailed("有序装配失败：物品输入槽位数量不足");
                 return false;
             }
-
-            int itemIndex = 0;
-            for (GTRecipeInput input : inputs) {
-                while (itemIndex < itemInputInventory.size() &&
-                        itemInputInventory.get(itemIndex).getStackInSlot(0).isEmpty()) {
-                    itemIndex++;
-                }
-                if (itemIndex >= itemInputInventory.size()) {
-                    recipeMapWorkable.setWhyFailed("有序装配失败：物品输入缺失");
-                    return false;
-                }
-                if (!input.acceptsStack(itemInputInventory.get(itemIndex).getStackInSlot(0))) {
-                    recipeMapWorkable.setWhyFailed("有序装配失败：物品类型不匹配");
-                    return false;
-                }
-                itemIndex++;
+            if (itemStatus == AssemblyLineHelper.ORDER_MISSING_INPUT) {
+                recipeMapWorkable.setWhyFailed("有序装配失败：物品输入缺失");
+                return false;
+            }
+            if (itemStatus == AssemblyLineHelper.ORDER_MISMATCH) {
+                recipeMapWorkable.setWhyFailed("有序装配失败：物品类型不匹配");
+                return false;
             }
 
             // 有序流体装配检查
@@ -407,25 +389,24 @@ public class MetaTileEntityAssemblyLine extends RecipeMapMultiblockController {
                 List<GTRecipeInput> fluidInputs = recipe.getFluidInputs();
                 List<IFluidTank> fluidInputInventory = getAbilities(MultiblockAbility.IMPORT_FLUIDS);
 
-                if (fluidInputInventory.size() < fluidInputs.size()) {
+                int fluidStatus = AssemblyLineHelper.checkOrderedFluids(fluidInputs, fluidInputInventory);
+                if (fluidStatus == AssemblyLineHelper.ORDER_NOT_ENOUGH_SLOTS) {
                     recipeMapWorkable.setWhyFailed("有序流体装配失败：流体输入槽位数量不足");
                     return false;
                 }
-
-                for (int i = 0; i < fluidInputs.size(); i++) {
-                    FluidStack tankFluid = fluidInputInventory.get(i).getFluid();
-                    if (tankFluid == null || !fluidInputs.get(i).acceptsFluid(tankFluid)) {
-                        recipeMapWorkable.setWhyFailed("有序流体装配失败：流体类型不匹配");
-                        return false;
-                    }
+                if (fluidStatus == AssemblyLineHelper.ORDER_MISMATCH) {
+                    recipeMapWorkable.setWhyFailed("有序流体装配失败：流体类型不匹配");
+                    return false;
                 }
             }
         }
 
         // 研究配方检查
         if (ConfigHolder.machines.enableResearch && recipe.hasProperty(ResearchProperty.getInstance())) {
-            boolean available = isRecipeAvailable(getAbilities(MultiblockAbility.DATA_ACCESS_HATCH), recipe) ||
-                    isRecipeAvailable(getAbilities(MultiblockAbility.OPTICAL_DATA_RECEPTION), recipe);
+            boolean available = AssemblyLineHelper.isRecipeAvailable(
+                    getAbilities(MultiblockAbility.DATA_ACCESS_HATCH), recipe) ||
+                    AssemblyLineHelper.isRecipeAvailable(
+                            getAbilities(MultiblockAbility.OPTICAL_DATA_RECEPTION), recipe);
 
             if (!available) {
                 recipeMapWorkable.setWhyFailed("研究配方未解锁或缺少数据接口");
@@ -437,6 +418,7 @@ public class MetaTileEntityAssemblyLine extends RecipeMapMultiblockController {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);

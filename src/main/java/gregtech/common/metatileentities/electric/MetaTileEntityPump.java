@@ -61,10 +61,6 @@ import static gregtech.api.capability.GregtechDataCodes.PUMP_HEAD_LEVEL;
 
 public class MetaTileEntityPump extends TieredMetaTileEntity {
 
-    private static final int BASE_PUMP_RANGE = 32;
-    private static final int EXTRA_PUMP_RANGE = 8;
-    private static final int PUMP_SPEED_BASE = 80;
-
     private final Deque<BlockPos> fluidSourceBlocks = new ArrayDeque<>();
     private final Deque<BlockPos> blocksToCheck = new ArrayDeque<>();
     private boolean initializedQueue = false;
@@ -213,15 +209,14 @@ public class MetaTileEntityPump extends TieredMetaTileEntity {
     }
 
     private int getMaxPumpRange() {
-        return BASE_PUMP_RANGE + EXTRA_PUMP_RANGE * getTier();
+        return ElectricMachineHelper.computeMaxPumpRange(getTier());
     }
 
     private boolean isStraightInPumpRange(BlockPos checkPos) {
         BlockPos pos = getPos();
-        return checkPos.getX() == pos.getX() &&
-                checkPos.getZ() == pos.getZ() &&
-                pos.getY() < checkPos.getY() &&
-                pos.getY() + pumpHeadY >= checkPos.getY();
+        return ElectricMachineHelper.isStraightInPumpRange(
+                checkPos.getX(), checkPos.getY(), checkPos.getZ(),
+                pos.getX(), pos.getY(), pos.getZ(), pumpHeadY);
     }
 
     private void updateQueueState(int blocksToCheckAmount) {
@@ -371,7 +366,7 @@ public class MetaTileEntityPump extends TieredMetaTileEntity {
     }
 
     private int getPumpingCycleLength() {
-        return PUMP_SPEED_BASE / (1 << (getTier() - 1));
+        return ElectricMachineHelper.computePumpingCycleLength(getTier());
     }
 
     @Override
@@ -394,6 +389,7 @@ public class MetaTileEntityPump extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
         tooltip.add(I18n.format("gregtech.machine.pump.tooltip"));
@@ -410,6 +406,7 @@ public class MetaTileEntityPump extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));

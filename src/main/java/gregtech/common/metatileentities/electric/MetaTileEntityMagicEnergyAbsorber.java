@@ -99,13 +99,14 @@ public class MetaTileEntityMagicEnergyAbsorber extends TieredMetaTileEntity {
             updateConnectedCrystals();
         }
 
-        int totalEnergyGeneration = 0;
+        long totalEnergyGeneration = 0L;
+        long energyPerCrystal = ElectricMachineHelper.computeCrystalEnergyPerTick(getTier(), hasDragonEggAmplifier, V);
         // enhanced for loops cause boxing and unboxing with FastUtil collections
         // noinspection ForLoopReplaceableByForEach
         for (int i = 0; i < connectedCrystalsIds.size(); i++) {
             // since we don't check quite often, check twice before outputting energy
             if (getWorld().getEntityByID(connectedCrystalsIds.get(i)) instanceof EntityEnderCrystal) {
-                totalEnergyGeneration += hasDragonEggAmplifier ? 128 : (int) V[getTier() - 1];
+                totalEnergyGeneration += energyPerCrystal;
             }
         }
         if (totalEnergyGeneration > 0) {
@@ -162,12 +163,12 @@ public class MetaTileEntityMagicEnergyAbsorber extends TieredMetaTileEntity {
     }
 
     public int calculateRange() {
-        return (int) (Math.pow(2, getTier() - 1) * 16);
+        return ElectricMachineHelper.calculateTeleporterRange(getTier());
     }
 
     private void updateConnectedCrystals() {
         this.connectedCrystalsIds.clear();
-        final double maxDistance = calculateRange() * calculateRange();
+        final double maxDistance = ElectricMachineHelper.computeAbsorberRangeSq(calculateRange());
         List<EntityEnderCrystal> enderCrystals = Arrays.stream(BiomeEndDecorator.getSpikesForWorld(getWorld()))
                 .flatMap(endSpike -> getWorld()
                         .getEntitiesWithinAABB(EntityEnderCrystal.class, endSpike.getTopBoundingBox()).stream())
@@ -244,16 +245,19 @@ public class MetaTileEntityMagicEnergyAbsorber extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         tooltip.add(I18n.format("tooltip.ender_power_generator.voltage", V[getTier()], VOCNF[getTier()]));
         tooltip.add(I18n.format("tooltip.ender_power_generator.range", calculateRange()));
         tooltip.add(I18n.format("tooltip.ender_power_generator.crystal_output"));
         tooltip.add(I18n.format("tooltip.ender_power_generator.dragon_egg"));
-        tooltip.add(I18n.format("tooltip.ender_power_generator.current_output", V[getTier() - 1]));
+        tooltip.add(I18n.format("tooltip.ender_power_generator.current_output",
+                ElectricMachineHelper.computeCrystalEnergyPerTick(getTier(), false, V)));
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));

@@ -20,7 +20,6 @@ import gregtech.api.recipes.RecipeBuilder;
 import gregtech.api.recipes.RecipeMaps;
 import gregtech.api.recipes.logic.OCParams;
 import gregtech.api.recipes.logic.OCResult;
-import gregtech.api.recipes.machines.RecipeMapFurnace;
 import gregtech.api.recipes.properties.RecipePropertyStorage;
 import gregtech.api.util.KeyUtil;
 import gregtech.client.renderer.ICubeRenderer;
@@ -78,7 +77,7 @@ public class MetaTileEntityMultiSmelter extends RecipeMapMultiblockController {
      * @return the un-overclocked EUt for an amount of parallel recipes
      */
     public static int getEUtForParallel(int parallel, int discount) {
-        return RecipeMapFurnace.RECIPE_EUT * Math.max(1, (parallel / 8) / discount);
+        return MultiblockOverclockHelper.getSmelterEUtForParallel(parallel, discount);
     }
 
     /**
@@ -86,7 +85,7 @@ public class MetaTileEntityMultiSmelter extends RecipeMapMultiblockController {
      * @return the max parallel for the heating coil level
      */
     public static int getMaxParallel(int heatingCoilLevel) {
-        return 32 * heatingCoilLevel;
+        return MultiblockOverclockHelper.getSmelterMaxParallel(heatingCoilLevel, 32);
     }
 
     /**
@@ -95,7 +94,7 @@ public class MetaTileEntityMultiSmelter extends RecipeMapMultiblockController {
      * @return the un-overclocked duration for an amount of parallel recipes
      */
     public static int getDurationForParallel(int parallel, int parallelLimit) {
-        return (int) Math.max(1.0, RecipeMapFurnace.RECIPE_DURATION * 2 * parallel / Math.max(1, parallelLimit * 1.0));
+        return MultiblockOverclockHelper.getSmelterDurationForParallel(parallel, parallelLimit);
     }
 
     @Override

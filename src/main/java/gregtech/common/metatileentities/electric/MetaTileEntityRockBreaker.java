@@ -15,6 +15,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 
 import java.util.function.Supplier;
 
@@ -64,7 +65,11 @@ public class MetaTileEntityRockBreaker extends SimpleMachineMetaTileEntity {
                 continue;
             }
 
-            Block block = getWorld().getBlockState(getPos().offset(side)).getBlock();
+            BlockPos adjacentPos = getPos().offset(side);
+            if (!getWorld().isBlockLoaded(adjacentPos, false)) {
+                continue;
+            }
+            Block block = getWorld().getBlockState(adjacentPos).getBlock();
             if (block == Blocks.FLOWING_LAVA || block == Blocks.LAVA) {
                 hasLava = true;
             } else if (block == Blocks.FLOWING_WATER || block == Blocks.WATER) {

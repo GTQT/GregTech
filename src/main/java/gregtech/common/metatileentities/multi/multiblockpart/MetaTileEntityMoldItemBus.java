@@ -21,7 +21,7 @@ import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.GhostMouldSlotWidget;
 import gregtech.api.mui.widget.SidePanel;
-import gregtech.api.util.GTHashMaps;
+import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 
@@ -36,6 +36,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
@@ -54,11 +56,9 @@ import com.cleanroommc.modularui.widgets.ToggleButton;
 import com.cleanroommc.modularui.widgets.layout.Grid;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -77,44 +77,6 @@ public class MetaTileEntityMoldItemBus extends MetaTileEntityMultiblockNotifiabl
         super(metaTileEntityId, tier, false);
         this.workingEnabled = true;
         initializeInventory();
-    }
-
-    private static void collapseInventorySlotContents(IItemHandlerModifiable inventory) {
-        // Gather a snapshot of the provided inventory
-        Object2IntMap<ItemStack> inventoryContents = GTHashMaps.fromItemHandler(inventory, true);
-
-        List<ItemStack> inventoryItemContents = new ArrayList<>();
-
-        // Populate the list of item stacks in the inventory with apportioned item stacks, for easy replacement
-        for (Object2IntMap.Entry<ItemStack> e : inventoryContents.object2IntEntrySet()) {
-            ItemStack stack = e.getKey();
-            int count = e.getIntValue();
-            int maxStackSize = stack.getMaxStackSize();
-            while (count >= maxStackSize) {
-                ItemStack copy = stack.copy();
-                copy.setCount(maxStackSize);
-                inventoryItemContents.add(copy);
-                count -= maxStackSize;
-            }
-            if (count > 0) {
-                ItemStack copy = stack.copy();
-                copy.setCount(count);
-                inventoryItemContents.add(copy);
-            }
-        }
-
-        for (int i = 0; i < inventory.getSlots(); i++) {
-            ItemStack stackToMove;
-            // Ensure that we are not exceeding the List size when attempting to populate items
-            if (i >= inventoryItemContents.size()) {
-                stackToMove = ItemStack.EMPTY;
-            } else {
-                stackToMove = inventoryItemContents.get(i);
-            }
-
-            // Populate the slots
-            inventory.setStackInSlot(i, stackToMove);
-        }
     }
 
     @Override
@@ -177,7 +139,7 @@ public class MetaTileEntityMoldItemBus extends MetaTileEntityMultiblockNotifiabl
                 // from the slot
                 IItemHandlerModifiable inventory = (super.getImportItems());
                 if (!isAttachedToMultiBlock() || (this.getNotifiedItemInputList().contains(inventory))) {
-                    collapseInventorySlotContents(inventory);
+                    GTUtility.collapseInventorySlotContents(inventory);
                 }
             }
         }
@@ -206,6 +168,7 @@ public class MetaTileEntityMoldItemBus extends MetaTileEntityMultiblockNotifiabl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -218,11 +181,11 @@ public class MetaTileEntityMoldItemBus extends MetaTileEntityMultiblockNotifiabl
     }
 
     public int getInventorySize() {
-        return getTankSize() * getTankSize();
+        return HatchTierConfigMath.squareInventorySlots(getTier(), GTValues.UHV);
     }
 
     protected int getTankSize() {
-        return 1 + Math.min(GTValues.UHV, getTier());
+        return HatchTierConfigMath.squareGridSide(getTier(), GTValues.UHV);
     }
 
     @Override
@@ -430,6 +393,7 @@ public class MetaTileEntityMoldItemBus extends MetaTileEntityMultiblockNotifiabl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.item_bus.import.tooltip"));
@@ -438,6 +402,7 @@ public class MetaTileEntityMoldItemBus extends MetaTileEntityMultiblockNotifiabl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.auto_collapse"));

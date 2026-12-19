@@ -34,6 +34,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemStackHandler;
 
@@ -119,16 +121,17 @@ public class MetaTileEntityFuelRodImportBus extends MetaTileEntityMultiblockNoti
     public double getCurrentDepletionRatio() {
         if (this.partialFuel == null)
             return 0;
-        if (this.getController() == null || !(this.getController() instanceof MetaTileEntityFissionReactor reactor) ||
-                !reactor.isLocked())
-            return 1 - (depletionPoint / partialFuel.getDuration());
-        return 1 - ((depletionPoint - (reactor.getTotalDepletion() * internalFuelRod.getWeight())) /
-                partialFuel.getDuration());
+        boolean reactorLocked = this.getController() instanceof MetaTileEntityFissionReactor reactor &&
+                reactor.isLocked() && this.internalFuelRod != null;
+        double totalDepletion = reactorLocked ?
+                ((MetaTileEntityFissionReactor) this.getController()).getTotalDepletion() : 0.0D;
+        double rodWeight = reactorLocked ? this.internalFuelRod.getWeight() : 0.0D;
+        return HatchTierConfigMath.fuelDepletionRatio(this.depletionPoint, this.partialFuel.getDuration(),
+                reactorLocked, totalDepletion, rodWeight);
     }
 
     public void voidPartialFuel() {
-        if (this.getController() != null &&
-                ((MetaTileEntityFissionReactor) this.getController()).isLocked())
+        if (this.getController() instanceof MetaTileEntityFissionReactor reactor && reactor.isLocked())
             return;
         setPartialFuel(null);
         depletionPoint = 0;
@@ -161,6 +164,7 @@ public class MetaTileEntityFuelRodImportBus extends MetaTileEntityMultiblockNoti
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -299,12 +303,17 @@ public class MetaTileEntityFuelRodImportBus extends MetaTileEntityMultiblockNoti
 
     @Override
     public boolean isDepleted(double totalDepletion) {
-        return this.depletionPoint <= totalDepletion * this.internalFuelRod.getWeight();
+        if (this.internalFuelRod == null) {
+            return false;
+        }
+        return HatchTierConfigMath.isFuelDepleted(this.depletionPoint, totalDepletion, this.internalFuelRod.getWeight());
     }
 
     @Override
     public void markUndepleted() {
-        this.depletionPoint += this.partialFuel.getDuration();
+        if (this.partialFuel != null) {
+            this.depletionPoint += this.partialFuel.getDuration();
+        }
     }
 
     @Override
@@ -356,6 +365,7 @@ public class MetaTileEntityFuelRodImportBus extends MetaTileEntityMultiblockNoti
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);

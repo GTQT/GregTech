@@ -57,22 +57,22 @@ public class MetaTileEntityHPCAAdvancedComputation extends MetaTileEntityHPCACom
 
     @Override//维持(EU/t) T/F
     public int getUpkeepEUt() {
-        return GTValues.VA[ultimate ? 8 : 6];
+        return GTValues.VA[HPCAComponentMath.advancedComputationUpkeepTier(ultimate)];
     }
 
     @Override//最大(EU/t) T/F
     public int getMaxEUt() {
-        return GTValues.VA[ultimate ? 9 : 6];
+        return GTValues.VA[HPCAComponentMath.advancedComputationMaxTier(ultimate)];
     }
 
     @Override//算力 T/F
     public int getCWUPerTick() {
-        return ultimate ? CWT[GTValues.UV] : CWT[GTValues.ZPM];
+        return CWT[HPCAComponentMath.advancedComputationCwuTier(ultimate)];
     }
 
     @Override//冷却 T/F
     public int getCoolingPerTick() {
-        return ultimate ? 64 : 16;
+        return HPCAComponentMath.advancedComputationCooling(ultimate);
     }
 
     @Override

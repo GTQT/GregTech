@@ -22,8 +22,9 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -53,7 +54,7 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
 
     public MetaTileEntityParallelHatch(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
-        this.maxParallel = (int) Math.pow(4, tier);
+        this.maxParallel = HatchTierConfigMath.defaultMaxParallel(tier);
         this.currentParallel = this.maxParallel;
     }
 
@@ -65,7 +66,7 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity metaTileEntityHolder) {
-        return new MetaTileEntityParallelHatch(this.metaTileEntityId, this.getTier());
+        return new MetaTileEntityParallelHatch(this.metaTileEntityId, this.getTier(), this.maxParallel);
     }
 
     @Override
@@ -75,10 +76,7 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setCurrentParallel(int parallelAmount) {
-        int value = MathHelper.clamp(parallelAmount, 1, this.maxParallel);
-        if (this.currentParallel == value) return;
-        this.currentParallel = value;
-        markDirty();
+        this.currentParallel = HatchTierConfigMath.clampParallel(parallelAmount, this.maxParallel);
     }
 
     @Override
@@ -121,9 +119,9 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("减小并行数量")))
                                 .onMousePressed(mouseButton -> {
-                                    currentParallelValue.setValue(MathHelper.clamp(
+                                    currentParallelValue.setValue(HatchTierConfigMath.clampParallel(
                                             currentParallelValue.getValue() -
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
+                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)),
                                             maxParallelValue.getValue()));
                                     return true;
                                 })
@@ -144,9 +142,9 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("增大并行数量")))
                                 .onMousePressed(mouseButton -> {
-                                    currentParallelValue.setValue(MathHelper.clamp(
+                                    currentParallelValue.setValue(HatchTierConfigMath.clampParallel(
                                             currentParallelValue.getValue() +
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
+                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)),
                                             maxParallelValue.getValue()));
                                     return true;
                                 })
@@ -157,6 +155,7 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
@@ -179,6 +178,7 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -217,8 +217,8 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.currentParallel = data.hasKey("currentParallel") ?
-                MathHelper.clamp(data.getInteger("currentParallel"), 1, maxParallel) : maxParallel;
+        this.currentParallel = HatchTierConfigMath.loadParallel(data.hasKey("currentParallel"),
+                data.getInteger("currentParallel"), this.maxParallel);
     }
 
     @Override
@@ -230,6 +230,6 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
     @Override
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        this.currentParallel = buf.readInt();
+        this.currentParallel = HatchTierConfigMath.clampParallel(buf.readInt(), this.maxParallel);
     }
 }

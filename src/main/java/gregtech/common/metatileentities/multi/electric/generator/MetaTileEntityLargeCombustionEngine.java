@@ -169,13 +169,14 @@ public class MetaTileEntityLargeCombustionEngine extends FuelMultiblockControlle
                         "gregtech.multiblock.large_combustion_engine.obstructed.desc"));
             }
 
-            if (syncer.syncBoolean(!recipeLogic.checkLubricant())) {
+            if (syncer.syncBoolean(!recipeLogic.hasLubricant())) {
                 keyList.add(KeyUtil.lang(TextFormatting.RED,
                         "gregtech.multiblock.large_combustion_engine.no_lubricant"));
             }
         });
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -231,7 +232,8 @@ public class MetaTileEntityLargeCombustionEngine extends FuelMultiblockControlle
     protected void formStructure(@NotNull FormedStructureView formed) {
         formRecipeMapStructure(formed);
         IEnergyContainer energyContainer = getEnergyContainer();
-        this.boostAllowed = energyContainer != null && energyContainer.getOutputVoltage() >= GTValues.V[this.tier + 1];
+        long outputVoltage = energyContainer == null ? 0L : energyContainer.getOutputVoltage();
+        this.boostAllowed = CombustionEngineMath.isBoostAllowed(outputVoltage, this.tier, GTValues.V);
     }
 
     private boolean checkIntakesObstructed() {
@@ -397,7 +399,7 @@ public class MetaTileEntityLargeCombustionEngine extends FuelMultiblockControlle
     @Override
     public double getPollutionPerSecond() {
         // 极端模式燃烧更剧烈，排放约为普通模式的 1.25 倍
-        return isExtreme ? 375.0D : 300.0D;
+        return CombustionEngineMath.getPollutionPerSecond(isExtreme);
     }
 
     private static class LargeCombustionEngineWorkableHandler extends MultiblockFuelRecipeLogic {
@@ -437,20 +439,26 @@ public class MetaTileEntityLargeCombustionEngine extends FuelMultiblockControlle
                 IMultipleTankHandler inputTank = combustionEngine.getInputFluidInventory();
                 FluidStack boosterStack = isExtreme ? LIQUID_OXYGEN_STACK : OXYGEN_STACK;
                 isOxygenBoosted = boosterStack.isFluidStackIdentical(inputTank.drain(boosterStack, false));
+            } else {
+                isOxygenBoosted = false;
             }
         }
 
         protected void drainOxygen() {
-            if (isOxygenBoosted && totalContinuousRunningTime % 20 == 0) {
+            if (CombustionEngineMath.shouldDrainOxygen(isOxygenBoosted, totalContinuousRunningTime)) {
                 FluidStack boosterStack = isExtreme ? LIQUID_OXYGEN_STACK : OXYGEN_STACK;
                 combustionEngine.getInputFluidInventory().drain(boosterStack, true);
             }
         }
 
+        protected boolean hasLubricant() {
+            IMultipleTankHandler inputTank = combustionEngine.getInputFluidInventory();
+            return inputTank != null && LUBRICANT_STACK.isFluidStackIdentical(inputTank.drain(LUBRICANT_STACK, false));
+        }
+
         protected boolean checkLubricant() {
             // check lubricant and invalidate if it fails
-            IMultipleTankHandler inputTank = combustionEngine.getInputFluidInventory();
-            if (LUBRICANT_STACK.isFluidStackIdentical(inputTank.drain(LUBRICANT_STACK, false))) {
+            if (hasLubricant()) {
                 return true;
             } else {
                 invalidate();
@@ -459,7 +467,7 @@ public class MetaTileEntityLargeCombustionEngine extends FuelMultiblockControlle
         }
 
         protected void drainLubricant() {
-            if (totalContinuousRunningTime == 1 || totalContinuousRunningTime % 72 == 0) {
+            if (CombustionEngineMath.shouldDrainLubricant(totalContinuousRunningTime)) {
                 IMultipleTankHandler inputTank = combustionEngine.getInputFluidInventory();
                 inputTank.drain(LUBRICANT_STACK, true);
             }
@@ -479,23 +487,13 @@ public class MetaTileEntityLargeCombustionEngine extends FuelMultiblockControlle
         @Override
         public long getMaxVoltage() {
             // this multiplies consumption through parallel
-            if (isOxygenBoosted)
-                return GTValues.V[tier] * 2;
-            else
-                return GTValues.V[tier];
+            return CombustionEngineMath.getMaxVoltage(GTValues.V[tier], isOxygenBoosted);
         }
 
         @Override
         protected long boostProduction(long production) {
             // this multiplies production without increasing consumption
-            if (isOxygenBoosted)
-                if (!isExtreme)
-                    // recipe gives 2A EV and we want 3A EV, for 150% efficiency
-                    return production * 3 / 2;
-                else
-                    // recipe gives 2A IV and we want 4A IV, for 200% efficiency
-                    return production * 2;
-            return production;
+            return CombustionEngineMath.boostProduction(production, isOxygenBoosted, isExtreme);
         }
 
         @Override

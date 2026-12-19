@@ -111,7 +111,22 @@ public class MetaTileEntityCoolantExportHatch extends MetaTileEntityMultiblockNo
     @Override
     public void setLock(boolean isLocked) {
         fluidTank.setLock(isLocked);
-        writeCustomData(FISSION_LOCK_UPDATE, (packetBuffer -> packetBuffer.writeBoolean(isLocked)));
+        if (getWorld() != null && !getWorld().isRemote) {
+            writeCustomData(FISSION_LOCK_UPDATE, packetBuffer -> packetBuffer.writeBoolean(isLocked));
+            markDirty();
+        }
+    }
+
+    @Override
+    public void writeInitialSyncData(PacketBuffer buf) {
+        super.writeInitialSyncData(buf);
+        buf.writeBoolean(fluidTank.isLocked());
+    }
+
+    @Override
+    public void receiveInitialSyncData(PacketBuffer buf) {
+        super.receiveInitialSyncData(buf);
+        this.fluidTank.setLock(buf.readBoolean());
     }
 
     @Override

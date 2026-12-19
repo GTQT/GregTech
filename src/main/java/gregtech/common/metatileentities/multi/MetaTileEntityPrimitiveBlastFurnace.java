@@ -166,6 +166,7 @@ public class MetaTileEntityPrimitiveBlastFurnace extends RecipeMapPrimitiveMulti
         return GTGuiTheme.PRIMITIVE;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -216,7 +217,7 @@ public class MetaTileEntityPrimitiveBlastFurnace extends RecipeMapPrimitiveMulti
         this.getWorld().getEntitiesWithinAABB(EntityLivingBase.class, new AxisAlignedBB(middlePos))
                 .forEach(entity -> entity.attackEntityFrom(DamageSource.LAVA, 3.0f));
 
-        if (getOffsetTimer() % 10 == 0) {
+        if (getOffsetTimer() % 10 == 0 && getWorld().isBlockLoaded(middlePos, false)) {
             IBlockState state = getWorld().getBlockState(middlePos);
             GTUtility.tryBreakSnow(getWorld(), middlePos, state, true);
         }

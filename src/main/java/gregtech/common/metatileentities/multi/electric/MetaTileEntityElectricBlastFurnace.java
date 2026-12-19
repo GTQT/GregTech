@@ -1,6 +1,5 @@
 package gregtech.common.metatileentities.multi.electric;
 
-import gregtech.api.GTValues;
 import gregtech.api.block.IHeatingCoilBlockStats;
 import gregtech.api.capability.IHeatingCoil;
 import gregtech.api.capability.impl.HeatingCoilRecipeLogic;
@@ -104,10 +103,9 @@ public class MetaTileEntityElectricBlastFurnace extends RecipeMapMultiblockContr
         if (type == null) {
             type = CoilType.CUPRONICKEL;
         }
-        this.blastFurnaceTemperature = type.getCoilTemperature();
-        // the subtracted tier gives the starting level (exclusive) of the +100K heat bonus
-        this.blastFurnaceTemperature += 100 *
-                Math.max(0, GTUtility.getFloorTierByVoltage(getEnergyContainer().getInputVoltage()) - GTValues.MV);
+        this.blastFurnaceTemperature = MultiblockOverclockHelper.computeBlastTemperature(
+                type.getCoilTemperature(),
+                GTUtility.getFloorTierByVoltage(getEnergyContainer().getInputVoltage()));
     }
 
     @Override
@@ -119,7 +117,7 @@ public class MetaTileEntityElectricBlastFurnace extends RecipeMapMultiblockContr
     @Override
     public boolean checkRecipe(@NotNull Recipe recipe, boolean consumeIfSuccess) {
         int recipeTemp = recipe.getProperty(TemperatureProperty.getInstance(), 0);
-        if (this.blastFurnaceTemperature >= recipeTemp)
+        if (MultiblockOverclockHelper.isBlastTemperatureSufficient(this.blastFurnaceTemperature, recipeTemp))
             return true;
         recipeMapWorkable.setWhyFailed("线圈温度过低，配方需求至少 " + recipeTemp + " K温度");
         return false;

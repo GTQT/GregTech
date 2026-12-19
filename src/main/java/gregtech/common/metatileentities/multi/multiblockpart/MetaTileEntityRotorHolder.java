@@ -35,6 +35,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
@@ -71,7 +73,7 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
     public MetaTileEntityRotorHolder(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier, false);
         this.inventory = new InventoryRotorHolder();
-        this.maxSpeed = 2000 + 1000 * tier;
+        this.maxSpeed = RotorAndMaintenanceMath.maxRotorSpeed(tier);
     }
 
     @Override
@@ -119,6 +121,7 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
         tooltip.add(I18n.format("gregtech.machine.rotor_holder.tooltip1"));
@@ -127,6 +130,7 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
@@ -152,18 +156,11 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
         }
 
         MetaTileEntityLargeTurbine controller = (MetaTileEntityLargeTurbine) getController();
+        boolean controllerActive = controller != null && controller.isActive();
 
-        if (controller != null && controller.isActive()) {
-            if (currentSpeed < maxSpeed) {
-                setCurrentSpeed(currentSpeed + SPEED_INCREMENT);
-            }
-            if (getOffsetTimer() % 20 == 0) {
-                damageRotor(1 + controller.getNumMaintenanceProblems());
-            }
-        } else if (!hasRotor()) {
-            setCurrentSpeed(0);
-        } else if (currentSpeed > 0) {
-            setCurrentSpeed(Math.max(0, currentSpeed - SPEED_DECREMENT));
+        setCurrentSpeed(RotorAndMaintenanceMath.nextRotorSpeed(currentSpeed, maxSpeed, controllerActive, hasRotor()));
+        if (controllerActive && getOffsetTimer() % 20 == 0) {
+            damageRotor(1 + controller.getNumMaintenanceProblems());
         }
     }
 
@@ -246,7 +243,7 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
     }
 
     private void applyDamage(Entity entity) {
-        float damageApplied = Math.min(1f, Math.max(0, currentSpeed) / 1000f);
+        float damageApplied = RotorAndMaintenanceMath.rotorContactDamage(currentSpeed);
         entity.attackEntityFrom(DamageSources.getTurbineDamage(), damageApplied);
     }
 
@@ -305,19 +302,12 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
      */
     @Override
     public int getHolderPowerMultiplier() {
-        int tierDifference = getTierDifference();
-        if (tierDifference == -1) return -1;
-
-        return (int) Math.pow(2, getTierDifference());
+        return RotorAndMaintenanceMath.holderPowerMultiplier(getTierDifference());
     }
 
     @Override
     public int getHolderEfficiency() {
-        int tierDifference = getTierDifference();
-        if (tierDifference == -1)
-            return -1;
-
-        return 100 + 10 * tierDifference;
+        return RotorAndMaintenanceMath.holderEfficiency(getTierDifference());
     }
 
     private int getTierDifference() {
@@ -407,6 +397,7 @@ public class MetaTileEntityRotorHolder extends MetaTileEntityMultiblockNotifiabl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.ROTOR_HOLDER_OVERLAY.renderSided(getFrontFacing(), renderState, translation, pipeline);

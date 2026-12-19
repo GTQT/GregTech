@@ -1,6 +1,5 @@
 package gregtech.common.metatileentities.multi.multiblockpart;
 
-import gregtech.api.GTValues;
 import gregtech.api.capability.IWirelessController;
 import gregtech.api.gui.ModularUI;
 import gregtech.api.gui.widgets.AdvancedTextWidget;
@@ -48,31 +47,15 @@ import codechicken.lib.vec.Matrix4;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPart
         implements IMultiblockAbilityPart<IWirelessController>, IWirelessController {
 
     // Rebalance every 60 seconds (PSS rebalance is infrequent by design)
-    private static final int REBALANCE_INTERVAL = 1200;
-
-    // Base retention ratios by tier (indexed by tier - UHV)
-    // UHV: 60%, UEV: 50%, UIV: 40%, UXV: 30%, OpV: 20%, MAX: 10%
-    private static final double[] RETENTION_RATIOS = {
-            0.60,  // UHV
-            0.50,  // UEV
-            0.40,  // UIV
-            0.30,  // UXV
-            0.20,  // OpV
-            0.10   // MAX
-    };
-
-    // Wireless transfer rate formula multiplier
-    private static final long TRANSFER_RATE_BASE_MULTIPLIER = 7;
+    private static final int REBALANCE_INTERVAL = WirelessControllerMath.REBALANCE_INTERVAL;
 
     private int priority;
     private int channelId;
@@ -82,27 +65,6 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
     public MetaTileEntityWirelessController(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
         this.priority = tier;
-    }
-
-    private static long longPow(long base, int exponent) {
-        long result = 1;
-        for (int i = 0; i < exponent; i++) {
-            result *= base;
-        }
-        return result;
-    }
-
-    private static long saturatingAdd(long left, long right) {
-        if (left <= 0) return Math.max(right, 0);
-        if (right <= 0) return left;
-        if (Long.MAX_VALUE - left < right) return Long.MAX_VALUE;
-        return left + right;
-    }
-
-    private static long saturatingMultiply(long left, long right) {
-        if (left <= 0 || right <= 0) return 0;
-        if (left > Long.MAX_VALUE / right) return Long.MAX_VALUE;
-        return left * right;
     }
 
     @Override
@@ -134,9 +96,7 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
         tooltip.add(I18n.format("gregtech.machine.wireless_controller.tooltip.7"));
         tooltip.add(I18n.format("gregtech.machine.wireless_controller.tooltip.8"));
         tooltip.add(I18n.format("gregtech.machine.wireless_controller.tooltip.9"));
-        int tier = getTier();
-        int index = Math.min(tier - GTValues.UHV, RETENTION_RATIOS.length - 1);
-        double ratio = RETENTION_RATIOS[Math.max(index, 0)];
+        double ratio = WirelessControllerMath.retentionRatio(getTier());
         tooltip.add(I18n.format("gregtech.machine.wireless_controller.tooltip.retention", (int) (ratio * 100)));
         tooltip.add(I18n.format("gregtech.machine.wireless_controller.tooltip.team"));
     }
@@ -193,55 +153,30 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
                 dimension, position, true, false, getWorld().getTotalWorldTime());
 
         BigInteger capacity = pss.getCapacityByBigInteger();
-        if (capacity.signum() == 0) return;
-
-        double ratio = getRetentionRatio();
-        BigInteger threshold = new BigDecimal(capacity)
-                .multiply(BigDecimal.valueOf(ratio))
-                .toBigInteger();
+        if (capacity == null || capacity.signum() <= 0) return;
 
         BigInteger localStored = pss.getStoredByBigInteger();
         lastLocalStored = pss.getStoredLong();
 
         long transferPerTick = getMaxTransferPerTick();
-        long maxTransfer = saturatingMultiply(transferPerTick, REBALANCE_INTERVAL);
-        // No transfer capacity (controller tier < UHV or no UHV+ capacitors)
-        if (maxTransfer <= 0) return;
-
-        if (localStored.compareTo(threshold) > 0) {
+        long delta = WirelessControllerMath.computeRebalanceDelta(capacity, localStored, getTier(),
+                transferPerTick, REBALANCE_INTERVAL);
+        if (delta > 0) {
             // PSS has excess → push to wireless pool
-            BigInteger excess = localStored.subtract(threshold);
-            if (excess.compareTo(BigInteger.valueOf(maxTransfer)) > 0) {
-                excess = BigInteger.valueOf(maxTransfer);
-            }
-            if (excess.signum() <= 0) return;
-            TransferResult result = service.insert(ownerId, effectiveChannel, excess.longValue(),
-                    TransferContext.PSS_REBALANCE);
+            TransferResult result = service.insert(ownerId, effectiveChannel, delta, TransferContext.PSS_REBALANCE);
             if (result.isSuccess()) {
                 pss.externalDrain(result.getAmountLong());
                 lastLocalStored = pss.getStoredLong();
             }
-        } else if (localStored.compareTo(threshold) < 0) {
+        } else if (delta < 0) {
             // PSS deficit → pull from wireless pool
-            BigInteger deficit = threshold.subtract(localStored);
-            if (deficit.compareTo(BigInteger.valueOf(maxTransfer)) > 0) {
-                deficit = BigInteger.valueOf(maxTransfer);
-            }
-            if (deficit.signum() <= 0) return;
-            TransferResult result = service.extractUpTo(ownerId, effectiveChannel,
-                    deficit.longValue(), TransferContext.PSS_REBALANCE);
+            TransferResult result = service.extractUpTo(ownerId, effectiveChannel, -delta,
+                    TransferContext.PSS_REBALANCE);
             if (result.isSuccess() && result.getAmountLong() > 0) {
                 pss.externalFill(result.getAmountLong());
                 lastLocalStored = pss.getStoredLong();
             }
         }
-    }
-
-    private double getRetentionRatio() {
-        int index = getTier() - GTValues.UHV;
-        if (index < 0) index = 0;
-        if (index >= RETENTION_RATIOS.length) index = RETENTION_RATIOS.length - 1;
-        return RETENTION_RATIOS[index];
     }
 
     /**
@@ -252,35 +187,7 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
     private long getMaxTransferPerTick() {
         MetaTileEntityPowerSubstation pss = getPSS();
         if (pss == null) return 0;
-
-        Map<Integer, Integer> batteryTierCounts = pss.getBatteryTierCounts();
-        if (batteryTierCounts.isEmpty()) return 0;
-
-        int controllerTier = getTier();
-        int controllerTierOffset = controllerTier - GTValues.UHV;
-        if (controllerTierOffset < 0) return 0;
-
-        long controllerPowerOf5 = longPow(5, controllerTierOffset);
-        long totalTransfer = 0;
-
-        for (Map.Entry<Integer, Integer> entry : batteryTierCounts.entrySet()) {
-            int capacitorTier = entry.getKey();
-            // Only capacitors at UHV and above contribute
-            if (capacitorTier < GTValues.UHV) continue;
-
-            int count = entry.getValue();
-            int capacitorTierOffset = capacitorTier - GTValues.UHV;
-            long voltage = GTValues.V[Math.min(capacitorTier, GTValues.V.length - 1)];
-            long powerOf2 = 1L << capacitorTierOffset;
-
-            // count * V[tier] * 2^(capacitor_tier - UHV) * 5^(controller_tier - UHV)
-            long contribution = saturatingMultiply(count, voltage);
-            contribution = saturatingMultiply(contribution, powerOf2);
-            contribution = saturatingMultiply(contribution, controllerPowerOf5);
-            totalTransfer = saturatingAdd(totalTransfer, contribution);
-        }
-
-        return saturatingMultiply(TRANSFER_RATE_BASE_MULTIPLIER, totalTransfer);
+        return WirelessControllerMath.maxTransferPerTick(getTier(), pss.getBatteryTierCounts());
     }
 
     // ==================== IWirelessController ====================
@@ -325,7 +232,7 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
     }
 
     public void setChannelId(int channelId) {
-        this.channelId = Math.max(0, channelId);
+        this.channelId = WirelessControllerMath.clampChannelId(channelId);
         markDirty();
     }
 
@@ -529,7 +436,7 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
         this.priority = data.getInteger("priority");
-        this.channelId = Math.max(0, data.getInteger("wirelessChannel"));
+        this.channelId = WirelessControllerMath.clampChannelId(data.getInteger("wirelessChannel"));
         this.lastLocalStored = data.getLong("lastLocalStored");
     }
 
@@ -544,6 +451,6 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
         this.priority = buf.readInt();
-        this.channelId = buf.readVarInt();
+        this.channelId = WirelessControllerMath.clampChannelId(buf.readVarInt());
     }
 }

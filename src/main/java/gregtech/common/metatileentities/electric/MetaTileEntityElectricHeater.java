@@ -16,6 +16,8 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -51,8 +53,10 @@ public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithContro
 
     @Override
     public void update() {
+        World world = getWorld();
+        if (world == null) return;
         super.update();
-        if (getWorld().isRemote) return;
+        if (world.isRemote) return;
 
         long tierPower = V[getTier()];
         boolean powered = energyContainer.getEnergyStored() >= tierPower;
@@ -103,6 +107,7 @@ public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithContro
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.HEATER_OVERLAY.renderOrientedState(renderState, translation, pipeline, getFrontFacing(),
@@ -119,6 +124,7 @@ public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithContro
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);

@@ -20,6 +20,8 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -64,6 +66,7 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
         this.creativeHandler = new CreativeItemStackHandler(1);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         Textures.QUANTUM_STORAGE_RENDERER.renderMachine(renderState, translation,
@@ -78,6 +81,7 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
         renderIndicatorOverlay(renderState, translation, pipeline);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(double x, double y, double z, float partialTicks) {
         QuantumStorageRenderer.renderChestStack(x, y, z, this, this.virtualItemStack, 420, partialTicks);
@@ -92,9 +96,18 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
     public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
         guiSyncManager.syncValue("handler", this.modifiableHandler);
         return appendCreativeUI(GTGuis.createPanel(this, 176, 166), false,
-                new BoolValue.Dynamic(() -> active, b -> active = b),
-                new IntSyncValue(() -> itemsPerCycle, v -> itemsPerCycle = v),
-                new IntSyncValue(() -> ticksPerCycle, v -> ticksPerCycle = v))
+                new BoolValue.Dynamic(() -> active, b -> {
+                    active = b;
+                    markDirty();
+                }),
+                new IntSyncValue(() -> itemsPerCycle, v -> {
+                    itemsPerCycle = Math.max(0, v);
+                    markDirty();
+                }),
+                new IntSyncValue(() -> ticksPerCycle, v -> {
+                    ticksPerCycle = Math.max(0, v);
+                    markDirty();
+                }))
                 .child(IKey.lang("gregtech.creative.chest.item").asWidget()
                         .pos(7, 9))
                 .child(new PhantomItemSlot()
@@ -151,9 +164,15 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
         super.readFromNBT(data);
         if (virtualItemStack.isEmpty())
             creativeHandler.deserializeNBT(data.getCompoundTag("ItemStackHandler"));
-        itemsPerCycle = data.getInteger("ItemsPerCycle");
-        ticksPerCycle = data.getInteger("TicksPerCycle");
-        active = data.getBoolean("Active");
+        if (data.hasKey("ItemsPerCycle")) {
+            itemsPerCycle = Math.max(0, data.getInteger("ItemsPerCycle"));
+        }
+        if (data.hasKey("TicksPerCycle")) {
+            ticksPerCycle = Math.max(0, data.getInteger("TicksPerCycle"));
+        }
+        if (data.hasKey("Active")) {
+            active = data.getBoolean("Active");
+        }
     }
 
     @Override
@@ -162,8 +181,12 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
         if (itemStack.hasKey("id", 8)) { // Check if ItemStack wrote to this
             this.creativeHandler.setStackInSlot(0, new ItemStack(itemStack));
         }
-        itemsPerCycle = itemStack.getInteger("mBPerCycle");
-        ticksPerCycle = itemStack.getInteger("ticksPerCycle");
+        if (itemStack.hasKey("mBPerCycle")) {
+            itemsPerCycle = Math.max(0, itemStack.getInteger("mBPerCycle"));
+        }
+        if (itemStack.hasKey("ticksPerCycle")) {
+            ticksPerCycle = Math.max(0, itemStack.getInteger("ticksPerCycle"));
+        }
     }
 
     @Override
@@ -177,6 +200,7 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
         tag.setInteger("ticksPerCycle", ticksPerCycle);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -186,8 +210,15 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
     }
 
     @Override
+    public void writeInitialSyncData(@NotNull PacketBuffer buf) {
+        super.writeInitialSyncData(buf);
+        buf.writeBoolean(this.active);
+    }
+
+    @Override
     public void receiveInitialSyncData(@NotNull PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
+        this.active = buf.readBoolean();
         this.creativeHandler.setStackInSlot(0, this.virtualItemStack);
     }
 
@@ -224,9 +255,9 @@ public class MetaTileEntityCreativeChest extends MetaTileEntityQuantumChest {
             if (insertedStack.isEmpty()) {
                 return ItemStack.EMPTY;
             }
-
-            setStackInSlot(slot, insertedStack);
-
+            if (!simulate) {
+                setStackInSlot(slot, insertedStack);
+            }
             return ItemStack.EMPTY;
         }
     }

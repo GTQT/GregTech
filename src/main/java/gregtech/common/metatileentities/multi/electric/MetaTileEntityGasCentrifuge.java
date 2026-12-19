@@ -25,13 +25,17 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.FRONT;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 public class MetaTileEntityGasCentrifuge extends RecipeMapMultiblockController {
 
@@ -91,6 +95,7 @@ public class MetaTileEntityGasCentrifuge extends RecipeMapMultiblockController {
         return STRUCTURE_DEFINITION;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart sourcePart) {
         return Textures.INERT_PTFE_CASING;
@@ -104,9 +109,11 @@ public class MetaTileEntityGasCentrifuge extends RecipeMapMultiblockController {
     @Override
     protected void formStructure(@NotNull FormedStructureView formed) {
         super.formStructure(formed);
-        this.recipeMapWorkable.setParallelLimit(formed.getChannelValue(GTStructureChannels.STRUCTURE_LENGTH));
+        this.recipeMapWorkable.setParallelLimit(
+                Math.max(1, formed.getChannelValue(GTStructureChannels.STRUCTURE_LENGTH)));
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -114,6 +121,7 @@ public class MetaTileEntityGasCentrifuge extends RecipeMapMultiblockController {
         tooltip.add(I18n.format("gregtech.machine.gas_centrifuge.tooltip.parallel"));
     }
 
+    @SideOnly(Side.CLIENT)
     @NotNull
     @Override
     protected ICubeRenderer getFrontOverlay() {

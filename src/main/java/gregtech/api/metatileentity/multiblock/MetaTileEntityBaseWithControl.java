@@ -103,6 +103,7 @@ public abstract class MetaTileEntityBaseWithControl extends MultiblockWithDispla
     public void setActive(boolean active) {
         if (this.isActive != active) {
             this.isActive = active;
+            markDirty();
             World world = this.getWorld();
             if (world != null && !world.isRemote) {
                 this.writeCustomData(GregtechDataCodes.WORKABLE_ACTIVE, buf -> buf.writeBoolean(active));
@@ -182,7 +183,7 @@ public abstract class MetaTileEntityBaseWithControl extends MultiblockWithDispla
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
         isActive = data.getBoolean("isActive");
-        isWorkingEnabled = data.getBoolean("isWorkingEnabled");
+        isWorkingEnabled = !data.hasKey("isWorkingEnabled") || data.getBoolean("isWorkingEnabled");
     }
 
     @Override

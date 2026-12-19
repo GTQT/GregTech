@@ -127,7 +127,7 @@ public class MetaTileEntityCrackingUnit extends RecipeMapMultiblockController {
 
                     // Coil energy discount line
                     IKey energyDiscount = KeyUtil.number(TextFormatting.AQUA,
-                            syncer.syncLong(getCoilEnergyPercent(getCoilTier())), "%");
+                            syncer.syncLong(MultiblockOverclockHelper.computeCrackingEnergyPercent(getCoilTier())), "%");
 
                     IKey base = KeyUtil.lang(TextFormatting.GRAY,
                             "gregtech.multiblock.cracking_unit.energy",
@@ -145,6 +145,7 @@ public class MetaTileEntityCrackingUnit extends RecipeMapMultiblockController {
         builder.addCrossRecipeOrProgressDisplay(recipeMapWorkable);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -200,7 +201,10 @@ public class MetaTileEntityCrackingUnit extends RecipeMapMultiblockController {
             super.modifyOverclockPost(ocResult, storage);
 
             int coilTier = ((MetaTileEntityCrackingUnit) metaTileEntity).getCoilTier();
-            applyCoilEnergyDiscount(ocResult, coilTier);
+            if (coilTier <= 0)
+                return;
+
+            ocResult.setEut(MultiblockOverclockHelper.scaleCrackingEUt(ocResult.eut(), coilTier));
         }
     }
 }

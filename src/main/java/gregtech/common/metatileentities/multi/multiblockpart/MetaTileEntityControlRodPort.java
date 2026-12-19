@@ -56,14 +56,21 @@ public class MetaTileEntityControlRodPort extends MetaTileEntityMultiblockNotifi
 
     @Override
     public boolean checkValidity(int depth) {
+        if (getWorld() == null || this.getPos() == null) {
+            return false;
+        }
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(this.getPos());
         for (int i = 1; i < depth; i++) {
-            if (getWorld().getBlockState(pos.move(this.frontFacing.getOpposite())) !=
-                    MetaBlocks.FISSION_CASING.getState(BlockFissionCasing.FissionCasingType.CONTROL_ROD_CHANNEL)) {
+            if (!getWorld().isBlockLoaded(pos.move(this.frontFacing.getOpposite()), false) ||
+                    getWorld().getBlockState(pos) !=
+                            MetaBlocks.FISSION_CASING.getState(BlockFissionCasing.FissionCasingType.CONTROL_ROD_CHANNEL)) {
                 return false;
             }
         }
-        return getWorld().getBlockState(pos.move(this.frontFacing.getOpposite())) ==
+        if (!getWorld().isBlockLoaded(pos.move(this.frontFacing.getOpposite()), false)) {
+            return false;
+        }
+        return getWorld().getBlockState(pos) ==
                 MetaBlocks.FISSION_CASING.getState(BlockFissionCasing.FissionCasingType.REACTOR_VESSEL);
     }
 

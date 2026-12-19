@@ -265,6 +265,9 @@ public class FissionReactor {
         for (double component : vector) {
             sum += component;
         }
+        if (sum == 0) {
+            return;
+        }
         for (int i = 0; i < vector.length; i++) {
             vector[i] /= sum;
         }
@@ -414,10 +417,12 @@ public class FissionReactor {
             multiply(geometricMatrixFastNeutrons, fastVector);
             multiply(geometricMatrixSlowNeutrons, slowVector);
             for (int i = 0; i < fuelRods.size(); i++) {
-                if (slowVector[i] + fastVector[i] == 0) {
+                double total = slowVector[i] + fastVector[i];
+                if (total == 0) {
                     fuelRods.get(i).setThermalProportion(0);
+                } else {
+                    fuelRods.get(i).setThermalProportion(slowVector[i] / total);
                 }
-                fuelRods.get(i).setThermalProportion(slowVector[i] / (slowVector[i] + fastVector[i]));
             }
         }
 
@@ -435,7 +440,8 @@ public class FissionReactor {
         double kExperimental = computeK(false, true);
 
         // Note the control rod weights must be positive, hence the order below.
-        this.computeControlRodWeights(((k - 1) / k) - ((kExperimental - 1) / kExperimental));
+        double totalWorth = (k > 0 && kExperimental > 0) ? ((k - 1) / k) - ((kExperimental - 1) / kExperimental) : 0.0;
+        this.computeControlRodWeights(totalWorth);
 
         /*
          * We now use the data we have on the geometry to calculate the reactor's stats
@@ -560,12 +566,15 @@ public class FissionReactor {
         coolantBoilingPointStandardPressure = 0;
         coolantExitTemperature = 0;
         coolantHeatOfVaporization = 0;
-        weightedGenerationTime = 0;
-
-        for (FuelRod rod : fuelRods) {
-            weightedGenerationTime += rod.getNeutronGenerationTime();
+        if (!fuelRods.isEmpty()) {
+            weightedGenerationTime = 0;
+            for (FuelRod rod : fuelRods) {
+                weightedGenerationTime += rod.getNeutronGenerationTime();
+            }
+            weightedGenerationTime /= fuelRods.size();
+        } else {
+            weightedGenerationTime = 2;
         }
-        weightedGenerationTime /= fuelRods.size();
 
         for (CoolantChannel channel : coolantChannels) {
             ICoolantStats prop = channel.getCoolant();
@@ -612,7 +621,9 @@ public class FissionReactor {
                 int drained = tryFluidDrain.amount;
 
                 ICoolantStats prop = channel.getCoolant();
-                int coolantTemp = CoolantRegistry.originalFluid(prop).getTemperature();
+                Fluid coolantFluid = CoolantRegistry.originalFluid(prop);
+                if (coolantFluid == null) continue;
+                int coolantTemp = coolantFluid.getTemperature();
 
                 double cooledTemperature = prop.getHotCoolant().getTemperature();
                 if (cooledTemperature > this.temperature || cooledTemperature <= coolantTemp) continue;
@@ -665,7 +676,9 @@ public class FissionReactor {
         double heatRemoved = 0;
         for (CoolantChannel channel : coolantChannels) {
             ICoolantStats prop = channel.getCoolant();
-            int coolantTemp = CoolantRegistry.originalFluid(prop).getTemperature();
+            Fluid coolantFluid = CoolantRegistry.originalFluid(prop);
+            if (coolantFluid == null) continue;
+            int coolantTemp = coolantFluid.getTemperature();
 
             double cooledTemperature = prop.getHotCoolant().getTemperature();
             if (cooledTemperature > hypotheticalTemperature || cooledTemperature <= coolantTemp) continue;
@@ -771,7 +784,8 @@ public class FissionReactor {
                              double powerDefectCoefficient, double otherDefects) {
         if (baseK <= 0) return 0;
         double powerDefect = maxPower > 0 ? powerDefectCoefficient * (power / maxPower) : 0;
-        return Math.max(0, 1 / (1 / baseK + powerDefect + otherDefects));
+        double denom = 1 / baseK + powerDefect + otherDefects;
+        return !(denom > 0) ? 0 : 1 / denom;
     }
 
     public boolean checkForMeltdown() {

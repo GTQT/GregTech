@@ -303,6 +303,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         this.getFrontOverlay().renderOrientedState(renderState, translation, pipeline, getFrontFacing(),
@@ -358,6 +359,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
             this.notifiedItemInputList.add(this.inputInventory);
         }
         if (changed) {
+            markDirty();
             notifyStructureConfigChanged();
         }
     }
@@ -482,6 +484,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
         boolean changed = recipeMapWorkable.isBatchEnable() != enable;
         recipeMapWorkable.setBatchEnable(enable);
         if (changed) {
+            markDirty();
             notifyStructureConfigChanged();
         }
     }
@@ -501,6 +504,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
         boolean changed = recipeMapWorkable.isRecipeLockEnable() != enable;
         recipeMapWorkable.setRecipeLockEnable(enable);
         if (changed) {
+            markDirty();
             notifyStructureConfigChanged();
         }
     }
@@ -515,6 +519,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
         boolean changed = recipeMapWorkable.isEnergyLackWarningEnable() != enable;
         recipeMapWorkable.setEnergyLackWarningEnable(enable);
         if (changed) {
+            markDirty();
             notifyStructureConfigChanged();
         }
     }

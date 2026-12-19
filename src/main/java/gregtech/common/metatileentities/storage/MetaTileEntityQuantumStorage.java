@@ -59,7 +59,11 @@ import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import static gregtech.api.capability.GregtechDataCodes.*;
+import static gregtech.api.capability.GregtechDataCodes.LOCK_FILL;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_AUTO_OUTPUT_FLUIDS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_AUTO_OUTPUT_ITEMS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_IS_VOIDING;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_OUTPUT_FACING;
 
 public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity implements IQuantumStorage<T>,
                                                                                         IActiveOutputSide {
@@ -419,7 +423,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
 
     protected void setVoiding(boolean isVoiding) {
         this.voiding = isVoiding;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             writeCustomData(UPDATE_IS_VOIDING, buf -> buf.writeBoolean(this.voiding));
             markDirty();
         }
@@ -432,7 +436,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
     protected void setLocked(boolean locked) {
         if (this.locked == locked) return;
         this.locked = locked;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             markDirty();
             writeCustomData(LOCK_FILL, buf -> buf.writeBoolean(this.locked));
         }
@@ -444,7 +448,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
 
     public void setOutputFacing(EnumFacing outputFacing) {
         this.outputFacing = outputFacing;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             notifyBlockUpdate();
             writeCustomData(UPDATE_OUTPUT_FACING, buf -> buf.writeByte(outputFacing.getIndex()));
             markDirty();
@@ -483,7 +487,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
 
     public void setAutoOutput(boolean autoOutput) {
         this.autoOutput = autoOutput;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             writeCustomData(UPDATE_AUTO_OUTPUT_ITEMS, buf -> buf.writeBoolean(autoOutput));
             markDirty();
         }
@@ -501,7 +505,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
 
     public void setAllowInputFromOutputSide(boolean allowInputFromOutputSide) {
         this.allowInputFromOutputSide = allowInputFromOutputSide;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             markDirty();
         }
     }
@@ -526,7 +530,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
             controllerPos = buf.readBlockPos();
             scheduleRenderUpdate();
         }
-        this.outputFacing = EnumFacing.VALUES[buf.readByte()];
+        this.outputFacing = EnumFacing.byIndex(buf.readByte());
         this.autoOutput = buf.readBoolean();
         this.voiding = buf.readBoolean();
         this.locked = buf.readBoolean();
@@ -553,7 +557,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
                 highlightControllerOnClient(pos);
             }
         } else if (dataId == UPDATE_OUTPUT_FACING) {
-            this.outputFacing = EnumFacing.VALUES[buf.readByte()];
+            this.outputFacing = EnumFacing.byIndex(buf.readByte());
             scheduleRenderUpdate();
         } else if (dataId == UPDATE_AUTO_OUTPUT_FLUIDS || dataId == UPDATE_AUTO_OUTPUT_ITEMS) {
             this.autoOutput = buf.readBoolean();
@@ -589,7 +593,7 @@ public abstract class MetaTileEntityQuantumStorage<T> extends MetaTileEntity imp
             this.controllerPos = BlockPos.fromLong(data.getLong(CONTROLLER_POS));
         }
         if (getType() == Type.ITEM || getType() == Type.FLUID) {
-            this.outputFacing = EnumFacing.VALUES[data.getInteger(OUTPUT_FACING)];
+            this.outputFacing = EnumFacing.byIndex(data.getInteger(OUTPUT_FACING));
             this.autoOutput = data.getBoolean(AUTO_OUTPUT_ITEMS);
 
             if (data.hasKey(INPUT_FROM_OUTPUT))

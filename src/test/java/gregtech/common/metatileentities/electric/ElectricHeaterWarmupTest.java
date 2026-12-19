@@ -30,6 +30,23 @@ import static org.mockito.Mockito.mock;
 class ElectricHeaterWarmupTest {
 
     @Test
+    void ulvWarmupWaitsForAFullEightEuPayment() {
+        TestHeater heater = new TestHeater(GTValues.ULV);
+        heater.energy().addEnergy(7);
+        heater.tick(1);
+        assertEquals(7, heater.energy().getEnergyStored());
+        assertEquals(0, heater.writeToNBT(new NBTTagCompound()).getLong("WarmupHu"));
+        assertFalse(heater.isActive());
+
+        heater.energy().addEnergy(1);
+        heater.tick(1);
+        assertEquals(0, heater.energy().getEnergyStored());
+        assertEquals(8, heater.writeToNBT(new NBTTagCompound()).getLong("WarmupHu"));
+        assertEquals(0, heater.heatable.getHeatStored());
+        assertTrue(heater.isActive());
+    }
+
+    @Test
     void ulvUsesThirtyTwoExactVoltagePaymentsBeforeProducingHeat() {
         TestHeater heater = new TestHeater(GTValues.ULV);
         assertTrue(heater.isWorkingEnabled());

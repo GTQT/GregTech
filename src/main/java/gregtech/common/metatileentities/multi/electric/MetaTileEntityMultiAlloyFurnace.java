@@ -74,7 +74,7 @@ public class MetaTileEntityMultiAlloyFurnace extends RecipeMapMultiblockControll
      * @return the max parallel for the heating coil level
      */
     public static int getMaxParallel(int heatingCoilLevel) {
-        return 16 * heatingCoilLevel;
+        return MultiblockOverclockHelper.getSmelterMaxParallel(heatingCoilLevel, 16);
     }
 
     @Override

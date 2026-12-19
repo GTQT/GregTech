@@ -17,6 +17,7 @@ import gregtech.common.metatileentities.multi.electric.MetaTileEntityQuantumComp
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityMultiblockPart;
 
 import net.minecraft.client.resources.I18n;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
@@ -73,6 +74,15 @@ public class MetaTileEntityQCComponentRack extends MetaTileEntityMultiblockPart
             public boolean isItemValid(int slot, @NotNull ItemStack stack) {
                 // 只收已注册组件；运行中/高温锁定（服务端权威，GUI 层不做动态禁用）
                 return !isLocked() && QCComponentRegistry.isComponent(stack);
+            }
+
+            @NotNull
+            @Override
+            public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                if (isLocked()) {
+                    return ItemStack.EMPTY;
+                }
+                return super.extractItem(slot, amount, simulate);
             }
         };
         itemInventory = componentInventory;
@@ -196,7 +206,13 @@ public class MetaTileEntityQCComponentRack extends MetaTileEntityMultiblockPart
 
     private ItemSlot componentSlot(int index, int left, int top) {
         return new ItemSlot()
-                .slot(new ModularSlot(componentInventory, index)
+                .slot(new ModularSlot(componentInventory, index) {
+
+                    @Override
+                    public boolean canTakeStack(EntityPlayer playerIn) {
+                        return !isLocked() && super.canTakeStack(playerIn);
+                    }
+                }
                         .slotGroup("qc")
                         .filter(itemStack -> !isLocked()))
                 .background(GTGuiTextures.SLOT)
