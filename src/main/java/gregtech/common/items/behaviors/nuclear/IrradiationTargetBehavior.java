@@ -2,6 +2,7 @@ package gregtech.common.items.behaviors.nuclear;
 
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.metaitem.stats.IItemDurabilityManager;
+import gregtech.common.items.behaviors.ItemBehaviorMath;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -46,7 +47,7 @@ public class IrradiationTargetBehavior extends NuclearComponentBehavior {
     public boolean advanceExposure(ItemStack stack, int neutronFlux) {
         if (neutronFlux < minimumNeutronFlux) return false;
 
-        int exposure = Math.min(requiredExposure, getExposure(stack) + neutronFlux);
+        int exposure = ItemBehaviorMath.advanceExposure(getExposure(stack), neutronFlux, requiredExposure);
         stack.getOrCreateSubCompound(REACTOR_DATA_TAG).setInteger(EXPOSURE_TAG, exposure);
         return exposure >= requiredExposure;
     }
@@ -65,7 +66,8 @@ public class IrradiationTargetBehavior extends NuclearComponentBehavior {
 
     public int getExposure(ItemStack stack) {
         NBTTagCompound reactorData = stack.getSubCompound(REACTOR_DATA_TAG);
-        return reactorData == null ? 0 : Math.min(requiredExposure, reactorData.getInteger(EXPOSURE_TAG));
+        return reactorData == null ? 0 : ItemBehaviorMath.advanceExposure(reactorData.getInteger(EXPOSURE_TAG), 0,
+                requiredExposure);
     }
 
     @Override

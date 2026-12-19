@@ -55,7 +55,7 @@ public class ItemMagnetBehavior implements IItemBehaviour {
     }
 
     private static boolean isActive(ItemStack stack) {
-        if (stack == ItemStack.EMPTY) {
+        if (stack.isEmpty()) {
             return false;
         }
         NBTTagCompound tag = stack.getTagCompound();
@@ -82,7 +82,8 @@ public class ItemMagnetBehavior implements IItemBehaviour {
     public void onUpdate(ItemStack stack, Entity entity) {
         // Adapted logic from Draconic Evolution
         // https://github.com/Draconic-Inc/Draconic-Evolution/blob/1.12.2/src/main/java/com/brandon3055/draconicevolution/items/tools/Magnet.java
-        if (!entity.isSneaking() && entity.ticksExisted % ConfigHolder.tools.magnetDelay == 0 && isActive(stack) &&
+        int magnetDelay = ConfigHolder.tools.magnetDelay;
+        if (!entity.isSneaking() && magnetDelay > 0 && entity.ticksExisted % magnetDelay == 0 && isActive(stack) &&
                 entity instanceof EntityPlayer player) {
             World world = entity.getEntityWorld();
             if (!drainEnergy(true, stack, energyDraw)) {

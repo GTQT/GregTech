@@ -88,7 +88,7 @@ public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory,
 
     @NotNull
     private static ProspectorMode getMode(ItemStack stack) {
-        if (stack == ItemStack.EMPTY) {
+        if (stack == null || stack.isEmpty()) {
             return ProspectorMode.ORE;
         }
         NBTTagCompound tag = stack.getTagCompound();
@@ -96,7 +96,8 @@ public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory,
             return ProspectorMode.ORE;
         }
         if (tag.hasKey("Mode", Constants.NBT.TAG_INT)) {
-            return ProspectorMode.VALUES[tag.getInteger("Mode")];
+            int index = ItemBehaviorMath.clampModeIndex(tag.getInteger("Mode"), ProspectorMode.VALUES.length);
+            return ProspectorMode.VALUES[index];
         }
         return ProspectorMode.ORE;
     }
@@ -107,7 +108,8 @@ public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory,
     }
 
     private boolean checkCanUseScanner(ItemStack stack, @NotNull EntityPlayer player, boolean simulate) {
-        return player.isCreative() || drainEnergy(stack, GTValues.V[tier] / VOLTAGE_FACTOR, simulate);
+        int clampedTier = ItemBehaviorMath.clampModeIndex(tier, GTValues.V.length);
+        return player.isCreative() || drainEnergy(stack, GTValues.V[clampedTier] / VOLTAGE_FACTOR, simulate);
     }
 
     private static boolean drainEnergy(@NotNull ItemStack stack, long amount, boolean simulate) {
@@ -119,11 +121,14 @@ public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory,
 
     @Override
     public ModularUI createUI(PlayerInventoryHolder holder, @NotNull EntityPlayer entityPlayer) {
-        ProspectorMode mode = getMode(entityPlayer.getHeldItem(EnumHand.MAIN_HAND));
+        ProspectorMode mode = getMode(holder.getCurrentItem());
         ModularUI.Builder builder = ModularUI.builder(GuiTextures.BORDERED_BACKGROUND, 332, 200);
-        this.widgetOreList = new WidgetOreList(32 * radius - 6, 18, 332 - 32 * radius, 176);
-        builder.widget(this.widgetOreList);
-        builder.widget(new WidgetProspectingMap(6, 18, radius, this.widgetOreList, mode, 1));
+        WidgetOreList oreList = new WidgetOreList(32 * radius - 6, 18, 332 - 32 * radius, 176);
+        if (entityPlayer.world != null && entityPlayer.world.isRemote) {
+            this.widgetOreList = oreList;
+        }
+        builder.widget(oreList);
+        builder.widget(new WidgetProspectingMap(6, 18, radius, oreList, mode, 1));
         // Cardinal directions
         builder.widget(new LabelWidget(3 + (16 * (radius * 2 - 1)) / 2, 14, "N", 0xAAAAAA).setShadow(true));
         builder.widget(new LabelWidget(3 + (16 * (radius * 2 - 1)) / 2, 14 + 16 * (radius * 2 - 1), "S", 0xAAAAAA)
@@ -135,7 +140,8 @@ public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory,
     }
 
     private String getTranslationKey() {
-        return String.format("metaitem.prospector.%s.name", GTValues.VN[tier].toLowerCase(Locale.ROOT));
+        int clampedTier = ItemBehaviorMath.clampModeIndex(tier, GTValues.VN.length);
+        return String.format("metaitem.prospector.%s.name", GTValues.VN[clampedTier].toLowerCase(Locale.ROOT));
     }
 
     @Override
@@ -170,9 +176,10 @@ public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory,
     @Override
     public void search(String word, Consumer<String> find) {
         if (widgetOreList != null) {
-            word = word.toLowerCase();
+            word = word.toLowerCase(Locale.ROOT);
             for (Map.Entry<String, String> entry : widgetOreList.ores.entrySet()) {
-                if (entry.getKey().toLowerCase().contains(word) || entry.getValue().toLowerCase().contains(word)) {
+                if (entry.getKey().toLowerCase(Locale.ROOT).contains(word) ||
+                        entry.getValue().toLowerCase(Locale.ROOT).contains(word)) {
                     find.accept(entry.getKey());
                 }
             }
@@ -189,10 +196,12 @@ public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory,
                     if (((PlayerInventoryHolder) (modularUIContainer).getModularUI().holder).getCurrentItem() ==
                             itemStack) {
                         if (!player.isCreative()) {
-                            if (checkCanUseScanner(itemStack, player, true))
-                                drainEnergy(itemStack, GTValues.V[tier] / VOLTAGE_FACTOR, false);
-                            else
+                            if (checkCanUseScanner(itemStack, player, true)) {
+                                int clampedTier = ItemBehaviorMath.clampModeIndex(tier, GTValues.V.length);
+                                drainEnergy(itemStack, GTValues.V[clampedTier] / VOLTAGE_FACTOR, false);
+                            } else {
                                 player.closeScreen();
+                            }
                         }
                     }
                 }

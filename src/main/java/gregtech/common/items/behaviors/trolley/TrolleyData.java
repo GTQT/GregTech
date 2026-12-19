@@ -77,12 +77,15 @@ public final class TrolleyData {
     }
 
     public static void store(ItemStack stack, NBTTagCompound stored) {
+        if (stack == null || stack.isEmpty() || stored == null) {
+            return;
+        }
         NBTTagCompound root = stack.getTagCompound();
         if (root == null) {
             root = new NBTTagCompound();
             stack.setTagCompound(root);
         }
-        root.setTag(STORED_MACHINE, stored);
+        root.setTag(STORED_MACHINE, stored.copy());
     }
 
     public static void clear(ItemStack stack) {

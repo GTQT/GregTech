@@ -330,9 +330,8 @@ public abstract class AbstractRecipeLogic extends MTETrait
     protected boolean drawEnergy(long recipeEUt, boolean simulate) {
         recipeEUt = appendEfficiency(recipeEUt);
         // this should be the ONLY time eut is negative!
-        if (consumesEnergy()) recipeEUt = -recipeEUt;
-        long resultEnergy = getEnergyStored() + recipeEUt;
-        if (resultEnergy >= 0L && resultEnergy <= getEnergyCapacity()) {
+        if (consumesEnergy()) recipeEUt = RecipeLogicMath.saturatedNegate(recipeEUt);
+        if (RecipeLogicMath.canApplyEnergyDelta(getEnergyStored(), getEnergyCapacity(), recipeEUt)) {
             if (!simulate) getEnergyContainer().changeEnergy(recipeEUt);
             return true;
         } else return false;
@@ -730,7 +729,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
                 }
             }
             advanceRecipeProgress();
-            if (this.hasNotEnoughEnergy && getEnergyInputPerSecond() > 19L * recipeEUt) {
+            if (this.hasNotEnoughEnergy && getEnergyInputPerSecond() > RecipeLogicMath.saturatedMul(19L, recipeEUt)) {
                 this.hasNotEnoughEnergy = false;
             }
         } else {
@@ -741,7 +740,8 @@ public abstract class AbstractRecipeLogic extends MTETrait
                 this.hasNotEnoughEnergy = true;
                 setRecipeFailure(getPowerFailureCode());
             }
-            if (energyShortage || (!canRecipeProgress && recipeEUt > 0)) {
+            if (energyShortage || (!canRecipeProgress && recipeEUt > 0) ||
+                    RecipeLogicMath.shouldPauseZeroEut(recipeEUt, canRecipeProgress)) {
                 boolean pause = false;
                 if (!recipeConditions.isEmpty() && energyShortage) {
                     for (IRecipeCondition cond : recipeConditions) {
@@ -953,17 +953,15 @@ public abstract class AbstractRecipeLogic extends MTETrait
         if ((euDiscount > 0 || speedBonus > 0) && map != null) {
             RecipeBuilder<?> builder = new RecipeBuilder<>(recipe, map);
             if (euDiscount > 0) {
-                long newEUt = Math.round(recipe.getEUt() * euDiscount);
-                if (newEUt <= 0) newEUt = 1;
-                builder.EUt(newEUt);
+                builder.EUt(RecipeLogicMath.scaleDiscountedEUt(recipe.getEUt(), euDiscount));
             }
             if (speedBonus > 0) {
-                int duration = recipe.getDuration();
-                int newDuration = (int) Math.round(duration * speedBonus);
-                if (newDuration <= 0) newDuration = 1;
-                builder.duration(newDuration);
+                builder.duration(RecipeLogicMath.scaleDuration(recipe.getDuration(), speedBonus));
             }
-            recipe = builder.build().getResult();
+            Recipe scaled = builder.build().getResult();
+            if (scaled != null) {
+                recipe = scaled;
+            }
         }
 
         // Pass in the trimmed recipe to the parallel logic
@@ -1092,8 +1090,9 @@ public abstract class AbstractRecipeLogic extends MTETrait
      *                 </strong>
      */
     public void setEUDiscount(double discount) {
-        if (discount <= 0) {
-            GTLog.logger.warn("Cannot set EU discount for recipe logic to {}, discount must be > 0", discount);
+        if (!RecipeLogicMath.isValidPositiveFinite(discount)) {
+            GTLog.logger.warn("Cannot set EU discount for recipe logic to {}, discount must be finite and > 0",
+                    discount);
             return;
         }
         euDiscount = discount;
@@ -1131,7 +1130,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
      * @return 应用能源效率调整后的EU能耗值
      */
     public long appendEfficiency(long recipeEUt) {
-        return (long) (recipeEUt * getEnergyEfficiency());
+        return RecipeLogicMath.scaleEfficiency(recipeEUt, getEnergyEfficiency());
     }
 
     /**
@@ -1149,8 +1148,8 @@ public abstract class AbstractRecipeLogic extends MTETrait
      *              duration. If bonus is > 1, then the recipe will be slower than the normal duration.
      */
     public void setSpeedBonus(double bonus) {
-        if (bonus <= 0) {
-            GTLog.logger.warn("Cannot set speed bonus for recipe logic to {}, bonus must be > 0", bonus);
+        if (!RecipeLogicMath.isValidPositiveFinite(bonus)) {
+            GTLog.logger.warn("Cannot set speed bonus for recipe logic to {}, bonus must be finite and > 0", bonus);
             return;
         }
         speedBonus = bonus;
@@ -1282,8 +1281,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
             int allowedSubTick = Math.min(ocResult.parallel(), Math.max(1, maxOps / currentOps));
             if (allowedSubTick < ocResult.parallel()) {
                 ocResult.setParallel(allowedSubTick <= 1 ? 0 : allowedSubTick);
-                long cappedParallelEUt = allowedSubTick > 0 && ocResult.eut() > Long.MAX_VALUE / allowedSubTick ?
-                        Long.MAX_VALUE : ocResult.eut() * allowedSubTick;
+                long cappedParallelEUt = RecipeLogicMath.saturatedMul(ocResult.eut(), allowedSubTick);
                 ocResult.setParallelEUt(cappedParallelEUt);
             }
             if (allowedSubTick > 1) {
@@ -1562,18 +1560,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
      * @return true if there is enough energy to continue recipe progress
      */
     protected boolean hasEnoughPower(long eut, int duration) {
-        if (eut >= 0) {
-            // Power Consumption case
-            // ensure it can run for at least 8 ticks. Arbitrary value, but should prevent instant failures
-            //return getEnergyStored() >= (eut << 3);
-
-            //why 8tick
-            return getEnergyStored() >= eut;
-        } else {
-            // Power Generation case
-            // Return true if we can fit at least 1A of energy into the energy output
-            return getEnergyStored() - eut <= getEnergyCapacity();
-        }
+        return RecipeLogicMath.hasEnoughPower(getEnergyStored(), getEnergyCapacity(), eut, true);
     }
 
     /**
@@ -1707,10 +1694,11 @@ public abstract class AbstractRecipeLogic extends MTETrait
      * @return a String array of the voltage names allowed to be used for overclocking
      */
     public String[] getAvailableOverclockingTiers() {
-        final int maxTier = getOverclockForTier(getMaxVoltage());
+        final int maxTier = RecipeLogicMath.clampOverclockTier(
+                getOverclockForTier(getMaxVoltage()), GTValues.ULV, GTValues.VNF.length - 1);
         final String[] result = new String[maxTier + 1];
         result[0] = "gregtech.gui.overclock.off";
-        if (maxTier >= 0) System.arraycopy(GTValues.VNF, 1, result, 1, maxTier);
+        if (maxTier > 0) System.arraycopy(GTValues.VNF, 1, result, 1, maxTier);
         return result;
     }
 
@@ -2065,7 +2053,8 @@ public abstract class AbstractRecipeLogic extends MTETrait
      * @param tier The maximum tier the multiblock/machine can overclock to
      */
     public void setOverclockTier(final int tier) {
-        setMaximumOverclockVoltage(GTValues.V[tier]);
+        setMaximumOverclockVoltage(
+                GTValues.V[RecipeLogicMath.clampOverclockTier(tier, GTValues.ULV, GTValues.V.length - 1)]);
     }
 
     /**
@@ -2120,6 +2109,9 @@ public abstract class AbstractRecipeLogic extends MTETrait
         } else if (dataId == GregtechDataCodes.OVERFLOW_MODE) {
             this.overflowMode = buf.readBoolean();
             getMetaTileEntity().scheduleRenderUpdate();
+        } else if (dataId == GregtechDataCodes.LACK_ENERGY_WARNING) {
+            this.lackEnergyWarning = buf.readBoolean();
+            getMetaTileEntity().scheduleRenderUpdate();
         }
     }
 
@@ -2130,6 +2122,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         buf.writeBoolean(this.enableBatch);
         buf.writeBoolean(this.lockRecipe);
         buf.writeBoolean(this.overflowMode);
+        buf.writeBoolean(this.lackEnergyWarning);
     }
 
     @Override
@@ -2139,6 +2132,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         this.enableBatch = buf.readBoolean();
         this.lockRecipe = buf.readBoolean();
         this.overflowMode = buf.readBoolean();
+        this.lackEnergyWarning = buf.readBoolean();
     }
 
     @NotNull
@@ -2191,7 +2185,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         this.lackEnergyWarning = compound.getBoolean("lackEnergyWarning");
         this.workingEnabled = compound.getBoolean("WorkEnabled");
         this.canRecipeProgress = compound.getBoolean("CanRecipeProgress");
-        this.progressTime = compound.getInteger("Progress");
+        this.progressTime = Math.max(0, compound.getInteger("Progress"));
         this.allowOverclocking = compound.getBoolean(ALLOW_OVERCLOCKING);
         this.overclockVoltage = compound.getLong(OVERCLOCK_VOLTAGE);
         this.isActive = false;
@@ -2200,7 +2194,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         if (progressTime > 0) {
             this.isActive = true;
             this.maxProgressTime = compound.getInteger("MaxProgress");
-            this.recipeEUt = Math.abs(compound.getLong("RecipeEUt"));
+            this.recipeEUt = RecipeLogicMath.saturatedAbs(compound.getLong("RecipeEUt"));
             this.singleTotalOperations = compound.hasKey("SingleTotalOperations", Constants.NBT.TAG_INT) ?
                     Math.max(1, compound.getInteger("SingleTotalOperations")) :
                     Math.max(1, parallelRecipesPerformed);
@@ -2209,23 +2203,40 @@ public abstract class AbstractRecipeLogic extends MTETrait
             for (int i = 0; i < itemOutputsList.tagCount(); i++) {
                 this.itemOutputs.add(new ItemStack(itemOutputsList.getCompoundTagAt(i)));
             }
+            int rawNonChancedItemAmt = Math.max(0, compound.getInteger("nonChancedItemAmt"));
+            int rawNonChancedFluidAmt = Math.max(0, compound.getInteger("nonChancedFluidAmt"));
             NBTTagList fluidOutputsList = compound.getTagList("FluidOutputs", Constants.NBT.TAG_COMPOUND);
             this.fluidOutputs = new ArrayList<>(fluidOutputsList.tagCount());
+            int keptNonChancedFluidAmt = 0;
             for (int i = 0; i < fluidOutputsList.tagCount(); i++) {
-                this.fluidOutputs.add(FluidStack.loadFluidStackFromNBT(fluidOutputsList.getCompoundTagAt(i)));
+                FluidStack loadedFluid = FluidStack.loadFluidStackFromNBT(fluidOutputsList.getCompoundTagAt(i));
+                if (loadedFluid != null) {
+                    this.fluidOutputs.add(loadedFluid);
+                    if (i < rawNonChancedFluidAmt) {
+                        keptNonChancedFluidAmt++;
+                    }
+                }
             }
+            this.nonChancedItemAmt = Math.min(rawNonChancedItemAmt, this.itemOutputs.size());
+            this.nonChancedFluidAmt = Math.min(keptNonChancedFluidAmt, this.fluidOutputs.size());
             this.singleRecipeExtraData = compound.hasKey("singleRecipeExtraData", Constants.NBT.TAG_COMPOUND) ?
                     compound.getCompoundTag("singleRecipeExtraData").copy() : new NBTTagCompound();
         } else {
+            this.maxProgressTime = 0;
+            this.recipeEUt = 0L;
+            this.itemOutputs = Collections.emptyList();
+            this.fluidOutputs = Collections.emptyList();
+            this.nonChancedItemAmt = 0;
+            this.nonChancedFluidAmt = 0;
+            this.chancedItemOutputs = null;
+            this.chancedFluidOutputs = null;
+            this.parallelRecipesPerformed = 0;
             this.canRecipeProgress = true;
             this.singleTotalOperations = 1;
             this.singleRecipeExtraData = new NBTTagCompound();
         }
 
         if (progressTime <= 0) return;
-
-        nonChancedItemAmt = compound.getInteger("nonChancedItemAmt");
-        nonChancedFluidAmt = compound.getInteger("nonChancedFluidAmt");
 
         NBTTagList items = compound.getTagList("chancedItemOutputs", Constants.NBT.TAG_COMPOUND);
         chancedItemOutputs = new ArrayList<>();
@@ -2238,8 +2249,10 @@ public abstract class AbstractRecipeLogic extends MTETrait
         chancedFluidOutputs = new ArrayList<>();
         for (var fluid : fluids) {
             var tag = (NBTTagCompound) fluid;
-            chancedFluidOutputs
-                    .add(Pair.of(FluidStack.loadFluidStackFromNBT(tag), tag.getInteger("chance")));
+            FluidStack loadedFluid = FluidStack.loadFluidStackFromNBT(tag);
+            if (loadedFluid != null) {
+                chancedFluidOutputs.add(Pair.of(loadedFluid, tag.getInteger("chance")));
+            }
         }
     }
 

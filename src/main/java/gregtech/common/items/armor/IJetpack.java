@@ -1,5 +1,6 @@
 package gregtech.common.items.armor;
 
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorUtils;
 import gregtech.api.util.input.KeyBind;
 
@@ -65,60 +66,52 @@ public interface IJetpack {
         boolean flyKeyDown = KeyBind.VANILLA_JUMP.isKeyDown(player);
         boolean descendKeyDown = KeyBind.VANILLA_SNEAK.isKeyDown(player);
 
-        if (!player.isInWater() && !player.isInLava() && canUseEnergy(stack, getEnergyPerUse())) {
-            if (flyKeyDown || hover && !player.onGround) {
-                drainEnergy(stack, (int) (player.isSprinting() ?
-                        Math.round(getEnergyPerUse() * getSprintEnergyModifier()) : getEnergyPerUse()));
+        int energyCost = player.isSprinting() ?
+                ArmorLogicMath.jetpackSprintEnergy(getEnergyPerUse(), getSprintEnergyModifier()) :
+                getEnergyPerUse();
 
-                if (hasEnergy(stack)) {
-                    if (flyKeyDown) {
-                        if (!hover) {
-                            player.motionY = Math.min(player.motionY + currentAccel, currentSpeedVertical);
-                        } else {
-                            if (descendKeyDown)
-                                player.motionY = Math.min(player.motionY + currentAccel, getVerticalHoverSlowSpeed());
-                            else player.motionY = Math.min(player.motionY + currentAccel, getVerticalHoverSpeed());
-                        }
-                    } else if (descendKeyDown) {
-                        player.motionY = Math.min(player.motionY + currentAccel, -getVerticalHoverSpeed());
-                    } else {
-                        player.motionY = Math.min(player.motionY + currentAccel, -getVerticalHoverSlowSpeed());
-                    }
-                    float speedSideways = (float) (player.isSneaking() ? getSidewaysSpeed() * 0.5f :
-                            getSidewaysSpeed());
-                    float speedForward = (float) (player.isSprinting() ? speedSideways * getSprintSpeedModifier() :
-                            speedSideways);
+        if (!player.isInWater() && !player.isInLava() && (flyKeyDown || hover && !player.onGround) &&
+                canUseEnergy(stack, energyCost)) {
+            drainEnergy(stack, energyCost);
 
-                    boolean anyKeyPressed = flyKeyDown || descendKeyDown;
-                    if (KeyBind.VANILLA_FORWARD.isKeyDown(player)) {
-                        player.moveRelative(0, 0, speedForward, speedForward);
-                        anyKeyPressed = true;
-                    }
-                    if (KeyBind.VANILLA_BACKWARD.isKeyDown(player)) {
-                        player.moveRelative(0, 0, -speedSideways, speedSideways * 0.8f);
-                        anyKeyPressed = true;
-                    }
-                    if (KeyBind.VANILLA_LEFT.isKeyDown(player)) {
-                        player.moveRelative(speedSideways, 0, 0, speedSideways);
-                        anyKeyPressed = true;
-                    }
-                    if (KeyBind.VANILLA_RIGHT.isKeyDown(player)) {
-                        player.moveRelative(-speedSideways, 0, 0, speedSideways);
-                        anyKeyPressed = true;
-                    }
+            if (hasEnergy(stack)) {
+                player.motionY = ArmorLogicMath.jetpackVerticalMotion(player.motionY, currentAccel,
+                        currentSpeedVertical, getVerticalHoverSpeed(), getVerticalHoverSlowSpeed(),
+                        flyKeyDown, hover, descendKeyDown);
+                float speedSideways = (float) (player.isSneaking() ? getSidewaysSpeed() * 0.5f :
+                        getSidewaysSpeed());
+                float speedForward = (float) (player.isSprinting() ? speedSideways * getSprintSpeedModifier() :
+                        speedSideways);
 
-                    /* hover check not needed, because of "flyKeyDown || hover && !player.onGround" check */
-                    if (!anyKeyPressed && cancelInertia) {
-                        player.motionX *= 0.5;
-                        player.motionY *= 0.5;
-                        player.motionZ *= 0.5;
-                    }
-
-                    if (!player.getEntityWorld().isRemote) {
-                        player.fallDistance = 0;
-                    }
-
+                boolean anyKeyPressed = flyKeyDown || descendKeyDown;
+                if (KeyBind.VANILLA_FORWARD.isKeyDown(player)) {
+                    player.moveRelative(0, 0, speedForward, speedForward);
+                    anyKeyPressed = true;
                 }
+                if (KeyBind.VANILLA_BACKWARD.isKeyDown(player)) {
+                    player.moveRelative(0, 0, -speedSideways, speedSideways * 0.8f);
+                    anyKeyPressed = true;
+                }
+                if (KeyBind.VANILLA_LEFT.isKeyDown(player)) {
+                    player.moveRelative(speedSideways, 0, 0, speedSideways);
+                    anyKeyPressed = true;
+                }
+                if (KeyBind.VANILLA_RIGHT.isKeyDown(player)) {
+                    player.moveRelative(-speedSideways, 0, 0, speedSideways);
+                    anyKeyPressed = true;
+                }
+
+                /* hover check not needed, because of "flyKeyDown || hover && !player.onGround" check */
+                if (!anyKeyPressed && cancelInertia) {
+                    player.motionX *= 0.5;
+                    player.motionY *= 0.5;
+                    player.motionZ *= 0.5;
+                }
+
+                if (!player.getEntityWorld().isRemote) {
+                    player.fallDistance = 0;
+                }
+
                 ArmorUtils.spawnParticle(player.getEntityWorld(), player, getParticle(), -0.6D);
             }
         }

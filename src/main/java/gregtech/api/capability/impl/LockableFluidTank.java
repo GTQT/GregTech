@@ -1,13 +1,12 @@
 package gregtech.api.capability.impl;
 
-import gregtech.api.capability.impl.NotifiableFluidTank;
+import gregtech.api.capability.ILockableHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
-import gregtech.api.capability.ILockableHandler;
 
 public class LockableFluidTank extends NotifiableFluidTank implements ILockableHandler<Fluid> {
 
@@ -52,7 +51,7 @@ public class LockableFluidTank extends NotifiableFluidTank implements ILockableH
 
     @Override
     public boolean canFillFluidType(FluidStack fluid) {
-        if (locked && fluid.getFluid() != lockedFluid) {
+        if (locked && (fluid == null || fluid.getFluid() != lockedFluid)) {
             return false;
         }
         return super.canFillFluidType(fluid);
@@ -61,6 +60,9 @@ public class LockableFluidTank extends NotifiableFluidTank implements ILockableH
     @Override
     public FluidTank readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
+        if (nbt.hasKey("Locked")) {
+            this.locked = nbt.getBoolean("Locked");
+        }
         if (nbt.hasKey("LockedFluid")) {
             this.lockedFluid = FluidRegistry.getFluid(nbt.getString("LockedFluid"));
         } else if (this.fluid != null && this.fluid.amount != 0) {
@@ -72,6 +74,7 @@ public class LockableFluidTank extends NotifiableFluidTank implements ILockableH
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
         super.writeToNBT(nbt);
+        nbt.setBoolean("Locked", locked);
         if (lockedFluid != null) {
             nbt.setString("LockedFluid", lockedFluid.getName());
         }

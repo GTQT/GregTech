@@ -39,6 +39,7 @@ public class LaserContainerHandler extends EnergyContainerHandler implements ILa
         amps = 0;
         if (getMetaTileEntity().getWorld().isRemote)
             return;
+        handleGridStateOnUpdate();
         if (metaTileEntity.getOffsetTimer() % 20 == 0) {
             lastEnergyOutputPerSec = energyOutputPerSec;
             lastEnergyInputPerSec = energyInputPerSec;
@@ -52,20 +53,22 @@ public class LaserContainerHandler extends EnergyContainerHandler implements ILa
             long amperesUsed = 0;
             for (EnumFacing side : EnumFacing.VALUES) {
                 if (!outputsEnergy(side)) continue;
-                TileEntity tileEntity = metaTileEntity.getWorld().getTileEntity(metaTileEntity.getPos().offset(side));
+                TileEntity tileEntity = metaTileEntity.getNeighbor(side);
                 EnumFacing oppositeSide = side.getOpposite();
                 if (tileEntity != null &&
                         tileEntity.hasCapability(GregtechTileCapabilities.CAPABILITY_LASER, oppositeSide)) {
                     IEnergyContainer energyContainer = tileEntity
                             .getCapability(GregtechTileCapabilities.CAPABILITY_LASER, oppositeSide);
                     if (energyContainer == null || !energyContainer.inputsEnergy(oppositeSide)) continue;
-                    amperesUsed += energyContainer.acceptEnergyFromNetwork(oppositeSide, outputVoltage,
-                            outputAmperes - amperesUsed);
-                    if (amperesUsed == outputAmperes) break;
+                    amperesUsed = EnergyContainerMath.saturatingAdd(amperesUsed,
+                            energyContainer.acceptEnergyFromNetwork(oppositeSide, outputVoltage,
+                                    outputAmperes - amperesUsed));
+                    if (amperesUsed >= outputAmperes) break;
                 }
             }
             if (amperesUsed > 0) {
-                setEnergyStored(getEnergyStored() - amperesUsed * outputVoltage);
+                long drained = EnergyContainerMath.saturatingMultiply(Math.min(amperesUsed, outputAmperes), outputVoltage);
+                setEnergyStored(Math.max(0L, getEnergyStored() - drained));
             }
         }
     }

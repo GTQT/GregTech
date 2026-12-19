@@ -32,7 +32,6 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
-import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Collections;
@@ -100,23 +99,24 @@ public class MinerLogic {
     }
 
     private static IBlockState findMiningReplacementBlock() {
-        String[] blockDescription = StringUtils.split(ConfigHolder.machines.replaceMinedBlocksWith, ":");
-        Block replacementBlock;
-
-        if (blockDescription.length == 2) {
-            replacementBlock = Block.getBlockFromName(ConfigHolder.machines.replaceMinedBlocksWith);
-        } else {
-            replacementBlock = Block.getBlockFromName(String.format("%s:%s", blockDescription[0], blockDescription[1]));
-        }
+        String spec = ConfigHolder.machines.replaceMinedBlocksWith;
+        String blockId = MinerScanMath.parseBlockSpecId(spec);
+        Block replacementBlock = blockId == null ? null : Block.getBlockFromName(blockId);
         if (replacementBlock == null) {
-            GTLog.logger.error("Miner Config Replacement block was null, replacing with Cobblestone");
+            GTLog.logger.error("Miner Config Replacement block '{}' was null or invalid, replacing with Cobblestone",
+                    spec);
             return Blocks.COBBLESTONE.getDefaultState();
         }
 
         // check for meta
-        if (blockDescription.length > 2 && !blockDescription[2].isEmpty()) {
-            return replacementBlock.getDefaultState().getBlock()
-                    .getStateFromMeta(Integer.parseInt(blockDescription[2]));
+        int meta = MinerScanMath.parseBlockSpecMeta(spec);
+        if (meta >= 0) {
+            return replacementBlock.getStateFromMeta(meta);
+        }
+        int firstColon = spec.indexOf(':');
+        int secondColon = firstColon < 0 ? -1 : spec.indexOf(':', firstColon + 1);
+        if (secondColon >= 0 && secondColon < spec.length() - 1) {
+            GTLog.logger.error("Miner Config Replacement block meta in '{}' was invalid, using default state", spec);
         }
 
         return replacementBlock.getDefaultState();
@@ -158,37 +158,44 @@ public class MinerLogic {
         WorldServer world = (WorldServer) metaTileEntity.getWorld();
         if (mineY.get() < pipeY.get()) {
             var pipePos = new BlockPos(metaTileEntity.getPos().getX(), pipeY.get(), metaTileEntity.getPos().getZ());
-            if (world.getTileEntity(pipePos) == null &&
-                    world.getBlockState(pipePos).getBlockHardness(world, pipePos) >= 0)
-                world.destroyBlock(pipePos, false);
-            pipeY.decrementAndGet();
-            incrementPipeLength();
+            if (world.isBlockLoaded(pipePos, false)) {
+                if (world.getTileEntity(pipePos) == null &&
+                        world.getBlockState(pipePos).getBlockHardness(world, pipePos) >= 0)
+                    world.destroyBlock(pipePos, false);
+                pipeY.decrementAndGet();
+                incrementPipeLength();
+            }
         }
 
         // check if the miner needs new blocks to mine and get them if needed
         checkBlocksToMine();
 
         // if there are blocks to mine and the correct amount of time has passed, do the mining
-        if (metaTileEntity.getOffsetTimer() % this.speed == 0 && !blocksToMine.isEmpty()) {
-            NonNullList<ItemStack> blockDrops = NonNullList.create();
-            IBlockState blockState = metaTileEntity.getWorld().getBlockState(blocksToMine.getFirst());
+        if (MinerScanMath.canMineThisTick(metaTileEntity.getOffsetTimer(), this.speed) && !blocksToMine.isEmpty()) {
+            BlockPos nextPos = blocksToMine.getFirst();
+            if (world.isBlockLoaded(nextPos, false)) {
+                NonNullList<ItemStack> blockDrops = NonNullList.create();
+                IBlockState blockState = world.getBlockState(nextPos);
 
-            // check to make sure the ore is still there,
-            while (!GTUtility.isOre(GTUtility.toItem(blockState))) {
-                blocksToMine.removeFirst();
-                if (blocksToMine.isEmpty()) break;
-                blockState = metaTileEntity.getWorld().getBlockState(blocksToMine.getFirst());
+                // check to make sure the ore is still there,
+                while (!GTUtility.isOre(GTUtility.toItem(blockState))) {
+                    blocksToMine.removeFirst();
+                    if (blocksToMine.isEmpty()) break;
+                    nextPos = blocksToMine.getFirst();
+                    if (!world.isBlockLoaded(nextPos, false)) break;
+                    blockState = world.getBlockState(nextPos);
+                }
+                // When we are here we have an ore to mine! I'm glad we aren't threaded
+                if (!blocksToMine.isEmpty() && world.isBlockLoaded(blocksToMine.getFirst(), false) &&
+                        GTUtility.isOre(GTUtility.toItem(blockState))) {
+                    // get the small ore drops, if a small ore
+                    getSmallOreBlockDrops(blockDrops, world, blocksToMine.getFirst(), blockState);
+                    // get the block's drops.
+                    getRegularBlockDrops(blockDrops, world, blocksToMine.getFirst(), blockState);
+                    // try to insert them
+                    mineAndInsertItems(blockDrops, world);
+                }
             }
-            // When we are here we have an ore to mine! I'm glad we aren't threaded
-            if (!blocksToMine.isEmpty() && GTUtility.isOre(GTUtility.toItem(blockState))) {
-                // get the small ore drops, if a small ore
-                getSmallOreBlockDrops(blockDrops, world, blocksToMine.getFirst(), blockState);
-                // get the block's drops.
-                getRegularBlockDrops(blockDrops, world, blocksToMine.getFirst(), blockState);
-                // try to insert them
-                mineAndInsertItems(blockDrops, world);
-            }
-
         }
 
         if (blocksToMine.isEmpty()) {
@@ -285,7 +292,8 @@ public class MinerLogic {
         // replace the ore block with cobblestone instead of breaking it to prevent mob spawning
         // remove the ore block's position from the mining queue
         if (GTTransferUtils.addItemsToItemHandler(metaTileEntity.getExportItems(), true, blockDrops) ||
-                metaTileEntity.getExportItems().getSlotLimit(0) == Integer.MAX_VALUE - 1) { // Check for ME Output
+                (metaTileEntity.getExportItems().getSlots() > 0 &&
+                        metaTileEntity.getExportItems().getSlotLimit(0) == Integer.MAX_VALUE - 1)) { // Check for ME Output
             GTTransferUtils.addItemsToItemHandler(metaTileEntity.getExportItems(), false, blockDrops);
             world.setBlockState(blocksToMine.getFirst(), oreReplacementBlock);
             mineX.set(blocksToMine.getFirst().getX());
@@ -369,32 +377,29 @@ public class MinerLogic {
         int calculated = 0;
 
         // keep getting blocks until the target amount is reached
+        World world = metaTileEntity.getWorld();
         while (calculated < calcAmount) {
             // moving down the y-axis
             if (y.get() > 0) {
-                // moving across the z-axis
-                if (z.get() <= startZ.get() + currentRadius * 2) {
-                    // check every block along the x-axis
-                    if (x.get() <= startX.get() + currentRadius * 2) {
-                        BlockPos blockPos = new BlockPos(x.get(), y.get(), z.get());
-                        IBlockState state = metaTileEntity.getWorld().getBlockState(blockPos);
+                int curX = x.get();
+                int curY = y.get();
+                int curZ = z.get();
+                int sX = startX.get();
+                int sZ = startZ.get();
+                if (MinerScanMath.shouldScanCell(curX, curZ, sX, sZ, currentRadius)) {
+                    BlockPos blockPos = new BlockPos(curX, curY, curZ);
+                    if (world.isBlockLoaded(blockPos, false)) {
+                        IBlockState state = world.getBlockState(blockPos);
                         if (state.getBlock().blockHardness >= 0 &&
-                                metaTileEntity.getWorld().getTileEntity(blockPos) == null &&
+                                world.getTileEntity(blockPos) == null &&
                                 GTUtility.isOre(GTUtility.toItem(state))) {
                             blocks.addLast(blockPos);
                         }
-                        // move to the next x position
-                        x.incrementAndGet();
-                    } else {
-                        // reset x and move to the next z layer
-                        x.set(startX.get());
-                        z.incrementAndGet();
                     }
-                } else {
-                    // reset z and move to the next y layer
-                    z.set(startZ.get());
-                    y.decrementAndGet();
                 }
+                x.set(MinerScanMath.nextCursorX(curX, curZ, sX, sZ, currentRadius));
+                z.set(MinerScanMath.nextCursorZ(curX, curZ, sX, sZ, currentRadius));
+                y.set(MinerScanMath.nextCursorY(curX, curY, curZ, sX, sZ, currentRadius));
             } else
                 return blocks;
 
@@ -456,9 +461,7 @@ public class MinerLogic {
                     map)) {
                 outputStack = outputStack.copy();
                 if (OreDictUnifier.getPrefix(outputStack) == OrePrefix.crushed) {
-                    if (fortuneLevel > 0) {
-                        outputStack.grow(outputStack.getCount() * fortuneLevel);
-                    }
+                    outputStack.setCount(MinerScanMath.clampedDropCount(outputStack.getCount(), fortuneLevel));
                 }
                 drops.add(outputStack);
             }
@@ -470,7 +473,9 @@ public class MinerLogic {
      */
     private void incrementPipeLength() {
         this.pipeLength++;
-        this.metaTileEntity.writeCustomData(GregtechDataCodes.PUMP_HEAD_LEVEL, b -> b.writeInt(pipeLength));
+        if (metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
+            this.metaTileEntity.writeCustomData(GregtechDataCodes.PUMP_HEAD_LEVEL, b -> b.writeInt(pipeLength));
+        }
         this.metaTileEntity.markDirty();
     }
 
@@ -479,7 +484,9 @@ public class MinerLogic {
      */
     private void resetPipeLength() {
         this.pipeLength = 0;
-        this.metaTileEntity.writeCustomData(GregtechDataCodes.PUMP_HEAD_LEVEL, b -> b.writeInt(pipeLength));
+        if (metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
+            this.metaTileEntity.writeCustomData(GregtechDataCodes.PUMP_HEAD_LEVEL, b -> b.writeInt(pipeLength));
+        }
         this.metaTileEntity.markDirty();
     }
 

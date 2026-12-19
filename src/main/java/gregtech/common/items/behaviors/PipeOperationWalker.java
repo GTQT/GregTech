@@ -58,6 +58,9 @@ public class PipeOperationWalker<T extends IPipeTile<?, ?>> {
     public static <T extends IPipeTile<?, ?>> int collectPipeNet(World world, BlockPos sourcePipe, T pipe,
                                                                  EnumFacing direction, ITraverseOption option,
                                                                  int maxWalks) {
+        if (sourcePipe == null || pipe == null || direction == null || option == null || maxWalks <= 0) {
+            return 0;
+        }
         var walker = new PipeOperationWalker<>(world, sourcePipe, 0, (Class<T>) pipe.getClass());
         {
             walker.currentPipe = pipe;
@@ -76,9 +79,8 @@ public class PipeOperationWalker<T extends IPipeTile<?, ?>> {
             this.running = true;
         }
         int i = 0;
-        // noinspection StatementWithEmptyBody
-        while (running && !step() && i++ < maxWalks) {
-            /* Do nothing */
+        while (running && i < maxWalks && !step()) {
+            i++;
         }
         {
             this.walkedBlocks = i;
@@ -105,6 +107,7 @@ public class PipeOperationWalker<T extends IPipeTile<?, ?>> {
                 var into = nextPipeFacings.get(0);
 
                 {
+                    this.root.walked.add(next);
                     this.root.option.operate(into, currentPipe, next, reverse);
 
                     this.currentPos.setPos(next.getPipePos());
@@ -123,6 +126,7 @@ public class PipeOperationWalker<T extends IPipeTile<?, ?>> {
                 var walker = createSubWalker(world, into, currentPos.offset(into), walkedBlocks + 1);
 
                 var nextPipe = nextPipes.get(i);
+                this.root.walked.add(nextPipe);
 
                 root.option.operate(into, currentPipe, nextPipe, walker.reverse);
 
@@ -143,6 +147,9 @@ public class PipeOperationWalker<T extends IPipeTile<?, ?>> {
         this.nextPipeFacings.clear();
         this.nextPipes.clear();
         if (currentPipe == null) {
+            if (world == null || !world.isBlockLoaded(currentPos, false)) {
+                return false;
+            }
             var thisPipe = world.getTileEntity(currentPos);
             if (!(thisPipe instanceof IPipeTile)) {
                 GTLog.logger.fatal("PipeWalker expected a pipe, but found {} at {}", thisPipe, currentPos);
@@ -159,7 +166,7 @@ public class PipeOperationWalker<T extends IPipeTile<?, ?>> {
 
         List<EnumFacing> facings = root.option.findNext(from != null ? from : direction, pipeTile);
 
-        if (walkedBlocks == 0) {
+        if (walkedBlocks == 0 && !facings.contains(direction)) {
             facings.add(direction); // Special case for the root node
         }
 
@@ -167,7 +174,7 @@ public class PipeOperationWalker<T extends IPipeTile<?, ?>> {
             var tile = pipeTile.getNeighbor(side);
             if (tile != null && basePipeClass.isAssignableFrom(tile.getClass())) {
                 T otherPipe = (T) tile;
-                if (!isWalked(otherPipe)) {
+                if (!isWalked(otherPipe) && !nextPipes.contains(otherPipe)) {
                     nextPipeFacings.add(side);
                     nextPipes.add(otherPipe);
                 }

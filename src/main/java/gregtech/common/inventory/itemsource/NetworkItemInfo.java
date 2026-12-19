@@ -4,17 +4,14 @@ import gregtech.common.inventory.IItemInfo;
 
 import net.minecraft.item.ItemStack;
 
-import it.unimi.dsi.fastutil.objects.Object2IntAVLTreeMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
-
-import java.util.Comparator;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 public class NetworkItemInfo implements IItemInfo {
 
     private final ItemStack itemStack;
     private int totalItemAmount = 0;
-    private final Object2IntMap<ItemSource> inventories = new Object2IntAVLTreeMap<>(
-            Comparator.comparingInt(ItemSource::getPriority));
+    private final Object2IntMap<ItemSource> inventories = new Object2IntOpenHashMap<>();
 
     public NetworkItemInfo(ItemStack itemStack) {
         this.itemStack = itemStack;
@@ -31,22 +28,30 @@ public class NetworkItemInfo implements IItemInfo {
     }
 
     void addToSource(ItemSource itemSource, int amount) {
-        inventories.computeIfPresent(itemSource, (key, value) -> value + amount);
-        inventories.putIfAbsent(itemSource, amount);
-        totalItemAmount += amount;
+        if (amount <= 0) return;
+        int prev = inventories.getInt(itemSource);
+        inventories.put(itemSource, saturatingAdd(prev, amount));
+        totalItemAmount = saturatingAdd(totalItemAmount, amount);
     }
 
     void removeFromSource(ItemSource itemSource, int amount) {
-        inventories.computeIfPresent(itemSource, (key, value) -> {
+        if (amount <= 0) return;
+        if (inventories.containsKey(itemSource)) {
+            int value = inventories.getInt(itemSource);
             if (amount >= value) {
-                return null;
+                inventories.removeInt(itemSource);
             } else {
-                return value - amount;
+                inventories.put(itemSource, value - amount);
             }
-        });
-        totalItemAmount = (Math.max(0, totalItemAmount - amount));
-        if (totalItemAmount == 0) {
-            inventories.remove(itemSource);
         }
+        totalItemAmount = Math.max(0, totalItemAmount - amount);
+        if (totalItemAmount == 0) {
+            inventories.removeInt(itemSource);
+        }
+    }
+
+    private static int saturatingAdd(int a, int b) {
+        long sum = (long) a + b;
+        return sum > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) sum;
     }
 }

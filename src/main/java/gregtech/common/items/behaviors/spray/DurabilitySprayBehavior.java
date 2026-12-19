@@ -4,6 +4,7 @@ import gregtech.api.color.ColorMode;
 import gregtech.api.items.metaitem.stats.IItemDurabilityManager;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.GradientUtil;
+import gregtech.common.items.behaviors.ItemBehaviorMath;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
@@ -17,7 +18,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.awt.*;
+import java.awt.Color;
 import java.util.List;
 
 public class DurabilitySprayBehavior extends AbstractSprayBehavior implements IItemDurabilityManager {
@@ -68,9 +69,9 @@ public class DurabilitySprayBehavior extends AbstractSprayBehavior implements II
     }
 
     protected boolean damageCan(@NotNull ItemStack sprayCan) {
-        int usesLeft = getUsesLeft(sprayCan) - 1;
+        int usesLeft = ItemBehaviorMath.usesLeftAfterConsume(getUsesLeft(sprayCan), 1);
         setUsesLeft(sprayCan, usesLeft);
-        return usesLeft == 0;
+        return usesLeft <= 0;
     }
 
     @Override
@@ -119,7 +120,7 @@ public class DurabilitySprayBehavior extends AbstractSprayBehavior implements II
 
     @Override
     public double getDurabilityForDisplay(ItemStack itemStack) {
-        return GTUtility.calculateDurabilityFromRemaining(getUsesLeft(itemStack), maxUses);
+        return ItemBehaviorMath.durabilityFromRemaining(getUsesLeft(itemStack), maxUses);
     }
 
     @Nullable

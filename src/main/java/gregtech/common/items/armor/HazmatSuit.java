@@ -1,5 +1,6 @@
 package gregtech.common.items.armor;
 
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorMetaItem;
 import gregtech.api.items.armor.ISpecialArmorLogic;
 import gregtech.api.items.metaitem.stats.IItemDurabilityManager;
@@ -94,7 +95,8 @@ public class HazmatSuit implements ISpecialArmorLogic, IItemDurabilityManager {
         }) {
             @Override
             public void addInformation(ItemStack stack, java.util.List<String> lines) {
-                lines.add(1, I18n.format("gregtech.armor.durability", getDurability(stack), maxDurability));
+                lines.add(Math.min(1, lines.size()),
+                        I18n.format("gregtech.armor.durability", getDurability(stack), maxDurability));
                 super.addInformation(stack, lines);
             }
         });
@@ -102,7 +104,7 @@ public class HazmatSuit implements ISpecialArmorLogic, IItemDurabilityManager {
 
     @Override
     public double getDurabilityForDisplay(ItemStack stack) {
-        return 1.0 - (double) getDurability(stack) / maxDurability;
+        return ArmorLogicMath.durabilityForDisplay(getDurability(stack), maxDurability);
     }
 
     @Override
@@ -113,15 +115,14 @@ public class HazmatSuit implements ISpecialArmorLogic, IItemDurabilityManager {
     @Override
     public void damageArmor(EntityLivingBase entity, ItemStack itemStack, DamageSource source, int damage,
                             EntityEquipmentSlot equipmentSlot) {
-        if (damage > 0) {
-            int unlvl = EnchantmentHelper.getEnchantmentLevel(Enchantments.UNBREAKING, itemStack);
-            int negated = 0;
-            for (int k = 0; unlvl > 0 && k < damage; ++k) {
-                if (EnchantmentDurability.negateDamage(itemStack, unlvl, entity.getRNG())) ++negated;
-            }
-            damage -= negated;
-            if (damage <= 0) return;
+        if (damage <= 0) return;
+        int unlvl = EnchantmentHelper.getEnchantmentLevel(Enchantments.UNBREAKING, itemStack);
+        int negated = 0;
+        for (int k = 0; unlvl > 0 && k < damage; ++k) {
+            if (EnchantmentDurability.negateDamage(itemStack, unlvl, entity.getRNG())) ++negated;
         }
+        damage -= negated;
+        if (damage <= 0) return;
         changeDurability(itemStack, -damage);
         if (getDurability(itemStack) <= 0 && entity instanceof EntityPlayer player) {
             player.renderBrokenItemStack(itemStack);
@@ -132,14 +133,14 @@ public class HazmatSuit implements ISpecialArmorLogic, IItemDurabilityManager {
     public int getDurability(ItemStack stack) {
         if (stack.getTagCompound() == null) stack.setTagCompound(new NBTTagCompound());
         if (!stack.getTagCompound().hasKey("durability")) {
-            stack.getTagCompound().setInteger("durability", maxDurability);
+            stack.getTagCompound().setInteger("durability", Math.max(0, maxDurability));
         }
-        return stack.getTagCompound().getInteger("durability");
+        return ArmorLogicMath.durabilityAfterDamage(stack.getTagCompound().getInteger("durability"), 0, maxDurability);
     }
 
     public void changeDurability(ItemStack stack, int delta) {
-        if (!stack.hasTagCompound()) return;
-        stack.getTagCompound().setInteger("durability", getDurability(stack) + delta);
-        stack.setTagCompound(stack.getTagCompound());
+        int current = getDurability(stack);
+        stack.getTagCompound().setInteger("durability",
+                ArmorLogicMath.durabilityAfterDamage(current, delta, maxDurability));
     }
 }

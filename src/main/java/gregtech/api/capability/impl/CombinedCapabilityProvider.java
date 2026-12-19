@@ -1,5 +1,6 @@
 package gregtech.api.capability.impl;
 
+import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
@@ -26,7 +27,7 @@ public class CombinedCapabilityProvider implements ICapabilityProvider, INBTSeri
     @Override
     public boolean hasCapability(@NotNull Capability<?> capability, @Nullable EnumFacing facing) {
         for (ICapabilityProvider provider : providers) {
-            if (provider.hasCapability(capability, facing)) {
+            if (provider != null && provider.hasCapability(capability, facing)) {
                 return true;
             }
         }
@@ -37,6 +38,7 @@ public class CombinedCapabilityProvider implements ICapabilityProvider, INBTSeri
     @Override
     public <T> T getCapability(@NotNull Capability<T> capability, @Nullable EnumFacing facing) {
         for (ICapabilityProvider provider : providers) {
+            if (provider == null) continue;
             T cap = provider.getCapability(capability, facing);
             if (cap != null) {
                 return cap;
@@ -61,6 +63,7 @@ public class CombinedCapabilityProvider implements ICapabilityProvider, INBTSeri
 
     @Override
     public void deserializeNBT(NBTTagCompound tag) {
+        if (tag == null) return;
         int index = 0;
         for (ICapabilityProvider provider : providers) {
             // Me when no runtime generic type information :joy:
@@ -68,8 +71,11 @@ public class CombinedCapabilityProvider implements ICapabilityProvider, INBTSeri
             // should match up.
             // noinspection rawtypes
             if (provider instanceof INBTSerializable serializable) {
-                // noinspection unchecked
-                serializable.deserializeNBT(tag.getTag(String.valueOf(index++)));
+                NBTBase subTag = tag.getTag(String.valueOf(index++));
+                if (subTag != null) {
+                    // noinspection unchecked
+                    serializable.deserializeNBT(subTag);
+                }
             }
         }
     }

@@ -30,7 +30,10 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
-import static gregtech.common.items.behaviors.TraverseOptions.*;
+import static gregtech.common.items.behaviors.TraverseOptions.BLOCKING;
+import static gregtech.common.items.behaviors.TraverseOptions.CONNECTING;
+import static gregtech.common.items.behaviors.TraverseOptions.DISCONNECTING;
+import static gregtech.common.items.behaviors.TraverseOptions.UNBLOCKING;
 /**
  * Logic from Susy-Core:
  * <a href=
@@ -41,7 +44,9 @@ public enum PipeNetWalkerBehavior implements IToolBehavior {
     INSTANCE;
 
     private static void onActionDone(ItemStack stack, EntityPlayer player, World world, EnumHand hand, int walked) {
-        IGTTool tool = ((IGTTool) stack.getItem());
+        if (!(stack.getItem() instanceof IGTTool tool)) {
+            return;
+        }
         ToolHelper.damageItem(stack, player, walked);
         SoundEvent sound = tool.getSound();
 
@@ -62,11 +67,14 @@ public enum PipeNetWalkerBehavior implements IToolBehavior {
         if (KeyBind.TOOL_AOE_CHANGE.isKeyDown(player)) {
             TileEntity te = world.getTileEntity(pos);
             if (te instanceof IPipeTile<?, ?>pipe) {
-
                 var block = pipe.getPipeBlock();
                 ItemStack toolStack = player.getHeldItem(hand);
 
                 if (!block.isPipeTool(toolStack)) return EnumActionResult.FAIL;
+                if (world.isRemote) return EnumActionResult.SUCCESS;
+                if (!player.canPlayerEdit(pos, side, toolStack) || !world.isBlockModifiable(player, pos)) {
+                    return EnumActionResult.FAIL;
+                }
 
                 CuboidRayTraceResult rayTraceResult = block.getServerCollisionRayTrace(player, pos, world);
 
@@ -90,8 +98,9 @@ public enum PipeNetWalkerBehavior implements IToolBehavior {
                 if (option == null) return EnumActionResult.FAIL;
 
                 NBTTagCompound toolTag = ToolHelper.getToolTag(toolStack);
-                int maxWalks = toolTag.getInteger(ToolHelper.MAX_DURABILITY_KEY) -
-                        toolTag.getInteger(ToolHelper.DURABILITY_KEY);
+                int maxWalks = ItemBehaviorMath.clampRemainingDurability(
+                        toolTag.getInteger(ToolHelper.MAX_DURABILITY_KEY),
+                        toolTag.getInteger(ToolHelper.DURABILITY_KEY));
 
                 if (maxWalks <= 0) return EnumActionResult.FAIL;
 

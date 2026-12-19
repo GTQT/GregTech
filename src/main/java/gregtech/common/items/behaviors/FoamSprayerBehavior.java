@@ -17,7 +17,11 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.*;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.EnumActionResult;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.EnumHand;
+import net.minecraft.util.NonNullList;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.BlockPos.MutableBlockPos;
 import net.minecraft.world.World;
@@ -31,7 +35,7 @@ import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.Nullable;
 
-import java.awt.*;
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -52,6 +56,9 @@ public class FoamSprayerBehavior implements IItemCapabilityProvider, IItemDurabi
     public ActionResult<ItemStack> onItemUse(EntityPlayer player, World world, BlockPos pos, EnumHand hand,
                                              EnumFacing facing, float hitX, float hitY, float hitZ) {
         ItemStack itemStack = player.getHeldItem(hand);
+        if (world.isRemote) {
+            return ActionResult.newResult(EnumActionResult.PASS, itemStack);
+        }
         IFluidHandlerItem fluidHandlerItem = itemStack
                 .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         if (fluidHandlerItem == null) {
@@ -60,9 +67,11 @@ public class FoamSprayerBehavior implements IItemCapabilityProvider, IItemDurabi
 
         FluidStack fluidStack = fluidHandlerItem.drain(Integer.MAX_VALUE, false);
         if (fluidStack != null && fluidStack.amount >= FLUID_PER_BLOCK) {
+            if (!world.isBlockLoaded(pos, false) || !player.canPlayerEdit(pos, facing, itemStack)) {
+                return ActionResult.newResult(EnumActionResult.FAIL, itemStack);
+            }
             BlockPos offsetPos = pos.offset(facing);
             IBlockState initialBlockState = world.getBlockState(pos);
-            IBlockState offsetState = world.getBlockState(offsetPos);
 
             if (initialBlockState.getBlock() instanceof BlockFrame) {
                 int blocksToFoam = fluidStack.amount / FLUID_PER_BLOCK;
@@ -71,8 +80,8 @@ public class FoamSprayerBehavior implements IItemCapabilityProvider, IItemDurabi
                     fluidHandlerItem.drain(FLUID_PER_BLOCK * blocksFoamed, true);
                 }
                 return ActionResult.newResult(EnumActionResult.SUCCESS, itemStack);
-
-            } else if (offsetState.getBlock().isReplaceable(world, offsetPos)) {
+            } else if (world.isBlockLoaded(offsetPos, false) && player.canPlayerEdit(offsetPos, facing, itemStack) &&
+                    world.getBlockState(offsetPos).getBlock().isReplaceable(world, offsetPos)) {
                 int blocksToFoam = fluidStack.amount / FLUID_PER_BLOCK;
                 int blocksFoamed = foamReplacableBlocks(world, offsetPos, blocksToFoam);
                 if (!player.capabilities.isCreativeMode) {
@@ -89,7 +98,9 @@ public class FoamSprayerBehavior implements IItemCapabilityProvider, IItemDurabi
         IFluidHandlerItem fluidHandlerItem = itemStack
                 .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         if (fluidHandlerItem == null) return 0;
-        IFluidTankProperties fluidTankProperties = fluidHandlerItem.getTankProperties()[0];
+        IFluidTankProperties[] properties = fluidHandlerItem.getTankProperties();
+        if (properties.length == 0) return 0;
+        IFluidTankProperties fluidTankProperties = properties[0];
         FluidStack fluidStack = fluidTankProperties.getContents();
         return fluidStack == null ? 0 :
                 GTUtility.calculateDurabilityFromRemaining(fluidStack.amount, fluidTankProperties.getCapacity());
@@ -144,7 +155,7 @@ public class FoamSprayerBehavior implements IItemCapabilityProvider, IItemDurabi
         // perform block physics updates
         for (BlockPos blockPos : replacableBlocks) {
             IBlockState blockState = world.getBlockState(blockPos);
-            world.notifyNeighborsRespectDebug(pos, blockState.getBlock(), true);
+            world.notifyNeighborsRespectDebug(blockPos, blockState.getBlock(), true);
         }
         return replacableBlocks.size();
     }
@@ -160,6 +171,10 @@ public class FoamSprayerBehavior implements IItemCapabilityProvider, IItemDurabi
         while (true) {
             for (EnumFacing facing : EnumFacing.VALUES) {
                 currentPos.move(facing);
+                if (!world.isBlockLoaded(currentPos, false)) {
+                    currentPos.move(facing.getOpposite());
+                    continue;
+                }
                 IBlockState blockStateHere = world.getBlockState(currentPos);
                 // if there is node, and it can connect with previous node, add it to list, and set previous node as
                 // current
@@ -185,13 +200,17 @@ public class FoamSprayerBehavior implements IItemCapabilityProvider, IItemDurabi
         ArrayList<BlockPos> resultFrameBlocks = new ArrayList<>();
         observedSet.add(centerPos);
         resultFrameBlocks.add(centerPos);
-        IBlockState frameState = null;
+        IBlockState frameState = world.getBlockState(centerPos);
         List<EnumFacing> moveStack = new ArrayList<>();
         MutableBlockPos currentPos = new MutableBlockPos(centerPos);
         main:
         while (true) {
             for (EnumFacing facing : EnumFacing.VALUES) {
                 currentPos.move(facing);
+                if (!world.isBlockLoaded(currentPos, false)) {
+                    currentPos.move(facing.getOpposite());
+                    continue;
+                }
                 IBlockState blockStateHere = world.getBlockState(currentPos);
                 // if there is node, and it can connect with previous node, add it to list, and set previous node as
                 // current

@@ -57,7 +57,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -121,7 +120,15 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
                 return null;
             }
             List<IMultiblockPart> parts = new ArrayList<>(lifecycleState.getParts());
-            parts.sort(Comparator.comparing((it) -> ((MetaTileEntity) it).getPos().hashCode()));
+            parts.sort((a, b) -> {
+                if (a instanceof MetaTileEntity && b instanceof MetaTileEntity) {
+                    BlockPos posA = ((MetaTileEntity) a).getPos();
+                    BlockPos posB = ((MetaTileEntity) b).getPos();
+                    int cmp = Integer.compare(posA.hashCode(), posB.hashCode());
+                    return cmp != 0 ? cmp : Long.compare(posA.toLong(), posB.toLong());
+                }
+                return Boolean.compare(!(a instanceof MetaTileEntity), !(b instanceof MetaTileEntity));
+            });
             if (parts.size() > partIndex - 1 && parts.get(partIndex - 1) instanceof MetaTileEntity) {
                 target = (MetaTileEntity) parts.get(partIndex - 1);
                 partPos = target.getPos();
@@ -153,7 +160,7 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
     }
 
     private void readPartSelection(PacketBuffer buf) {
-        this.partIndex = buf.readVarInt();
+        this.partIndex = Math.max(0, buf.readVarInt());
         this.partPos = buf.readBoolean() ? buf.readBlockPos() : null;
         this.syncedPartPos = this.partPos;
     }
@@ -291,7 +298,7 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        partIndex = data.hasKey("part") ? data.getInteger("part") : 0;
+        partIndex = data.hasKey("part") ? Math.max(0, data.getInteger("part")) : 0;
     }
 
     @Override
@@ -576,11 +583,8 @@ public class FakeGuiPluginBehavior extends ProxyHolderPluginBehavior {
                 !ToolHelper.isTool(playerIn.getHeldItemMainhand(), ToolClasses.SCREWDRIVER)) {
             int width = fakeModularUIContainer.modularUI.getWidth();
             int height = fakeModularUIContainer.modularUI.getHeight();
-            float halfW = width / 2f;
-            float halfH = height / 2f;
-            float scale = 0.5f / Math.max(halfW, halfH);
-            int mouseX = (int) ((x / scale) + (halfW > halfH ? 0 : (halfW - halfH)));
-            int mouseY = (int) ((y / scale) + (halfH > halfW ? 0 : (halfH - halfW)));
+            int mouseX = MonitorPluginMath.computeFakeGuiMouse(x, width, height);
+            int mouseY = MonitorPluginMath.computeFakeGuiMouse(y, height, width);
             MetaTileEntity mte = getRealMTE();
             if (mte != null && 0 <= mouseX && mouseX <= width && 0 <= mouseY && mouseY <= height) {
                 if (playerIn.isSneaking()) {

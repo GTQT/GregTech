@@ -54,7 +54,13 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import javax.vecmath.Vector3f;
 
@@ -198,13 +204,14 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
         if (this.scale == scale && this.rotationPitch == rY && this.rotationYaw == rX && this.spin == spin &&
                 this.connect == connect)
             return;
-        if (scale < 0.3 || scale > 2 || rY < 0 || rY > 360 || rX < -90 || rX > 90 || spin < 0 || spin > 2)
+        if (!MonitorPluginMath.isValidAdvancedConfig(scale, rY, rX, spin))
             return;
         this.scale = scale;
         this.rotationPitch = rY;
         this.rotationYaw = rX;
         this.spin = spin;
         this.connect = connect;
+        if (this.screen == null || this.screen.getWorld() == null) return;
         if (this.screen.getWorld().isRemote) {
             if (worldSceneRenderer != null) {
                 worldSceneRenderer.setCameraLookAt(center, 10 / scale, Math.toRadians(rY), Math.toRadians(rX));
@@ -289,7 +296,7 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
             }
         }
         if (this.screen.getWorld().isRemote && spin > 0 && lastMouse == null) {
-            rotationPitch = (int) ((rotationPitch + spin * 4) % 360);
+            rotationPitch = MonitorPluginMath.nextSpinPitch(rotationPitch, spin);
         }
     }
 
@@ -370,10 +377,10 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.scale = data.hasKey("scale") ? data.getFloat("scale") : 0.6f;
-        this.rotationPitch = data.hasKey("rY") ? data.getInteger("rY") : 45;
-        this.rotationYaw = data.hasKey("rX") ? data.getInteger("rX") : 0;
-        this.spin = data.hasKey("spin") ? data.getFloat("spin") : 0f;
+        this.scale = data.hasKey("scale") ? MonitorPluginMath.sanitizeScale(data.getFloat("scale"), 0.6f) : 0.6f;
+        this.rotationPitch = data.hasKey("rY") ? MathHelper.clamp(data.getInteger("rY"), 0, 360) : 45;
+        this.rotationYaw = data.hasKey("rX") ? MathHelper.clamp(data.getInteger("rX"), -90, 90) : 0;
+        this.spin = data.hasKey("spin") ? MonitorPluginMath.sanitizeSpin(data.getFloat("spin"), 0f) : 0f;
         this.connect = data.hasKey("connect") && data.getBoolean("connect");
     }
 
@@ -382,12 +389,22 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
         if (id == GregtechDataCodes.UPDATE_ADVANCED_VALID_POS) {
             loadValidPos(buf);
         } else if (id == GregtechDataCodes.UPDATE_PLUGIN_CONFIG) {
-            this.scale = buf.readFloat();
-            this.rotationPitch = buf.readVarInt();
-            this.rotationYaw = buf.readVarInt();
-            this.spin = buf.readFloat();
-            this.connect = buf.readBoolean();
-            if (worldSceneRenderer != null) {
+            float newScale = buf.readFloat();
+            int newPitch = buf.readVarInt();
+            int newYaw = buf.readVarInt();
+            float newSpin = buf.readFloat();
+            boolean newConnect = buf.readBoolean();
+            if (!MonitorPluginMath.isValidAdvancedConfig(newScale, newPitch, newYaw, newSpin)) {
+                GTLog.logger.error("Rejected invalid advanced monitor plugin config: scale={}, rY={}, rX={}, spin={}",
+                        newScale, newPitch, newYaw, newSpin);
+                return;
+            }
+            this.scale = newScale;
+            this.rotationPitch = newPitch;
+            this.rotationYaw = newYaw;
+            this.spin = newSpin;
+            this.connect = newConnect;
+            if (worldSceneRenderer != null && center != null) {
                 worldSceneRenderer.setCameraLookAt(center, 10 / scale, Math.toRadians(rotationPitch),
                         Math.toRadians(rotationYaw));
             }
@@ -396,8 +413,16 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
 
     private void loadValidPos(PacketBuffer buf) {
         int size = buf.readVarInt();
+        if (!MonitorPluginMath.isValidPacketArrayLength(size, buf.readableBytes(), Long.BYTES)) {
+            GTLog.logger.error("Rejected invalid advanced monitor validPos count {} ({} bytes readable)",
+                    size, buf.readableBytes());
+            validPos = null;
+            worldSceneRenderer = null;
+            isValid = false;
+            return;
+        }
         if (size > 0) {
-            validPos = new HashSet<>();
+            validPos = new HashSet<>(size);
             for (int i = 0; i < size; i++) {
                 validPos.add(buf.readBlockPos());
             }

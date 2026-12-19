@@ -115,15 +115,21 @@ public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
 
     private static NBTTagCompound getPageCompound(ItemStack stack) {
         if (!MetaItems.CLIPBOARD.isItemEqual(stack)) return null;
-        short pageNum = stack.getTagCompound().getShort("PageIndex");
-        return stack.getTagCompound().getCompoundTag("Page" + pageNum);
+        initNBT(stack);
+        NBTTagCompound root = stack.getTagCompound();
+        if (root == null) return null;
+        int pageNum = ItemBehaviorMath.clampPage(root.getInteger("PageIndex"), 0, MAX_PAGES);
+        return root.getCompoundTag("Page" + pageNum);
     }
 
     private static void setPageCompound(ItemStack stack, NBTTagCompound pageCompound) {
         if (!MetaItems.CLIPBOARD.isItemEqual(stack))
             return;
-        short pageNum = stack.getTagCompound().getShort("PageIndex");
-        stack.getTagCompound().setTag("Page" + pageNum, pageCompound);
+        initNBT(stack);
+        NBTTagCompound root = stack.getTagCompound();
+        if (root == null) return;
+        int pageNum = ItemBehaviorMath.clampPage(root.getInteger("PageIndex"), 0, MAX_PAGES);
+        root.setTag("Page" + pageNum, pageCompound);
     }
 
     private static void initNBT(ItemStack stack) {
@@ -155,12 +161,8 @@ public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
         if (!MetaItems.CLIPBOARD.isItemEqual(stack))
             return;
         NBTTagCompound tagCompound = getPageCompound(stack);
-        short buttonState;
-        buttonState = tagCompound.getShort("ButStat");
-
-        short clearedState = (short) (buttonState & ~(3 << (pos * 2))); // Clear out the desired slot
-        buttonState = (short) (clearedState | (newState << (pos * 2))); // And add the new state back in
-
+        if (tagCompound == null) return;
+        short buttonState = ItemBehaviorMath.setButtonBits(tagCompound.getShort("ButStat"), pos, newState);
         tagCompound.setShort("ButStat", buttonState);
         setPageCompound(stack, tagCompound);
     }
@@ -170,9 +172,8 @@ public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
         if (!MetaItems.CLIPBOARD.isItemEqual(stack))
             return 0;
         NBTTagCompound tagCompound = getPageCompound(stack);
-        short buttonState;
-        buttonState = tagCompound.getShort("ButStat");
-        return ((buttonState >> pos * 2) & 3);
+        if (tagCompound == null) return 0;
+        return ItemBehaviorMath.getButtonBits(tagCompound.getShort("ButStat"), pos);
     }
 
     private static void setString(PlayerInventoryHolder holder, int pos, String newString) {
@@ -180,6 +181,7 @@ public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
         if (!MetaItems.CLIPBOARD.isItemEqual(stack))
             return;
         NBTTagCompound tagCompound = getPageCompound(stack);
+        if (tagCompound == null) return;
         tagCompound.setString("Task" + pos, newString);
         setPageCompound(stack, tagCompound);
     }
@@ -189,7 +191,7 @@ public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
         if (!MetaItems.CLIPBOARD.isItemEqual(stack))
             return "";
         NBTTagCompound tagCompound = getPageCompound(stack);
-        return tagCompound.getString("Task" + pos);
+        return tagCompound == null ? "" : tagCompound.getString("Task" + pos);
     }
 
     private static void setTitle(PlayerInventoryHolder holder, String newString) {
@@ -197,7 +199,7 @@ public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
         if (!MetaItems.CLIPBOARD.isItemEqual(stack))
             return;
         NBTTagCompound tagCompound = getPageCompound(stack);
-        assert tagCompound != null;
+        if (tagCompound == null) return;
         tagCompound.setString("Title", newString);
         setPageCompound(stack, tagCompound);
     }
@@ -207,27 +209,29 @@ public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
         if (!MetaItems.CLIPBOARD.isItemEqual(stack))
             return "";
         NBTTagCompound tagCompound = getPageCompound(stack);
-        return tagCompound.getString("Title");
+        return tagCompound == null ? "" : tagCompound.getString("Title");
     }
 
     private static int getPageNum(PlayerInventoryHolder holder) {
         ItemStack stack = holder.getCurrentItem();
         if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return 1;
+            return 0;
+        initNBT(stack);
         NBTTagCompound tagCompound = stack.getTagCompound();
-        return tagCompound.getInteger("PageIndex");
+        if (tagCompound == null) return 0;
+        return ItemBehaviorMath.clampPage(tagCompound.getInteger("PageIndex"), 0, MAX_PAGES);
     }
 
     private static void incrPageNum(PlayerInventoryHolder holder, int increment) {
         ItemStack stack = holder.getCurrentItem();
         if (!MetaItems.CLIPBOARD.isItemEqual(stack))
             return;
+        initNBT(stack);
         NBTTagCompound tagCompound = stack.getTagCompound();
-        assert tagCompound != null;
+        if (tagCompound == null) return;
 
         int currentIndex = tagCompound.getInteger("PageIndex");
-        // Clamps currentIndex between 0 and MAX_PAGES.
-        tagCompound.setInteger("PageIndex", Math.max(Math.min(currentIndex + increment, MAX_PAGES - 1), 0));
+        tagCompound.setInteger("PageIndex", ItemBehaviorMath.clampPage(currentIndex, increment, MAX_PAGES));
         stack.setTagCompound(tagCompound);
     }
 
@@ -261,8 +265,6 @@ public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
                 if (shiftedBlock.isAir(world.getBlockState(shiftedPos), world, shiftedPos)) {
                     IBlockState state = GregTechAPI.mteManager.getRegistry(GTValues.MODID).getBlock().getDefaultState();
                     world.setBlockState(shiftedPos, state);
-                    // Get new TE
-                    shiftedBlock.createTileEntity(world, state);
                     // And manipulate it to our liking
                     IGregTechTileEntity holder = (IGregTechTileEntity) world.getTileEntity(shiftedPos);
                     if (holder != null) {

@@ -11,7 +11,10 @@ import net.minecraft.enchantment.EnumEnchantmentType;
 import net.minecraft.item.ItemStack;
 
 import com.google.common.collect.ImmutableList;
-import it.unimi.dsi.fastutil.objects.*;
+import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -134,6 +137,7 @@ public class ToolDefinitionBuilder {
     public ToolDefinitionBuilder canApplyEnchantment(EnumEnchantmentType... enchantmentTypes) {
         this.isEnchantable = true;
         this.canApplyEnchantment = (stack, enchantment) -> {
+            if (enchantment == null) return false;
             for (EnumEnchantmentType type : enchantmentTypes) {
                 if (type == enchantment.type) {
                     return true;
@@ -214,11 +218,13 @@ public class ToolDefinitionBuilder {
             private final Supplier<ItemStack> brokenStack = ToolDefinitionBuilder.this.brokenStack;
             private final AoESymmetrical aoeSymmetrical = ToolDefinitionBuilder.this.aoeSymmetrical;
             private final Predicate<IBlockState> effectiveStatePredicate;
-            private final Object2ObjectMap<Enchantment, EnchantmentLevel> defaultEnchantments = ToolDefinitionBuilder.this.defaultEnchantments;
+            private final Object2ObjectMap<Enchantment, EnchantmentLevel> defaultEnchantments =
+                    new Object2ObjectArrayMap<>(ToolDefinitionBuilder.this.defaultEnchantments);
 
             {
-                Set<Block> effectiveBlocks = ToolDefinitionBuilder.this.effectiveBlocks;
-                Set<Material> effectiveMaterials = ToolDefinitionBuilder.this.effectiveMaterials;
+                Set<Block> effectiveBlocks = new ObjectOpenHashSet<>(ToolDefinitionBuilder.this.effectiveBlocks);
+                Set<Material> effectiveMaterials = new ObjectOpenHashSet<>(
+                        ToolDefinitionBuilder.this.effectiveMaterials);
                 Predicate<IBlockState> effectiveStates = ToolDefinitionBuilder.this.effectiveStates;
                 Predicate<IBlockState> effectiveStatePredicate = null;
                 if (!effectiveBlocks.isEmpty()) {
@@ -309,7 +315,7 @@ public class ToolDefinitionBuilder {
 
             @Override
             public boolean canApplyEnchantment(ItemStack stack, Enchantment enchantment) {
-                return canApplyEnchantment.test(stack, enchantment);
+                return canApplyEnchantment != null && canApplyEnchantment.test(stack, enchantment);
             }
 
             @Override

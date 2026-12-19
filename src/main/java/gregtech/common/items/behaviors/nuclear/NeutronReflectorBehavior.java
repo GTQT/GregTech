@@ -3,6 +3,7 @@ package gregtech.common.items.behaviors.nuclear;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.metaitem.stats.IItemDurabilityManager;
 import gregtech.api.unification.material.Material;
+import gregtech.common.items.behaviors.ItemBehaviorMath;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
@@ -24,7 +25,7 @@ public class NeutronReflectorBehavior extends NuclearComponentBehavior {
                                     float reflectionEfficiency) {
         super(maxDurability);
         this.material = material;
-        this.reflectionEfficiency = Math.max(0.0f, Math.min(1.0f, reflectionEfficiency));
+        this.reflectionEfficiency = ItemBehaviorMath.clampUnitFloat(reflectionEfficiency);
     }
 
     @Nullable

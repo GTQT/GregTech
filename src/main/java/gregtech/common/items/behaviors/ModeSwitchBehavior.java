@@ -35,7 +35,8 @@ public class ModeSwitchBehavior<T extends Enum<T> & ILocalizationKey> implements
         }
         NBTTagCompound tagCompound = itemStack.getTagCompound();
         if (tagCompound == null) return enumConstants[0];
-        return enumConstants[tagCompound.getInteger("Mode")];
+        int index = ItemBehaviorMath.clampModeIndex(tagCompound.getInteger("Mode"), enumConstants.length);
+        return enumConstants[index];
     }
 
     public void setModeForItemStack(ItemStack itemStack, T newMode) {
@@ -43,21 +44,24 @@ public class ModeSwitchBehavior<T extends Enum<T> & ILocalizationKey> implements
             itemStack.setTagCompound(new NBTTagCompound());
         }
         NBTTagCompound tagCompound = GTUtility.getOrCreateNbtCompound(itemStack);
-        tagCompound.setInteger("Mode", ArrayUtils.indexOf(enumConstants, newMode));
+        int index = ArrayUtils.indexOf(enumConstants, newMode);
+        tagCompound.setInteger("Mode", ItemBehaviorMath.clampModeIndex(index, enumConstants.length));
     }
 
     @Override
     public ActionResult<ItemStack> onItemRightClick(World world, EntityPlayer player, EnumHand hand) {
         ItemStack itemStack = player.getHeldItem(hand);
         if (player.isSneaking()) {
-            T currentMode = getModeFromItemStack(itemStack);
-            int currentModeIndex = ArrayUtils.indexOf(enumConstants, currentMode);
-            T nextMode = enumConstants[(currentModeIndex + 1) % enumConstants.length];
-            setModeForItemStack(itemStack, nextMode);
-            ITextComponent newModeComponent = new TextComponentTranslation(nextMode.getUnlocalizedName());
-            ITextComponent textComponent = new TextComponentTranslation("metaitem.behavior.mode_switch.mode_switched",
-                    newModeComponent);
-            player.sendStatusMessage(textComponent, true);
+            if (!world.isRemote) {
+                T currentMode = getModeFromItemStack(itemStack);
+                int currentModeIndex = ArrayUtils.indexOf(enumConstants, currentMode);
+                T nextMode = enumConstants[ItemBehaviorMath.nextMode(currentModeIndex, enumConstants.length)];
+                setModeForItemStack(itemStack, nextMode);
+                ITextComponent newModeComponent = new TextComponentTranslation(nextMode.getUnlocalizedName());
+                ITextComponent textComponent = new TextComponentTranslation("metaitem.behavior.mode_switch.mode_switched",
+                        newModeComponent);
+                player.sendStatusMessage(textComponent, true);
+            }
             return ActionResult.newResult(EnumActionResult.SUCCESS, itemStack);
         }
         return ActionResult.newResult(EnumActionResult.PASS, itemStack);

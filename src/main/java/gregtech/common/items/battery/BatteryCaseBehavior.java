@@ -4,6 +4,7 @@ import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
 import gregtech.api.items.gui.ItemUIFactory;
+import gregtech.api.items.metaitem.ElectricItemMath;
 import gregtech.api.items.metaitem.stats.IItemBehaviour;
 import gregtech.api.items.metaitem.stats.IItemCapabilityProvider;
 import gregtech.api.items.metaitem.stats.IItemComponent;
@@ -143,6 +144,9 @@ public class BatteryCaseBehavior implements IItemComponent, IItemCapabilityProvi
         }
 
         long transferLimit = source.getTransferLimit();
+        if (transferLimit <= 0L) {
+            return;
+        }
         for (int i = 0; i < inventory.getSizeInventory(); i++) {
             ItemStack slotStack = inventory.getStackInSlot(i);
             if (slotStack.isEmpty() || slotStack == itemStack) {
@@ -162,17 +166,10 @@ public class BatteryCaseBehavior implements IItemComponent, IItemCapabilityProvi
         }
     }
 
-    /** The two stage transfer used by {@code ElectricStats#chargeElectricItem}. */
+    /** The two stage transfer shared with {@code ElectricStats#onUpdate}. */
     private static long chargeElectricItem(long maxDischargeAmount, @NotNull IElectricItem source,
                                            @NotNull IElectricItem target) {
-        long maxDischarged = source.discharge(maxDischargeAmount, source.getTier(), false, false, true);
-        long maxReceived = target.charge(maxDischarged, source.getTier(), false, true);
-        if (maxReceived > 0L) {
-            long resultDischarged = source.discharge(maxReceived, source.getTier(), false, true, false);
-            target.charge(resultDischarged, source.getTier(), false, false);
-            return resultDischarged;
-        }
-        return 0L;
+        return ElectricItemMath.transferElectricItem(maxDischargeAmount, source, target, false);
     }
 
     @Override

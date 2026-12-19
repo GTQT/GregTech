@@ -1,6 +1,7 @@
 package gregtech.api.items.materialitem;
 
 import gregtech.api.GTValues;
+import gregtech.api.items.metaitem.ElectricItemMath;
 import gregtech.api.items.metaitem.StandardMetaItem;
 import gregtech.api.items.metaitem.stats.IItemRenderer;
 import gregtech.api.items.metaitem.stats.IItemRendererManager;
@@ -262,7 +263,10 @@ public class MetaPrefixItem extends StandardMetaItem {
     public int getItemBurnTime(@NotNull ItemStack itemStack) {
         Material material = getMaterial(itemStack);
         DustProperty property = material == null ? null : material.getProperty(PropertyKey.DUST);
-        if (property != null) return (int) (property.getBurnTime() * prefix.getMaterialAmount(material) / GTValues.M);
+        if (property != null) {
+            return ElectricItemMath.scaledBurnTime(property.getBurnTime(), prefix.getMaterialAmount(material),
+                    GTValues.M);
+        }
         return super.getItemBurnTime(itemStack);
     }
 

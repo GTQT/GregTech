@@ -1,6 +1,7 @@
 package gregtech.common.items.tool;
 
 import gregtech.api.items.toolitem.ToolHelper;
+import gregtech.api.items.toolitem.ToolStatMath;
 import gregtech.api.items.toolitem.behavior.IToolBehavior;
 import gregtech.api.unification.OreDictUnifier;
 
@@ -21,6 +22,7 @@ import net.minecraft.util.EnumHand;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -46,11 +48,16 @@ public class TorchPlaceBehavior implements IToolBehavior {
         if (behaviourTag.getBoolean(ToolHelper.TORCH_PLACING_KEY)) {
             int cachedTorchSlot;
             ItemStack slotStack;
-            if (behaviourTag.getBoolean(ToolHelper.TORCH_PLACING_CACHE_SLOT_KEY)) {
+            if (behaviourTag.hasKey(ToolHelper.TORCH_PLACING_CACHE_SLOT_KEY, Constants.NBT.TAG_INT)) {
                 cachedTorchSlot = behaviourTag.getInteger(ToolHelper.TORCH_PLACING_CACHE_SLOT_KEY);
+                slotStack = ItemStack.EMPTY;
                 if (cachedTorchSlot < 0) {
-                    slotStack = player.inventory.offHandInventory.get(0);
-                } else {
+                    int offhandSlot = cachedTorchSlot == Integer.MIN_VALUE ? -1 : -(cachedTorchSlot + 1);
+                    if (ToolStatMath.isValidCachedSlot(true, offhandSlot, player.inventory.offHandInventory.size())) {
+                        slotStack = player.inventory.offHandInventory.get(offhandSlot);
+                    }
+                } else if (ToolStatMath.isValidCachedSlot(true, cachedTorchSlot,
+                        player.inventory.mainInventory.size())) {
                     slotStack = player.inventory.mainInventory.get(cachedTorchSlot);
                 }
                 if (checkAndPlaceTorch(slotStack, player, world, pos, hand, facing, hitX, hitY, hitZ)) {

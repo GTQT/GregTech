@@ -54,6 +54,7 @@ public class CleanroomLogic {
         // drain the energy
         if (consumeEnergy(true)) {
             consumeEnergy(false);
+            hasNotEnoughEnergy = false;
         } else {
             if (progressTime >= 2) {
                 if (ConfigHolder.machines.recipeProgressLowEnergy) this.progressTime = 1;
@@ -62,7 +63,7 @@ public class CleanroomLogic {
             hasNotEnoughEnergy = true;
 
             // the cleanroom does not have enough energy, so it looses cleanliness
-            if (metaTileEntity.getOffsetTimer() % maxProgress == 0) {
+            if (SpecializedRecipeLogicMath.shouldTickCleanroom(metaTileEntity.getOffsetTimer(), maxProgress)) {
                 adjustCleanAmount(true);
             }
             return;
@@ -71,8 +72,8 @@ public class CleanroomLogic {
         if (!this.isActive) setActive(true);
 
         // increase progress
-        progressTime++;
-        if (progressTime % getMaxProgress() != 0) return;
+        progressTime = SpecializedRecipeLogicMath.saturatedProgressAdd(progressTime, 1);
+        if (!SpecializedRecipeLogicMath.shouldTickCleanroom(progressTime, getMaxProgress())) return;
         progressTime = 0;
 
         adjustCleanAmount(false);
@@ -165,7 +166,8 @@ public class CleanroomLogic {
     }
 
     public int getProgressPercent() {
-        return (int) ((1.0F * getProgressTime() / getMaxProgress()) * 100);
+        int currentMax = getMaxProgress();
+        return currentMax <= 0 ? 0 : (int) ((1.0F * getProgressTime() / currentMax) * 100);
     }
 
     protected int getTierDifference() {
@@ -234,8 +236,11 @@ public class CleanroomLogic {
      * {@link MetaTileEntity#receiveCustomData(int, PacketBuffer)} method
      */
     public void receiveCustomData(int dataId, PacketBuffer buf) {
-        if (dataId == GregtechDataCodes.IS_WORKING) {
-            setActive(buf.readBoolean());
+        if (dataId == GregtechDataCodes.WORKABLE_ACTIVE) {
+            this.isActive = buf.readBoolean();
+            metaTileEntity.scheduleRenderUpdate();
+        } else if (dataId == GregtechDataCodes.WORKING_ENABLED) {
+            this.isWorkingEnabled = buf.readBoolean();
             metaTileEntity.scheduleRenderUpdate();
         }
     }

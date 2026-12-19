@@ -8,6 +8,7 @@
  */
 package gregtech.common.items.armor;
 
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.IArmorLogic;
 
 import net.minecraft.entity.Entity;
@@ -51,13 +52,11 @@ public class SimpleGasMask implements IArmorLogic {
         if (!stack.getTagCompound().hasKey("damage")) {
             stack.getTagCompound().setDouble("damage", 0);
         }
-        return stack.getTagCompound().getDouble("damage");
+        return ArmorLogicMath.simpleGasMaskDamageAfterDelta(stack.getTagCompound().getDouble("damage"), 0.0D);
     }
 
     public void changeDamage(ItemStack stack, double damageChange) {
-        NBTTagCompound compound = stack.getTagCompound();
-        if (compound == null) return;
-        compound.setDouble("damage", getDamage(stack) + damageChange);
-        stack.setTagCompound(compound);
+        double next = ArmorLogicMath.simpleGasMaskDamageAfterDelta(getDamage(stack), damageChange);
+        stack.getTagCompound().setDouble("damage", next);
     }
 }

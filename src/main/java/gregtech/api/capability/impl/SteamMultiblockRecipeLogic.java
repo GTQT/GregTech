@@ -343,15 +343,20 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
 
     private void combineSteamTanks() {
         steamFluidTank = getSteamFluidTank();
-        if (steamFluidTank == null)
+        int tanks = steamFluidTank == null ? 0 : steamFluidTank.getTanks();
+        if (tanks <= 0) {
             steamFluidTankCombined = new FluidTank(0);
-        else if (steamFluidTank.getTanks() == 0) {
-            int capacity = steamFluidTank.getTanks() * 64000;
+        } else if (tanks == 1) {
+            IMultipleTankHandler.ITankEntry tankHatch = steamFluidTank.getTankAt(0);
+            int capacity = Math.max(0, tankHatch.getCapacity());
             steamFluidTankCombined = new FluidTank(capacity);
             steamFluidTankCombined.fill(steamFluidTank.drain(capacity, false), true);
-        } else if (steamFluidTank.getTanks() == 1) {
-            IMultipleTankHandler.ITankEntry tankHatch = steamFluidTank.getTankAt(0);
-            int capacity = tankHatch.getCapacity();
+        } else {
+            int capacity = 0;
+            for (int i = 0; i < tanks; i++) {
+                capacity = SpecializedRecipeLogicMath.addTankCapacity(capacity,
+                        steamFluidTank.getTankAt(i).getCapacity());
+            }
             steamFluidTankCombined = new FluidTank(capacity);
             steamFluidTankCombined.fill(steamFluidTank.drain(capacity, false), true);
         }
@@ -462,7 +467,7 @@ public class SteamMultiblockRecipeLogic extends AbstractRecipeLogic {
 
     @Override
     protected boolean hasEnoughPower(long eut, int duration) {
-        long totalSteam = (long) (eut * duration / conversionRate);
+        long totalSteam = SpecializedRecipeLogicMath.saturatedSteamCost(eut, duration, conversionRate);
         if (totalSteam > 0) {
             long steamStored = getEnergyStored();
             long steamCapacity = getEnergyCapacity();

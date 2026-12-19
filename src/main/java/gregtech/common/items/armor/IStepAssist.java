@@ -1,5 +1,7 @@
 package gregtech.common.items.armor;
 
+import gregtech.api.items.armor.ArmorLogicMath;
+
 import net.minecraft.entity.player.EntityPlayer;
 
 import org.jetbrains.annotations.NotNull;
@@ -10,15 +12,9 @@ import org.jetbrains.annotations.NotNull;
  */
 public interface IStepAssist {
 
-    float MAGIC_STEP_HEIGHT = 1.0023f;
+    float MAGIC_STEP_HEIGHT = ArmorLogicMath.MAGIC_STEP_HEIGHT;
 
     default void updateStepHeight(@NotNull EntityPlayer player) {
-        if (!player.isSneaking()) {
-            if (player.stepHeight < MAGIC_STEP_HEIGHT) {
-                player.stepHeight = MAGIC_STEP_HEIGHT;
-            }
-        } else if (player.stepHeight == MAGIC_STEP_HEIGHT) {
-            player.stepHeight = 0.6F;
-        }
+        player.stepHeight = ArmorLogicMath.stepAssistHeight(player.isSneaking(), player.stepHeight);
     }
 }

@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.UnmodifiableView;
 
 import java.util.Collection;
+import java.util.Collections;
 
 public class PropertyFluidFilter implements IPropertyFluidFilter<PropertyFluidFilter> {
 
@@ -59,13 +60,17 @@ public class PropertyFluidFilter implements IPropertyFluidFilter<PropertyFluidFi
 
     @Override
     public PropertyFluidFilter setCanContain(@NotNull FluidAttribute attribute, boolean canContain) {
-        containmentPredicate.put(attribute, canContain);
+        if (canContain) {
+            containmentPredicate.put(attribute, true);
+        } else {
+            containmentPredicate.removeBoolean(attribute);
+        }
         return this;
     }
 
     @Override
     public @NotNull @UnmodifiableView Collection<@NotNull FluidAttribute> getContainedAttributes() {
-        return containmentPredicate.keySet();
+        return Collections.unmodifiableCollection(containmentPredicate.keySet());
     }
 
     @Override

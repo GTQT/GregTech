@@ -2,9 +2,11 @@ package gregtech.common.items.battery;
 
 import gregtech.api.GTValues;
 import gregtech.api.capability.IElectricItem;
+import gregtech.api.items.metaitem.ElectricItemMath;
 
 import net.minecraft.item.ItemStack;
 
+import com.google.common.math.LongMath;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.function.BiConsumer;
@@ -60,8 +62,10 @@ public class BatteryCaseEnergyStorage implements IElectricItem {
                 continue;
             }
             long accepted = battery.charge(remaining, chargerTier, ignoreTransferLimit, simulate);
-            charged += accepted;
-            remaining -= accepted;
+            if (accepted > 0L) {
+                charged = LongMath.saturatedAdd(charged, accepted);
+                remaining = Math.max(0L, remaining - accepted);
+            }
         }
         if (!simulate && charged > 0L) {
             inventory.save();
@@ -88,8 +92,10 @@ public class BatteryCaseEnergyStorage implements IElectricItem {
                 continue;
             }
             long taken = battery.discharge(remaining, dischargerTier, ignoreTransferLimit, externally, simulate);
-            discharged += taken;
-            remaining -= taken;
+            if (taken > 0L) {
+                discharged = LongMath.saturatedAdd(discharged, taken);
+                remaining = Math.max(0L, remaining - taken);
+            }
         }
         if (!simulate && discharged > 0L) {
             inventory.save();
@@ -99,7 +105,7 @@ public class BatteryCaseEnergyStorage implements IElectricItem {
 
     @Override
     public long getTransferLimit() {
-        return GTValues.V[getTier()];
+        return GTValues.V[ElectricItemMath.clampedTierIndex(getTier(), GTValues.V.length)];
     }
 
     @Override

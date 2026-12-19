@@ -45,9 +45,11 @@ public final class MultiFluidFilter implements IFilter<FluidStack> {
     @Override
     public boolean test(@NotNull FluidStack fluidStack) {
         for (FluidStack fluid : this.fluids) {
-            if (fluid.isFluidEqual(fluid)) return true;
+            if (fluid != null && fluid.isFluidEqual(fluidStack)) {
+                return !blacklist;
+            }
         }
-        return false;
+        return blacklist;
     }
 
     @Override

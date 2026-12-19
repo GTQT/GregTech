@@ -1,5 +1,6 @@
 package gregtech.api.capability.impl;
 
+import gregtech.api.GregTechAPI;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
@@ -8,6 +9,10 @@ import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
 import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.recipes.builders.SimpleRecipeBuilder;
+import gregtech.api.unification.material.MarkerMaterials;
+import gregtech.api.unification.material.Material;
+import gregtech.api.unification.material.Materials;
+import gregtech.api.unification.material.registry.MarkerMaterialRegistry;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.testutil.HeadlessMteTestExtension;
 
@@ -20,6 +25,8 @@ import net.minecraftforge.items.ItemStackHandler;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -33,6 +40,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(HeadlessMteTestExtension.class)
 class MultiblockDistinctAndSchedulerFailureTest {
+
+    private static MarkerMaterialRegistry prevMarkerRegistry;
+    private static Material prevStone;
+
+    @BeforeAll
+    static void initMarker() {
+        prevMarkerRegistry = GregTechAPI.markerMaterialRegistry;
+        if (GregTechAPI.markerMaterialRegistry == null) {
+            GregTechAPI.markerMaterialRegistry = MarkerMaterialRegistry.getInstance();
+        }
+        prevStone = Materials.Stone;
+        if (Materials.Stone == null) {
+            Materials.Stone = MarkerMaterials.Empty;
+        }
+    }
+
+    @AfterAll
+    static void restoreMarker() {
+        Materials.Stone = prevStone;
+        GregTechAPI.markerMaterialRegistry = prevMarkerRegistry;
+    }
 
     @Test
     void emptyDistinctSearchClearsStaleLowPowerFailure() {

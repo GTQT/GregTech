@@ -43,20 +43,20 @@ public class EntityShearBehavior implements IToolBehavior {
                 Random r = entity.world.rand;
                 while (itr.hasNext()) {
                     ItemStack drop = itr.next();
-                    if (drop == ItemStack.EMPTY) continue;
+                    if (drop.isEmpty()) continue;
                     if (relocateMinedBlocks && player.addItemStackToInventory(drop)) {
                         itr.remove();
                     } else {
                         EntityItem itemEntity = entity.entityDropItem(drop, 1.0F);
-                        // cannot be null if stack is not empty
-                        // noinspection ConstantConditions
-                        itemEntity.motionY += r.nextFloat() * 0.05F;
-                        itemEntity.motionX += (r.nextFloat() - r.nextFloat()) * 0.1F;
-                        itemEntity.motionZ += (r.nextFloat() - r.nextFloat()) * 0.1F;
+                        if (itemEntity != null) {
+                            itemEntity.motionY += r.nextFloat() * 0.05F;
+                            itemEntity.motionX += (r.nextFloat() - r.nextFloat()) * 0.1F;
+                            itemEntity.motionZ += (r.nextFloat() - r.nextFloat()) * 0.1F;
+                        }
                     }
                 }
+                return true;
             }
-            return true;
         }
         return false;
     }

@@ -5,6 +5,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.capability.IFluidHandler;
+import net.minecraftforge.fluids.capability.IFluidTankProperties;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -13,7 +14,11 @@ import org.jetbrains.annotations.Nullable;
 public class FluidTankView extends FluidTank {
 
     public static FluidTankView of(IFluidHandler handler) {
-        var tankProperty = handler.getTankProperties()[0];
+        IFluidTankProperties[] properties = handler.getTankProperties();
+        if (properties.length == 0) {
+            return new FluidTankView(null, 0);
+        }
+        IFluidTankProperties tankProperty = properties[0];
         return new FluidTankView(tankProperty.getContents(), tankProperty.getCapacity());
     }
 
