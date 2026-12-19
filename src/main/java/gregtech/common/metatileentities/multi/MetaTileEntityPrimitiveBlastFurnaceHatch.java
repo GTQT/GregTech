@@ -16,6 +16,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 
@@ -33,6 +35,7 @@ public class MetaTileEntityPrimitiveBlastFurnaceHatch extends MetaTileEntityMult
         super(metaTileEntityId, 0);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture() {
         if(getController()==null)
@@ -40,6 +43,7 @@ public class MetaTileEntityPrimitiveBlastFurnaceHatch extends MetaTileEntityMult
         return super.getBaseTexture();
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -97,6 +101,7 @@ public class MetaTileEntityPrimitiveBlastFurnaceHatch extends MetaTileEntityMult
         return false;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));

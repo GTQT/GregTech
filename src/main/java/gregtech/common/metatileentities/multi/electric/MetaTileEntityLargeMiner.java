@@ -153,8 +153,8 @@ public class MetaTileEntityLargeMiner extends MultiblockWithDisplayBase
 
     public int getEnergyTier() {
         if (energyContainer == null) return this.type.getTier();
-        return Math.min(this.type.getTier() + 1,
-                Math.max(this.type.getTier(), GTUtility.getFloorTierByVoltage(energyContainer.getInputVoltage())));
+        return MultiblockOverclockHelper.computeOverclockedMinerTier(
+                this.type.getTier(), GTUtility.getFloorTierByVoltage(energyContainer.getInputVoltage()));
     }
 
     @Override
@@ -212,6 +212,7 @@ public class MetaTileEntityLargeMiner extends MultiblockWithDisplayBase
         return new String[] { I18n.format("gregtech.machine.miner.multi.description") };
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -221,6 +222,7 @@ public class MetaTileEntityLargeMiner extends MultiblockWithDisplayBase
                 .build(this, tooltip);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.toggle_mode_covers"));
@@ -300,7 +302,7 @@ public class MetaTileEntityLargeMiner extends MultiblockWithDisplayBase
     protected void configureErrorText(MultiblockUIBuilder builder) {
         super.configureErrorText(builder);
         builder.addCustom((list, syncer) -> {
-            if (syncer.syncBoolean(() -> isStructureFormed() && !drainFluid(false))) {
+            if (syncer.syncBoolean(() -> isStructureFormed() && !drainFluid(true))) {
                 list.add(KeyUtil.lang(TextFormatting.RED, "gregtech.machine.miner.multi.needsfluid"));
             }
         });
@@ -394,20 +396,8 @@ public class MetaTileEntityLargeMiner extends MultiblockWithDisplayBase
 
     // used for UI
     private int getCurrentMode() {
-        // 0 -> not chunk mode, not silk touch mode
-        if (!minerLogic.isChunkMode() && !minerLogic.isSilkTouchMode()) {
-            return 0;
-        }
-        // 1 -> is chunk mode, not silk touch mode
-        if (minerLogic.isChunkMode() && !minerLogic.isSilkTouchMode()) {
-            return 1;
-        }
-        // 2 -> not chunk mode, is silk touch mode
-        if (!minerLogic.isChunkMode() && minerLogic.isSilkTouchMode()) {
-            return 2;
-        }
-        // 3 -> is chunk mode, is silk touch mode
-        return 3;
+        return MultiblockOverclockHelper.computeMinerModeCode(
+                minerLogic.isChunkMode(), minerLogic.isSilkTouchMode());
     }
 
     // used for UI
@@ -439,23 +429,17 @@ public class MetaTileEntityLargeMiner extends MultiblockWithDisplayBase
             return true;
 
         if (!this.isActive()) {
-            int currentRadius = this.minerLogic.getCurrentRadius();
-            if (this.minerLogic.isChunkMode()) {
-                if (currentRadius - CHUNK_LENGTH <= 0) {
-                    this.minerLogic.setCurrentRadius(this.minerLogic.getMaximumRadius());
-                } else {
-                    this.minerLogic.setCurrentRadius(currentRadius - CHUNK_LENGTH);
-                }
-                int workingAreaChunks = this.minerLogic.getCurrentRadius() * 2 / CHUNK_LENGTH;
+            boolean chunkModeActive = this.minerLogic.isChunkMode();
+            int nextRadius = MultiblockOverclockHelper.computeNextLargeMinerRadius(
+                    this.minerLogic.getCurrentRadius(), this.minerLogic.getMaximumRadius(),
+                    chunkModeActive, CHUNK_LENGTH);
+            this.minerLogic.setCurrentRadius(nextRadius);
+            if (chunkModeActive) {
+                int workingAreaChunks = nextRadius * 2 / CHUNK_LENGTH;
                 playerIn.sendMessage(new TextComponentTranslation("gregtech.machine.miner.working_area_chunks",
                         workingAreaChunks, workingAreaChunks));
             } else {
-                if (currentRadius - CHUNK_LENGTH / 2 <= 0) {
-                    this.minerLogic.setCurrentRadius(this.minerLogic.getMaximumRadius());
-                } else {
-                    this.minerLogic.setCurrentRadius(currentRadius - CHUNK_LENGTH / 2);
-                }
-                int workingArea = getWorkingArea(minerLogic.getCurrentRadius());
+                int workingArea = getWorkingArea(nextRadius);
                 playerIn.sendMessage(new TextComponentTranslation("gregtech.machine.miner.working_area",
                         workingArea, workingArea));
             }

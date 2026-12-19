@@ -51,12 +51,9 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
         if (recipeMaps.length == 1) return true;
         if (!getWorld().isRemote) {
             if (!this.recipeMapWorkable.isActive()) {
-                int index;
                 RecipeMap<?>[] recipeMaps = getAvailableRecipeMaps();
-                if (playerIn.isSneaking()) // cycle recipemaps backwards
-                    index = (recipeMapIndex - 1 < 0 ? recipeMaps.length - 1 : recipeMapIndex - 1) % recipeMaps.length;
-                else // cycle recipemaps forwards
-                    index = (recipeMapIndex + 1) % recipeMaps.length;
+                int index = MultiblockControllerMath.cycleRecipeMapIndex(
+                        recipeMapIndex, recipeMaps.length, playerIn.isSneaking());
 
                 setRecipeMapIndex(index);
             } else {

@@ -27,6 +27,8 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -94,6 +96,7 @@ public class MetaTileEntitySteamEngine extends FuelMultiblockController {
         return STRUCTURE_DEFINITION;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -101,11 +104,13 @@ public class MetaTileEntitySteamEngine extends FuelMultiblockController {
         tooltip.add(I18n.format("gregtech.machine.steam_engine.tooltip.1", GTValues.VNF[GTValues.MV]));
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart iMultiblockPart) {
         return Textures.STEAM_CASING;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     protected @NotNull ICubeRenderer getFrontOverlay() {
         return Textures.STEAM_ENGINE_OVERLAY;

@@ -188,7 +188,7 @@ public class MetaTileEntityCreativeInputHatch extends MetaTileEntityMultiblockNo
             return;
         }
         this.circuitInventory.setCircuitValue(config);
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             markDirty();
         }
     }
@@ -199,7 +199,7 @@ public class MetaTileEntityCreativeInputHatch extends MetaTileEntityMultiblockNo
             return;
         }
         this.circuitInventory.setCustomStack(stack);
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             markDirty();
         }
     }

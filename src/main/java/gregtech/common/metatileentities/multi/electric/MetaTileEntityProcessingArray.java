@@ -58,7 +58,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-import static gregtech.api.GTValues.ULV;
 import static gregtech.api.recipes.logic.OverclockingLogic.subTickNonParallelOC;
 
 public class MetaTileEntityProcessingArray extends RecipeMapMultiblockController
@@ -247,6 +246,7 @@ public class MetaTileEntityProcessingArray extends RecipeMapMultiblockController
         return GTSoundEvents.ARC;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -489,8 +489,9 @@ public class MetaTileEntityProcessingArray extends RecipeMapMultiblockController
 
         @Override
         public int getParallelLimit() {
-            return (currentMachineStack == null || currentMachineStack.isEmpty()) ? getMachineLimit() :
-                    Math.min(currentMachineStack.getCount(), getMachineLimit());
+            int stackCount = currentMachineStack == null || currentMachineStack.isEmpty() ? 0 :
+                    currentMachineStack.getCount();
+            return MultiblockOverclockHelper.computeProcessingArrayParallel(stackCount, getMachineLimit());
         }
 
         @Override
@@ -507,20 +508,11 @@ public class MetaTileEntityProcessingArray extends RecipeMapMultiblockController
 
         @Override
         protected int getNumberOfOCs(long recipeEUt) {
-            if (!isAllowOverclocking()) return 0;
-
-            // recipeEUt is the single-recipe EUt (not multiplied by parallel).
-            // OC count is limited by the machine tier of the inserted single-block machines.
-            int recipeTier = Math.max(0, GTUtility.getTierByVoltage(recipeEUt));
-            int maximumTier = Math.min(this.machineTier, GTUtility.getTierByVoltage(getMaxVoltage()));
-
-            // The maximum number of overclocks is determined by the difference between the tier the recipe is running
-            // at,
-            // and the maximum tier that the machine can overclock to.
-            int numberOfOCs = maximumTier - recipeTier;
-            if (recipeTier == ULV) numberOfOCs--; // no ULV overclocking
-
-            return numberOfOCs;
+            return MultiblockOverclockHelper.computeProcessingArrayOCs(
+                    isAllowOverclocking(),
+                    GTUtility.getTierByVoltage(recipeEUt),
+                    this.machineTier,
+                    GTUtility.getTierByVoltage(getMaxVoltage()));
         }
 
         @Override

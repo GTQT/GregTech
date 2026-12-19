@@ -21,7 +21,7 @@ public class FissionFuelRegistry {
 
     public static void registerFuel(@NotNull ItemStack item, @NotNull IFissionFuelStats fuel) {
         IDENTIFIED_FUELS.put(fuel.getId(), fuel);
-        FUELS.put(item, fuel);
+        FUELS.put(item.copy(), fuel);
     }
 
     @Nullable

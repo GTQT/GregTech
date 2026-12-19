@@ -79,7 +79,7 @@ public abstract class TieredMetaTileEntityWithControl extends TieredMetaTileEnti
     public void readFromNBT(@NotNull NBTTagCompound data) {
         super.readFromNBT(data);
         this.isActive = data.getBoolean("isActive");
-        this.isWorkingEnabled = data.getBoolean("isWorkingEnabled");
+        this.isWorkingEnabled = !data.hasKey("isWorkingEnabled") || data.getBoolean("isWorkingEnabled");
     }
 
     /**

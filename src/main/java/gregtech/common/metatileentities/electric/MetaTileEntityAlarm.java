@@ -221,20 +221,23 @@ public class MetaTileEntityAlarm extends TieredMetaTileEntity {
 
     @Override
     public boolean isActive() {
-        if (this.getWorld().isRemote) {
-            return isActive;
-        }
-        return this.isBlockRedstonePowered() &&
-                this.energyContainer.changeEnergy(-BASE_EU_CONSUMPTION) == -BASE_EU_CONSUMPTION;
+        return this.isActive;
     }
 
     @Override
     public void update() {
         super.update();
-        if (!this.getWorld().isRemote) {
-            if (this.isActive != this.isActive()) {
-                this.writeCustomData(GregtechDataCodes.UPDATE_ACTIVE, (writer) -> writer.writeBoolean(this.isActive()));
-                this.isActive = this.isActive();
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
+            boolean shouldBeActive = this.isBlockRedstonePowered() &&
+                    this.energyContainer.getEnergyStored() >= BASE_EU_CONSUMPTION;
+            if (shouldBeActive) {
+                this.energyContainer.removeEnergy(BASE_EU_CONSUMPTION);
+            }
+            if (this.isActive != shouldBeActive) {
+                this.isActive = shouldBeActive;
+                this.writeCustomData(GregtechDataCodes.UPDATE_ACTIVE, writer -> writer.writeBoolean(shouldBeActive));
+                markDirty();
             }
         }
     }

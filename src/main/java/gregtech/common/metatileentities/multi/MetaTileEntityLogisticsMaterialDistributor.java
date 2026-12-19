@@ -1,9 +1,7 @@
 package gregtech.common.metatileentities.multi;
 
-import gregtech.api.capability.DualHandler;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.impl.FluidTankList;
-import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
@@ -25,16 +23,13 @@ import gregtech.common.metatileentities.MetaTileEntities;
 import gregtech.core.sound.GTSoundEvents;
 
 import net.minecraft.block.state.IBlockState;
-import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundEvent;
 import net.minecraft.util.math.BlockPos;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
-import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import codechicken.lib.render.CCRenderState;
@@ -47,7 +42,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.BACK;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 /**
  * Distributes items and fluids by slot index: the x-th slot of the concatenated input item inventory is sent to the
@@ -75,63 +72,8 @@ public class MetaTileEntityLogisticsMaterialDistributor extends MultiblockWithDi
 
     @Override
     protected void updateFormedValid() {
-        distributeItems();
-        distributeFluids();
-    }
-
-    /**
-     * The x-th input slot is only ever sent to the x-th export item port. Slots past the last export port are left
-     * untouched.
-     */
-    private void distributeItems() {
-        if (inputInventory == null || outputItemHandlers.isEmpty()) return;
-        int slotLimit = Math.min(inputInventory.getSlots(), outputItemHandlers.size());
-        for (int slot = 0; slot < slotLimit; slot++) {
-            ItemStack source = inputInventory.getStackInSlot(slot);
-            if (source.isEmpty()) continue;
-
-            IItemHandler target = outputItemHandlers.get(slot);
-            ItemStack simulatedRemainder = insertItem(target, source.copy(), true);
-            int movable = source.getCount() - simulatedRemainder.getCount();
-            if (movable <= 0) continue;
-
-            ItemStack extracted = inputInventory.extractItem(slot, movable, false);
-            if (extracted.isEmpty()) continue;
-            ItemStack leftover = insertItem(target, extracted, false);
-            if (!leftover.isEmpty()) {
-                // The simulation promised room, so returning the remainder keeps the items in the input slot.
-                inputInventory.insertItem(slot, leftover, false);
-            }
-        }
-    }
-
-    /**
-     * The x-th input fluid tank is only ever sent to the x-th export fluid tank.
-     */
-    private void distributeFluids() {
-        if (inputFluidInventory == null || outputFluidTanks.isEmpty()) return;
-        int tankLimit = Math.min(inputFluidInventory.getTanks(), outputFluidTanks.size());
-        for (int index = 0; index < tankLimit; index++) {
-            IMultipleTankHandler.ITankEntry sourceTank = inputFluidInventory.getTankAt(index);
-            FluidStack source = sourceTank.getFluid();
-            if (source == null || source.amount <= 0) continue;
-
-            IFluidTank targetTank = outputFluidTanks.get(index);
-            int capacity = targetTank.getCapacity() - targetTank.getFluidAmount();
-            if (capacity <= 0) continue;
-            FluidStack targetContents = targetTank.getFluid();
-            if (targetContents != null && !targetContents.isFluidEqual(source)) continue;
-
-            int amount = Math.min(source.amount, capacity);
-            if (amount <= 0) continue;
-
-            FluidStack drained = sourceTank.drain(amount, true);
-            if (drained == null || drained.amount <= 0) continue;
-            int filled = targetTank.fill(drained, true);
-            if (filled < drained.amount) {
-                sourceTank.fill(new FluidStack(drained.getFluid(), drained.amount - filled), true);
-            }
-        }
+        MultiblockAuxiliaryHelper.distributeItems(inputInventory, outputItemHandlers);
+        MultiblockAuxiliaryHelper.distributeFluids(inputFluidInventory, outputFluidTanks);
     }
 
     @Override
@@ -141,7 +83,8 @@ public class MetaTileEntityLogisticsMaterialDistributor extends MultiblockWithDi
         outputItemHandlers = getAbilities(MultiblockAbility.EXPORT_ITEMS);
 
         List<IItemHandlerModifiable> importItemHandlers = getAbilities(MultiblockAbility.IMPORT_ITEMS);
-        this.inputInventory = new ItemHandlerList(collectItemStorageHandlers(importItemHandlers));
+        this.inputInventory = new ItemHandlerList(
+                MultiblockAuxiliaryHelper.collectItemStorageHandlers(importItemHandlers));
         this.inputFluidInventory = createInputFluidHandler();
 
         if (this.inputInventory.getSlots() > outputItemHandlers.size()) {
@@ -168,40 +111,6 @@ public class MetaTileEntityLogisticsMaterialDistributor extends MultiblockWithDi
     }
 
     /**
-     * Collects the storage handlers behind the import item abilities in port order. Ghost circuit handlers are
-     * dropped so that configuring a circuit never shifts the slot index or ships the circuit item.
-     */
-    @NotNull
-    private static List<IItemHandlerModifiable> collectItemStorageHandlers(
-                                                      @NotNull List<IItemHandlerModifiable> importPorts) {
-        List<IItemHandlerModifiable> storageHandlers = new ArrayList<>(importPorts.size());
-        for (IItemHandlerModifiable port : importPorts) {
-            collectItemStorageHandlers(port, storageHandlers);
-        }
-        return storageHandlers;
-    }
-
-    private static void collectItemStorageHandlers(@NotNull IItemHandler handler,
-                                                   @NotNull List<IItemHandlerModifiable> storageHandlers) {
-        if (handler instanceof GhostCircuitItemStackHandler) {
-            return;
-        }
-        if (handler instanceof ItemHandlerList handlerList) {
-            for (IItemHandler backingHandler : handlerList.getBackingHandlers()) {
-                collectItemStorageHandlers(backingHandler, storageHandlers);
-            }
-            return;
-        }
-        if (handler instanceof DualHandler dualHandler) {
-            collectItemStorageHandlers(dualHandler.getItemDelegate(), storageHandlers);
-            return;
-        }
-        if (handler instanceof IItemHandlerModifiable modifiable) {
-            storageHandlers.add(modifiable);
-        }
-    }
-
-    /**
      * Combines plain fluid import hatches with the fluid tanks exposed by dual import ports.
      */
     @NotNull
@@ -213,18 +122,6 @@ public class MetaTileEntityLogisticsMaterialDistributor extends MultiblockWithDi
             }
         }
         return new FluidTankList(false, inputTanks);
-    }
-
-    private ItemStack insertItem(IItemHandler handler, ItemStack stack, boolean simulate) {
-        if (handler == null || stack.isEmpty()) return stack;
-
-        ItemStack remaining = stack.copy();
-
-        for (int i = 0; i < handler.getSlots() && !remaining.isEmpty(); i++) {
-            remaining = handler.insertItem(i, remaining, simulate);
-        }
-
-        return remaining;
     }
 
     @Override
@@ -293,6 +190,7 @@ public class MetaTileEntityLogisticsMaterialDistributor extends MultiblockWithDi
         return Textures.HPCA_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);

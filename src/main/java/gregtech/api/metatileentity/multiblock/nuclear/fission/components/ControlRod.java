@@ -28,8 +28,9 @@ public class ControlRod extends ReactorComponent {
      * @param totalWorth           The total control rod worth (what totalWeight *should* be).
      */
     public static void normalizeWeights(List<ControlRod> effectiveControlRods, double totalWeight, double totalWorth) {
-        for (ControlRod control_rod : effectiveControlRods) {
-            control_rod.weight = control_rod.weight / totalWeight * totalWorth;
+        boolean invalid = totalWeight <= 0 || !Double.isFinite(totalWeight) || !Double.isFinite(totalWorth);
+        for (ControlRod controlRod : effectiveControlRods) {
+            controlRod.weight = invalid ? 0 : controlRod.weight / totalWeight * totalWorth;
         }
     }
 

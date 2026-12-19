@@ -133,8 +133,14 @@ public final class MetaTileEntityUIBuilder {
         // 背包高 76、底部边距 7；预览页按这个预留高度动态计算正方形边长。
         int previewReserve = persistentChildren.isEmpty() ? 0
                 : PlayerInventoryLogo.BOTTOM_MARGIN + PlayerInventoryLogo.INVENTORY_HEIGHT;
-        boolean canPreview = ConfigHolder.client.enableMachineWorldPreview && this.machine.getWorld() != null;
-        if (coverCells.isEmpty() && !canPreview) return;
+        boolean hasWorld = this.machine.getWorld() != null;
+        if (coverCells.isEmpty() && !hasWorld) return;
+
+        // Register SideOverviewPage sync handlers unconditionally on both sides before gating client visibility.
+        IWidget previewPage = this.machine.createWorldPreviewPage(syncManager, previewReserve);
+        boolean isClient = this.machine.getWorld() != null && this.machine.getWorld().isRemote;
+        boolean showPreviewPage = previewPage != null && (!isClient || ConfigHolder.client.enableMachineWorldPreview);
+        if (coverCells.isEmpty() && !showPreviewPage) return;
 
         panel.removeAll();
 
@@ -163,8 +169,7 @@ public final class MetaTileEntityUIBuilder {
                     .addTooltipLine(IKey.lang("gregtech.mui.mte.tab.covers"))
                     .overlay(new ItemDrawable(ROBOT_ARM_LV.getStackForm()).asIcon().size(16)));
         }
-        IWidget previewPage = this.machine.createWorldPreviewPage(syncManager, previewReserve);
-        if (previewPage != null) {
+        if (showPreviewPage) {
             pages.addPage(previewPage);
             tabRow.child(new GTPageButton(pageIndex, controller).tab(GuiTextures.TAB_TOP, 0)
                     .addTooltipLine(IKey.lang("gregtech.mui.mte.tab.preview"))
@@ -186,8 +191,6 @@ public final class MetaTileEntityUIBuilder {
      * 这次不显示预览页。
      */
     public @Nullable IWidget buildWorldPreviewPage(@NotNull PanelSyncManager syncManager, int bottomReserve) {
-        if (!ConfigHolder.client.enableMachineWorldPreview) return null;
-
         World world = this.machine.getWorld();
         if (world == null) return null;
 

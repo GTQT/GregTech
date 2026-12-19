@@ -23,6 +23,8 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -82,16 +84,19 @@ public class MetaTileEntityLargeCircuitAssembler extends GCYMRecipeMapMultiblock
         return STRUCTURE_DEFINITION;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart iMultiblockPart) {
         return Textures.ASSEMBLING_CASING;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     protected @NotNull OrientedOverlayRenderer getFrontOverlay() {
         return Textures.LARGE_CIRCUIT_ASSEMBLER_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);

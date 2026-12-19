@@ -41,6 +41,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
@@ -81,7 +82,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 
-import static gregtech.api.capability.GregtechDataCodes.*;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_AUTO_OUTPUT_FLUIDS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_AUTO_OUTPUT_ITEMS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_DISALLOW_SAME_ITEM;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_OUTPUT_FACING;
 
 public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         implements IActiveOutputSide, IGhostSlotConfigurable, IUpgradeSlots {
@@ -234,6 +238,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
                 if (stack.isItemEqual(OreDictUnifier.get(OrePrefix.dust, Materials.Redstone))) {
                     stack.shrink(1);
                     energyContainer.addEnergy(1920);
+                    markDirty();
                 } else ((EnergyContainerHandler) this.energyContainer).dischargeOrRechargeEnergyContainers(stack);
             }
             if (getOffsetTimer() % 5 == 0) {
@@ -286,7 +291,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
             }
             return null;
         } else if (capability == CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) {
-            IItemHandler itemHandler = (side == getOutputFacingItems() && !isAllowInputFromOutputSideFluids()) ?
+            IItemHandler itemHandler = (side == getOutputFacingItems() && !isAllowInputFromOutputSideItems()) ?
                     outputItemInventory : itemInventory;
             if (itemHandler.getSlots() > 0) {
                 return CapabilityItemHandler.ITEM_HANDLER_CAPABILITY.cast(itemHandler);
@@ -340,8 +345,8 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
                 this.circuitInventory.read(data);
             }
         }
-        this.outputFacingItems = EnumFacing.VALUES[data.getInteger("OutputFacing")];
-        this.outputFacingFluids = EnumFacing.VALUES[data.getInteger("OutputFacingF")];
+        this.outputFacingItems = facingFromIndex(data.getInteger("OutputFacing"));
+        this.outputFacingFluids = facingFromIndex(data.getInteger("OutputFacingF"));
         this.autoOutputItems = data.getBoolean("AutoOutputItems");
         this.autoOutputFluids = data.getBoolean("AutoOutputFluids");
         this.allowInputFromOutputSideItems = data.getBoolean("AllowInputFromOutputSide");
@@ -366,8 +371,8 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     @Override
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        this.outputFacingItems = EnumFacing.VALUES[buf.readByte()];
-        this.outputFacingFluids = EnumFacing.VALUES[buf.readByte()];
+        this.outputFacingItems = facingFromIndex(buf.readByte());
+        this.outputFacingFluids = facingFromIndex(buf.readByte());
         this.autoOutputItems = buf.readBoolean();
         this.autoOutputFluids = buf.readBoolean();
         this.disallowSameItemInsert = buf.readBoolean();
@@ -704,12 +709,17 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     }
 
     public String getEnumFacingName(EnumFacing facing) {
-        TileEntity tileEntity = this.getWorld().getTileEntity(getPos().offset(facing));
+        World world = this.getWorld();
+        BlockPos offsetPos = getPos().offset(facing);
+        if (world == null || !world.isBlockLoaded(offsetPos, false)) {
+            return "";
+        }
+        TileEntity tileEntity = world.getTileEntity(offsetPos);
         if (tileEntity instanceof IGregTechTileEntity igtte) {
             MetaTileEntity mte = igtte.getMetaTileEntity();
             return IKey.lang(mte.getMetaFullName()).toString();
         }
-        Block block = this.getWorld().getBlockState(getPos().offset(facing)).getBlock();
+        Block block = world.getBlockState(offsetPos).getBlock();
         return block.getLocalizedName();
     }
 
@@ -729,8 +739,8 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
                                 .value(new BooleanSyncValue(
                                         this::isMuffled,
                                         val -> {
-                                            if (!getWorld().isRemote) {
-                                                toggleMuffled();
+                                            if (getWorld() != null && !getWorld().isRemote) {
+                                                setMuffled(val);
                                                 syncManager.getPlayer()
                                                         .sendStatusMessage(new TextComponentTranslation(isMuffled() ?
                                                                 "gregtech.machine.muffle.on" :
@@ -806,7 +816,12 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         String key = this.metaTileEntityId.getPath().split("\\.")[0];
         String mainKey = String.format("gregtech.machine.%s.tooltip", key);
         if (I18n.hasKey(mainKey)) {
-            tooltip.add(1, mainKey);
+            String formatted = I18n.format(mainKey);
+            if (tooltip.isEmpty()) {
+                tooltip.add(formatted);
+            } else {
+                tooltip.add(1, formatted);
+            }
         }
     }
 

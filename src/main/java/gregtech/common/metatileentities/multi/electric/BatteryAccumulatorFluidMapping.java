@@ -99,6 +99,7 @@ public enum BatteryAccumulatorFluidMapping {
      */
     @Nullable
     public static BatteryAccumulatorFluidMapping fromUnchargedFluid(Material fluidMaterial) {
+        if (fluidMaterial == null) return null;
         for (BatteryAccumulatorFluidMapping mapping : values()) {
             if (mapping.unchargedFluid == fluidMaterial) {
                 return mapping;
@@ -115,6 +116,7 @@ public enum BatteryAccumulatorFluidMapping {
      */
     @Nullable
     public static BatteryAccumulatorFluidMapping fromChargedFluid(Material fluidMaterial) {
+        if (fluidMaterial == null) return null;
         for (BatteryAccumulatorFluidMapping mapping : values()) {
             if (mapping.chargedFluid == fluidMaterial) {
                 return mapping;
@@ -192,7 +194,7 @@ public enum BatteryAccumulatorFluidMapping {
      * @return EU equivalent
      */
     public long getEuForAmount(int amountMb) {
-        return euPerBucket * amountMb / 1000;
+        return BatteryAccumulatorMath.computeEuForAmount(euPerBucket, amountMb);
     }
 
     /**
@@ -202,8 +204,7 @@ public enum BatteryAccumulatorFluidMapping {
      * @return fluid amount in millibuckets
      */
     public int getAmountForEu(long eu) {
-        if (euPerBucket == 0) return 0;
-        return (int) (eu * 1000 / euPerBucket);
+        return BatteryAccumulatorMath.computeAmountForEu(euPerBucket, eu);
     }
 
     /**

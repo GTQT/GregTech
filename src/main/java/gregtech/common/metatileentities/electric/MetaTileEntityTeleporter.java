@@ -21,6 +21,8 @@ import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -47,18 +49,17 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
     }
 
     public int calculateRange() {
-        return (int) (Math.pow(2, getTier() - 1) * 16);
+        return ElectricMachineHelper.calculateTeleporterRange(getTier());
     }
 
     public boolean isPosValid(World world, int x, int y, int z) {
         BlockPos pos = new BlockPos(x, y, z);
-        MetaTileEntity metaTileEntity = getMetaTileEntity(world, pos);
-        if (metaTileEntity instanceof MetaTileEntityTeleporter teleporter && teleporter.isWorkingEnabled &&
-                teleporter != this) {
-            teleporter.refreshCoolDownTicks();
-            return true;
+        if (world == null || !world.isBlockLoaded(pos, false)) {
+            return false;
         }
-        return false;
+        MetaTileEntity metaTileEntity = getMetaTileEntity(world, pos);
+        return metaTileEntity instanceof MetaTileEntityTeleporter teleporter && teleporter.isWorkingEnabled &&
+                teleporter != this;
     }
 
     private void refreshCoolDownTicks() {
@@ -77,15 +78,15 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
     }
 
     public int getEUCost(double range) {
-        int energyTier = Math.max(1, (int) (range / 16.0));
-        return VA[1] * energyTier;
+        return ElectricMachineHelper.calculateTeleporterEuCost(range, VA[1]);
     }
 
     public boolean isValidRange(double range) {
-        return range <= calculateRange();
+        return ElectricMachineHelper.isWithinRange(range, calculateRange());
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.teleporter.tooltip.desc"));
@@ -135,7 +136,6 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
         if (!consumeEnergy(true, range)) {
             return;
         }
-        consumeEnergy(false, range);
 
         AxisAlignedBB detectionBox = new AxisAlignedBB(
                 currentPos.getX(), currentPos.getY() + 1, currentPos.getZ(),
@@ -147,6 +147,7 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
                 entity -> !entity.isDead && entity.isEntityAlive());
 
         if (!entitiesOnTeleporter.isEmpty()) {
+            consumeEnergy(false, range);
             BlockPos targetPos = new BlockPos(x, y, z);
 
             for (Entity entity : entitiesOnTeleporter) {
@@ -162,6 +163,10 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
 
         if (!isPosValid(world, targetPos.getX(), targetPos.getY(), targetPos.getZ())) {
             return;
+        }
+        MetaTileEntity targetMte = getMetaTileEntity(world, targetPos);
+        if (targetMte instanceof MetaTileEntityTeleporter targetTeleporter) {
+            targetTeleporter.refreshCoolDownTicks();
         }
 
         double targetX = targetPos.getX() + 0.5;
@@ -187,6 +192,7 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.TELEPORTER_OVERLAY.renderOrientedState(renderState, translation, pipeline,

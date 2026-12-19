@@ -122,15 +122,8 @@ public class MetaTileEntityOpticalRepeater extends MultiblockWithDisplayBase imp
 
     /** Whether this relay currently has both something to receive and somewhere to send it. */
     public boolean isForwarding() {
-        return isComputationForwarding() || isDataForwarding();
-    }
-
-    private boolean isComputationForwarding() {
-        return !computationInputs.isEmpty() && computationOutputs > 0;
-    }
-
-    private boolean isDataForwarding() {
-        return dataInputs > 0 && dataOutputs > 0;
+        return OpticalComputationRoutingHelper.isRepeaterForwarding(
+                computationInputs.size(), computationOutputs, dataInputs, dataOutputs);
     }
 
     private int getInputPortCount() {
@@ -148,13 +141,7 @@ public class MetaTileEntityOpticalRepeater extends MultiblockWithDisplayBase imp
         if (added) seen.add(this);
         traversingRequest = true;
         try {
-            int allocated = 0;
-            for (IOpticalComputationProvider provider : computationInputs) {
-                if (allocated >= cwut) break;
-                if (seen.contains(provider)) continue;
-                allocated += provider.requestCWUt(cwut - allocated, simulate, seen);
-            }
-            return allocated;
+            return OpticalComputationRoutingHelper.routeRequestCWUt(cwut, simulate, computationInputs, seen, false);
         } finally {
             traversingRequest = false;
             if (added) seen.remove(this);
@@ -168,12 +155,7 @@ public class MetaTileEntityOpticalRepeater extends MultiblockWithDisplayBase imp
         if (added) seen.add(this);
         traversingMax = true;
         try {
-            int total = 0;
-            for (IOpticalComputationProvider provider : computationInputs) {
-                if (seen.contains(provider)) continue;
-                total += provider.getMaxCWUt(seen);
-            }
-            return total;
+            return OpticalComputationRoutingHelper.aggregateMaxCWUt(computationInputs, seen, false);
         } finally {
             traversingMax = false;
             if (added) seen.remove(this);
@@ -187,13 +169,7 @@ public class MetaTileEntityOpticalRepeater extends MultiblockWithDisplayBase imp
         if (added) seen.add(this);
         traversingBridge = true;
         try {
-            // no input port at all: pass quietly, the same way an unlinked hatch does
-            if (computationInputs.isEmpty()) return true;
-            for (IOpticalComputationProvider provider : computationInputs) {
-                if (seen.contains(provider)) continue;
-                if (provider.canBridge(seen)) return true;
-            }
-            return false;
+            return OpticalComputationRoutingHelper.canAnyBridge(computationInputs, seen, true, true);
         } finally {
             traversingBridge = false;
             if (added) seen.remove(this);
@@ -217,6 +193,7 @@ public class MetaTileEntityOpticalRepeater extends MultiblockWithDisplayBase imp
         return Textures.DATA_BANK_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -251,6 +228,7 @@ public class MetaTileEntityOpticalRepeater extends MultiblockWithDisplayBase imp
         return super.isActive() && isForwarding();
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {

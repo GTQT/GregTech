@@ -85,7 +85,8 @@ public class MetaTileEntityMachineHatch extends MetaTileEntityMultiblockNotifiab
                 .child(SlotGroupWidget.playerInventory(false).left(7).bottom(7))
                 .child(new ItemSlot()
                         .slot(new ModularSlot(machineHandler, 0)
-                                .slotGroup("item_inv"))
+                                .slotGroup("item_inv")
+                                .filter(stack -> !isSlotBlocked()))
                         .tooltip(t -> t.setAutoUpdate(false))
                         .onUpdateListener(itemSlot -> {
                             RichTooltip tooltip = itemSlot.tooltip();
@@ -205,6 +206,9 @@ public class MetaTileEntityMachineHatch extends MetaTileEntityMultiblockNotifiab
 
         @Override
         public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            if (isSlotBlocked()) {
+                return false;
+            }
             boolean slotMatches = this.getStackInSlot(slot).isEmpty() ||
                     ItemStackHashStrategy.comparingAllButCount().equals(this.getStackInSlot(slot), stack);
 

@@ -24,15 +24,17 @@ import gregtech.common.ConfigHolder;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.drawable.ItemDrawable;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.utils.MouseData;
+import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
@@ -60,6 +62,7 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
@@ -126,14 +129,16 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
                             });
                 })
                 .createThreadButton((guiData, syncManager) -> {
-                    // Returning null here makes the factory render its "no thread control" placeholder instead
-                    if (getMaxThread() <= 1) return null;
                     var throttlePanel = syncManager.syncedPanel("thread_panel", true, this::createThreadThrottlePanel);
+                    BooleanSyncValue hasThreadControl = new BooleanSyncValue(() -> getMaxThread() > 1, value -> {});
+                    syncManager.syncValue("has_thread_control", hasThreadControl);
                     return new ButtonWidget<>()
                             .size(18)
+                            .setEnabledIf(widget -> hasThreadControl.getBoolValue())
                             .overlay(GTGuiTextures.OVERLAY_THREAD.asIcon().size(16))
                             .addTooltipLine(IKey.lang("设备线程调整"))
                             .onMousePressed(mouseButton -> {
+                                if (!hasThreadControl.getBoolValue()) return false;
                                 if (throttlePanel.isPanelOpen()) {
                                     throttlePanel.closePanel();
                                 } else {
@@ -190,9 +195,9 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("减小线程数量")))
                                 .onMousePressed(mouseButton -> {
-                                    currentThreadValue.setValue(MathHelper.clamp(
-                                            currentThreadValue.getValue() -
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
+                                    currentThreadValue.setValue(clampAdjust(
+                                            currentThreadValue.getValue(),
+                                            -(long) GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
                                             maxThreadValue.getValue()));
                                     return true;
                                 })
@@ -204,9 +209,9 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("增大线程数量")))
                                 .onMousePressed(mouseButton -> {
-                                    currentThreadValue.setValue(MathHelper.clamp(
-                                            currentThreadValue.getValue() +
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
+                                    currentThreadValue.setValue(clampAdjust(
+                                            currentThreadValue.getValue(),
+                                            GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
                                             maxThreadValue.getValue()));
                                     return true;
                                 })
@@ -247,9 +252,9 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("减小并行数量")))
                                 .onMousePressed(mouseButton -> {
-                                    currentParallelValue.setValue(MathHelper.clamp(
-                                            currentParallelValue.getValue() -
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
+                                    currentParallelValue.setValue(clampAdjust(
+                                            currentParallelValue.getValue(),
+                                            -(long) GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
                                             maxParallelValue.getValue()));
                                     return true;
                                 })
@@ -261,9 +266,9 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("增大并行数量")))
                                 .onMousePressed(mouseButton -> {
-                                    currentParallelValue.setValue(MathHelper.clamp(
-                                            currentParallelValue.getValue() +
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
+                                    currentParallelValue.setValue(clampAdjust(
+                                            currentParallelValue.getValue(),
+                                            GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
                                             maxParallelValue.getValue()));
                                     return true;
                                 })
@@ -311,9 +316,9 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("减小耗时除数")))
                                 .onMousePressed(mouseButton -> {
-                                    currentDivisorValue.setValue(MathHelper.clamp(
-                                            currentDivisorValue.getValue() -
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 2,
+                                    currentDivisorValue.setValue(clampAdjust(
+                                            currentDivisorValue.getValue(),
+                                            -(long) GTUtility.getIncrementValue(MouseData.create(mouseButton)), 2,
                                             maxDivisorValue.getValue()));
                                     return true;
                                 })
@@ -325,9 +330,9 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("增大耗时除数")))
                                 .onMousePressed(mouseButton -> {
-                                    currentDivisorValue.setValue(MathHelper.clamp(
-                                            currentDivisorValue.getValue() +
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 2,
+                                    currentDivisorValue.setValue(clampAdjust(
+                                            currentDivisorValue.getValue(),
+                                            GTUtility.getIncrementValue(MouseData.create(mouseButton)), 2,
                                             maxDivisorValue.getValue()));
                                     return true;
                                 })
@@ -375,9 +380,9 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("减小耗时百分比")))
                                 .onMousePressed(mouseButton -> {
-                                    currentPercentageValue.setValue(MathHelper.clamp(
-                                            currentPercentageValue.getValue() -
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)),
+                                    currentPercentageValue.setValue(clampAdjust(
+                                            currentPercentageValue.getValue(),
+                                            -(long) GTUtility.getIncrementValue(MouseData.create(mouseButton)),
                                             minPercentageValue.getValue(), 100));
                                     return true;
                                 })
@@ -389,9 +394,9 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("增大耗时百分比")))
                                 .onMousePressed(mouseButton -> {
-                                    currentPercentageValue.setValue(MathHelper.clamp(
-                                            currentPercentageValue.getValue() +
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)),
+                                    currentPercentageValue.setValue(clampAdjust(
+                                            currentPercentageValue.getValue(),
+                                            GTUtility.getIncrementValue(MouseData.create(mouseButton)),
                                             minPercentageValue.getValue(), 100));
                                     return true;
                                 })
@@ -483,6 +488,14 @@ public abstract class GCYMRecipeMapMultiblockController extends MultiMapMultiblo
 
     public boolean isTiered() {
         return ConfigHolder.globalMultiblocks.enableTieredCasings;
+    }
+
+    private static int clampAdjust(int current, long delta, int min, int max) {
+        if (max <= min) return min;
+        long next = (long) current + delta;
+        if (next < min) return min;
+        if (next > max) return max;
+        return (int) next;
     }
 
 }

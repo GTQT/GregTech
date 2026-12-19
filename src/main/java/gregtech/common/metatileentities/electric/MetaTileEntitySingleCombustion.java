@@ -39,7 +39,7 @@ public class MetaTileEntitySingleCombustion extends SimpleGeneratorMetaTileEntit
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity tileEntity) {
         return new MetaTileEntitySingleCombustion(metaTileEntityId, recipeMap, renderer, getTier(),
-                getTankScalingFunction(), false, getEfficiency());
+                getTankScalingFunction(), this.handlesRecipeOutputs, getEfficiency());
     }
 
     @Override
@@ -48,6 +48,7 @@ public class MetaTileEntitySingleCombustion extends SimpleGeneratorMetaTileEntit
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     protected void renderOverlays(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         if (getFrontFacing() == EnumFacing.DOWN) {
             // Trick the render into rendering on the top, as this case didn't render otherwise

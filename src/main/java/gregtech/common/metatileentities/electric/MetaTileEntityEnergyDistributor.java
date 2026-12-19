@@ -18,6 +18,8 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -43,6 +45,8 @@ public class MetaTileEntityEnergyDistributor extends TieredMetaTileEntity {
 
     public MetaTileEntityEnergyDistributor(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
+        this.isDistributeMode = true;
+        applySideConditions();
     }
 
     public boolean isDistributeMode() {
@@ -59,12 +63,17 @@ public class MetaTileEntityEnergyDistributor extends TieredMetaTileEntity {
         long tierVoltage = GTValues.V[getTier()];
         this.energyContainer = new EnergyContainerHandler(this,
                 tierVoltage * MAX_AMPERAGE, tierVoltage, MAX_AMPERAGE, tierVoltage, MAX_AMPERAGE);
+        applySideConditions();
+    }
+
+    private void applySideConditions() {
+        EnergyContainerHandler handler = (EnergyContainerHandler) energyContainer;
         if (isDistributeMode) {
-            ((EnergyContainerHandler) energyContainer).setSideInputCondition(s -> s == frontFacing);
-            ((EnergyContainerHandler) energyContainer).setSideOutputCondition(s -> s != frontFacing);
+            handler.setSideInputCondition(s -> s == frontFacing);
+            handler.setSideOutputCondition(s -> s != frontFacing);
         } else {
-            ((EnergyContainerHandler) energyContainer).setSideInputCondition(s -> s != frontFacing);
-            ((EnergyContainerHandler) energyContainer).setSideOutputCondition(s -> s == frontFacing);
+            handler.setSideInputCondition(s -> s != frontFacing);
+            handler.setSideOutputCondition(s -> s == frontFacing);
         }
     }
 
@@ -88,8 +97,8 @@ public class MetaTileEntityEnergyDistributor extends TieredMetaTileEntity {
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        isDistributeMode = data.getBoolean("DistributeMode");
-        reinitializeEnergyContainer();
+        isDistributeMode = !data.hasKey("DistributeMode") || data.getBoolean("DistributeMode");
+        applySideConditions();
     }
 
     @Override
@@ -121,7 +130,7 @@ public class MetaTileEntityEnergyDistributor extends TieredMetaTileEntity {
             return true;
         }
         isDistributeMode = !isDistributeMode;
-        reinitializeEnergyContainer();
+        applySideConditions();
         writeCustomData(GregtechDataCodes.SYNC_TILE_MODE, buf -> buf.writeBoolean(isDistributeMode));
         notifyBlockUpdate();
         markDirty();
@@ -129,6 +138,7 @@ public class MetaTileEntityEnergyDistributor extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.soft_mallet.toggle_mode"));
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
@@ -137,6 +147,7 @@ public class MetaTileEntityEnergyDistributor extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (isDistributeMode) {
@@ -155,6 +166,7 @@ public class MetaTileEntityEnergyDistributor extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip, boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);
         tooltip.add(I18n.format("gregtech.universal.tooltip.max_voltage_in",

@@ -83,7 +83,6 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
     protected ItemStack previousStack;
     protected ItemStack lockedStack = ItemStack.EMPTY;
     protected long previousStackSize;
-    protected boolean voiding;
     private ItemHandlerList combinedInventory;
     private int coolDown = 0;
 
@@ -133,6 +132,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         return new MetaTileEntityQuantumChest(metaTileEntityId, tier, maxStoredItems);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         Textures.QUANTUM_STORAGE_RENDERER.renderMachine(renderState, translation,
@@ -150,6 +150,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         renderIndicatorOverlay(renderState, translation, pipeline);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(double x, double y, double z, float partialTicks) {
         QuantumStorageRenderer.renderChestStack(x, y, z, this, virtualItemStack, itemsStoredInside, partialTicks);
@@ -209,6 +210,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -217,11 +219,11 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
         long count = getStoredItemCountFromNBT(stack);
         int exportCount = getExportItemCountFromNBT(stack);
-        String translationKey = getExportItemNameFromNBT(stack);
+        String displayName = getExportItemNameFromNBT(stack);
 
-        if (translationKey != null) {
+        if (displayName != null) {
             tooltip.add(I18n.format("gregtech.universal.tooltip.item_stored",
-                    I18n.format(translationKey), count, exportCount));
+                    displayName, count, exportCount));
         }
     }
 
@@ -270,6 +272,7 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
         return null;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.auto_output_covers"));
@@ -636,6 +639,9 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
                 return true;
             }
 
+            if (getWorld() == null || getWorld().isRemote) {
+                return true;
+            }
             IItemHandler qChestInv = this.getCombinedInventory();
             // 如果没有连续点击：放入手持物品
             // 如果连续点击：放入所有与抽屉内容物相同的物品
@@ -668,7 +674,8 @@ public class MetaTileEntityQuantumChest extends MetaTileEntityQuantumStorage<IIt
 
     @Override
     public void onLeftClick(EntityPlayer player, EnumFacing facing, CuboidRayTraceResult hitResult) {
-        if (facing == this.getFrontFacing() && getCoverAtSide(facing) == null) {
+        if (facing == this.getFrontFacing() && getCoverAtSide(facing) == null &&
+                getWorld() != null && !getWorld().isRemote) {
             ItemStack candidate = getOutputItemInventory().extractItem(0, 1, true);
             // 没有按住shift: 取出超级箱的一个物品
             // 按住shift: 取出超级箱一组(最大)物品

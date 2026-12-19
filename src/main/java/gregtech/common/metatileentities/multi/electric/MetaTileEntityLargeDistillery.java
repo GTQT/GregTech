@@ -10,6 +10,7 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
+import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.api.pattern.FormedStructureView;
 import gregtech.api.pattern.StructurePieceKey;
 import gregtech.api.pattern.casing.DeclarativePatternBuilder;
@@ -19,9 +20,8 @@ import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.recipes.RecipeMaps;
-import gregtech.api.util.GTUtility;
+import gregtech.api.util.KeyUtil;
 import gregtech.api.util.RelativeDirection;
-import gregtech.api.util.TextComponentUtil;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.OrientedOverlayRenderer;
@@ -35,16 +35,19 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundEvent;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.function.Function;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.BACK;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 /**
  * Requires an unfortunate amount of copy-pasted logic from
@@ -138,19 +141,31 @@ public class MetaTileEntityLargeDistillery extends GCYMRecipeMapMultiblockContro
     }
 
     @Override
-    protected void addDisplayText(List<ITextComponent> textList) {
-        if (isStructureFormed()) {
-            FluidStack stackInTank = importFluids.drain(Integer.MAX_VALUE, false);
-            if (stackInTank != null && stackInTank.amount > 0) {
-                ITextComponent fluidName = TextComponentUtil.setColor(GTUtility.getFluidTranslation(stackInTank),
-                        TextFormatting.AQUA);
-                textList.add(TextComponentUtil.translationWithColor(
-                        TextFormatting.GRAY,
-                        "gregtech.multiblock.distillation_tower.distilling_fluid",
-                        fluidName));
+    protected void configureDisplayText(MultiblockUIBuilder builder) {
+        builder.addCustom((keyList, syncer) -> {
+            if (!syncer.syncBoolean(this::isStructureFormed)) {
+                return;
             }
-        }
-        super.addDisplayText(textList);
+            FluidStack[] holder = new FluidStack[1];
+            boolean hasFluid = syncer.syncBoolean(() -> {
+                IMultipleTankHandler inputInventory = getInputFluidInventory();
+                FluidStack drained = inputInventory == null ? null : inputInventory.drain(Integer.MAX_VALUE, false);
+                if (drained != null && drained.amount > 0) {
+                    holder[0] = drained;
+                    return true;
+                }
+                return false;
+            });
+            if (hasFluid) {
+                FluidStack synced = syncer.syncFluidStack(() -> holder[0]);
+                if (synced != null) {
+                    keyList.add(KeyUtil.lang(TextFormatting.GRAY,
+                            "gregtech.multiblock.distillation_tower.distilling_fluid",
+                            KeyUtil.fluid(TextFormatting.AQUA, synced)));
+                }
+            }
+        });
+        super.configureDisplayText(builder);
     }
 
     @Override
@@ -181,6 +196,7 @@ public class MetaTileEntityLargeDistillery extends GCYMRecipeMapMultiblockContro
         return !usesAdvHatchLogic();
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart iMultiblockPart) {
         return Textures.WATERTIGHT_CASING;
@@ -191,6 +207,7 @@ public class MetaTileEntityLargeDistillery extends GCYMRecipeMapMultiblockContro
         return GTSoundEvents.BREAKDOWN_ELECTRICAL;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     protected @NotNull OrientedOverlayRenderer getFrontOverlay() {
         return Textures.LARGE_DISTILLERY_OVERLAY;

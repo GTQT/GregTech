@@ -474,6 +474,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.SCREEN.renderSided(getFrontFacing(), renderState, translation, pipeline);
@@ -570,7 +571,8 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
      * @return if the Central Monitor was able to drain enough energy.
      */
     private boolean drainEnergy(boolean simulate) {
-        long energyToDrain = ENERGY_COST * this.getMultiblockParts().size();
+        long energyToDrain = CentralMonitorHelper.computeMonitorEnergyCost(ENERGY_COST,
+                this.getMultiblockParts().size());
         long resultEnergy = inputEnergy.getEnergyStored() - energyToDrain;
         if (resultEnergy >= 0L && resultEnergy <= inputEnergy.getEnergyCapacity()) {
             if (!simulate)
@@ -677,12 +679,10 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
      * {@code structure_height} channel is present or the value is out of range.
      */
     private int resolvePreviewHeight(@Nullable Map<String, Integer> channelValues) {
-        if (channelValues != null) {
-            int ch = channelValues.getOrDefault(
-                    GTStructureChannels.STRUCTURE_HEIGHT.getName(), 0);
-            if (ch >= MIN_HEIGHT && ch <= MAX_HEIGHT) return ch;
-        }
-        return this.height;
+        Integer ch = channelValues != null
+                ? channelValues.get(GTStructureChannels.STRUCTURE_HEIGHT.getName())
+                : null;
+        return CentralMonitorHelper.resolvePreviewHeight(ch != null ? ch : 0, this.height);
     }
 
     @NotNull
@@ -745,7 +745,11 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
         screens = new MetaTileEntityMonitorScreen[width][height];
         for (IMultiblockPart part : this.getMultiblockParts()) {
             if (part instanceof MetaTileEntityMonitorScreen screen) {
-                screens[screen.getX()][screen.getY()] = screen;
+                int screenX = screen.getX();
+                int screenY = screen.getY();
+                if (CentralMonitorHelper.isScreenCoordInBounds(screenX, screenY, width, height)) {
+                    screens[screenX][screenY] = screen;
+                }
             }
         }
         writeCustomData(GregtechDataCodes.UPDATE_ALL, packetBuffer -> {
@@ -840,7 +844,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
                     holder.getMetaTileEntity() instanceof MetaTileEntityMonitorScreen screen) {
                 int column = screen.getX();
                 int row = screen.getY();
-                if (column < 0 || column >= width || row < 0 || row >= height) continue;
+                if (!CentralMonitorHelper.isScreenCoordInBounds(column, row, width, height)) continue;
                 if (screens[column][row] == screen) continue;
                 if (screens[column][row] != null) {
                     screens[column][row].removeFromMultiBlock(this);
@@ -897,10 +901,12 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
             }
             if (!this.getWorld().isRemote) {
                 this.getMultiblockParts().forEach(part -> {
-                    if (part instanceof MetaTileEntityMonitorScreen) {
-                        int x = ((MetaTileEntityMonitorScreen) part).getX();
-                        int y = ((MetaTileEntityMonitorScreen) part).getY();
-                        screenGrids[x][y].setScreen((MetaTileEntityMonitorScreen) part);
+                    if (part instanceof MetaTileEntityMonitorScreen screen) {
+                        int x = screen.getX();
+                        int y = screen.getY();
+                        if (CentralMonitorHelper.isScreenCoordInBounds(x, y, width, height)) {
+                            screenGrids[x][y].setScreen(screen);
+                        }
                     }
                 });
             } else {
@@ -911,7 +917,9 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
                             .getMetaTileEntity() instanceof MetaTileEntityMonitorScreen part) {
                         int x = part.getX();
                         int y = part.getY();
-                        screenGrids[x][y].setScreen(part);
+                        if (CentralMonitorHelper.isScreenCoordInBounds(x, y, width, height)) {
+                            screenGrids[x][y].setScreen(part);
+                        }
                     }
                 });
             }

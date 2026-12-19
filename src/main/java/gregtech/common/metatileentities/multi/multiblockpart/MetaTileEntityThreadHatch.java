@@ -22,8 +22,9 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -53,7 +54,7 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
 
     public MetaTileEntityThreadHatch(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
-        this.maxThread = (int) Math.pow(2, tier);
+        this.maxThread = HatchTierConfigMath.defaultMaxThread(tier);
         this.currentThread = this.maxThread;
     }
 
@@ -65,7 +66,7 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity metaTileEntityHolder) {
-        return new MetaTileEntityThreadHatch(this.metaTileEntityId, this.getTier());
+        return new MetaTileEntityThreadHatch(this.metaTileEntityId, this.getTier(), this.maxThread);
     }
 
     @Override
@@ -77,7 +78,7 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
     public void setCurrentThread(int ThreadAmount) {
         // No callback into the controller: the recipe logic pulls the thread count every tick, exactly like it
         // pulls the parallel count from the parallel hatch.
-        this.currentThread = MathHelper.clamp(ThreadAmount, 1, this.maxThread);
+        this.currentThread = HatchTierConfigMath.clampThread(ThreadAmount, this.maxThread);
     }
 
     @Override
@@ -119,9 +120,9 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("减小线程数量")))
                                 .onMousePressed(mouseButton -> {
-                                    currentThreadValue.setValue(MathHelper.clamp(
+                                    currentThreadValue.setValue(HatchTierConfigMath.clampThread(
                                             currentThreadValue.getValue() -
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
+                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)),
                                             maxThreadValue.getValue()));
                                     return true;
                                 })
@@ -142,9 +143,9 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("增大线程数量")))
                                 .onMousePressed(mouseButton -> {
-                                    currentThreadValue.setValue(MathHelper.clamp(
+                                    currentThreadValue.setValue(HatchTierConfigMath.clampThread(
                                             currentThreadValue.getValue() +
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 1,
+                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)),
                                             maxThreadValue.getValue()));
                                     return true;
                                 })
@@ -155,6 +156,7 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
@@ -177,6 +179,7 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -224,8 +227,8 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
         super.readFromNBT(data);
         // Hatches saved before this tag existed have no value to read, and a tag out of range would survive here
         // because only setCurrentThread clamps. Either way a zero would make the controller hand out zero threads.
-        this.currentThread = data.hasKey("currentThread") ?
-                MathHelper.clamp(data.getInteger("currentThread"), 1, this.maxThread) : this.maxThread;
+        this.currentThread = HatchTierConfigMath.loadThread(data.hasKey("currentThread"),
+                data.getInteger("currentThread"), this.maxThread);
     }
 
     @Override
@@ -238,6 +241,6 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
         // Clamped like readFromNBT: an out-of-range value would otherwise reach the controller unchecked
-        this.currentThread = MathHelper.clamp(buf.readInt(), 1, this.maxThread);
+        this.currentThread = HatchTierConfigMath.clampThread(buf.readInt(), this.maxThread);
     }
 }

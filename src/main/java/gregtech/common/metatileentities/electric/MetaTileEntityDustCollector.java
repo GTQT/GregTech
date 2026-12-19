@@ -10,7 +10,6 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
-import gregtech.api.util.GTHashMaps;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.ICubeRenderer;
@@ -51,13 +50,11 @@ import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.layout.Grid;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class MetaTileEntityDustCollector extends MetaTileEntity implements IControllable, ITieredMetaTileEntity {
@@ -74,41 +71,7 @@ public class MetaTileEntityDustCollector extends MetaTileEntity implements ICont
     }
 
     private static void collapseInventorySlotContents(IItemHandlerModifiable inventory) {
-        // Gather a snapshot of the provided inventory
-        Object2IntMap<ItemStack> inventoryContents = GTHashMaps.fromItemHandler(inventory, true);
-
-        List<ItemStack> inventoryItemContents = new ArrayList<>();
-
-        // Populate the list of item stacks in the inventory with apportioned item stacks, for easy replacement
-        for (Object2IntMap.Entry<ItemStack> e : inventoryContents.object2IntEntrySet()) {
-            ItemStack stack = e.getKey();
-            int count = e.getIntValue();
-            int maxStackSize = stack.getMaxStackSize();
-            while (count >= maxStackSize) {
-                ItemStack copy = stack.copy();
-                copy.setCount(maxStackSize);
-                inventoryItemContents.add(copy);
-                count -= maxStackSize;
-            }
-            if (count > 0) {
-                ItemStack copy = stack.copy();
-                copy.setCount(count);
-                inventoryItemContents.add(copy);
-            }
-        }
-
-        for (int i = 0; i < inventory.getSlots(); i++) {
-            ItemStack stackToMove;
-            // Ensure that we are not exceeding the List size when attempting to populate items
-            if (i >= inventoryItemContents.size()) {
-                stackToMove = ItemStack.EMPTY;
-            } else {
-                stackToMove = inventoryItemContents.get(i);
-            }
-
-            // Populate the slots
-            inventory.setStackInSlot(i, stackToMove);
-        }
+        ElectricMachineHelper.collapseInventorySlotContents(inventory);
     }
 
     @Override
@@ -127,8 +90,7 @@ public class MetaTileEntityDustCollector extends MetaTileEntity implements ICont
     }
 
     public int getInventorySize() {
-        int sizeRoot = 1 + Math.min(GTValues.UHV, getTier());
-        return sizeRoot * sizeRoot;
+        return ElectricMachineHelper.computeDustCollectorInventorySize(getTier(), GTValues.UHV);
     }
 
     @Override
@@ -170,6 +132,7 @@ public class MetaTileEntityDustCollector extends MetaTileEntity implements ICont
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         ICubeRenderer baseTexture = getBaseTexture();
         pipeline = ArrayUtils.add(pipeline,
@@ -181,6 +144,7 @@ public class MetaTileEntityDustCollector extends MetaTileEntity implements ICont
         Textures.DUST_COLLECTOR_OVERLAY.renderSided(getFrontFacing(), renderState, translation, pipeline);
     }
 
+    @SideOnly(Side.CLIENT)
     public ICubeRenderer getBaseTexture() {
         return Textures.VOLTAGE_CASINGS[tier];
     }
@@ -340,6 +304,7 @@ public class MetaTileEntityDustCollector extends MetaTileEntity implements ICont
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.dust_collector.tooltip.1"));
@@ -349,6 +314,7 @@ public class MetaTileEntityDustCollector extends MetaTileEntity implements ICont
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.auto_collapse"));

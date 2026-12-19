@@ -31,6 +31,8 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.IFluidTank;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -73,10 +75,7 @@ public class MetaTileEntityMultiFluidHatch extends MetaTileEntityMultiblockNotif
         // Nonuple: 1/8th the capacity of a fluid hatch of this tier
         // Sixtenths: 1/16th the capacity of a fluid hatch of this tier
 
-        this.tankSize = BASE_TANK_SIZE * (1 << tier) /
-                (numSlots == 4 ? 4 :
-                        numSlots == 9 ? 8 :
-                        numSlots == 16 ? 16 : 1);
+        this.tankSize = HatchTierConfigMath.multiFluidTankCapacity(BASE_TANK_SIZE, tier, numSlots);
 
         FluidTank[] fluidsHandlers = new FluidTank[numSlots];
         for (int i = 0; i < fluidsHandlers.length; i++) {
@@ -195,6 +194,7 @@ public class MetaTileEntityMultiFluidHatch extends MetaTileEntityMultiblockNotif
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -203,6 +203,7 @@ public class MetaTileEntityMultiFluidHatch extends MetaTileEntityMultiblockNotif
         }
     }
 
+    @SideOnly(Side.CLIENT)
     public SimpleOverlayRenderer getOverlay() {
         if (numSlots == 4) return Textures.PIPE_4X_OVERLAY;
         if (numSlots == 9) return Textures.PIPE_9X_OVERLAY;
@@ -210,6 +211,7 @@ public class MetaTileEntityMultiFluidHatch extends MetaTileEntityMultiblockNotif
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format(isExportHatch ? "gregtech.machine.fluid_hatch.export.tooltip" :
                 "gregtech.machine.fluid_hatch.import.tooltip"));
@@ -218,6 +220,7 @@ public class MetaTileEntityMultiFluidHatch extends MetaTileEntityMultiblockNotif
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));

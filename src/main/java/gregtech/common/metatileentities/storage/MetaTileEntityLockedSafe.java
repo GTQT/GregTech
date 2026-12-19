@@ -144,7 +144,7 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
     }
 
     private void generateUnlockComponents() {
-        if (!getWorld().isRemote && unlockComponentsSeed == 0L) {
+        if (getWorld() != null && !getWorld().isRemote && unlockComponentsSeed == 0L) {
             setUnlockComponentsSeed(new Random().nextLong());
         }
     }
@@ -153,10 +153,13 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
         GTRecipeInput[] unlockComponents = getUnlockComponents();
         for (int i = 0; i < Math.min(this.unlockComponents.getSlots(), unlockComponents.length); i++) {
             if (unlockComponents[i].isOreDict()) {
-                this.unlockComponents.setStackInSlot(i,
-                        OreDictionary.getOres(OreDictionary.getOreName(unlockComponents[i].getOreDict())).get(0));
+                List<ItemStack> ores = OreDictionary
+                        .getOres(OreDictionary.getOreName(unlockComponents[i].getOreDict()));
+                this.unlockComponents.setStackInSlot(i, ores.isEmpty() ? ItemStack.EMPTY : ores.get(0));
             } else {
-                this.unlockComponents.setStackInSlot(i, (unlockComponents[i].getInputStacks()[0]));
+                ItemStack[] stacks = unlockComponents[i].getInputStacks();
+                this.unlockComponents.setStackInSlot(i,
+                        stacks != null && stacks.length > 0 ? stacks[0] : ItemStack.EMPTY);
             }
         }
     }
@@ -183,7 +186,7 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
     }
 
     private void updateOpenProgress() {
-        if (!getWorld().isRemote && unlockProgress >= 0 && unlockProgress < MAX_UNLOCK_PROGRESS) {
+        if (getWorld() != null && !getWorld().isRemote && unlockProgress >= 0 && unlockProgress < MAX_UNLOCK_PROGRESS) {
             ++this.unlockProgress;
             markDirty();
             if (unlockProgress >= MAX_UNLOCK_PROGRESS) {
@@ -275,8 +278,12 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
     public void initFromItemStackData(NBTTagCompound itemStack) {
         super.initFromItemStackData(itemStack);
         if (itemStack.hasKey("ComponentTier", NBT.TAG_ANY_NUMERIC)) {
-            this.unlockComponentTier = itemStack.getInteger("ComponentTier");
+            this.unlockComponentTier = clampComponentTier(itemStack.getInteger("ComponentTier"));
         }
+    }
+
+    private static int clampComponentTier(int tier) {
+        return Math.max(GTValues.LV, Math.min(GTValues.UHV, tier));
     }
 
     @Override
@@ -297,7 +304,8 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
         super.readFromNBT(data);
         this.unlockProgress = data.hasKey("UnlockProgress", NBT.TAG_ANY_NUMERIC) ?
                 data.getInteger("UnlockProgress") : -1;
-        this.unlockComponentTier = data.getInteger("ComponentTier");
+        this.unlockComponentTier = data.hasKey("ComponentTier", NBT.TAG_ANY_NUMERIC) ?
+                clampComponentTier(data.getInteger("ComponentTier")) : GTValues.LV;
         this.isSafeUnlocked = data.getBoolean("Unlocked");
 
         this.unlockComponentsSeed = data.getLong("UnlockComponentsSeed");

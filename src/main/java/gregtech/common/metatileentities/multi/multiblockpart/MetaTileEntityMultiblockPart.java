@@ -84,6 +84,7 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         ICubeRenderer baseTexture = getBaseTexture();
         IVertexOperation[] basePipeline = pipeline;
@@ -379,7 +380,7 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     public void onRemoval() {
         super.onRemoval();
         MultiblockControllerBase controller = getLoadedController();
-        if (!getWorld().isRemote && controller != null) {
+        if (getWorld() != null && !getWorld().isRemote && controller != null) {
             controller.invalidateStructure();
         }
     }

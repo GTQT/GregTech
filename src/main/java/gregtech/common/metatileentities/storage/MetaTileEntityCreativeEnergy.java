@@ -84,6 +84,7 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
         super(GTUtility.gregtechId("infinite_energy"));
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         IVertexOperation[] renderPipeline = ArrayUtils.add(pipeline,
@@ -234,12 +235,14 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         super.addToolUsages(stack, world, tooltip, advanced);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.creative_tooltip.1") + TooltipHelper.RAINBOW +
@@ -312,13 +315,12 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
     }
 
     private void addEnergyIO(long amount) {
-        energyIOPerSec += Math.min(amount, Long.MAX_VALUE - energyIOPerSec);
+        energyIOPerSec = StorageCapacityMath.saturatingAddEnergyIO(energyIOPerSec, amount);
     }
 
     private void addEnergyIO(long transferredAmps, long transferVoltage) {
-        if (transferredAmps <= 0 || transferVoltage <= 0) return;
-        addEnergyIO(transferredAmps > Long.MAX_VALUE / transferVoltage ?
-                Long.MAX_VALUE : transferredAmps * transferVoltage);
+        energyIOPerSec = StorageCapacityMath.saturatingMultiplyEnergyIO(
+                energyIOPerSec, transferredAmps, transferVoltage);
     }
 
     @Override
@@ -334,13 +336,13 @@ public class MetaTileEntityCreativeEnergy extends MetaTileEntity implements ILas
 
     @Override
     public void readFromNBT(NBTTagCompound data) {
-        voltage = data.getLong("Voltage");
-        amps = data.getInteger("Amps");
-        setTier = data.getByte("Tier");
+        voltage = StorageCapacityMath.clampNonNegative(data.getLong("Voltage"));
+        amps = StorageCapacityMath.clampNonNegativeInt(data.getInteger("Amps"));
+        setTier = StorageCapacityMath.clampCreativeTier(data.getByte("Tier"), GTValues.V.length - 1);
         active = data.getBoolean("Active");
         source = data.getBoolean("Source");
         if (data.hasKey("EnergyIOPerSec"))
-            lastEnergyIOPerSec = data.getLong("EnergyIOPerSec");
+            lastEnergyIOPerSec = StorageCapacityMath.clampNonNegative(data.getLong("EnergyIOPerSec"));
         super.readFromNBT(data);
     }
 

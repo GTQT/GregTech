@@ -31,7 +31,6 @@ import java.util.List;
 import java.util.Set;
 
 import static gregtech.client.renderer.texture.Textures.MAINTENANCE_OVERLAY_STERILE_CLEANING;
-import static gregtech.common.metatileentities.MetaTileEntities.STERILE_CLEANING_MAINTENANCE_HATCH;
 
 public class MetaTileEntitySterileCleaningMaintenanceHatch extends MetaTileEntityAutoMaintenanceHatch {
 
@@ -110,9 +109,7 @@ public class MetaTileEntitySterileCleaningMaintenanceHatch extends MetaTileEntit
     @Override
     public void getSubItems(CreativeTabs creativeTab, NonNullList<ItemStack> subItems) {
         if (ConfigHolder.machines.enableMaintenance) {
-            super.getSubItems(creativeTab, subItems);
-            // keeps things in order despite IDs being out of order, due to the Cleaning Hatch being added later
-            subItems.add(STERILE_CLEANING_MAINTENANCE_HATCH.getStackForm());
+            subItems.add(this.getStackForm());
         }
     }
 

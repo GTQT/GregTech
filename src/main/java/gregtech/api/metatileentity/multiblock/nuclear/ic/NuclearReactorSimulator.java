@@ -730,7 +730,7 @@ public class NuclearReactorSimulator {
     }
 
     public void readFromNBT(NBTTagCompound nbt) {
-        currentHeat = nbt.getInteger("CurrentHeat");
+        currentHeat = Math.max(0, nbt.getInteger("CurrentHeat"));
         maxHeatCapacity = Math.max(BASE_HEAT_CAPACITY, nbt.getInteger("MaxHeatCapacity"));
         currentOutput = nbt.getLong("CurrentOutput");
         isActive = nbt.getBoolean("IsActive");
@@ -774,5 +774,6 @@ public class NuclearReactorSimulator {
                 }
             }
         }
+        collectComponentInfo();
     }
 }

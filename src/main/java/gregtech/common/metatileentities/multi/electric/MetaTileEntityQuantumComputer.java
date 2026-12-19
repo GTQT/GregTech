@@ -208,7 +208,7 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
     public boolean canBridge(@NotNull Collection<IOpticalComputationProvider> seen) {
         seen.add(this);
         // 量子计算机无桥接组件，结构成型即可接入网络交换机
-        return !isStructureFormed();
+        return true;
     }
 
     // endregion
@@ -221,11 +221,7 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
         }
         if (isActive()) {
             double temperatureChange = qcHandler.calculateTemperatureChange(coolantHandler) / 2.0;
-            if (temperature + temperatureChange <= IDLE_TEMPERATURE) {
-                temperature = IDLE_TEMPERATURE;
-            } else {
-                temperature += temperatureChange;
-            }
+            temperature = QuantumComputingMath.stepTemperature(temperature, temperatureChange, IDLE_TEMPERATURE);
             if (temperature >= DAMAGE_TEMPERATURE) {
                 // 1% 概率每 tick 销毁一个 Rack 内计算物品（平均 10 秒一次）
                 if (GTValues.RNG.nextInt(200) == 0) {
@@ -236,19 +232,17 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
         } else {
             qcHandler.clearComputationCache();
             // 停机自然降温
-            temperature = Math.max(IDLE_TEMPERATURE, temperature - 0.25);
+            temperature = QuantumComputingMath.stepTemperature(temperature, -0.25, IDLE_TEMPERATURE);
         }
     }
 
     private void consumeEnergy() {
-        long energyToConsume = qcHandler.getCurrentEUt();
         boolean hasMaintenance = ConfigHolder.machines.enableMaintenance && hasMaintenanceMechanics();
-        if (hasMaintenance) {
-            // 10% more energy per maintenance problem
-            energyToConsume += getNumMaintenanceProblems() * energyToConsume / 10;
-        }
+        long energyToConsume = QuantumComputingMath.computeMaintenanceAdjustedEUt(
+                qcHandler.getCurrentEUt(), hasMaintenance, getNumMaintenanceProblems());
 
-        if (this.hasNotEnoughEnergy && energyContainer.getInputPerSec() > 19L * energyToConsume) {
+        if (this.hasNotEnoughEnergy && energyToConsume <= Long.MAX_VALUE / 19L &&
+                energyContainer.getInputPerSec() > 19L * energyToConsume) {
             this.hasNotEnoughEnergy = false;
         }
 
@@ -290,6 +284,7 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
         return Textures.HPCA_OVERLAY; // 占位：后续可换 quantum_computer 专属贴图
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -417,7 +412,8 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
         syncManager.syncValue("temperature", temperatureValue);
 
         bars.add(barTest -> barTest
-                .progress(() -> 1.0 * currentCWUtValue.getIntValue() / maxCWUtValue.getIntValue())
+                .progress(() -> QuantumComputingMath.computeComputationProgress(
+                        currentCWUtValue.getIntValue(), maxCWUtValue.getIntValue()))
                 .texture(GTGuiTextures.PROGRESS_BAR_HPCA_COMPUTATION)
                 .tooltipBuilder(t -> {
                     if (isStructureFormed()) {
@@ -455,6 +451,7 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
 
     // endregion
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -491,7 +488,7 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
         super.readFromNBT(data);
         this.isActive = data.getBoolean("isActive");
         this.isWorkingEnabled = data.getBoolean("isWorkingEnabled");
-        this.temperature = data.getDouble("temperature");
+        this.temperature = data.hasKey("temperature") ? data.getDouble("temperature") : IDLE_TEMPERATURE;
     }
 
     @Override
@@ -610,8 +607,7 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
          * 每层 2 个 Rack：总层数 = rackCount / 2 + 2（top + body + bottom）。
          */
         public int getMaxUncertaintyMode() {
-            int totalLength = racks.size() / 2 + 2;
-            return Math.max(1, Math.min(5, Math.max(1, totalLength / 3)));
+            return QuantumComputingMath.computeMaxUncertaintyMode(racks.size());
         }
 
         /** 不确定性是否已解析（矩阵完全平衡），未解析时机器不产算。 */
@@ -660,8 +656,8 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
          * 升温 ∝ 实际分配算力比例 × 总产热需求；降温 = 冷却液按实际抽水量线性补偿。
          */
         public double calculateTemperatureChange(IFluidHandler coolantTank) {
-            int maxCWUt = Math.max(1, getMaxCWUt());
-            int temperatureIncrease = (int) Math.round(1.0 * getMaxCoolingDemand() * allocatedCWUt / maxCWUt);
+            int temperatureIncrease = QuantumComputingMath.computeTemperatureIncrease(
+                    getMaxCoolingDemand(), allocatedCWUt, getMaxCWUt());
 
             // 没有需要抵消的热量就不浪费冷却液
             if (temperatureIncrease <= 0) {
@@ -669,17 +665,13 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
             }
 
             int maxCoolantDrain = getMaxCoolantDemand();
-            FluidStack coolantStack = coolantTank.drain(getCoolantStack(maxCoolantDrain), true);
-            if (coolantStack == null) {
+            if (coolantTank == null || maxCoolantDrain <= 0) {
                 return temperatureIncrease; // 无冷却液，全量升温
             }
-            int coolantDrained = coolantStack.amount;
-            if (coolantDrained == maxCoolantDrain) {
-                // 冷却液需求完全满足
-                return temperatureIncrease - getMaxCoolingAmount();
-            }
-            // 冷却液部分满足，降温按比例
-            return temperatureIncrease - getMaxCoolingAmount() * (1.0 * coolantDrained / maxCoolantDrain);
+            FluidStack coolantStack = coolantTank.drain(getCoolantStack(maxCoolantDrain), true);
+            int coolantDrained = coolantStack == null ? 0 : coolantStack.amount;
+            return QuantumComputingMath.computeQcActiveCoolantTempChange(
+                    temperatureIncrease, getMaxCoolingAmount(), maxCoolantDrain, coolantDrained);
         }
 
         private FluidStack getCoolantStack(int amount) {
@@ -710,23 +702,14 @@ public class MetaTileEntityQuantumComputer extends MultiblockWithDisplayBase
 
         /** 当前 EU/t：维持 + 与分配算力成正比的部分（HPCA 线性式）。 */
         public long getCurrentEUt() {
-            int maximumCWUt = Math.max(1, getMaxCWUt());
-            long maximumEUt = getMaxEUt();
-            long upkeepEUt = getUpkeepEUt();
-
-            if (maximumEUt == upkeepEUt) {
-                return maximumEUt;
-            }
-
-            return upkeepEUt + ((maximumEUt - upkeepEUt) * allocatedCWUt / maximumCWUt);
+            return QuantumComputingMath.computeCurrentEUt(getUpkeepEUt(), getMaxEUt(), allocatedCWUt, getMaxCWUt());
         }
 
         // endregion
 
         /** 分配 CWU/t（每 tick 记账，simulate=true 仅试算）。 */
         public int allocateCWUt(int cwut, boolean simulate) {
-            int availableCWUt = getMaxCWUt() - this.allocatedCWUt;
-            int toAllocate = Math.min(cwut, Math.max(0, availableCWUt));
+            int toAllocate = QuantumComputingMath.computeAllocatedCWUt(getMaxCWUt(), this.allocatedCWUt, cwut);
             if (!simulate) {
                 this.allocatedCWUt += toAllocate;
             }

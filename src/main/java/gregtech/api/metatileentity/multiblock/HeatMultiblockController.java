@@ -96,16 +96,16 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
         syncManager.syncValue("heat_capacity", heatCapacityValue);
 
         bars.add(barTest -> barTest
-                .progress(() -> heatCapacityValue.getIntValue() == 0 ? 0 :
-                        heatFilledValue.getIntValue() * 1.0 / heatCapacityValue.getIntValue())
+                .progress(() -> MultiblockControllerMath.heatProgress(
+                        heatFilledValue.getValue(), heatCapacityValue.getValue()))
                 .texture(GTGuiTextures.PROGRESS_BAR_HEAT_TEMP)
                 .tooltipBuilder(tooltip -> {
                     if (isStructureFormed()) {
-                        if (heatFilledValue.getIntValue() == 0) {
+                        if (heatFilledValue.getValue() == 0L) {
                             tooltip.addLine(IKey.lang("gregtech.multiblock.heat_multiblock.no_heat"));
                         } else {
                             tooltip.addLine(IKey.lang("gregtech.multiblock.heat_multiblock.heat_bar_hover",
-                                    heatFilledValue.getIntValue(), heatCapacityValue.getIntValue()));
+                                    heatFilledValue.getValue(), heatCapacityValue.getValue()));
                         }
                     } else {
                         tooltip.addLine(IKey.lang("gregtech.multiblock.invalid_structure"));
@@ -121,29 +121,16 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
 
 
     public long getHeatStored() {
-        if (this.getHeatHatch() == null) return 0;
-        return this.getHeatHatch()
-                .stream()
-                .mapToLong(IHeatable::getHeatStored)
-                .sum();
+        return MultiblockControllerMath.sumHeatStored(this.getHeatHatch());
     }
 
     public long getHeatCapacity() {
-        if (this.getHeatHatch() == null) return 0;
-        return this.getHeatHatch()
-                .stream()
-                .mapToLong(IHeatable::getHeatCapacity)
-                .sum();
+        return MultiblockControllerMath.sumHeatCapacity(this.getHeatHatch());
     }
 
     @Override
     public int getTemperature() {
-        if (this.getHeatHatch() == null) return 293;
-        return this.getHeatHatch()
-                .stream()
-                .mapToInt(IHeatable::getTemperature)
-                .max()
-                .orElse(293);
+        return MultiblockControllerMath.maxHeatTemperature(this.getHeatHatch());
     }
 
     @Override
