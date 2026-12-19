@@ -9,6 +9,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 
 import java.util.List;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 public abstract class PseudoGroupRecipeMapBase<R extends RecipeBuilder<R>>
         extends RecipeMap<R> {
@@ -47,10 +49,18 @@ public abstract class PseudoGroupRecipeMapBase<R extends RecipeBuilder<R>>
     }
 
     protected int getCircuitValue(List<ItemStack> inputs, int size) {
+        return getCircuitValue(inputs, size,
+                IntCircuitIngredient::isIntegratedCircuit,
+                IntCircuitIngredient::getCircuitConfiguration);
+    }
+
+    static int getCircuitValue(List<ItemStack> inputs, int size,
+                               Predicate<ItemStack> isCircuit,
+                               ToIntFunction<ItemStack> getConfig) {
         for (ItemStack input : inputs) {
-            if (IntCircuitIngredient.isIntegratedCircuit(input)) {
+            if (input != null && isCircuit.test(input)) {
                 // Only circuits with correct configuration will be considered.
-                int num = IntCircuitIngredient.getCircuitConfiguration(input);
+                int num = getConfig.applyAsInt(input);
                 if (num >= MIN_CIRCUIT_VALUE && num <= (MIN_CIRCUIT_VALUE + size)) {
                     return num;
                 }

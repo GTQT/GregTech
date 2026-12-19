@@ -102,7 +102,8 @@ class ParallelLogicMutationTest {
                 new FluidTank(new FluidStack(FluidRegistry.WATER, 10), 100),
                 new FluidTank(new FluidStack(FluidRegistry.WATER, 10), 100),
                 new FluidTank(new FluidStack(FluidRegistry.LAVA, 20), 100));
-        RecipeBuilder<?> b = ParallelLogic.appendFluidRecipes(recipeMap, in, new FluidTankList(false, new FluidTank(500)), 3, 64, voidable(false, false));
+        RecipeBuilder<?> b = ParallelLogic.appendFluidRecipes(recipeMap, in,
+                new FluidTankList(false, new FluidTank(500), new FluidTank(500)), 3, 64, voidable(false, false));
         assertNotNull(b);
         assertEquals(144, b.getEUt());
         RecipeBuilder<?> capped = ParallelLogic.appendFluidRecipes(recipeMap,
@@ -121,7 +122,7 @@ class ParallelLogicMutationTest {
         inItems.setStackInSlot(0, new ItemStack(Items.IRON_INGOT, 2));
         inItems.setStackInSlot(1, new ItemStack(Items.DIAMOND, 3));
         RecipeBuilder<?> b = ParallelLogic.appendParallelRecipes(
-                recipeMap, inItems, new FluidTankList(false), new ItemStackHandler(1), new FluidTankList(false, new FluidTank(100)), 3, 64, voidable(false, false));
+                recipeMap, inItems, new FluidTankList(false), new ItemStackHandler(1), new FluidTankList(false, new FluidTank(120)), 3, 64, voidable(false, false));
         assertNotNull(b);
         assertEquals(48, b.getEUt());
         assertEquals(20, b.getOutputs().get(0).getCount());

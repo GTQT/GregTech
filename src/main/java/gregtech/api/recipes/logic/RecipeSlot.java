@@ -1,6 +1,7 @@
 package gregtech.api.recipes.logic;
 
 import gregtech.api.recipes.Recipe;
+import gregtech.api.util.GTLog;
 import gregtech.common.ConfigHolder;
 
 import net.minecraft.item.ItemStack;
@@ -34,6 +35,8 @@ public class RecipeSlot {
         RUNNING,
         COMPLETED
     }
+
+    private static final State[] VALUES = State.values();
 
     // --- Slot identity ---
     private final int slotIndex;
@@ -317,12 +320,17 @@ public class RecipeSlot {
     }
 
     public void deserializeNBT(@NotNull NBTTagCompound tag) {
-        this.state = State.values()[tag.getInteger("state")];
-        this.parallelCount = tag.getInteger("parallelCount");
-        this.totalOperations = tag.getInteger("totalOperations");
-        this.paused = false;
+        reset();
+        int stateOrdinal = tag.getInteger("state");
+        if (stateOrdinal < 0 || stateOrdinal >= VALUES.length) {
+            GTLog.logger.error("Invalid RecipeSlot state ordinal {} in NBT tag: {}", stateOrdinal, tag);
+            return;
+        }
+        this.state = VALUES[stateOrdinal];
 
         if (state == State.RUNNING || state == State.COMPLETED) {
+            this.parallelCount = tag.getInteger("parallelCount");
+            this.totalOperations = tag.getInteger("totalOperations");
             this.progressTime = tag.getInteger("progressTime");
             this.maxProgressTime = tag.getInteger("maxProgressTime");
             this.recipeEUt = tag.getLong("recipeEUt");
@@ -339,13 +347,17 @@ public class RecipeSlot {
             NBTTagList fluidList = tag.getTagList("fluidOutputs", Constants.NBT.TAG_COMPOUND);
             this.fluidOutputs = new ArrayList<>(fluidList.tagCount());
             for (int i = 0; i < fluidList.tagCount(); i++) {
-                this.fluidOutputs.add(FluidStack.loadFluidStackFromNBT(fluidList.getCompoundTagAt(i)));
+                NBTTagCompound fluidTag = fluidList.getCompoundTagAt(i);
+                FluidStack fluid = FluidStack.loadFluidStackFromNBT(fluidTag);
+                if (fluid == null) {
+                    GTLog.logger.error("Unable to load FluidStack from RecipeSlot NBT tag: {}", fluidTag);
+                    continue;
+                }
+                this.fluidOutputs.add(fluid);
             }
 
             this.extraData = tag.hasKey("extraData", Constants.NBT.TAG_COMPOUND) ?
                     tag.getCompoundTag("extraData").copy() : new NBTTagCompound();
-        } else {
-            this.extraData = new NBTTagCompound();
         }
     }
 

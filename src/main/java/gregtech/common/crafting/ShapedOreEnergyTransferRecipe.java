@@ -43,7 +43,7 @@ public class ShapedOreEnergyTransferRecipe extends ShapedOreRecipe {
                         .filter(Objects::nonNull)
                         .mapToLong(IElectricItem::getMaxCharge)
                         .max().orElse(0L))
-                .sum();
+                .reduce(0L, ShapedOreEnergyTransferRecipe::saturatingAdd);
         IElectricItem electricItem = output.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (totalMaxCharge > 0L && electricItem instanceof ElectricItem) {
             ((ElectricItem) electricItem).setMaxChargeOverride(totalMaxCharge);
@@ -61,9 +61,12 @@ public class ShapedOreEnergyTransferRecipe extends ShapedOreRecipe {
     public static void chargeStackFromComponents(ItemStack toolStack, IInventory ingredients,
                                                  Predicate<ItemStack> chargePredicate, boolean transferMaxCharge) {
         IElectricItem electricItem = toolStack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+        if (electricItem == null) {
+            return;
+        }
         long totalMaxCharge = 0L;
         long toCharge = 0L;
-        if (electricItem != null && electricItem.getMaxCharge() > 0L) {
+        if (electricItem.getMaxCharge() > 0L) {
             for (int slotIndex = 0; slotIndex < ingredients.getSizeInventory(); slotIndex++) {
                 ItemStack stackInSlot = ingredients.getStackInSlot(slotIndex);
                 if (!chargePredicate.test(stackInSlot)) {
@@ -74,14 +77,21 @@ public class ShapedOreEnergyTransferRecipe extends ShapedOreRecipe {
                 if (batteryItem == null) {
                     continue;
                 }
-                totalMaxCharge += batteryItem.getMaxCharge();
-                toCharge += batteryItem.discharge(Long.MAX_VALUE, Integer.MAX_VALUE, true, true, true);
+                totalMaxCharge = saturatingAdd(totalMaxCharge, batteryItem.getMaxCharge());
+                toCharge = saturatingAdd(toCharge,
+                        batteryItem.discharge(Long.MAX_VALUE, Integer.MAX_VALUE, true, true, true));
             }
         }
         if (electricItem instanceof ElectricItem && transferMaxCharge) {
             ((ElectricItem) electricItem).setMaxChargeOverride(totalMaxCharge);
         }
-        // noinspection DataFlowIssue
         electricItem.charge(toCharge, Integer.MAX_VALUE, true, false);
+    }
+
+    private static long saturatingAdd(long a, long b) {
+        if (b > 0L && a > Long.MAX_VALUE - b) {
+            return Long.MAX_VALUE;
+        }
+        return a + b;
     }
 }

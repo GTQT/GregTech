@@ -31,6 +31,7 @@ public class CustomAlloyBlastRecipeProducer extends AlloyBlastRecipeProducer {
     @Override
     protected int addInputs(@NotNull Material material, @NotNull RecipeBuilder<BlastRecipeBuilder> builder) {
         int amount = super.addInputs(material, builder); // always must be called
+        if (amount <= 0) return amount;
         return this.outputAmount < 0 ? amount : this.outputAmount;
     }
 

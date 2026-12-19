@@ -53,17 +53,17 @@ public class PseudoQuadrupleRecipeMap<R extends RecipeBuilder<R>>
                 .filter(fluidStack -> fluidStack.amount != 0)
                 .collect(Collectors.toList());
 
-        int circuitValue = getCircuitValue(inputs, 3);
+        int circuitValue = getCircuitValue(inputItems, 3);
 
         switch (circuitValue) {
             case MIN_CIRCUIT_VALUE:
-                return getRecipe(voltage, exactVoltage, inputs, fluidInputs, inputItems, inputFluids, firstRecipeMap);
+                return getRecipe(voltage, exactVoltage, inputItems, inputFluids, inputItems, inputFluids, firstRecipeMap);
             case MIN_CIRCUIT_VALUE + 1:
-                return getRecipe(voltage, exactVoltage, inputs, fluidInputs, inputItems, inputFluids, secondRecipeMap);
+                return getRecipe(voltage, exactVoltage, inputItems, inputFluids, inputItems, inputFluids, secondRecipeMap);
             case MIN_CIRCUIT_VALUE + 2:
-                return getRecipe(voltage, exactVoltage, inputs, fluidInputs, inputItems, inputFluids, thirdRecipeMap);
+                return getRecipe(voltage, exactVoltage, inputItems, inputFluids, inputItems, inputFluids, thirdRecipeMap);
             case MIN_CIRCUIT_VALUE + 3:
-                return getRecipe(voltage, exactVoltage, inputs, fluidInputs, inputItems, inputFluids, fourthRecipeMap);
+                return getRecipe(voltage, exactVoltage, inputItems, inputFluids, inputItems, inputFluids, fourthRecipeMap);
             default:
                 return null;
         }

@@ -77,14 +77,16 @@ public class RecipeMapAssemblyLine<R extends RecipeBuilder<R>> extends RecipeMap
 
     @Override
     public boolean removeDataStickEntry(@NotNull String researchId, @NotNull Recipe recipe) {
-        Collection<Recipe> collection = researchEntries.get(researchId);
-        if (collection == null) return false;
-        if (collection.remove(recipe)) {
-            if (collection.isEmpty()) {
-                return researchEntries.remove(researchId) != null;
-            }
-            return true;
+        boolean removedLegacy = false;
+        if (researchId.contains("xmetaitem.")) {
+            removedLegacy = removeDataStickEntry(researchId.replace("xmetaitem.", "xitem.meta_item."), recipe);
         }
-        return false;
+        Collection<Recipe> collection = researchEntries.get(researchId);
+        if (collection == null) return removedLegacy;
+        boolean removed = collection.remove(recipe);
+        if (removed && collection.isEmpty()) {
+            researchEntries.remove(researchId);
+        }
+        return removed || removedLegacy;
     }
 }

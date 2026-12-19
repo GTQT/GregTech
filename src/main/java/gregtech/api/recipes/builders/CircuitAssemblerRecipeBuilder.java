@@ -21,6 +21,9 @@ public class CircuitAssemblerRecipeBuilder extends RecipeBuilder<CircuitAssemble
 
     public CircuitAssemblerRecipeBuilder(RecipeBuilder<CircuitAssemblerRecipeBuilder> recipeBuilder) {
         super(recipeBuilder);
+        if (recipeBuilder instanceof CircuitAssemblerRecipeBuilder cab) {
+            this.solderMultiplier = cab.solderMultiplier;
+        }
     }
 
     @Override
@@ -30,7 +33,8 @@ public class CircuitAssemblerRecipeBuilder extends RecipeBuilder<CircuitAssemble
     }
 
     public CircuitAssemblerRecipeBuilder solderMultiplier(int multiplier) {
-        if (1 > GTValues.L * multiplier || GTValues.L * multiplier > 64000) {
+        long total = (long) GTValues.L * multiplier;
+        if (1L > total || total > 64000L) {
             GTLog.logger.error("Fluid multiplier cannot exceed 64000mb total. Multiplier: {}", multiplier,
                     new Throwable());
             recipeStatus = EnumValidationResult.INVALID;
