@@ -127,6 +127,29 @@ class InternalSyncerTest {
     }
 
     @Test
+    void changeDetectionComparesOnlyWrittenBytesAfterSending() {
+        MultiblockUIBuilder builder = new MultiblockUIBuilder();
+        MultiblockUIBuilder.InternalSyncer server = builder.new InternalSyncer(true);
+        builder.setAction(b -> {
+            server.syncByte((byte) 1);
+            server.syncByte((byte) 2);
+        });
+        assertTrue(server.hasChanged());
+        ByteBuf wire = Unpooled.buffer();
+        try {
+            server.writeBuffer(wire);
+            assertFalse(server.hasChanged());
+            builder.setAction(b -> server.syncByte((byte) 1));
+            assertTrue(server.hasChanged());
+            assertFalse(server.hasChanged());
+            builder.setAction(b -> server.syncByte((byte) 3));
+            assertTrue(server.hasChanged());
+        } finally {
+            wire.release();
+        }
+    }
+
+    @Test
     void deserializerIoFailuresThrowIllegalStateException() {
         MultiblockUIBuilder.InternalSyncer server = new MultiblockUIBuilder().new InternalSyncer(true);
         MultiblockUIBuilder.InternalSyncer client = new MultiblockUIBuilder().new InternalSyncer(false);

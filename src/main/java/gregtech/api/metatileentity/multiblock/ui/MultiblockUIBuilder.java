@@ -1387,13 +1387,14 @@ public class MultiblockUIBuilder {
         }
 
         public boolean hasChanged() {
-            byte[] old = Arrays.copyOf(internal.array(), internal.writerIndex());
-            this.internal.clear();
+            PacketBuffer old = internal;
+            internal = previous == null ? new PacketBuffer(Unpooled.buffer()) : previous;
+            previous = old;
+            internal.clear();
             clear();
             onRebuild();
             runAction();
-            byte[] updated = Arrays.copyOf(internal.array(), internal.writerIndex());
-            return !Arrays.equals(old, updated);
+            return !internal.equals(old);
         }
     }
 
