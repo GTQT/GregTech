@@ -257,11 +257,24 @@ public abstract class ParallelLogic {
      */
     public static int limitParallelByFluids(@NotNull Recipe recipe,
                                             @NotNull OverlayedFluidHandler overlayedFluidHandler, int multiplier) {
+        return limitParallelByFluidsIncremental(Collections.emptyList(), recipe, overlayedFluidHandler, multiplier);
+    }
+
+    private static int limitParallelByFluidsIncremental(@NotNull List<FluidStack> accumulatedOutputs,
+                                                        @NotNull Recipe recipe,
+                                                        @NotNull OverlayedFluidHandler overlayedFluidHandler,
+                                                        int multiplier) {
         int minMultiplier = 0;
         int maxMultiplier = multiplier;
 
         while (minMultiplier != maxMultiplier) {
             overlayedFluidHandler.reset();
+
+            for (FluidStack acc : accumulatedOutputs) {
+                if (overlayedFluidHandler.insertFluid(acc, acc.amount) < acc.amount) {
+                    return 0;
+                }
+            }
 
             int amountLeft = 0;
 
@@ -701,7 +714,8 @@ public abstract class ParallelLogic {
 
             // Calculate output limitations
             int limitByFluids = canVoidFluids ? multiplierByInputs :
-                    limitParallelByFluids(matchingRecipe, overlayedFluidHandler, multiplierByInputs);
+                    limitParallelByFluidsIncremental(accumulatedFluidOutputs, matchingRecipe, overlayedFluidHandler,
+                            multiplierByInputs);
 
             // Calculate energy limitations
             int limitByEnergy = Integer.MAX_VALUE;
@@ -722,8 +736,7 @@ public abstract class ParallelLogic {
                 engagedRecipes += actualMultiplier;
 
                 deductConsumedFluids(matchingRecipe, actualMultiplier, remainingFluids);
-                updateAccumulatedFluidOutputs(matchingRecipe, accumulatedFluidOutputs,
-                        actualMultiplier, overlayedFluidHandler);
+                updateAccumulatedFluidOutputs(matchingRecipe, accumulatedFluidOutputs, actualMultiplier);
             }
         }
 
@@ -750,13 +763,12 @@ public abstract class ParallelLogic {
      * Helper method to update accumulated fluid outputs
      */
     private static void updateAccumulatedFluidOutputs(Recipe recipe, List<FluidStack> accumulatedFluidOutputs,
-                                                      int multiplier, OverlayedFluidHandler fluidHandler) {
+                                                      int multiplier) {
         for (FluidStack output : recipe.getFluidOutputs()) {
             if (output != null && output.amount > 0) {
                 FluidStack multipliedFluid = output.copy();
                 multipliedFluid.amount *= multiplier;
                 accumulatedFluidOutputs.add(multipliedFluid);
-                fluidHandler.insertFluid(multipliedFluid, multipliedFluid.amount);
             }
         }
     }
@@ -832,7 +844,8 @@ public abstract class ParallelLogic {
                             matchingRecipe.getOutputs(), overlayedItemHandler, multiplierByInputs);
 
             int limitByFluids = canVoidFluids ? multiplierByInputs :
-                    limitParallelByFluids(matchingRecipe, overlayedFluidHandler, multiplierByInputs);
+                    limitParallelByFluidsIncremental(accumulatedFluidOutputs, matchingRecipe, overlayedFluidHandler,
+                            multiplierByInputs);
 
             // Calculate energy limitations
             int limitByEnergy = Integer.MAX_VALUE;
@@ -852,7 +865,7 @@ public abstract class ParallelLogic {
 
                 // Update accumulated outputs using the correct OverlayedHandler methods
                 updateAccumulatedOutputs(matchingRecipe, accumulatedItemOutputs,
-                        accumulatedFluidOutputs, actualMultiplier, overlayedItemHandler, overlayedFluidHandler);
+                        accumulatedFluidOutputs, actualMultiplier, overlayedItemHandler);
             }
         }
 
@@ -864,7 +877,7 @@ public abstract class ParallelLogic {
      */
     private static void updateAccumulatedOutputs(Recipe recipe, List<ItemStack> accumulatedItemOutputs,
                                                  List<FluidStack> accumulatedFluidOutputs, int multiplier,
-                                                 OverlayedItemHandler itemHandler, OverlayedFluidHandler fluidHandler) {
+                                                 OverlayedItemHandler itemHandler) {
         // Update accumulated item outputs list
         for (ItemStack output : recipe.getOutputs()) {
             if (!output.isEmpty()) {
@@ -883,9 +896,6 @@ public abstract class ParallelLogic {
                 FluidStack multipliedFluid = output.copy();
                 multipliedFluid.amount *= multiplier;
                 accumulatedFluidOutputs.add(multipliedFluid);
-
-                // Use the proper insertion method for OverlayedFluidHandler
-                fluidHandler.insertFluid(multipliedFluid, multipliedFluid.amount);
             }
         }
     }

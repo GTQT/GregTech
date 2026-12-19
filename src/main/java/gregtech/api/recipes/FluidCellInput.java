@@ -8,6 +8,7 @@ import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
+import net.minecraftforge.fluids.capability.IFluidTankProperties;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -45,7 +46,13 @@ public class FluidCellInput extends GTRecipeItemInput {
         }
         IFluidHandlerItem stackFluid = itemStack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY,
                 null);
-        FluidStack drained = stackFluid == null ? null : stackFluid.getTankProperties()[0].getContents();
+        FluidStack drained = null;
+        if (stackFluid != null) {
+            IFluidTankProperties[] props = stackFluid.getTankProperties();
+            if (props != null && props.length > 0 && props[0] != null) {
+                drained = props[0].getContents();
+            }
+        }
         return MetaItems.FLUID_CELL.isItemEqual(itemStack) && drained != null && drained.getFluid() == fluid &&
                 drained.amount == 1000;
     }

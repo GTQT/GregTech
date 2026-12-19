@@ -370,7 +370,11 @@ public abstract class GTRecipeInput {
             return new GTRecipeOreInput(tag.getInteger("ore"), amount);
         } else if (tag.hasKey("fluid")) {
             FluidStack stack = FluidStack.loadFluidStackFromNBT(tag.getCompoundTag("fluid"));
-            return new GTRecipeFluidInput(Objects.requireNonNull(stack), amount);
+            if (stack == null) {
+                GTLog.logger.error("Unable to read fluid from GTRecipeInput tag: {}", tag);
+                return null;
+            }
+            return new GTRecipeFluidInput(stack, amount);
         }
         GTLog.logger.warn("unable to read tag!: " + tag);
         return null;

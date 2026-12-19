@@ -21,6 +21,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 @ApiStatus.Internal
@@ -28,10 +29,18 @@ public class RecipeMapFurnace extends RecipeMap<SimpleRecipeBuilder> {
 
     public static final int RECIPE_EUT = 4;
     public static final int RECIPE_DURATION = 128;
+    private final Function<ItemStack, ItemStack> smeltingLookup;
 
     public RecipeMapFurnace(@NotNull String unlocalizedName, @NotNull SimpleRecipeBuilder defaultRecipeBuilder,
                             @NotNull RecipeMapUIFunction recipeMapUI) {
+        this(unlocalizedName, defaultRecipeBuilder, recipeMapUI, ModHandler::getSmeltingOutput);
+    }
+
+    RecipeMapFurnace(@NotNull String unlocalizedName, @NotNull SimpleRecipeBuilder defaultRecipeBuilder,
+                     @NotNull RecipeMapUIFunction recipeMapUI,
+                     @NotNull Function<ItemStack, ItemStack> smeltingLookup) {
         super(unlocalizedName, defaultRecipeBuilder, recipeMapUI, 1, 1, 0, 0);
+        this.smeltingLookup = smeltingLookup;
         setSound(GTSoundEvents.FURNACE);
     }
 
@@ -44,7 +53,7 @@ public class RecipeMapFurnace extends RecipeMap<SimpleRecipeBuilder> {
         if (normalRecipe != null || inputs.isEmpty())
             return normalRecipe;
 
-        return findVanillaFurnaceRecipe(inputs, null);
+        return findVanillaFurnaceRecipe(inputs);
     }
 
     // ==================== Vanilla Furnace Fallback ====================
@@ -62,9 +71,18 @@ public class RecipeMapFurnace extends RecipeMap<SimpleRecipeBuilder> {
             return gtRecipe;
         }
 
-        Recipe vanillaRecipe = findVanillaFurnaceRecipe(items, null);
-        if (vanillaRecipe != null && canHandle.test(vanillaRecipe)) {
-            return vanillaRecipe;
+        for (ItemStack input : items) {
+            if (input.isEmpty()) continue;
+            ItemStack output = smeltingLookup.apply(input);
+            if (output.isEmpty()) continue;
+            Recipe vanillaRecipe = this.recipeBuilder()
+                    .inputs(GTUtility.copy(1, input))
+                    .outputs(output)
+                    .duration(RECIPE_DURATION).EUt(RECIPE_EUT)
+                    .build().getResult();
+            if (vanillaRecipe != null && canHandle.test(vanillaRecipe)) {
+                return vanillaRecipe;
+            }
         }
         return null;
     }
@@ -82,18 +100,15 @@ public class RecipeMapFurnace extends RecipeMap<SimpleRecipeBuilder> {
     /**
      * Searches vanilla FurnaceRecipes for a matching smelting recipe.
      *
-     * @param inputs       the item inputs to search
-     * @param excludeItems item stacks to skip (already matched by GT tree), or null to skip none
+     * @param inputs the item inputs to search
      * @return a dynamically built Recipe, or null if no match found
      */
     @Nullable
-    private Recipe findVanillaFurnaceRecipe(@NotNull Collection<ItemStack> inputs,
-                                            @Nullable Set<ItemStack> excludeItems) {
+    private Recipe findVanillaFurnaceRecipe(@NotNull Collection<ItemStack> inputs) {
         for (ItemStack input : inputs) {
             if (input.isEmpty()) continue;
-            if (excludeItems != null && excludeItems.contains(input)) continue;
 
-            ItemStack output = ModHandler.getSmeltingOutput(input);
+            ItemStack output = smeltingLookup.apply(input);
             if (!output.isEmpty()) {
                 return this.recipeBuilder()
                         .inputs(GTUtility.copy(1, input))
@@ -150,6 +165,9 @@ public class RecipeMapFurnace extends RecipeMap<SimpleRecipeBuilder> {
             if (baseIterator != null) {
                 baseIterator.exclude(recipe);
             }
+            if (vanillaCached != null && vanillaCached.equals(recipe)) {
+                vanillaCached = null;
+            }
             vanillaExclusions.add(recipe);
         }
 
@@ -204,7 +222,7 @@ public class RecipeMapFurnace extends RecipeMap<SimpleRecipeBuilder> {
                 ItemStack input = inputs.get(vanillaIndex++);
                 if (input.isEmpty()) continue;
 
-                ItemStack output = ModHandler.getSmeltingOutput(input);
+                ItemStack output = furnaceMap.smeltingLookup.apply(input);
                 if (output.isEmpty()) continue;
 
                 Recipe recipe = furnaceMap.recipeBuilder()

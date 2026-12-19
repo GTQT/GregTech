@@ -14,8 +14,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
 
 @ApiStatus.Internal
@@ -49,6 +47,15 @@ public class RecipeMapScanner extends RecipeMap<SimpleRecipeBuilder> implements 
      */
     public static void registerCustomScannerLogic(ICustomScannerLogic logic) {
         CUSTOM_SCANNER_LOGICS.add(logic);
+    }
+
+    /**
+     * Removes a previously registered custom scanner logic for symmetric cleanup.
+     *
+     * @param logic the custom scanner logic instance to unregister
+     */
+    static void unregisterCustomScannerLogic(ICustomScannerLogic logic) {
+        CUSTOM_SCANNER_LOGICS.remove(logic);
     }
 
     @Override

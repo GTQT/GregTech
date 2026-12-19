@@ -3,6 +3,7 @@ package gregtech.common.crafting;
 import gregtech.api.items.IDyeableItem;
 
 import net.minecraft.inventory.InventoryCrafting;
+import net.minecraft.item.EnumDyeColor;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.RecipesArmorDyes;
 import net.minecraft.util.NonNullList;
@@ -13,6 +14,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Composed almost entirely of code taken from {@link RecipesArmorDyes} and modified to apply to {@link IDyeableItem}
@@ -72,6 +74,9 @@ public final class DyeableRecipes extends RecipesArmorDyes {
 
             if (!itemstack1.isEmpty()) {
                 if (itemstack1.getItem() instanceof IDyeableItem) {
+                    if (!itemstack.isEmpty()) {
+                        return ItemStack.EMPTY;
+                    }
                     dyeable = (IDyeableItem) itemstack1.getItem();
 
                     itemstack = itemstack1.copy();
@@ -93,8 +98,11 @@ public final class DyeableRecipes extends RecipesArmorDyes {
                         return ItemStack.EMPTY;
                     }
 
-                    float[] afloat = net.minecraftforge.oredict.DyeUtils.colorFromStack(itemstack1).get()
-                            .getColorComponentValues();
+                    Optional<EnumDyeColor> color = net.minecraftforge.oredict.DyeUtils.colorFromStack(itemstack1);
+                    if (!color.isPresent()) {
+                        return ItemStack.EMPTY;
+                    }
+                    float[] afloat = color.get().getColorComponentValues();
                     int l1 = (int) (afloat[0] * 255.0F);
                     int i2 = (int) (afloat[1] * 255.0F);
                     int j2 = (int) (afloat[2] * 255.0F);
@@ -107,7 +115,7 @@ public final class DyeableRecipes extends RecipesArmorDyes {
             }
         }
 
-        if (dyeable == null) {
+        if (dyeable == null || j == 0) {
             return ItemStack.EMPTY;
         } else {
             int i1 = aint[0] / j;

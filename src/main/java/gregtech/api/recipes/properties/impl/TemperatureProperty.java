@@ -21,7 +21,8 @@ public final class TemperatureProperty extends RecipeProperty<Integer> {
 
     public static final String KEY = "temperature";
 
-    private static final TreeMap<Integer, Object> registeredCoilTypes = new TreeMap<>((x, y) -> y - x);
+    private static final TreeMap<Integer, Object> registeredCoilTypes = new TreeMap<>(
+            TemperatureProperty::compareCoilTemperatures);
 
     private static TemperatureProperty INSTANCE;
 
@@ -54,6 +55,7 @@ public final class TemperatureProperty extends RecipeProperty<Integer> {
                 value, getMinTierForTemperature(castValue(value))), x, y, color);
     }
 
+    @SideOnly(Side.CLIENT)
     @NotNull
     private String getMinTierForTemperature(Integer value) {
         String name = "";
@@ -85,5 +87,9 @@ public final class TemperatureProperty extends RecipeProperty<Integer> {
         } else {
             registeredCoilTypes.put(temperature, coilMaterial);
         }
+    }
+
+    static int compareCoilTemperatures(int a, int b) {
+        return Integer.compare(b, a);
     }
 }

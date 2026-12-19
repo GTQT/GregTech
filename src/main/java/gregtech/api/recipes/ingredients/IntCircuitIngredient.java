@@ -9,7 +9,6 @@ import gregtech.common.items.MetaItems;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.math.MathHelper;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -84,8 +83,13 @@ public class IntCircuitIngredient extends GTRecipeInput {
 
     @Override
     public boolean acceptsStack(@Nullable ItemStack itemStack) {
-        return itemStack != null && MetaItems.INTEGRATED_CIRCUIT.isItemEqual(itemStack) &&
-                matchingConfigurations == getCircuitConfiguration(itemStack);
+        return acceptsStack(itemStack, MetaItems.INTEGRATED_CIRCUIT);
+    }
+
+    boolean acceptsStack(@Nullable ItemStack itemStack,
+                         @Nullable MetaItem<?>.MetaValueItem integratedCircuit) {
+        return itemStack != null && isIntegratedCircuit(itemStack, integratedCircuit) &&
+                matchingConfigurations == getCircuitConfiguration(itemStack, integratedCircuit);
     }
 
     @Override
@@ -124,9 +128,14 @@ public class IntCircuitIngredient extends GTRecipeInput {
     }
 
     public static void setCircuitConfiguration(@NotNull ItemStack itemStack, int configuration) {
-        if (!MetaItems.INTEGRATED_CIRCUIT.isItemEqual(itemStack))
+        setCircuitConfiguration(itemStack, configuration, MetaItems.INTEGRATED_CIRCUIT);
+    }
+
+    static void setCircuitConfiguration(@NotNull ItemStack itemStack, int configuration,
+                                        @Nullable MetaItem<?>.MetaValueItem integratedCircuit) {
+        if (!isIntegratedCircuit(itemStack, integratedCircuit))
             throw new IllegalArgumentException("Given item stack is not an integrated circuit!");
-        if (configuration < 0 || configuration > CIRCUIT_MAX)
+        if (configuration < CIRCUIT_MIN || configuration > CIRCUIT_MAX)
             throw new IllegalArgumentException("Given configuration number is out of range!");
         NBTTagCompound tagCompound = GTUtility.getOrCreateNbtCompound(itemStack);
         tagCompound.setInteger("Configuration", configuration);
@@ -158,10 +167,15 @@ public class IntCircuitIngredient extends GTRecipeInput {
     }
 
     public static void adjustConfiguration(ItemStack stack, int amount) {
-        if (!IntCircuitIngredient.isIntegratedCircuit(stack)) return;
-        int configuration = IntCircuitIngredient.getCircuitConfiguration(stack);
-        configuration += amount;
-        configuration = MathHelper.clamp(configuration, 0, IntCircuitIngredient.CIRCUIT_MAX);
-        IntCircuitIngredient.setCircuitConfiguration(stack, configuration);
+        adjustConfiguration(stack, amount, MetaItems.INTEGRATED_CIRCUIT);
+    }
+
+    static void adjustConfiguration(ItemStack stack, int amount,
+                                    @Nullable MetaItem<?>.MetaValueItem integratedCircuit) {
+        if (!isIntegratedCircuit(stack, integratedCircuit)) return;
+        int configuration = getCircuitConfiguration(stack, integratedCircuit);
+        long adjusted = (long) configuration + amount;
+        int clamped = (int) Math.max(CIRCUIT_MIN, Math.min(CIRCUIT_MAX, adjusted));
+        setCircuitConfiguration(stack, clamped, integratedCircuit);
     }
 }

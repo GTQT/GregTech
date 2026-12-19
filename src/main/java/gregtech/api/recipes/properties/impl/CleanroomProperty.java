@@ -51,6 +51,7 @@ public final class CleanroomProperty extends RecipeProperty<CleanroomType> {
         minecraft.fontRenderer.drawString(I18n.format("gregtech.recipe.cleanroom", getName(type)), x, y, color);
     }
 
+    @SideOnly(Side.CLIENT)
     @NotNull
     private static String getName(@NotNull CleanroomType value) {
         String name = I18n.format(value.getTranslationKey());

@@ -47,13 +47,13 @@ public class PseudoPairRecipeMap<R extends RecipeBuilder<R>>
                 .filter(fluidStack -> fluidStack.amount != 0)
                 .collect(Collectors.toList());
 
-        int circuitValue = getCircuitValue(inputs, 1);
+        int circuitValue = getCircuitValue(inputItems, 1);
 
         switch (circuitValue) {
             case MIN_CIRCUIT_VALUE:
-                return getRecipe(voltage, exactVoltage, inputs, fluidInputs, inputItems, inputFluids, leftRecipeMap);
+                return getRecipe(voltage, exactVoltage, inputItems, inputFluids, inputItems, inputFluids, leftRecipeMap);
             case MIN_CIRCUIT_VALUE + 1:
-                return getRecipe(voltage, exactVoltage, inputs, fluidInputs, inputItems, inputFluids, rightRecipeMap);
+                return getRecipe(voltage, exactVoltage, inputItems, inputFluids, inputItems, inputFluids, rightRecipeMap);
             default:
                 return null;
         }

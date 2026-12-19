@@ -52,6 +52,9 @@ public class GTFluidCraftingIngredient extends Ingredient {
             handler = testedStack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         }
         if (handler != null) {
+            if (this.fluidStack == null) {
+                return false;
+            }
             FluidStack drained = handler.drain(fluidStack, false);
             if (drained != null && drained.amount >= fluidStack.amount) {
                 return drained.isFluidEqual(fluidStack);

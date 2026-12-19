@@ -332,14 +332,14 @@ public final class ModHandler {
      * @return if the recipe should be skipped
      */
     private static boolean validateRecipe(String regName, Object... recipe) {
-        if (recipe == null) {
-            return !setErroredInvalidRecipe("Recipe cannot be null");
-        } else if (recipe.length == 0) {
-            return !setErroredInvalidRecipe("Recipe cannot be empty");
-        } else if (Arrays.asList(recipe).contains(null) || Arrays.asList(recipe).contains(ItemStack.EMPTY)) {
+        String arrayError = RecipeShapingHelper.validateRecipeArray(recipe);
+        if (arrayError != null) {
+            return !setErroredInvalidRecipe(arrayError);
+        } else if (Arrays.stream(recipe)
+                .anyMatch(o -> o == null || (o instanceof ItemStack && ((ItemStack) o).isEmpty()))) {
             String recipeMessage = Arrays.stream(recipe)
                     .map(o -> o == null ? "NULL" : o)
-                    .map(o -> o == ItemStack.EMPTY ? "EMPTY STACK" : o)
+                    .map(o -> o instanceof ItemStack && ((ItemStack) o).isEmpty() ? "EMPTY STACK" : o)
                     .map(Object::toString)
                     .map(s -> "\"" + s + "\"")
                     .collect(Collectors.joining(", "));
@@ -366,17 +366,15 @@ public final class ModHandler {
      * @return the finalized recipe
      */
     public static Object @NotNull [] finalizeShapedRecipeInput(Object... recipe) {
-        for (byte i = 0; i < recipe.length; i++) {
+        for (int i = 0; i < recipe.length; i++) {
             recipe[i] = finalizeIngredient(recipe[i]);
         }
-        int idx = 0;
         Collection<Object> recipeList = new ArrayList<>(Arrays.asList(recipe));
 
-        while (recipe[idx] instanceof String) {
-            StringBuilder s = new StringBuilder((String) recipe[idx++]);
-            while (s.length() < 3) s.append(" ");
-            if (s.length() > 3) throw new IllegalArgumentException("Recipe row cannot be larger than 3. Index: " + idx);
-            for (char c : s.toString().toCharArray()) {
+        int rowCount = RecipeShapingHelper.countLeadingRows(recipe);
+        for (int idx = 0; idx < rowCount; idx++) {
+            String row = RecipeShapingHelper.padAndValidateRow((String) recipe[idx], idx + 1);
+            for (char c : row.toCharArray()) {
                 IGTTool tool = ToolHelper.getToolFromSymbol(c);
                 if (tool != null && tool.getOreDictName() != null) {
                     recipeList.add(c);
@@ -445,7 +443,7 @@ public final class ModHandler {
     public static void addShapelessRecipe(String regName, ItemStack result, boolean isNBTClearing, Object... recipe) {
         if (!validateRecipeWithOutput(regName, result, recipe)) return;
 
-        for (byte i = 0; i < recipe.length; i++) {
+        for (int i = 0; i < recipe.length; i++) {
             if (recipe[i] instanceof MetaItem.MetaValueItem) {
                 recipe[i] = ((MetaItem<?>.MetaValueItem) recipe[i]).getStackForm();
             } else if (recipe[i] instanceof Enum) {
@@ -463,7 +461,7 @@ public final class ModHandler {
             } else if (!(recipe[i] instanceof ItemStack || recipe[i] instanceof Item || recipe[i] instanceof Block ||
                     recipe[i] instanceof String)) {
                         throw new IllegalArgumentException(
-                                recipe.getClass().getSimpleName() + " type is not suitable for crafting input.");
+                                recipe[i].getClass().getSimpleName() + " type is not suitable for crafting input.");
                     }
         }
         IRecipe shapelessRecipe = new GTShapelessOreRecipe(isNBTClearing, null, result.copy(), recipe)
@@ -494,7 +492,7 @@ public final class ModHandler {
     public static boolean removeFurnaceSmelting(@NotNull UnificationEntry input) {
         boolean result = false;
         for (ItemStack inputStack : OreDictUnifier.getAll(input)) {
-            result = result || removeFurnaceSmelting(inputStack);
+            result |= removeFurnaceSmelting(inputStack);
         }
         return result;
     }
@@ -512,8 +510,8 @@ public final class ModHandler {
 
         boolean wasRemoved = FurnaceRecipes.instance().getSmeltingList().keySet()
                 .removeIf(currentStack -> currentStack.getItem() == input.getItem() &&
-                        (currentStack.getMetadata() == GTValues.W ||
-                                currentStack.getMetadata() == input.getMetadata()));
+                        RecipeShapingHelper.matchesSmeltingMeta(currentStack.getMetadata(), input.getMetadata(),
+                                GTValues.W));
 
         if (ConfigHolder.misc.debug) {
             if (wasRemoved) {
@@ -625,7 +623,7 @@ public final class ModHandler {
     @SuppressWarnings("unused")
     public static void removeTieredRecipeByName(@NotNull String recipeName, int startTier, int endTier) {
         for (int i = startTier; i <= endTier; i++) {
-            removeRecipeByName(String.format("%s%s", recipeName, GTValues.VN[i].toLowerCase()));
+            removeRecipeByName(RecipeShapingHelper.formatTieredRecipeName(recipeName, GTValues.VN[i]));
         }
     }
 
