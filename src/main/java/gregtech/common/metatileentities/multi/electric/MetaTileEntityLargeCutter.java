@@ -30,7 +30,7 @@ public class MetaTileEntityLargeCutter extends GCYMRecipeMapMultiblockController
                     .aisle("XXXXXXX", "XXXXXXX", "XXXXXXX", "##XXXXX")
                     .aisle("XXXXXXX", "XAXCCCX", "XXXAAAX", "##XXXXX")
                     .aisle("XXXXXXX", "XXXCCCX", "XXXAAAX", "##XXXXX")
-                    .aisle("XXXXXXX", "CSCGGGX", "XXXGGGX", "##XXXXX")
+                    .aisle("XXXXXXX", "XSXGGGX", "XXXGGGX", "##XXXXX")
                     .self('S', MetaTileEntityLargeCutter.class)
                     .casing('X', getCasingState())
                     .energyInput(1, 2)

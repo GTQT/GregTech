@@ -10,9 +10,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.metatileentity.registry.MBPattern;
 import gregtech.api.pattern.MultiPiecePreviewAssembler;
 import gregtech.api.pattern.StructureElementPreviewEntry;
-import gregtech.api.pattern.StructureFailureTrace;
 import gregtech.api.pattern.StructureOrientation;
-import gregtech.api.pattern.StructureRuntime;
 import gregtech.api.util.BlockInfo;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
@@ -446,49 +444,6 @@ public final class PreviewSceneLoader {
         return matched;
     }
 
-    /**
-     * 预览世界不会把成形结果反馈给玩家；这里把 dummy world 中主控的真实检查结果打到日志，
-     * 便于区分“预览摆法不对”和“预览/现实检查条件不同”。
-     */
-    private void logPreviewStructureFailure() {
-        MultiblockControllerBase preview = this.previewController;
-        if (preview == null || preview.getWorld() == null) return;
-        if (!preview.isStructureFormed()) {
-            try {
-                preview.checkStructurePattern();
-            } catch (RuntimeException e) {
-                GTLog.logger.warn("[JEIMultiblockPreview] controller={} structure check threw in dummy world at {}",
-                        preview.metaTileEntityId, preview.getPos(), e);
-                return;
-            }
-        }
-        if (preview.isStructureFormed()) {
-            GTLog.logger.debug("[JEIMultiblockPreview] controller={} formed in dummy world at {}",
-                    preview.metaTileEntityId, preview.getPos());
-            return;
-        }
-
-        StructureRuntime runtime = preview.getStructureRuntime();
-        StructureFailureTrace failure = runtime == null ? null : runtime.getLastFailure();
-        if (failure == null) {
-            GTLog.logger.warn(
-                    "[JEIMultiblockPreview] controller={} did NOT form in dummy world at {}; no failure trace (runtime={})",
-                    preview.metaTileEntityId, preview.getPos(), runtime == null ? "null" : "present");
-            return;
-        }
-
-        GTLog.logger.warn("[JEIMultiblockPreview] controller={} did NOT form in dummy world at {}: {}",
-                preview.metaTileEntityId, preview.getPos(), failure.describeForCommand());
-        GTLog.logger.warn("[JEIMultiblockPreview]   orientation={}", failure);
-        GTLog.logger.warn("[JEIMultiblockPreview]   abilityLimits={}",
-                preview.getStructureDefinitionForTooling().getCompiledPattern().getAbilityLimits());
-        BlockPos errorPos = failure.getErrorPos();
-        if (errorPos != null) {
-            GTLog.logger.warn("[JEIMultiblockPreview]   errorPos={} actualBlock={}",
-                    errorPos, preview.getWorld().getBlockState(errorPos));
-        }
-        GTLog.logger.warn("[JEIMultiblockPreview]   channels={}", model.copyPreviewChannels());
-    }
 
     private static void collectStructureBlock(@NotNull World world, @NotNull BlockPos pos, @NotNull BlockInfo blockInfo,
                                               @NotNull Map<ItemStack, PartInfo> partsMap) {
@@ -621,7 +576,6 @@ public final class PreviewSceneLoader {
             });
             world.updateEntities();
             world.setRenderFilter(renderer.renderedBlocks::contains);
-            logPreviewStructureFailure();
         }
 
         private void advanceParts(long deadlineNanos) {
@@ -694,3 +648,4 @@ public final class PreviewSceneLoader {
         }
     }
 }
+
