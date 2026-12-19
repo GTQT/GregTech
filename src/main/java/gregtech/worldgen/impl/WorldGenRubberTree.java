@@ -40,33 +40,22 @@ public class WorldGenRubberTree extends WorldGenAbstractTree {
         int posY = pos.getY();
         int posZ = pos.getZ();
 
-        if (posY <= 1) {
-            return false;
-        }
-
         final int topLeafHeight = trunkHeight + 3;
         final int ySpaceRequired = posY + topLeafHeight + 1;
         final int leafStartY = ySpaceRequired - 2;
 
         // check if there is enough room to fit the whole tree
-        if (ySpaceRequired >= maxWorldHeight) {
+        if (!RubberTreeLayout.fitsVertically(posY, topLeafHeight + 1, maxWorldHeight)) {
             return false;
         }
         BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         for (int y = posY; y < ySpaceRequired; y++) {
-            int radius;
-            if (y == posY) {
-                radius = 0;
-            } else if (y < leafStartY) {
-                radius = 1;
-            } else {
-                radius = 2;
-            }
+            int radius = RubberTreeLayout.clearanceRadius(y, posY, leafStartY);
 
             final int xLimit = posX + radius;
             final int zLimit = posZ + radius;
             for (int x = posX - radius; x <= xLimit; x++) {
-                for (int z = posZ - radius; z < zLimit; z++) {
+                for (int z = posZ - radius; z <= zLimit; z++) {
                     mutable.setPos(x, y, z);
                     if (!isReplaceable(world, mutable)) {
                         return false;
@@ -107,13 +96,13 @@ public class WorldGenRubberTree extends WorldGenAbstractTree {
             }
 
             // 生成叶子（保持原有逻辑）
-            if (trunkHeight < 4 || trunkHeight < 7 && cHeight > 1 || cHeight > 2) {
+            if (RubberTreeLayout.shouldPlaceLeavesAtHeight(trunkHeight, cHeight)) {
                 for (int cx = posX - 2; cx <= posX + 2; cx++) {
                     for (int cz = posZ - 2; cz <= posZ + 2; cz++) {
                         int chance = Math.max(1, cHeight + 4 - trunkHeight);
                         int dx = Math.abs(cx - posX);
                         int dz = Math.abs(cz - posZ);
-                        if (dx <= 1 && dz <= 1 || dx <= 1 && rand.nextInt(chance) == 0 || dz <= 1 && rand.nextInt(chance) == 0) {
+                        if (RubberTreeLayout.shouldPlaceSmallLeaf(dx, dz, chance, rand)) {
                             mutable.setPos(cx, posY + cHeight, cz);
                             if (world.isAirBlock(mutable)) {
                                 setBlockAndNotifyAdequately(world, new BlockPos(mutable), MetaBlocks.RUBBER_LEAVES.getDefaultState());

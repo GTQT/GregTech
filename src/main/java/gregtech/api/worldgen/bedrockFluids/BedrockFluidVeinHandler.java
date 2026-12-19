@@ -262,6 +262,7 @@ public class BedrockFluidVeinHandler {
     public static class FluidVeinWorldEntry {
 
         private BedrockFluidDepositDefinition vein;
+        private String unresolvedVeinName;
         private int fluidYield;
         private int operationsRemaining;
 
@@ -291,6 +292,7 @@ public class BedrockFluidVeinHandler {
         }
 
         public void decreaseOperations(int amount) {
+            if (unresolvedVeinName != null || amount <= 0) return;
             operationsRemaining = Math.max(0, operationsRemaining - amount);
         }
 
@@ -300,6 +302,8 @@ public class BedrockFluidVeinHandler {
             tag.setInteger("operationsRemaining", operationsRemaining);
             if (vein != null) {
                 tag.setString("vein", vein.getDepositName());
+            } else if (unresolvedVeinName != null) {
+                tag.setString("vein", unresolvedVeinName);
             }
             return tag;
         }
@@ -312,10 +316,16 @@ public class BedrockFluidVeinHandler {
 
             if (tag.hasKey("vein")) {
                 String s = tag.getString("vein");
-                for (BedrockFluidDepositDefinition definition : veinList.keySet()) {
-                    // old save data can have deposit names with native separators, get rid of those
-                    if (FileUtility.nativeSepToSlash(s).equalsIgnoreCase(definition.getDepositName()))
-                        info.vein = definition;
+                if (!s.isEmpty()) {
+                    for (BedrockFluidDepositDefinition definition : veinList.keySet()) {
+                        // old save data can have deposit names with native separators, get rid of those
+                        if (FileUtility.nativeSepToSlash(s).equalsIgnoreCase(definition.getDepositName()))
+                            info.vein = definition;
+                    }
+                    if (info.vein == null) {
+                        GTLog.logger.error("Unresolved bedrock fluid vein '{}', preserving name without depleting", s);
+                        info.unresolvedVeinName = s;
+                    }
                 }
             }
 

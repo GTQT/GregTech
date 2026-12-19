@@ -3,7 +3,6 @@ package gregtech.worldgen.impl;
 import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.blocks.wood.BlockRubberLog;
 
-import net.minecraft.block.Block;
 import net.minecraft.block.BlockDirt;
 import net.minecraft.block.BlockGrass;
 import net.minecraft.block.state.IBlockState;
@@ -14,8 +13,6 @@ import net.minecraft.world.gen.feature.WorldGenAbstractTree;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.Random;
 
 public class WorldGenRubberTreeBig extends WorldGenAbstractTree {
@@ -41,14 +38,8 @@ public class WorldGenRubberTreeBig extends WorldGenAbstractTree {
         int posY = pos.getY();
         int posZ = pos.getZ();
 
-        if (posY <= 1) {
-            return false;
-        }
-
-        final int ySpaceRequired = posY + trunkHeight + 5;
-
         // check if there is enough room to fit the whole tree
-        if (ySpaceRequired >= maxWorldHeight) {
+        if (!RubberTreeLayout.fitsVertically(posY, trunkHeight + 5, maxWorldHeight)) {
             return false;
         }
 
@@ -84,14 +75,11 @@ public class WorldGenRubberTreeBig extends WorldGenAbstractTree {
 
         // 生成锥形叶子层
         for (int layer = 0; layer < leafLayers; ++layer) {
-            int currentRadius = 1 + (leafLayers - layer);
+            int currentRadius = RubberTreeLayout.bigLeafLayerRadius(leafLayers, layer);
 
             for (int xOffset = -currentRadius; xOffset <= currentRadius; ++xOffset) {
                 for (int zOffset = -currentRadius; zOffset <= currentRadius; ++zOffset) {
-                    int manhattanDist = Math.abs(xOffset) + Math.abs(zOffset);
-                    if (manhattanDist > currentRadius + 1) continue;
-
-                    if (manhattanDist == currentRadius + 1 && rand.nextFloat() < 0.5f) continue;
+                    if (!RubberTreeLayout.shouldPlaceBigLeaf(xOffset, zOffset, currentRadius, rand)) continue;
 
                     int yPos = baseLeafY + layer;
                     mutable.setPos(posX + xOffset, yPos, posZ + zOffset);
@@ -106,8 +94,7 @@ public class WorldGenRubberTreeBig extends WorldGenAbstractTree {
         // ======== 添加小枝干（不生成树脂孔） ========
         for (int layer = 0; layer < 2; ++layer) {
             int branchY = posY + trunkHeight - leafLayers - layer;
-            EnumFacing[] directions = EnumFacing.HORIZONTALS;
-            Collections.shuffle(Arrays.asList(directions), rand);
+            EnumFacing[] directions = RubberTreeLayout.shuffledHorizontals(rand);
 
             for (int i = 0; i < 2; ++i) {
                 EnumFacing dir = directions[i];

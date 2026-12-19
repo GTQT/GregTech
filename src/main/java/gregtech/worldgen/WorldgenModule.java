@@ -5,6 +5,7 @@ import gregtech.api.modules.GregTechModule;
 import gregtech.common.ConfigHolder;
 import gregtech.modules.BaseGregTechModule;
 import gregtech.modules.GregTechModules;
+import gregtech.worldgen.impl.RubberTreeLayout;
 import gregtech.worldgen.impl.WorldGenRubberTree;
 import gregtech.worldgen.impl.WorldGenRubberTreeBig;
 
@@ -29,7 +30,19 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 
-import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.*;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.ANDESITE;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.COAL;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.DIAMOND;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.DIORITE;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.DIRT;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.EMERALD;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.GOLD;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.GRANITE;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.GRAVEL;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.IRON;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.LAPIS;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.QUARTZ;
+import static net.minecraftforge.event.terraingen.OreGenEvent.GenerateMinable.EventType.REDSTONE;
 
 @GregTechModule(
         moduleID = GregTechModules.MODULE_WORLDGEN,
@@ -89,16 +102,12 @@ public class WorldgenModule extends BaseGregTechModule {
         pos.setPos(chunkX + 16, 0, chunkZ + 16);
         Biome biome = world.getBiome(pos);
 
-        int amount = 0;
-        if (BiomeDictionary.hasType(biome, BiomeDictionary.Type.SWAMP)) {
-            amount += random.nextInt(10) + 5;
-        }
-        if (BiomeDictionary.hasType(biome, BiomeDictionary.Type.FOREST) ||
-                BiomeDictionary.hasType(biome, BiomeDictionary.Type.JUNGLE)) {
-            amount += random.nextInt(5) + 1;
-        }
-
-        amount = (int) (amount * ConfigHolder.worldgen.rubberTreeRateIncrease / 2);
+        int amount = RubberTreeLayout.computeRubberTreeAmount(
+                BiomeDictionary.hasType(biome, BiomeDictionary.Type.SWAMP),
+                BiomeDictionary.hasType(biome, BiomeDictionary.Type.FOREST) ||
+                        BiomeDictionary.hasType(biome, BiomeDictionary.Type.JUNGLE),
+                ConfigHolder.worldgen.rubberTreeRateIncrease,
+                random);
         if (amount > 0 && random.nextInt(100) < amount) {
             boolean generated = false;
             for (int i = 0; i < amount; i++) {

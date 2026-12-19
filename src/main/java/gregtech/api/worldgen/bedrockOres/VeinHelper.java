@@ -86,6 +86,7 @@ public final class VeinHelper {
     }
 
     public static ItemStack oreNameToItemStack(String oreName) {
+        if (oreName == null) return ItemStack.EMPTY;
         String[] parts = oreName.split(":");
         int meta = 0;
         String domain, path;
@@ -137,7 +138,8 @@ public final class VeinHelper {
             for (OreWeightEntry entry : oreWeights) {
                 cursor += entry.weight;
                 if (roll < cursor) {
-                    tally.merge(entry.stack.getItem().getRegistryName().toString(), 1, Integer::sum);
+                    String key = stackKey(entry.stack);
+                    if (key != null) tally.merge(key, 1, Integer::sum);
                     break;
                 }
             }
@@ -168,8 +170,8 @@ public final class VeinHelper {
     private static List<ItemStack> buildStacks(Map<String, Integer> tally, List<OreWeightEntry> source) {
         Map<String, OreWeightEntry> tmplMap = new HashMap<>();
         for (OreWeightEntry e : source) {
-            String key = e.stack.getItem().getRegistryName().toString();
-            if (!tmplMap.containsKey(key)) tmplMap.put(key, e);
+            String key = stackKey(e.stack);
+            if (key != null && !tmplMap.containsKey(key)) tmplMap.put(key, e);
         }
         List<ItemStack> result = new ArrayList<>();
         for (Map.Entry<String, Integer> entry : tally.entrySet()) {
@@ -186,6 +188,14 @@ public final class VeinHelper {
             }
         }
         return result;
+    }
+
+    @Nullable
+    private static String stackKey(ItemStack stack) {
+        if (stack.isEmpty()) return null;
+        ResourceLocation rl = stack.getItem().getRegistryName();
+        if (rl == null) return null;
+        return rl.toString() + ":" + stack.getMetadata();
     }
 
     public static class OreWeightEntry {
