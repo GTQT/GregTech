@@ -52,7 +52,7 @@ public class WirelessEnergyCover extends CoverBase implements ITickable {
 
     @Override
     public boolean canAttach(@NotNull CoverableView coverable, @NotNull EnumFacing side) {
-        return getAttachedSide() == EnumFacing.UP &&
+        return side == EnumFacing.UP &&
                 coverable.getCapability(GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, null) != null;
     }
 
@@ -67,6 +67,7 @@ public class WirelessEnergyCover extends CoverBase implements ITickable {
     @Override
     public void update() {
         CoverableView coverable = getCoverableView();
+        if (coverable.getWorld() == null || coverable.getWorld().isRemote) return;
         MetaTileEntity metaTileEntity = getMetaTileEntity(getTileEntityHere());
         if (metaTileEntity == null) return;
 

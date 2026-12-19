@@ -15,6 +15,7 @@ import gregtech.common.mui.widget.orefilter.OreFilterTestSlot;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.text.TextFormatting;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
@@ -101,11 +102,15 @@ public class OreDictionaryItemFilter extends BaseFilter {
         List<OreFilterTestSlot> oreSlots = new ArrayList<>();
         var expression = new StringSyncValue(this.filterReader::getExpression,
                 expr -> {
-                    if (allowed.getAsBoolean()) this.filterReader.setExpression(expr);
+                    if (allowed.getAsBoolean()) {
+                        this.clearCache();
+                        this.filterReader.setExpression(expr);
+                    }
                 });
 
         BooleanConsumer setCaseSensitive = b -> {
             if (!allowed.getAsBoolean()) return;
+            this.clearCache();
             this.filterReader.setCaseSensitive(b);
             if (!syncManager.isClient()) return;
             for (var slot : oreSlots) {
@@ -181,18 +186,17 @@ public class OreDictionaryItemFilter extends BaseFilter {
     }
 
     protected void getStatusIcon(Widget<?> widget) {
-        UITexture texture;
         var result = this.filterReader.getResult();
-
-        if (result == null) {
-            texture = GTGuiTextures.OREDICT_WAITING;
-        } else if (result.getReports().length == 0) {
-            texture = GTGuiTextures.OREDICT_SUCCESS;
-        } else if (result.hasError()) {
-            texture = GTGuiTextures.OREDICT_ERROR;
-        } else {
-            texture = GTGuiTextures.OREDICT_WARN;
-        }
+        int status = OreDictFilterHelper.classifyStatus(
+                result != null,
+                result == null ? 0 : result.getReports().length,
+                result != null && result.hasError());
+        UITexture texture = switch (status) {
+            case OreDictFilterHelper.STATUS_WAITING -> GTGuiTextures.OREDICT_WAITING;
+            case OreDictFilterHelper.STATUS_SUCCESS -> GTGuiTextures.OREDICT_SUCCESS;
+            case OreDictFilterHelper.STATUS_ERROR -> GTGuiTextures.OREDICT_ERROR;
+            default -> GTGuiTextures.OREDICT_WARN;
+        };
         widget.background(texture);
     }
 
@@ -207,17 +211,14 @@ public class OreDictionaryItemFilter extends BaseFilter {
             else warn++;
             list.add((report.isError() ? TextFormatting.RED : TextFormatting.GOLD) + report.toString());
         }
+        String headerKey = OreDictFilterHelper.statusHeaderKey(error, warn);
         if (error > 0) {
-            if (warn > 0) {
-                list.add(0, I18n.format("cover.ore_dictionary_filter.status.err_warn", error, warn));
-            } else {
-                list.add(0, I18n.format("cover.ore_dictionary_filter.status.err", error));
-            }
+            list.add(0, warn > 0 ? I18n.format(headerKey, error, warn) : I18n.format(headerKey, error));
         } else {
             if (warn > 0) {
-                list.add(0, I18n.format("cover.ore_dictionary_filter.status.warn", warn));
+                list.add(0, I18n.format(headerKey, warn));
             } else {
-                list.add(I18n.format("cover.ore_dictionary_filter.status.no_issues"));
+                list.add(I18n.format(headerKey));
             }
             list.add("");
             list.add(I18n.format("cover.ore_dictionary_filter.status.explain"));
@@ -228,32 +229,7 @@ public class OreDictionaryItemFilter extends BaseFilter {
     }
 
     protected String highlightRule(String text) {
-        StringBuilder builder = new StringBuilder(text);
-        for (int i = 0; i < builder.length(); i++) {
-            switch (builder.charAt(i)) {
-                case '|', '&', '^', '(', ')' -> {
-                    builder.insert(i, TextFormatting.GOLD);
-                    i += 2;
-                }
-                case '*', '?' -> {
-                    builder.insert(i, TextFormatting.GREEN);
-                    i += 2;
-                }
-                case '!' -> {
-                    builder.insert(i, TextFormatting.RED);
-                    i += 2;
-                }
-                case '\\' -> {
-                    builder.insert(i++, TextFormatting.YELLOW);
-                    i += 2;
-                }
-                default -> {
-                    continue;
-                }
-            }
-            builder.insert(i + 1, TextFormatting.RESET);
-        }
-        return builder.toString();
+        return OreDictFilterHelper.highlightRule(text);
     }
 
     @Override
@@ -285,6 +261,7 @@ public class OreDictionaryItemFilter extends BaseFilter {
             Boolean cached = this.noOreDictMatch.getEntry();
             if (cached == null) {
                 cached = this.filterReader.getGlob().matches("");
+                this.noOreDictMatch.put(cached);
             }
             this.matchCache.put(item, this.noOreDictMatch);
             return cached;
@@ -318,6 +295,17 @@ public class OreDictionaryItemFilter extends BaseFilter {
                 this.filterReader.getGlob().matchesAny(itemStack);
         cacheEntry.put(itemStack, matches);
         return matches;
+    }
+
+    @Override
+    public int getTransferLimit(ItemStack stack, int transferSize) {
+        return transferSize;
+    }
+
+    @Override
+    public void readFromNBT(NBTTagCompound tag) {
+        super.readFromNBT(tag);
+        clearCache();
     }
 
     @Override

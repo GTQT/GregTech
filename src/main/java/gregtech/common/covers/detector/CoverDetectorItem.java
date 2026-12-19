@@ -2,7 +2,6 @@ package gregtech.common.covers.detector;
 
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverableView;
-import gregtech.api.util.RedstoneUtil;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityPassthroughHatchFluid;
 import gregtech.common.metatileentities.storage.MetaTileEntityCreativeChest;
@@ -57,15 +56,9 @@ public class CoverDetectorItem extends CoverDetectorBase implements ITickable {
             return;
         }
 
-        int storedItems = 0;
-        int itemCapacity = itemHandler.getSlots() * itemHandler.getSlotLimit(0);
+        CoverDetectorMath.Totals totals = CoverDetectorMath.sumItems(itemHandler);
+        if (totals.capacity <= 0L) return;
 
-        if (itemCapacity == 0) return;
-
-        for (int i = 0; i < itemHandler.getSlots(); i++) {
-            storedItems += itemHandler.getStackInSlot(i).getCount();
-        }
-
-        setRedstoneSignalOutput(RedstoneUtil.computeRedstoneValue(storedItems, itemCapacity, isInverted()));
+        setRedstoneSignalOutput(CoverDetectorMath.computeRatioSignal(totals.stored, totals.capacity, isInverted()));
     }
 }

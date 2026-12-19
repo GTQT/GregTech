@@ -100,7 +100,7 @@ final class NodeVisualXMLHandler extends DefaultHandler {
                 formatting.isSame(this.lastAppliedFormatting)) {
             return; // same formatting, no need to update
         }
-        if (formatting != null) {
+        if (formatting != null && formatting.format != null) {
             formatting.apply(this.builder.getStringBuilder());
         } else {
             this.builder.getStringBuilder().append(TextFormatting.RESET);
@@ -129,7 +129,7 @@ final class NodeVisualXMLHandler extends DefaultHandler {
         }
 
         public void apply(@NotNull StringBuilder stringBuilder) {
-            stringBuilder.append(format);
+            stringBuilder.append(format != null ? format : TextFormatting.RESET);
         }
 
         public boolean isSame(@Nullable Formatting other) {

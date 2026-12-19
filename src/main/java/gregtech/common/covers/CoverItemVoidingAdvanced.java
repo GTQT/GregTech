@@ -59,14 +59,8 @@ public class CoverItemVoidingAdvanced extends CoverItemVoiding {
     protected void voidOverflow(IItemHandler myItemHandler) {
         Map<ItemStack, TypeItemInfo> itemTypeCount = countInventoryItemsByType(myItemHandler);
         for (TypeItemInfo typeItemInfo : itemTypeCount.values()) {
-
-            int itemToVoidAmount = 0;
-            if (!getItemFilterContainer().hasFilter()) {
-                itemToVoidAmount = typeItemInfo.totalCount - itemFilterContainer.getTransferSize();
-            } else {
-                var result = itemFilterContainer.match(typeItemInfo.itemStack);
-                itemToVoidAmount = result.getItemStack().getCount();
-            }
+            int keepLimit = itemFilterContainer.getTransferLimit(typeItemInfo.itemStack);
+            int itemToVoidAmount = CoverTransferMath.computeOverflowToVoid(typeItemInfo.totalCount, keepLimit);
 
             if (itemToVoidAmount <= 0) {
                 continue;
@@ -81,7 +75,7 @@ public class CoverItemVoidingAdvanced extends CoverItemVoiding {
                         itemToVoidAmount -= extracted.getCount();
                     }
                 }
-                if (itemToVoidAmount == 0) {
+                if (itemToVoidAmount <= 0) {
                     break;
                 }
             }
@@ -152,6 +146,7 @@ public class CoverItemVoidingAdvanced extends CoverItemVoiding {
     public void readInitialSyncData(@NotNull PacketBuffer packetBuffer) {
         super.readInitialSyncData(packetBuffer);
         this.voidingMode = VoidingMode.VALUES[packetBuffer.readByte()];
+        this.itemFilterContainer.setMaxTransferSize(getMaxStackSize());
     }
 
     @Override

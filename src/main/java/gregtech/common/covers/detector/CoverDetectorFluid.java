@@ -2,17 +2,14 @@ package gregtech.common.covers.detector;
 
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverableView;
-import gregtech.api.util.RedstoneUtil;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.metatileentities.storage.MetaTileEntityCreativeTank;
 
 import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ITickable;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
-import net.minecraftforge.fluids.capability.IFluidTankProperties;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -47,20 +44,10 @@ public class CoverDetectorFluid extends CoverDetectorBase implements ITickable {
                 null);
         if (fluidHandler == null) return;
 
-        IFluidTankProperties[] tankProperties = fluidHandler.getTankProperties();
-        int storedFluid = 0;
-        int fluidCapacity = 0;
-
-        for (IFluidTankProperties properties : tankProperties) {
-            FluidStack contents = properties.getContents();
-            if (contents != null)
-                storedFluid += contents.amount;
-            fluidCapacity += properties.getCapacity();
-        }
-
-        if (fluidCapacity == 0)
+        CoverDetectorMath.Totals totals = CoverDetectorMath.sumFluids(fluidHandler.getTankProperties());
+        if (totals.capacity <= 0L)
             return;
 
-        setRedstoneSignalOutput(RedstoneUtil.computeRedstoneValue(storedFluid, fluidCapacity, isInverted()));
+        setRedstoneSignalOutput(CoverDetectorMath.computeRatioSignal(totals.stored, totals.capacity, isInverted()));
     }
 }

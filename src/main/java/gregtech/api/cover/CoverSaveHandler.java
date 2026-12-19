@@ -12,6 +12,9 @@ import net.minecraftforge.common.util.Constants;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.IntFunction;
+import java.util.function.ToIntFunction;
 
 public final class CoverSaveHandler {
 
@@ -24,6 +27,11 @@ public final class CoverSaveHandler {
      * @param coverableView the CoverableView containing the covers
      */
     public static void writeInitialSyncData(@NotNull PacketBuffer buf, @NotNull CoverableView coverableView) {
+        writeInitialSyncData(buf, coverableView, CoverDefinition::getNetworkIdForCover);
+    }
+
+    static void writeInitialSyncData(@NotNull PacketBuffer buf, @NotNull CoverableView coverableView,
+                                     @NotNull ToIntFunction<CoverDefinition> networkIdLookup) {
         Cover[] covers = new Cover[EnumFacing.VALUES.length];
         int count = 0;
         for (EnumFacing facing : EnumFacing.VALUES) {
@@ -40,7 +48,7 @@ public final class CoverSaveHandler {
         for (int i = 0; i < count; i++) {
             Cover cover = covers[i];
             buf.writeByte(cover.getAttachedSide().ordinal());
-            buf.writeVarInt(CoverDefinition.getNetworkIdForCover(cover.getDefinition()));
+            buf.writeVarInt(networkIdLookup.applyAsInt(cover.getDefinition()));
             cover.writeInitialSyncData(buf);
         }
     }
@@ -52,22 +60,36 @@ public final class CoverSaveHandler {
      * @param coverHolder the CoverHolder containing the covers
      */
     public static void receiveInitialSyncData(@NotNull PacketBuffer buf, @NotNull CoverHolder coverHolder) {
+        receiveInitialSyncData(buf, coverHolder, CoverDefinition::getCoverByNetworkId);
+    }
+
+    static void receiveInitialSyncData(@NotNull PacketBuffer buf, @NotNull CoverHolder coverHolder,
+                                       @NotNull IntFunction<CoverDefinition> coverLookup) {
         final int count = buf.readByte();
         if (count == 0) return;
+        if (count < 0 || count > EnumFacing.VALUES.length) {
+            GTLog.logger.error("Invalid cover count {} at position {}", count, coverHolder.getPos());
+            return;
+        }
 
         for (int i = 0; i < count; i++) {
-            EnumFacing facing = EnumFacing.VALUES[buf.readByte()];
+            int sideIndex = buf.readByte();
+            if (sideIndex < 0 || sideIndex >= EnumFacing.VALUES.length) {
+                GTLog.logger.error("Invalid cover side index {} at position {}", sideIndex, coverHolder.getPos());
+                return;
+            }
+            EnumFacing facing = EnumFacing.VALUES[sideIndex];
             int id = buf.readVarInt();
-            CoverDefinition definition = CoverDefinition.getCoverByNetworkId(id);
+            CoverDefinition definition = coverLookup.apply(id);
 
             if (definition == null) {
-                GTLog.logger.warn("Unable to find CoverDefinition for Network ID {} at position {}", id,
+                GTLog.logger.error("Unable to find CoverDefinition for Network ID {} at position {}", id,
                         coverHolder.getPos());
-            } else {
-                Cover cover = definition.createCover(coverHolder, facing);
-                cover.readInitialSyncData(buf);
-                coverHolder.addCover(facing, cover);
+                break;
             }
+            Cover cover = definition.createCover(coverHolder, facing);
+            cover.readInitialSyncData(buf);
+            coverHolder.addCover(facing, cover);
         }
     }
 
@@ -81,9 +103,15 @@ public final class CoverSaveHandler {
      */
     public static void writeCoverPlacement(@NotNull CoverHolder coverHolder, int discriminator,
                                            @NotNull EnumFacing side, @NotNull Cover cover) {
+        writeCoverPlacement(coverHolder, discriminator, side, cover, CoverDefinition::getNetworkIdForCover);
+    }
+
+    static void writeCoverPlacement(@NotNull CoverHolder coverHolder, int discriminator,
+                                    @NotNull EnumFacing side, @NotNull Cover cover,
+                                    @NotNull ToIntFunction<CoverDefinition> networkIdLookup) {
         coverHolder.writeCustomData(discriminator, buf -> {
             buf.writeByte(side.getIndex());
-            buf.writeVarInt(CoverDefinition.getNetworkIdForCover(cover.getDefinition()));
+            buf.writeVarInt(networkIdLookup.applyAsInt(cover.getDefinition()));
             cover.writeInitialSyncData(buf);
         });
     }
@@ -95,12 +123,23 @@ public final class CoverSaveHandler {
      * @param coverHolder the CoverHolder the cover is placed on
      */
     public static void readCoverPlacement(@NotNull PacketBuffer buf, @NotNull CoverHolder coverHolder) {
+        readCoverPlacement(buf, coverHolder, CoverDefinition::getCoverByNetworkId);
+    }
+
+    static void readCoverPlacement(@NotNull PacketBuffer buf, @NotNull CoverHolder coverHolder,
+                                   @NotNull IntFunction<CoverDefinition> coverLookup) {
         // cover placement event
-        EnumFacing placementSide = EnumFacing.VALUES[buf.readByte()];
+        int sideIndex = buf.readByte();
+        if (sideIndex < 0 || sideIndex >= EnumFacing.VALUES.length) {
+            GTLog.logger.error("Invalid cover placement side index {} at position {}", sideIndex,
+                    coverHolder.getPos());
+            return;
+        }
+        EnumFacing placementSide = EnumFacing.VALUES[sideIndex];
         int id = buf.readVarInt();
-        CoverDefinition coverDefinition = CoverDefinition.getCoverByNetworkId(id);
+        CoverDefinition coverDefinition = coverLookup.apply(id);
         if (coverDefinition == null) {
-            GTLog.logger.warn("Unable to find CoverDefinition for Network ID {} at position {}", id,
+            GTLog.logger.error("Unable to find CoverDefinition for Network ID {} at position {}", id,
                     coverHolder.getPos());
         } else {
             Cover cover = coverDefinition.createCover(coverHolder, placementSide);
@@ -142,15 +181,27 @@ public final class CoverSaveHandler {
      */
     public static void readCoverNBT(@NotNull NBTTagCompound tagCompound, @NotNull CoverHolder coverHolder,
                                     @NotNull BiConsumer<EnumFacing, Cover> coverStoreFunction) {
+        readCoverNBT(tagCompound, coverHolder, coverStoreFunction, CoverDefinition::getCoverById);
+    }
+
+    static void readCoverNBT(@NotNull NBTTagCompound tagCompound, @NotNull CoverHolder coverHolder,
+                             @NotNull BiConsumer<EnumFacing, Cover> coverStoreFunction,
+                             @NotNull Function<ResourceLocation, CoverDefinition> coverLookup) {
         NBTTagList coversList = tagCompound.getTagList("Covers", Constants.NBT.TAG_COMPOUND);
         for (int index = 0; index < coversList.tagCount(); index++) {
             NBTTagCompound tag = coversList.getCompoundTagAt(index);
             if (tag.hasKey("CoverId", Constants.NBT.TAG_STRING)) {
-                EnumFacing coverSide = EnumFacing.VALUES[tag.getByte("Side")];
+                int sideIndex = tag.getByte("Side");
+                if (sideIndex < 0 || sideIndex >= EnumFacing.VALUES.length) {
+                    GTLog.logger.error("Invalid cover side index {} for cover {} at position {}", sideIndex,
+                            tag.getString("CoverId"), coverHolder.getPos());
+                    continue;
+                }
+                EnumFacing coverSide = EnumFacing.VALUES[sideIndex];
                 ResourceLocation coverLocation = new ResourceLocation(tag.getString("CoverId"));
-                CoverDefinition coverDefinition = CoverDefinition.getCoverById(coverLocation);
+                CoverDefinition coverDefinition = coverLookup.apply(coverLocation);
                 if (coverDefinition == null) {
-                    GTLog.logger.warn("Unable to find CoverDefinition for ResourceLocation {} at position {}",
+                    GTLog.logger.error("Unable to find CoverDefinition for ResourceLocation {} at position {}",
                             coverLocation, coverHolder.getPos());
                 } else {
                     Cover cover = coverDefinition.createCover(coverHolder, coverSide);

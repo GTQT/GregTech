@@ -100,7 +100,7 @@ public class SimpleFluidFilter extends BaseFilter {
                 break;
             }
         }
-        return MatchResult.create(index != -1, returnable, index);
+        return MatchResult.create((index != -1) != isBlacklistFilter(), returnable, index);
     }
 
     @Override

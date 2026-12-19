@@ -1,6 +1,8 @@
 package gregtech.common.covers.ender;
 
 import gregtech.api.util.FluidStackHashStrategy;
+import gregtech.api.util.GTLog;
+import gregtech.api.util.NetworkUtil;
 import gregtech.api.util.virtualregistry.EntryTypes;
 import gregtech.api.util.virtualregistry.VirtualChest;
 import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
@@ -8,15 +10,17 @@ import gregtech.api.util.virtualregistry.VirtualEntry;
 import gregtech.api.util.virtualregistry.entries.VirtualTank;
 
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraftforge.fluids.FluidStack;
 
-import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -228,14 +232,14 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
             case C2S_SELECT_CHANNEL -> {
                 long entryId = buf.readLong();
                 int color = buf.readInt();
-                String name = NetworkUtils.readStringSafe(buf);
+                String name = readStringSafe(buf);
                 handleSelect(entryId, color, name);
                 this.forceRefresh = true;
                 sendPageSnapshotIfNeeded(true);
             }
             case C2S_DELETE_CHANNEL -> {
                 long entryId = buf.readLong();
-                String name = NetworkUtils.readStringSafe(buf);
+                String name = readStringSafe(buf);
                 byte status = handleDelete(entryId, name);
                 syncToClient(S2C_DELETE_RESULT, out -> out.writeByte(status));
                 this.forceRefresh = true;
@@ -243,15 +247,15 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
             }
             case C2S_EDIT_DESCRIPTION -> {
                 long entryId = buf.readLong();
-                String name = NetworkUtils.readStringSafe(buf);
+                String name = readStringSafe(buf);
                 int baseRev = buf.readInt();
-                String newDesc = NetworkUtils.readStringSafe(buf);
+                String newDesc = readStringSafe(buf);
                 VirtualEnderRegistry.DescriptionEditResult res = handleEditDescription(entryId, name, baseRev, newDesc);
                 syncToClient(S2C_EDIT_RESULT, out -> {
                     out.writeByte(res.getStatus().ordinal());
                     out.writeLong(entryId);
                     out.writeInt(res.getAuthoritativeRevision());
-                    NetworkUtils.writeStringSafe(out, res.getAuthoritativeDescription());
+                    writeStringSafe(out, res.getAuthoritativeDescription());
                 });
                 this.forceRefresh = true;
                 sendPageSnapshotIfNeeded(true);
@@ -309,7 +313,7 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
                         : VirtualEnderRegistry.EditStatus.INVALID;
                 long entryId = buf.readLong();
                 int authRev = buf.readInt();
-                String authDesc = NetworkUtils.readStringSafe(buf);
+                String authDesc = readStringSafe(buf);
                 applyClientEditResult(status, entryId, authRev, authDesc);
             }
             case S2C_DELETE_RESULT -> {
@@ -431,7 +435,7 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
         syncToServer(C2S_SELECT_CHANNEL, buf -> {
             buf.writeLong(row.entryId);
             buf.writeInt(row.color);
-            NetworkUtils.writeStringSafe(buf, row.name);
+            writeStringSafe(buf, row.name);
         });
     }
 
@@ -443,7 +447,7 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
         }
         syncToServer(C2S_DELETE_CHANNEL, buf -> {
             buf.writeLong(row.entryId);
-            NetworkUtils.writeStringSafe(buf, row.name);
+            writeStringSafe(buf, row.name);
         });
     }
 
@@ -471,9 +475,9 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
         final int baseRev = this.editingBaseRevision;
         syncToServer(C2S_EDIT_DESCRIPTION, buf -> {
             buf.writeLong(id);
-            NetworkUtils.writeStringSafe(buf, name);
+            writeStringSafe(buf, name);
             buf.writeInt(baseRev);
-            NetworkUtils.writeStringSafe(buf, rawText);
+            writeStringSafe(buf, rawText);
         });
     }
 
@@ -498,7 +502,7 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
         this.statusIsError = false;
     }
 
-    private static void writePageSnapshot(PacketBuffer buf, PageSnapshot snapshot) {
+    static void writePageSnapshot(PacketBuffer buf, PageSnapshot snapshot) {
         buf.writeInt(snapshot.page);
         buf.writeInt(snapshot.totalPages);
         buf.writeInt(snapshot.totalEntries);
@@ -509,21 +513,21 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
         for (RowSnapshot row : snapshot.rows) {
             buf.writeLong(row.entryId);
             buf.writeInt(row.color);
-            NetworkUtils.writeStringSafe(buf, row.name);
-            NetworkUtils.writeStringSafe(buf, row.description);
+            writeStringSafe(buf, row.name);
+            writeStringSafe(buf, row.description);
             buf.writeInt(row.descriptionRevision);
             buf.writeBoolean(row.canDelete);
             buf.writeByte(row.previewKind);
             if (row.previewKind == PREVIEW_ITEM) {
-                NetworkUtils.writeItemStack(buf, row.previewItem);
+                NetworkUtil.writeItemStack(buf, row.previewItem);
                 buf.writeVarInt(row.occupiedSlots);
             } else if (row.previewKind == PREVIEW_FLUID) {
-                NetworkUtils.writeFluidStack(buf, row.previewFluid);
+                writeFluidStack(buf, row.previewFluid);
             }
         }
     }
 
-    private static PageSnapshot readPageSnapshot(PacketBuffer buf) {
+    static PageSnapshot readPageSnapshot(PacketBuffer buf) {
         int page = buf.readInt();
         int totalPages = Math.max(1, buf.readInt());
         int totalEntries = Math.max(0, buf.readInt());
@@ -535,8 +539,8 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
         for (int i = 0; i < count; i++) {
             long entryId = buf.readLong();
             int color = buf.readInt();
-            String name = NetworkUtils.readStringSafe(buf);
-            String desc = NetworkUtils.readStringSafe(buf);
+            String name = readStringSafe(buf);
+            String desc = readStringSafe(buf);
             int descRev = buf.readInt();
             boolean canDelete = buf.readBoolean();
             byte previewKind = buf.readByte();
@@ -544,15 +548,76 @@ final class EnderSelectorSyncHandler<T extends VirtualEntry> extends SyncHandler
             int occupied = 0;
             FluidStack fluid = null;
             if (previewKind == PREVIEW_ITEM) {
-                item = NetworkUtils.readItemStack(buf);
+                item = NetworkUtil.readItemStack(buf);
                 occupied = buf.readVarInt();
             } else if (previewKind == PREVIEW_FLUID) {
-                fluid = NetworkUtils.readFluidStack(buf);
+                fluid = readFluidStack(buf);
             }
             rows.add(new RowSnapshot(entryId, color, name, desc, descRev, canDelete,
                     previewKind, item, occupied, fluid));
         }
         return new PageSnapshot(page, totalPages, totalEntries, activeColor, canEdit, corrupted, rows);
+    }
+
+    private static void writeStringSafe(PacketBuffer buf, @Nullable String value) {
+        if (value == null) {
+            buf.writeVarInt(32768);
+            return;
+        }
+        if (value.isEmpty()) {
+            buf.writeVarInt(0);
+            return;
+        }
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > 32767) {
+            byte[] truncated = new byte[32767];
+            System.arraycopy(bytes, 0, truncated, 0, 32767);
+            GTLog.logger.error("EnderSelectorSyncHandler synced string exceeded 32767 bytes (actual {}); truncating",
+                    bytes.length);
+            bytes = truncated;
+        }
+        buf.writeVarInt(bytes.length);
+        buf.writeBytes(bytes);
+    }
+
+    private static @Nullable String readStringSafe(PacketBuffer buf) {
+        int length = buf.readVarInt();
+        if (length > 32767) {
+            return null;
+        }
+        if (length < 0 || length > buf.readableBytes()) {
+            GTLog.logger.error("EnderSelectorSyncHandler received invalid string length {} (readableBytes={})",
+                    length, buf.readableBytes());
+            return null;
+        }
+        if (length == 0) {
+            return "";
+        }
+        int readerIndex = buf.readerIndex();
+        String value = buf.toString(readerIndex, length, StandardCharsets.UTF_8);
+        buf.readerIndex(readerIndex + length);
+        return value;
+    }
+
+    private static void writeFluidStack(PacketBuffer buf, @Nullable FluidStack stack) {
+        if (stack == null) {
+            buf.writeBoolean(true);
+            return;
+        }
+        buf.writeBoolean(false);
+        buf.writeCompoundTag(stack.writeToNBT(new NBTTagCompound()));
+    }
+
+    private static @Nullable FluidStack readFluidStack(PacketBuffer buf) {
+        if (buf.readBoolean()) {
+            return null;
+        }
+        try {
+            return FluidStack.loadFluidStackFromNBT(buf.readCompoundTag());
+        } catch (IOException e) {
+            GTLog.logger.error("EnderSelectorSyncHandler failed reading FluidStack from PacketBuffer", e);
+            return null;
+        }
     }
 
     static final class PageSnapshot {

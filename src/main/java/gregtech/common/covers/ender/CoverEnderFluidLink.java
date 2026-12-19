@@ -126,7 +126,7 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
     protected IWidget createInlineEntrySlot(GuiData data, PanelSyncManager syncManager, UUID viewerUuid) {
         IFluidTank slotTank = data.isClient()
                 ? new FluidTank(VirtualTank.DEFAULT_CAPACITY)
-                : new AccessCheckedFluidTank(viewerUuid);
+                : createAccessCheckedTank(viewerUuid);
         return new GTFluidSlot()
                 .size(18)
                 .background(GTGuiTextures.FLUID_SLOT)
@@ -166,7 +166,7 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
     @Override
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
-        CoverPump.PumpMode[] values = CoverPump.PumpMode.values();
+        CoverPump.PumpMode[] values = CoverPump.PumpMode.VALUES;
         int ordinal = tagCompound.getInteger("PumpMode");
         this.pumpMode = (ordinal >= 0 && ordinal < values.length) ? values[ordinal] : CoverPump.PumpMode.IMPORT;
         this.fluidFilter.deserializeNBT(tagCompound.getCompoundTag("Filter"));
@@ -182,6 +182,10 @@ public class CoverEnderFluidLink extends CoverAbstractEnderLink<VirtualTank>
             return GregtechTileCapabilities.CAPABILITY_CONTROLLABLE.cast(this);
         }
         return defaultValue;
+    }
+
+    IFluidTank createAccessCheckedTank(UUID viewerUuid) {
+        return new AccessCheckedFluidTank(viewerUuid);
     }
 
     private final class AccessCheckedFluidTank implements IFluidTank {

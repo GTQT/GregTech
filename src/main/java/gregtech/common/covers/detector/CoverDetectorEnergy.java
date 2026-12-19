@@ -5,7 +5,6 @@ import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.cover.ICustomEnergyCover;
-import gregtech.api.util.RedstoneUtil;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityPowerSubstation;
 import gregtech.common.metatileentities.storage.MetaTileEntityCreativeEnergy;
@@ -75,8 +74,8 @@ public class CoverDetectorEnergy extends CoverDetectorBase implements ITickable 
         long storedEnergy = getCoverHolderStored();
         long energyCapacity = getCoverHolderCapacity();
 
-        if (energyCapacity == 0) return;
+        if (energyCapacity <= 0L) return;
 
-        setRedstoneSignalOutput(RedstoneUtil.computeRedstoneValue(storedEnergy, energyCapacity, isInverted()));
+        setRedstoneSignalOutput(CoverDetectorMath.computeRatioSignal(storedEnergy, energyCapacity, isInverted()));
     }
 }

@@ -105,6 +105,7 @@ public class CoverFluidVoiding extends CoverPump {
     public @NotNull EnumActionResult onSoftMalletClick(@NotNull EntityPlayer playerIn, @NotNull EnumHand hand,
                                                        @NotNull CuboidRayTraceResult hitResult) {
         this.isWorkingAllowed = !this.isWorkingAllowed;
+        markDirty();
         if (!playerIn.world.isRemote) {
             playerIn.sendStatusMessage(new TextComponentTranslation(isWorkingEnabled() ?
                     "cover.voiding.message.enabled" : "cover.voiding.message.disabled"), true);
@@ -131,7 +132,7 @@ public class CoverFluidVoiding extends CoverPump {
 
         @Override
         public int fill(FluidStack resource, boolean doFill) {
-            if (fluidFilterContainer.test(resource)) {
+            if (resource != null && resource.amount > 0 && fluidFilterContainer.test(resource)) {
                 return resource.amount;
             }
             return 0;
