@@ -4,6 +4,7 @@ import gregtech.api.cover.CoverWithUI;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.util.IDirtyNotifiable;
 import gregtech.api.util.ItemStackHashStrategy;
+import gregtech.api.util.NetworkUtil;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -17,7 +18,6 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.GuiTextures;
 import com.cleanroommc.modularui.factory.GuiData;
-import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
@@ -106,14 +106,16 @@ public abstract class BaseFilterContainer extends ItemStackHandler {
     public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
         if (!isItemValid(stack)) return stack;
         var remainder = super.insertItem(slot, stack, simulate);
-        if (!simulate) setFilter(BaseFilter.getFilterFromStack(stack));
+        if (!simulate && remainder.getCount() < stack.getCount()) {
+            setFilter(BaseFilter.getFilterFromStack(getFilterStack()));
+        }
         return remainder;
     }
 
     @Override
     public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
         var extracted = super.extractItem(slot, amount, simulate);
-        if (!extracted.isEmpty()) {
+        if (!simulate && !extracted.isEmpty()) {
             setFilter(null);
         }
         return extracted;
@@ -326,13 +328,13 @@ public abstract class BaseFilterContainer extends ItemStackHandler {
     }
 
     public void writeInitialSyncData(PacketBuffer packetBuffer) {
-        NetworkUtils.writeItemStack(packetBuffer, this.getFilterStack());
+        NetworkUtil.writeItemStack(packetBuffer, this.getFilterStack());
         packetBuffer.writeInt(this.maxTransferSize);
         packetBuffer.writeInt(this.transferSize);
     }
 
     public void readInitialSyncData(@NotNull PacketBuffer packetBuffer) {
-        this.setFilterStack(NetworkUtils.readItemStack(packetBuffer));
+        this.setFilterStack(NetworkUtil.readItemStack(packetBuffer));
         this.setMaxTransferSize(packetBuffer.readInt());
         this.setTransferSize(packetBuffer.readInt());
     }

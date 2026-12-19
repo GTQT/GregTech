@@ -76,7 +76,9 @@ public class SimpleFluidFilterReader extends BaseFilterReader {
             FluidStack fluidStack = FluidStack.loadFluidStackFromNBT(stackTag);
             if (fluidStack == null) continue;
             int slot = stackTag.getInteger("Slot");
-            getFluidTank(slot).setFluid(fluidStack);
+            if (validateSlotIndex(slot)) {
+                getFluidTank(slot).setFluid(fluidStack);
+            }
         }
     }
 
@@ -151,8 +153,6 @@ public class SimpleFluidFilterReader extends BaseFilterReader {
             return SimpleFluidFilterReader.this.getCapacity();
         }
 
-        // getFluid() is checked for nullability, suppress
-        @SuppressWarnings("DataFlowIssue")
         @Override
         public int fill(FluidStack resource, boolean doFill) {
             if (resource == null || resource.amount <= 0) {
@@ -162,7 +162,8 @@ public class SimpleFluidFilterReader extends BaseFilterReader {
             if (capacity <= 0) {
                 return 0;
             }
-            if (isEmpty() || !getFluid().isFluidEqual(resource)) {
+            FluidStack existing = getFluid();
+            if (existing == null || !existing.isFluidEqual(resource)) {
                 int accepted = shouldShowAmount() ? Math.min(resource.amount, capacity) : 1;
                 if (accepted <= 0) {
                     return 0;
@@ -174,32 +175,31 @@ public class SimpleFluidFilterReader extends BaseFilterReader {
                 }
                 return accepted;
             } else if (shouldShowAmount()) {
-                var fluid = getFluid();
-                int accepted = Math.min(resource.amount, Math.max(0, capacity - fluid.amount));
+                int accepted = Math.min(resource.amount, Math.max(0, capacity - existing.amount));
                 if (accepted <= 0) {
                     return 0;
                 }
                 if (doFill) {
-                    fluid.amount += accepted;
-                    setFluid(fluid);
+                    existing.amount += accepted;
+                    setFluid(existing);
                 }
                 return accepted;
             }
             return 0;
         }
 
-        // getFluid() is checked for nullability, suppress
-        @SuppressWarnings("DataFlowIssue")
         @Override
         public FluidStack drain(int maxDrain, boolean doDrain) {
-            if (isEmpty()) return null;
+            if (maxDrain <= 0 || isEmpty()) return null;
             FluidStack fluid = getFluid();
-
-            fluid.amount -= Math.min(fluid.amount, maxDrain);
-
-            setFluidAmount(fluid.amount);
-            markDirty();
-            return fluid;
+            if (fluid == null || fluid.amount <= 0) return null;
+            int drainedAmount = Math.min(fluid.amount, maxDrain);
+            if (doDrain) {
+                setFluidAmount(fluid.amount - drainedAmount);
+            }
+            FluidStack drained = fluid.copy();
+            drained.amount = drainedAmount;
+            return drained;
         }
     }
 }

@@ -55,7 +55,7 @@ public class CoverFluidVoidingAdvanced extends CoverFluidVoiding {
             case VOID_ANY -> GTTransferUtils.transferFluids(myFluidHandler, nullFluidTank, Integer.MAX_VALUE,
                     fluidFilterContainer::test);
             case VOID_OVERFLOW -> voidOverflow(myFluidHandler, fluidFilterContainer::test,
-                    this.transferAmount);
+                    getTransferAmount());
         }
     }
 
@@ -72,18 +72,28 @@ public class CoverFluidVoidingAdvanced extends CoverFluidVoiding {
         if (sourceHandler == null || fluidFilter == null)
             return;
 
-        for (IFluidTankProperties tankProperties : sourceHandler.getTankProperties()) {
+        IFluidTankProperties[] properties = sourceHandler.getTankProperties();
+        if (properties == null)
+            return;
+
+        for (IFluidTankProperties tankProperties : properties) {
+            if (tankProperties == null)
+                continue;
             FluidStack sourceFluid = tankProperties.getContents();
+            if (sourceFluid == null || sourceFluid.amount <= 0 || !fluidFilter.test(sourceFluid))
+                continue;
+            int currentKeep = keepAmount;
             if (this.fluidFilterContainer.hasFilter() &&
                     voidingMode == VoidingMode.VOID_OVERFLOW) {
-                keepAmount = this.fluidFilterContainer.getFilter()
-                        .getTransferLimit(sourceFluid, getMaxTransferRate());
+                currentKeep = this.fluidFilterContainer.getFilter()
+                        .getTransferLimit(sourceFluid, keepAmount);
             }
-            if (sourceFluid == null || sourceFluid.amount == 0 ||
-                    !getFluidFilterContainer().test(sourceFluid))
+            int toVoid = CoverTransferMath.computeOverflowToVoid(sourceFluid.amount, currentKeep);
+            if (toVoid <= 0)
                 continue;
-            sourceFluid.amount = sourceFluid.amount - keepAmount;
-            sourceHandler.drain(sourceFluid, true);
+            FluidStack drainStack = sourceFluid.copy();
+            drainStack.amount = toVoid;
+            sourceHandler.drain(drainStack, true);
         }
     }
 
@@ -153,6 +163,7 @@ public class CoverFluidVoidingAdvanced extends CoverFluidVoiding {
     public void readInitialSyncData(@NotNull PacketBuffer packetBuffer) {
         super.readInitialSyncData(packetBuffer);
         this.voidingMode = VoidingMode.VALUES[packetBuffer.readByte()];
+        this.fluidFilterContainer.setMaxTransferSize(getMaxTransferRate());
     }
 
     @Override
@@ -174,5 +185,8 @@ public class CoverFluidVoidingAdvanced extends CoverFluidVoiding {
         this.fluidFilterContainer.setMaxTransferSize(this.voidingMode.maxStackSize);
         this.transferAmount = tagCompound.getInteger("TransferAmount");
         super.readFromNBT(tagCompound);
+        if (this.transferAmount > 0 && !tagCompound.getCompoundTag("Filter").hasKey("TransferStackSize")) {
+            this.fluidFilterContainer.setTransferSize(this.transferAmount);
+        }
     }
 }

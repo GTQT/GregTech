@@ -103,11 +103,11 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     }
 
     public void setTransferRate(int transferRate) {
-        this.transferRate = MathHelper.clamp(transferRate, 1, maxItemTransferRate);
+        this.transferRate = CoverTransferMath.clampRate(transferRate, maxItemTransferRate);
         CoverableView coverable = getCoverableView();
         coverable.markDirty();
 
-        if (getWorld() != null && getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             // tile at cover holder pos
             TileEntity te = getTileEntityHere();
             if (te instanceof TileEntityItemPipe) {
@@ -126,7 +126,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     }
 
     protected void adjustTransferRate(int amount) {
-        setTransferRate(MathHelper.clamp(transferRate + amount, 1, maxItemTransferRate));
+        setTransferRate(CoverTransferMath.adjustRate(transferRate, amount, maxItemTransferRate));
     }
 
     public void setConveyorMode(ConveyorMode conveyorMode) {
@@ -386,6 +386,9 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
 
     protected int moveInventoryItems(IItemHandler sourceInventory, IItemHandler targetInventory,
                                      Map<Integer, GroupItemInfo> itemInfos, int maxTransferAmount) {
+        if (maxTransferAmount <= 0) {
+            return 0;
+        }
         int itemsLeftToTransfer = maxTransferAmount;
         for (int i = 0; i < sourceInventory.getSlots(); i++) {
             ItemStack itemStack = sourceInventory.getStackInSlot(i);
@@ -440,6 +443,9 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
 
     protected int moveInventoryItems(IItemHandler sourceInventory, IItemHandler targetInventory,
                                      int maxTransferAmount) {
+        if (maxTransferAmount <= 0) {
+            return 0;
+        }
         int itemsLeftToTransfer = maxTransferAmount;
         for (int srcIndex = 0; srcIndex < sourceInventory.getSlots(); srcIndex++) {
             ItemStack sourceStack = sourceInventory.extractItem(srcIndex, itemsLeftToTransfer, true);
@@ -549,7 +555,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
                 result.put(itemStack.copy(), itemInfo);
             } else {
                 TypeItemInfo itemInfo = result.get(itemStack);
-                itemInfo.totalCount += itemStack.getCount();
+                itemInfo.totalCount = CoverTransferMath.saturatingAddInt(itemInfo.totalCount, itemStack.getCount());
                 itemInfo.slots.add(srcIndex);
             }
         }
@@ -578,7 +584,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
             } else {
                 GroupItemInfo itemInfo = result.get(matchedSlot);
                 itemInfo.itemStackTypes.add(itemStack.copy());
-                itemInfo.totalCount += itemStack.getCount();
+                itemInfo.totalCount = CoverTransferMath.saturatingAddInt(itemInfo.totalCount, itemStack.getCount());
             }
 
         }
@@ -587,7 +593,7 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
 
     @Override
     public boolean canAttach(@NotNull CoverableView coverable, @NotNull EnumFacing side) {
-        return coverable.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, getAttachedSide()) != null;
+        return coverable.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, side) != null;
     }
 
     @Override
@@ -777,7 +783,8 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     }
 
     protected void setUpdateTime(int i) {
-        this.updateTime = i;
+        this.updateTime = CoverTransferMath.clampRate(i, 100);
+        markDirty();
     }
 
     protected boolean createThroughputRow() {
@@ -842,7 +849,12 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     public void readInitialSyncData(@NotNull PacketBuffer packetBuffer) {
         super.readInitialSyncData(packetBuffer);
         this.transferRate = packetBuffer.readInt();
-        this.updateTime = packetBuffer.readInt();
+        int rawUpdateTime = packetBuffer.readInt();
+        if (rawUpdateTime <= 0) {
+            GTLog.logger.error("CoverConveyor at {} received invalid UpdateTime {} in initial sync; normalizing to 5",
+                    getPos(), rawUpdateTime);
+        }
+        this.updateTime = CoverTransferMath.normalizeUpdateTime(rawUpdateTime, 5);
         this.conveyorMode = ConveyorMode.VALUES[packetBuffer.readByte()];
         this.distributionMode = DistributionMode.VALUES[packetBuffer.readByte()];
         this.manualImportExportMode = ManualImportExportMode.VALUES[packetBuffer.readByte()];
@@ -865,7 +877,16 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
         this.transferRate = tagCompound.getInteger("TransferRate");
-        this.updateTime = tagCompound.getInteger("UpdateTime");
+        if (!tagCompound.hasKey("UpdateTime")) {
+            this.updateTime = 5;
+        } else {
+            int rawUpdateTime = tagCompound.getInteger("UpdateTime");
+            if (rawUpdateTime <= 0) {
+                GTLog.logger.error("CoverConveyor at {} loaded invalid UpdateTime {} from NBT; normalizing to 5",
+                        getPos(), rawUpdateTime);
+            }
+            this.updateTime = CoverTransferMath.normalizeUpdateTime(rawUpdateTime, 5);
+        }
         this.conveyorMode = ConveyorMode.VALUES[tagCompound.getInteger("ConveyorMode")];
         this.distributionMode = DistributionMode.VALUES[tagCompound.getInteger("DistributionMode")];
         this.isWorkingAllowed = tagCompound.getBoolean("WorkingAllowed");
@@ -922,10 +943,12 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
 
         @Override
         public boolean isItemValid(int slot, @NotNull ItemStack stack) {
-            if (conveyorMode == ConveyorMode.EXPORT && manualImportExportMode == ManualImportExportMode.DISABLED) {
-                return false;
-            }
-            if (manualImportExportMode == ManualImportExportMode.FILTERED && !itemFilterContainer.test(stack)) {
+            boolean filtered = manualImportExportMode == ManualImportExportMode.FILTERED;
+            if (!CoverTransferMath.allowsManualInsert(
+                    conveyorMode == ConveyorMode.EXPORT,
+                    manualImportExportMode == ManualImportExportMode.DISABLED,
+                    filtered,
+                    filtered && itemFilterContainer.test(stack))) {
                 return false;
             }
             return super.isItemValid(slot, stack);
@@ -934,11 +957,12 @@ public class CoverConveyor extends CoverBase implements CoverWithUI, ITickable, 
         @NotNull
         @Override
         public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-            if (conveyorMode == ConveyorMode.EXPORT && manualImportExportMode == ManualImportExportMode.DISABLED) {
-                return stack;
-            }
-            if (manualImportExportMode == ManualImportExportMode.FILTERED &&
-                    !itemFilterContainer.test(stack)) {
+            boolean filtered = manualImportExportMode == ManualImportExportMode.FILTERED;
+            if (!CoverTransferMath.allowsManualInsert(
+                    conveyorMode == ConveyorMode.EXPORT,
+                    manualImportExportMode == ManualImportExportMode.DISABLED,
+                    filtered,
+                    filtered && itemFilterContainer.test(stack))) {
                 return stack;
             }
             return super.insertItem(slot, stack, simulate);

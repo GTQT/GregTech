@@ -10,6 +10,7 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.SimpleMachineMetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.client.renderer.texture.Textures;
+import gregtech.common.items.behaviors.ProgrammableCircuit;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityMultiblockNotifiablePart;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -25,7 +26,8 @@ import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
-import gregtech.common.items.behaviors.ProgrammableCircuit;
+
+import java.util.function.Function;
 
 /**
  * 可编程覆盖板。
@@ -65,33 +67,37 @@ public class CoverProgrammableHatch extends CoverBase implements CoverWithUI, IT
     /**
      * 处理输入物品，将可编程电路中的被包裹物品设置到虚拟电路槽。
      */
-    private void processImportItems(IItemHandlerModifiable importItems,
-                                    IGhostSlotConfigurable configurable) {
+    static void processImportItems(IItemHandlerModifiable importItems,
+                                   IGhostSlotConfigurable configurable) {
+        processImportItems(importItems, configurable, stack -> {
+            if (ProgrammableCircuit.getInstanceFor(stack) == null) return null;
+            if (ProgrammableCircuit.hasWrappedItem(stack)) {
+                ItemStack wrappedItem = ProgrammableCircuit.getWrappedItem(stack);
+                return wrappedItem.isEmpty() ? null : wrappedItem;
+            }
+            return ItemStack.EMPTY;
+        });
+    }
+
+    static void processImportItems(IItemHandlerModifiable importItems,
+                                   IGhostSlotConfigurable configurable,
+                                   Function<ItemStack, ItemStack> circuitDecoder) {
         if (!configurable.hasGhostCircuitInventory()) return;
 
         for (int i = 0; i < importItems.getSlots(); i++) {
             ItemStack itemStack = importItems.getStackInSlot(i);
             if (itemStack.isEmpty()) continue;
-            if (ProgrammableCircuit.getInstanceFor(itemStack) == null) continue;
-
-            if (ProgrammableCircuit.hasWrappedItem(itemStack)) {
-                // 有包裹物品：解包并设置到虚拟电路槽
-                ItemStack wrappedItem = ProgrammableCircuit.getWrappedItem(itemStack);
-                if (!wrappedItem.isEmpty()) {
-                    configurable.setGhostCustomStack(wrappedItem);
-                }
-            } else {
-                // 空白可编程电路：重置虚拟电路槽为空
-                configurable.setGhostCustomStack(ItemStack.EMPTY);
-            }
-            // 消耗可编程电路（不回收）
+            ItemStack decoded = circuitDecoder.apply(itemStack);
+            if (decoded == null) continue;
+            if (importItems.extractItem(i, 1, true).isEmpty()) continue;
+            configurable.setGhostCustomStack(decoded);
             importItems.extractItem(i, 1, false);
         }
     }
 
     @Override
     public boolean canAttach(CoverableView coverable, EnumFacing side) {
-        return coverable.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, getAttachedSide()) != null;
+        return coverable.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, side) != null;
     }
 
     @Override

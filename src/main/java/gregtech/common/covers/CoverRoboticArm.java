@@ -142,8 +142,9 @@ public class CoverRoboticArm extends CoverConveyor {
             GroupItemInfo sourceInfo = sourceItemAmounts.get(filterSlotIndex);
             int itemToKeepAmount = itemFilterContainer.getTransferLimit(sourceInfo.filterSlot);
 
-            // only run multiplier for smart item
-            if (itemFilterContainer.getFilter() instanceof SmartItemFilter) {
+            // only run multiplier for smart item and whitelist
+            if (itemFilterContainer.getFilter() instanceof SmartItemFilter &&
+                    !itemFilterContainer.isBlacklistFilter()) {
                 itemToKeepAmount = smartFilterAmount(itemToKeepAmount, sourceInfo.totalCount, sourceInfo.totalCount,
                         itemFilterContainer.getTransferSize());
             }
@@ -210,7 +211,7 @@ public class CoverRoboticArm extends CoverConveyor {
     }
 
     public void buffer(int amount) {
-        itemsTransferBuffered = (int) Math.min(Integer.MAX_VALUE, (long) itemsTransferBuffered + amount);
+        itemsTransferBuffered = CoverTransferMath.saturatingAddInt(itemsTransferBuffered, amount);
     }
 
     public void clearBuffer() {

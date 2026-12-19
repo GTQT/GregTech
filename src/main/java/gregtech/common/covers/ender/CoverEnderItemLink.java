@@ -202,7 +202,7 @@ public class CoverEnderItemLink extends CoverAbstractEnderLink<VirtualChest>
     @Override
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
-        CoverConveyor.ConveyorMode[] values = CoverConveyor.ConveyorMode.values();
+        CoverConveyor.ConveyorMode[] values = CoverConveyor.ConveyorMode.VALUES;
         int ordinal = tagCompound.getInteger("ConveyorMode");
         this.conveyorMode = (ordinal >= 0 && ordinal < values.length) ? values[ordinal] :
                 CoverConveyor.ConveyorMode.IMPORT;
@@ -225,7 +225,7 @@ public class CoverEnderItemLink extends CoverAbstractEnderLink<VirtualChest>
     protected IWidget createContentRow(GuiData data, PanelSyncManager syncManager, UUID viewerUuid) {
         IItemHandlerModifiable slotHandler = data.isClient()
                 ? new ItemStackHandler(VirtualChest.DEFAULT_SIZE)
-                : new AccessCheckedItemHandler(viewerUuid);
+                : createAccessCheckedHandler(viewerUuid);
         syncManager.registerSlotGroup("item_inv", VirtualChest.DEFAULT_SIZE);
 
         List<IWidget> itemSlots = new ArrayList<>(VirtualChest.DEFAULT_SIZE);
@@ -262,6 +262,10 @@ public class CoverEnderItemLink extends CoverAbstractEnderLink<VirtualChest>
                         .overlay(GTGuiTextures.CONVEYOR_MODE_OVERLAY)
                         .lang("cover.pump.mode")
                         .build());
+    }
+
+    IItemHandlerModifiable createAccessCheckedHandler(UUID viewerUuid) {
+        return new AccessCheckedItemHandler(viewerUuid);
     }
 
     private final class AccessCheckedItemHandler implements IItemHandlerModifiable, ISlotModifiableHandler {

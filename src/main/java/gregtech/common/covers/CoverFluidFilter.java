@@ -84,7 +84,7 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
 
     @Override
     public @NotNull ItemStack getPickItem() {
-        return this.fluidFilterContainer.getFilterStack();
+        return this.fluidFilterContainer.getFilterStack().copy();
     }
 
     @Override
@@ -105,7 +105,7 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
         try {
             this.fluidFilterContainer.setFilterStack(packetBuffer.readItemStack());
         } catch (IOException e) {
-            GTLog.logger.error("Failed to read filter for CoverFluidFilter! %s", getPos().toString());
+            GTLog.logger.error("Failed to read filter for CoverFluidFilter at {}", getPos(), e);
         }
     }
 
@@ -126,7 +126,7 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
 
     @Override
     public boolean canAttach(@NotNull CoverableView coverable, @NotNull EnumFacing side) {
-        return coverable.getCapability(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, getAttachedSide()) != null;
+        return coverable.getCapability(CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, side) != null;
     }
 
     @Override
@@ -179,7 +179,10 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
                                         .tooltip(tooltip -> tooltip
                                                 .addLine(IKey.lang("cover.filter.allow_flow.tooltip")))
                                         .size(72, 18)
-                                        .value(new BooleanSyncValue(() -> allowFlow, b -> allowFlow = b)))
+                                        .value(new BooleanSyncValue(() -> allowFlow, b -> {
+                                            allowFlow = b;
+                                            markDirty();
+                                        })))
                                 .child(IKey.lang("cover.filter.allow_flow.label")
                                         .asWidget()
                                         .height(18)
@@ -220,7 +223,7 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
     @Override
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
-        this.filterMode = FluidFilterMode.values()[tagCompound.getInteger("FilterMode")];
+        this.filterMode = FluidFilterMode.VALUES[tagCompound.getInteger("FilterMode")];
         if (tagCompound.hasKey("IsBlacklist")) {
             this.fluidFilterContainer.setFilterStack(getDefinition().getDropItemStack());
             this.fluidFilterContainer.handleLegacyNBT(tagCompound);
@@ -238,35 +241,30 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
         }
 
         public int fill(FluidStack resource, boolean doFill) {
-            // set to drain, but filling is allowed
-            if (getFilterMode() == FluidFilterMode.FILTER_DRAIN && allowFlow)
+            boolean isDrain = getFilterMode() == FluidFilterMode.FILTER_DRAIN;
+            if (CoverTransferMath.allowsFilteredInsert(
+                    isDrain, allowFlow, !isDrain && fluidFilterContainer.test(resource))) {
                 return super.fill(resource, doFill);
-
-            // if set to insert or both, test the stack
-            if (getFilterMode() != FluidFilterMode.FILTER_DRAIN && fluidFilterContainer.test(resource))
-                return super.fill(resource, doFill);
-
-            // otherwise fail
+            }
             return 0;
         }
 
         @Nullable
         public FluidStack drain(FluidStack resource, boolean doDrain) {
-            // set to fill, draining is allowed
-            if (getFilterMode() == FluidFilterMode.FILTER_FILL && allowFlow)
+            boolean isFill = getFilterMode() == FluidFilterMode.FILTER_FILL;
+            if (CoverTransferMath.allowsFilteredExtract(
+                    isFill, allowFlow, !isFill && fluidFilterContainer.test(resource))) {
                 return super.drain(resource, doDrain);
-
-            // if set to extract or both, test stack
-            if (getFilterMode() != FluidFilterMode.FILTER_FILL && fluidFilterContainer.test(resource))
-                return super.drain(resource, doDrain);
-
-            // otherwise fail
+            }
             return null;
         }
 
         @Nullable
         public FluidStack drain(int maxDrain, boolean doDrain) {
             var f = super.drain(maxDrain, false);
+            if (f == null || f.amount <= 0) {
+                return null;
+            }
             return drain(f, doDrain);
         }
     }

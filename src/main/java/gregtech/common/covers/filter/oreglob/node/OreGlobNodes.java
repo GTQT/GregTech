@@ -137,13 +137,17 @@ public class OreGlobNodes {
                         MatchDescription desc2 = expressions.get(i2).getMatchDescription();
                         if (desc == desc2) {
                             // both terms cancel each other
-                            expressions.remove(i1--);
-                            expressions.remove(i2--);
+                            expressions.remove(i1);
+                            expressions.remove(i2);
+                            i1 -= 2;
+                            break;
                         } else if (desc.complement() == desc2) {
                             // both terms get combined into true
-                            expressions.remove(i1--);
-                            expressions.remove(i2--);
+                            expressions.remove(i1);
+                            expressions.remove(i2);
+                            i1 -= 2;
                             not = !not;
+                            break;
                         }
                     }
                 }
@@ -194,7 +198,8 @@ public class OreGlobNodes {
                         if (n1.getMatchLength() > 1 || n2.getMatchLength() > 1) {
                             // two consecutive negated matches with more than 1 chars match everything
                             // because logical complements don't care about your feelings
-                            return everything();
+                            OreGlobNode tail = n2.getNext();
+                            return tail == null ? everything() : append(everything(), tail);
                         }
                         if (n1.isMatchEquals(n2)) {
                             n1.setNext(n2.getNext());

@@ -86,30 +86,28 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
 
     public void setStringTransferRate(String s) {
         this.fluidFilterContainer.setTransferSize(
-                getBucketMode() == BucketMode.MILLI_BUCKET ?
-                        Integer.parseInt(s) :
-                        Integer.parseInt(s) * 1000);
+                CoverTransferMath.parseFilterFluidRate(s, getBucketMode() == BucketMode.BUCKET));
     }
 
     public String getStringTransferRate() {
-        return String.valueOf(getBucketMode() == BucketMode.MILLI_BUCKET ?
-                this.fluidFilterContainer.getTransferSize() :
-                this.fluidFilterContainer.getTransferSize() / 1000);
+        return CoverTransferMath.formatFilterFluidRate(
+                this.fluidFilterContainer.getTransferSize(), getBucketMode() == BucketMode.BUCKET);
     }
 
     public void setTransferRate(int transferRate) {
-        if (bucketMode == BucketMode.BUCKET) transferRate *= 1000;
-        this.transferRate = MathHelper.clamp(transferRate, 1, maxFluidTransferRate);
+        this.transferRate = CoverTransferMath.toRawPumpRateMb(
+                transferRate, bucketMode == BucketMode.BUCKET, maxFluidTransferRate);
         markDirty();
     }
 
     public int getTransferRate() {
-        return bucketMode == BucketMode.BUCKET ? transferRate / 1000 : transferRate;
+        return CoverTransferMath.fromRawPumpRateMb(transferRate, bucketMode == BucketMode.BUCKET);
     }
 
     protected void adjustTransferRate(int amount) {
-        amount *= this.bucketMode == BucketMode.BUCKET ? 1000 : 1;
-        setTransferRate(this.transferRate + amount);
+        this.transferRate = CoverTransferMath.adjustRawPumpRateMb(
+                this.transferRate, amount, this.bucketMode == BucketMode.BUCKET, maxFluidTransferRate);
+        markDirty();
     }
 
     public void setPumpMode(PumpMode pumpMode) {
@@ -124,8 +122,9 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
 
     public void setBucketMode(BucketMode bucketMode) {
         this.bucketMode = bucketMode;
-        if (this.bucketMode == BucketMode.BUCKET)
-            setTransferRate(transferRate / 1000 * 1000);
+        if (this.bucketMode == BucketMode.BUCKET) {
+            this.transferRate = CoverTransferMath.alignPumpRateToBucketMb(this.transferRate, maxFluidTransferRate);
+        }
         markDirty();
     }
 
@@ -502,10 +501,12 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
 
         @Override
         public int fill(FluidStack resource, boolean doFill) {
-            if (pumpMode == PumpMode.EXPORT && manualImportExportMode == ManualImportExportMode.DISABLED) {
-                return 0;
-            }
-            if (!checkInputFluid(resource) && manualImportExportMode == ManualImportExportMode.FILTERED) {
+            boolean filtered = manualImportExportMode == ManualImportExportMode.FILTERED;
+            if (!CoverTransferMath.allowsManualInsert(
+                    pumpMode == PumpMode.EXPORT,
+                    manualImportExportMode == ManualImportExportMode.DISABLED,
+                    filtered,
+                    filtered && checkInputFluid(resource))) {
                 return 0;
             }
             return super.fill(resource, doFill);
@@ -514,10 +515,12 @@ public class CoverPump extends CoverBase implements CoverWithUI, ITickable, ICon
         @Nullable
         @Override
         public FluidStack drain(FluidStack resource, boolean doDrain) {
-            if (pumpMode == PumpMode.IMPORT && manualImportExportMode == ManualImportExportMode.DISABLED) {
-                return null;
-            }
-            if (manualImportExportMode == ManualImportExportMode.FILTERED && !checkInputFluid(resource)) {
+            boolean filtered = manualImportExportMode == ManualImportExportMode.FILTERED;
+            if (!CoverTransferMath.allowsManualExtract(
+                    pumpMode == PumpMode.IMPORT,
+                    manualImportExportMode == ManualImportExportMode.DISABLED,
+                    filtered,
+                    filtered && checkInputFluid(resource))) {
                 return null;
             }
             return super.drain(resource, doDrain);

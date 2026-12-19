@@ -147,7 +147,7 @@ public final class CoverWirelessEnergy extends CoverBase implements ITickable {
         owner = tag.hasUniqueId("owner") ? tag.getUniqueId("owner") : null;
     }
 
-    private static long saturatingMultiply(long left, long right) {
+    static long saturatingMultiply(long left, long right) {
         if (left <= 0 || right <= 0) return 0;
         return left > Long.MAX_VALUE / right ? Long.MAX_VALUE : left * right;
     }

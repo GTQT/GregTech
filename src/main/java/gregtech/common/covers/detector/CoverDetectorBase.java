@@ -123,11 +123,11 @@ public abstract class CoverDetectorBase extends CoverBase {
             return EnumActionResult.SUCCESS;
         }
 
+        toggleInvertedWithNotification();
+
         String translationKey = isInverted() ? "gregtech.cover.detector_base.message_inverted_state" :
                 "gregtech.cover.detector_base.message_normal_state";
         playerIn.sendStatusMessage(new TextComponentTranslation(translationKey), true);
-
-        toggleInvertedWithNotification();
 
         return EnumActionResult.SUCCESS;
     }

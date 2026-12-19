@@ -77,7 +77,7 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
 
     @Override
     public @NotNull ItemStack getPickItem() {
-        return this.itemFilterContainer.getFilterStack();
+        return this.itemFilterContainer.getFilterStack().copy();
     }
 
     @Override
@@ -98,7 +98,7 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
         try {
             this.itemFilterContainer.setFilterStack(packetBuffer.readItemStack());
         } catch (IOException e) {
-            GTLog.logger.error("Failed to read filter for CoverItemFilter! %s", getPos().toString());
+            GTLog.logger.error("Failed to read filter for CoverItemFilter at {}", getPos(), e);
         }
     }
 
@@ -124,7 +124,7 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
 
     @Override
     public boolean canAttach(@NotNull CoverableView coverable, @NotNull EnumFacing side) {
-        return coverable.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, getAttachedSide()) != null;
+        return coverable.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, side) != null;
     }
 
     @Override
@@ -181,7 +181,10 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
                                         .tooltip(tooltip -> tooltip
                                                 .addLine(IKey.lang("cover.filter.allow_flow.tooltip")))
                                         .size(72, 18)
-                                        .value(new BooleanSyncValue(() -> allowFlow, b -> allowFlow = b)))
+                                        .value(new BooleanSyncValue(() -> allowFlow, b -> {
+                                            allowFlow = b;
+                                            markDirty();
+                                        })))
                                 .child(IKey.lang("cover.filter.allow_flow.label")
                                         .asWidget()
                                         .height(18)
@@ -248,39 +251,31 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
 
         @Override
         public boolean isItemValid(int slot, @NotNull ItemStack stack) {
-            if (getFilterMode() == ItemFilterMode.FILTER_EXTRACT) {
-                return allowFlow && super.isItemValid(slot, stack);
-            }
-            return itemFilterContainer.test(stack) && super.isItemValid(slot, stack);
+            boolean isExtract = getFilterMode() == ItemFilterMode.FILTER_EXTRACT;
+            return CoverTransferMath.allowsFilteredInsert(
+                    isExtract, allowFlow, !isExtract && itemFilterContainer.test(stack)) &&
+                    super.isItemValid(slot, stack);
         }
 
         @NotNull
         @Override
         public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-            // set to extract, but insertion is allowed
-            if (getFilterMode() == ItemFilterMode.FILTER_EXTRACT && allowFlow)
+            boolean isExtract = getFilterMode() == ItemFilterMode.FILTER_EXTRACT;
+            if (CoverTransferMath.allowsFilteredInsert(
+                    isExtract, allowFlow, !isExtract && itemFilterContainer.test(stack))) {
                 return super.insertItem(slot, stack, simulate);
-
-            // if set to insert or both, test the stack
-            if (getFilterMode() != ItemFilterMode.FILTER_EXTRACT && itemFilterContainer.test(stack))
-                return super.insertItem(slot, stack, simulate);
-
-            // otherwise fail
+            }
             return stack;
         }
 
         @NotNull
         @Override
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            // set to insert, but extraction is allowed
-            if (getFilterMode() == ItemFilterMode.FILTER_INSERT && allowFlow)
+            boolean isInsert = getFilterMode() == ItemFilterMode.FILTER_INSERT;
+            if (CoverTransferMath.allowsFilteredExtract(
+                    isInsert, allowFlow, !isInsert && itemFilterContainer.test(getStackInSlot(slot)))) {
                 return super.extractItem(slot, amount, simulate);
-
-            // if set to extract or both, test stack
-            if (getFilterMode() != ItemFilterMode.FILTER_INSERT && itemFilterContainer.test(getStackInSlot(slot)))
-                return super.extractItem(slot, amount, simulate);
-
-            // otherwise fail
+            }
             return ItemStack.EMPTY;
         }
     }

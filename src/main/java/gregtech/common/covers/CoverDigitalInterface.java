@@ -94,8 +94,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.UUID;
@@ -170,7 +170,9 @@ public class CoverDigitalInterface extends CoverBase
     }
 
     public void setMode(MODE mode, int slot, EnumFacing spin) {
-        if (this.mode == mode && (this.slot == slot || slot < 0) && this.spin == spin) return;
+        if (CoverDigitalInterfaceHelper.shouldIgnoreModeUpdate(this.mode.ordinal(), this.slot, this.spin.ordinal(),
+                mode.ordinal(), slot, spin.ordinal())) return;
+        int nextSlot = CoverDigitalInterfaceHelper.resolveNextSlot(this.slot, slot);
         if (!isRemote()) {
             if (this.mode != MODE.PROXY && mode == MODE.PROXY) {
                 proxyMode[0] = 0;
@@ -179,11 +181,11 @@ public class CoverDigitalInterface extends CoverBase
                 proxyMode[3] = 0;
             }
             this.mode = mode;
-            this.slot = slot;
+            this.slot = nextSlot;
             this.spin = spin;
             writeCustomData(GregtechDataCodes.UPDATE_COVER_MODE, packetBuffer -> {
                 packetBuffer.writeByte(mode.ordinal());
-                packetBuffer.writeInt(slot);
+                packetBuffer.writeInt(nextSlot);
                 packetBuffer.writeByte(spin.getIndex());
             });
             notifyBlockUpdate();
@@ -193,7 +195,7 @@ public class CoverDigitalInterface extends CoverBase
                 scheduleRenderUpdate();
             }
             this.mode = mode;
-            this.slot = slot;
+            this.slot = nextSlot;
             this.spin = spin;
         }
     }
@@ -211,7 +213,8 @@ public class CoverDigitalInterface extends CoverBase
     }
 
     public boolean subProxyMode(MODE mode) {
-        if (this.mode == MODE.PROXY) {
+        if (this.mode == MODE.PROXY && mode != null &&
+                CoverDigitalInterfaceHelper.isSubscribableModeOrdinal(mode.ordinal())) {
             proxyMode[mode.ordinal()]++;
             this.markAsDirty();
             return true;
@@ -220,7 +223,8 @@ public class CoverDigitalInterface extends CoverBase
     }
 
     public boolean unSubProxyMode(MODE mode) {
-        if (this.mode == MODE.PROXY) {
+        if (this.mode == MODE.PROXY && mode != null &&
+                CoverDigitalInterfaceHelper.isSubscribableModeOrdinal(mode.ordinal())) {
             if (proxyMode[mode.ordinal()] > 0) {
                 proxyMode[mode.ordinal()]--;
                 this.markAsDirty();
@@ -256,7 +260,17 @@ public class CoverDigitalInterface extends CoverBase
     @Override
     public void readFromNBT(NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
-        this.mode = tagCompound.hasKey("cdiMode") ? MODE.VALUES[tagCompound.getByte("cdiMode")] : MODE.PROXY;
+        if (tagCompound.hasKey("cdiMode")) {
+            byte rawMode = tagCompound.getByte("cdiMode");
+            if (rawMode < 0 || rawMode >= MODE.VALUES.length) {
+                GTLog.logger.error("Invalid digital interface mode ordinal {} at position {}", rawMode, getPos());
+                this.mode = MODE.PROXY;
+            } else {
+                this.mode = MODE.VALUES[rawMode];
+            }
+        } else {
+            this.mode = MODE.PROXY;
+        }
         this.spin = tagCompound.hasKey("cdiSpin") ? EnumFacing.byIndex(tagCompound.getByte("cdiSpin")) :
                 EnumFacing.NORTH;
         this.slot = tagCompound.hasKey("cdiSlot") ? tagCompound.getInteger("cdiSlot") : 0;
@@ -274,6 +288,7 @@ public class CoverDigitalInterface extends CoverBase
             this.mode = MODE.FLUID;
         } else if (getItemCapability() != null) {
             items = new ItemStack[getItemCapability().getSlots()];
+            Arrays.fill(items, ItemStack.EMPTY);
             this.mode = MODE.ITEM;
         } else if (getEnergyCapability() != null || getCoverableView() instanceof MetaTileEntityPowerSubstation) {
             this.mode = MODE.ENERGY;
@@ -369,22 +384,15 @@ public class CoverDigitalInterface extends CoverBase
                         maxSlotLimit = this.mode == MODE.ITEM ? metaTileEntity.getImportItems().getSlots() :
                                 metaTileEntity.getImportFluids().getTanks();
                     }
-                    double x = 0;
-                    double y = 1 - rayTraceResult.hitVec.y + rayTraceResult.getBlockPos().getY();
-                    if (rayTraceResult.sideHit == EnumFacing.EAST) {
-                        x = 1 - rayTraceResult.hitVec.z + rayTraceResult.getBlockPos().getZ();
-                    } else if (rayTraceResult.sideHit == EnumFacing.SOUTH) {
-                        x = rayTraceResult.hitVec.x - rayTraceResult.getBlockPos().getX();
-                    } else if (rayTraceResult.sideHit == EnumFacing.WEST) {
-                        x = rayTraceResult.hitVec.z - rayTraceResult.getBlockPos().getZ();
-                    } else if (rayTraceResult.sideHit == EnumFacing.NORTH) {
-                        x = 1 - rayTraceResult.hitVec.x + rayTraceResult.getBlockPos().getX();
-                    }
-                    if (1f / 16 < x && x < 4f / 16 && 1f / 16 < y && y < 4f / 16) {
-                        this.setMode(this.slot - 1 >= 0 ? this.slot - 1 : maxSlotLimit);
-                        return EnumActionResult.SUCCESS;
-                    } else if (12f / 16 < x && x < 15f / 16 && 1f / 16 < y && y < 4f / 16) {
-                        this.setMode(this.slot + 1 >= maxSlotLimit ? 0 : this.slot + 1);
+                    int nextSlot = CoverDigitalInterfaceHelper.resolveSlotArrowClick(
+                            this.slot,
+                            maxSlotLimit,
+                            rayTraceResult.sideHit.getIndex(),
+                            rayTraceResult.hitVec.x - rayTraceResult.getBlockPos().getX(),
+                            rayTraceResult.hitVec.y - rayTraceResult.getBlockPos().getY(),
+                            rayTraceResult.hitVec.z - rayTraceResult.getBlockPos().getZ());
+                    if (nextSlot >= 0) {
+                        this.setMode(nextSlot);
                         return EnumActionResult.SUCCESS;
                     }
                 }
@@ -593,7 +601,7 @@ public class CoverDigitalInterface extends CoverBase
     }
 
     private void syncAllInfo() {
-        if (mode == MODE.FLUID || (mode == MODE.PROXY && proxyMode[0] > 0)) {
+        if (CoverDigitalInterfaceHelper.shouldSyncMode(mode.ordinal(), proxyMode, MODE.FLUID.ordinal())) {
             boolean syncFlag = false;
             IFluidHandler fluidHandler = this.getFluidCapability();
             if (fluidHandler != null) {
@@ -633,12 +641,12 @@ public class CoverDigitalInterface extends CoverBase
                 });
             }
         }
-        if (mode == MODE.ITEM || (mode == MODE.PROXY && proxyMode[1] > 0)) {
+        if (CoverDigitalInterfaceHelper.shouldSyncMode(mode.ordinal(), proxyMode, MODE.ITEM.ordinal())) {
             boolean syncFlag = false;
             IItemHandler itemHandler = this.getItemCapability();
             if (itemHandler != null) {
                 int size = itemHandler.getSlots();
-                if (this.slot < size) {
+                if (this.slot >= 0 && this.slot < size) {
                     int maxStoredItems = itemHandler.getSlotLimit(this.slot);
                     if (maxStoredItems != maxItemCapability) {
                         maxItemCapability = maxStoredItems;
@@ -648,6 +656,7 @@ public class CoverDigitalInterface extends CoverBase
                 List<Integer> toUpdate = new ArrayList<>();
                 if (items.length != size) {
                     items = new ItemStack[size];
+                    Arrays.fill(items, ItemStack.EMPTY);
                     syncFlag = true;
                 }
                 for (int i = 0; i < size; i++) {
@@ -672,7 +681,7 @@ public class CoverDigitalInterface extends CoverBase
                 });
             }
         }
-        if (this.mode == MODE.ENERGY || (mode == MODE.PROXY && proxyMode[2] > 0)) {
+        if (CoverDigitalInterfaceHelper.shouldSyncMode(this.mode.ordinal(), proxyMode, MODE.ENERGY.ordinal())) {
             if (getCoverableView() instanceof MetaTileEntityPowerSubstation pss) {
                 if (energyStored != pss.getStoredLong() || energyCapability != pss.getCapacityLong()) {
                     energyStored = pss.getStoredLong();
@@ -683,15 +692,15 @@ public class CoverDigitalInterface extends CoverBase
                     });
                 }
                 if (this.getOffsetTimer() % 20 == 0) {
+                    long inPerSec = saturatePerSecondFromPerTick(pss.getAverageInLastSec());
+                    long outPerSec = saturatePerSecondFromPerTick(pss.getAverageOutLastSec());
+                    this.energyInputPerDur = inPerSec;
+                    this.energyOutputPerDur = outPerSec;
+                    CoverDigitalInterfaceHelper.appendEnergyHistory(inputEnergyList, outputEnergyList,
+                            inPerSec, outPerSec, 13);
                     writeCustomData(GregtechDataCodes.UPDATE_ENERGY_PER, packetBuffer -> {
-                        packetBuffer.writeLong(saturatePerSecondFromPerTick(pss.getAverageInLastSec()));
-                        packetBuffer.writeLong(saturatePerSecondFromPerTick(pss.getAverageOutLastSec()));
-                        inputEnergyList.add(energyInputPerDur);
-                        outputEnergyList.add(energyOutputPerDur);
-                        if (inputEnergyList.size() > 13) {
-                            inputEnergyList.remove(0);
-                            outputEnergyList.remove(0);
-                        }
+                        packetBuffer.writeLong(inPerSec);
+                        packetBuffer.writeLong(outPerSec);
                     });
                 }
             } else {
@@ -709,21 +718,21 @@ public class CoverDigitalInterface extends CoverBase
                         });
                     }
                     if (this.getOffsetTimer() % 20 == 0) { // per second
+                        long inPerSec = energyContainer.getInputPerSec();
+                        long outPerSec = energyContainer.getOutputPerSec();
+                        this.energyInputPerDur = inPerSec;
+                        this.energyOutputPerDur = outPerSec;
+                        CoverDigitalInterfaceHelper.appendEnergyHistory(inputEnergyList, outputEnergyList,
+                                inPerSec, outPerSec, 13);
                         writeCustomData(GregtechDataCodes.UPDATE_ENERGY_PER, packetBuffer -> {
-                            packetBuffer.writeLong(energyContainer.getInputPerSec());
-                            packetBuffer.writeLong(energyContainer.getOutputPerSec());
-                            inputEnergyList.add(energyInputPerDur);
-                            outputEnergyList.add(energyOutputPerDur);
-                            if (inputEnergyList.size() > 13) {
-                                inputEnergyList.remove(0);
-                                outputEnergyList.remove(0);
-                            }
+                            packetBuffer.writeLong(inPerSec);
+                            packetBuffer.writeLong(outPerSec);
                         });
                     }
                 }
             }
         }
-        if (this.mode == MODE.MACHINE || (mode == MODE.PROXY && proxyMode[3] > 0)) {
+        if (CoverDigitalInterfaceHelper.shouldSyncMode(this.mode.ordinal(), proxyMode, MODE.MACHINE.ordinal())) {
             IWorkable workable = this.getMachineCapability();
             if (workable != null) {
                 int progress = workable.getProgress();
@@ -783,10 +792,15 @@ public class CoverDigitalInterface extends CoverBase
     private void writeFluid(PacketBuffer packetBuffer, int i) {
         packetBuffer.writeVarInt(i);
         NBTTagCompound nbt = new NBTTagCompound();
-        nbt.setInteger("Capacity", fluids[i].getCapacity());
-        FluidStack fluidStack = fluids[i].getContents();
-        if (fluidStack != null) {
-            fluidStack.writeToNBT(nbt);
+        FluidTankProperties props = fluids[i];
+        if (props == null) {
+            nbt.setInteger("Capacity", 0);
+        } else {
+            nbt.setInteger("Capacity", props.getCapacity());
+            FluidStack fluidStack = props.getContents();
+            if (fluidStack != null) {
+                fluidStack.writeToNBT(nbt);
+            }
         }
         packetBuffer.writeCompoundTag(nbt);
     }
@@ -826,6 +840,7 @@ public class CoverDigitalInterface extends CoverBase
         int size = packetBuffer.readVarInt();
         if (items == null || items.length != size) {
             items = new ItemStack[size];
+            Arrays.fill(items, ItemStack.EMPTY);
         }
         size = packetBuffer.readVarInt();
         try {
@@ -851,13 +866,7 @@ public class CoverDigitalInterface extends CoverBase
     }
 
     public static long saturatePerSecondFromPerTick(long averagePerTick) {
-        if (averagePerTick <= 0L) {
-            return 0L;
-        }
-        if (averagePerTick > Long.MAX_VALUE / 20L) {
-            return Long.MAX_VALUE;
-        }
-        return averagePerTick * 20L;
+        return CoverDigitalInterfaceHelper.saturatePerSecondFromPerTick(averagePerTick);
     }
 
     public IFluidHandler getFluidCapability() {
@@ -960,8 +969,15 @@ public class CoverDigitalInterface extends CoverBase
     public void readCustomData(int id, @NotNull PacketBuffer packetBuffer) {
         super.readCustomData(id, packetBuffer);
         if (id == GregtechDataCodes.UPDATE_COVER_MODE) { // set mode
-            setMode(MODE.VALUES[packetBuffer.readByte()], packetBuffer.readInt(),
-                    EnumFacing.byIndex(packetBuffer.readByte()));
+            byte rawMode = packetBuffer.readByte();
+            int newSlot = packetBuffer.readInt();
+            EnumFacing newSpin = EnumFacing.byIndex(packetBuffer.readByte());
+            if (rawMode < 0 || rawMode >= MODE.VALUES.length) {
+                GTLog.logger.error("Invalid digital interface mode ordinal {} from network at position {}",
+                        rawMode, getPos());
+                return;
+            }
+            setMode(MODE.VALUES[rawMode], newSlot, newSpin);
         } else if (id == GregtechDataCodes.UPDATE_FLUID) { // sync fluids
             readFluids(packetBuffer);
         } else if (id == GregtechDataCodes.UPDATE_ITEM) {
@@ -972,12 +988,8 @@ public class CoverDigitalInterface extends CoverBase
         } else if (id == GregtechDataCodes.UPDATE_ENERGY_PER) {
             energyInputPerDur = packetBuffer.readLong();
             energyOutputPerDur = packetBuffer.readLong();
-            inputEnergyList.add(energyInputPerDur);
-            outputEnergyList.add(energyOutputPerDur);
-            if (inputEnergyList.size() > 13) {
-                inputEnergyList.remove(0);
-                outputEnergyList.remove(0);
-            }
+            CoverDigitalInterfaceHelper.appendEnergyHistory(inputEnergyList, outputEnergyList,
+                    energyInputPerDur, energyOutputPerDur, 13);
         } else if (id == GregtechDataCodes.UPDATE_MACHINE) {
             this.progress = packetBuffer.readInt();
             this.maxProgress = packetBuffer.readInt();
@@ -1144,7 +1156,8 @@ public class CoverDigitalInterface extends CoverBase
 
     @SideOnly(Side.CLIENT)
     private void renderMachineMode(float partialTicks) {
-        int color = energyCapability > 10 * energyStored ? 0XFFFF2F39 : isWorkingEnabled ? 0XFF00FF00 : 0XFFFF662E;
+        int color = CoverDigitalInterfaceHelper.resolveMachineStatusColor(energyStored, energyCapability,
+                isWorkingEnabled);
         if (isActive && maxProgress != 0) {
             float offset = ((this.getOffsetTimer() % 20 + partialTicks) * 0.875f / 20);
             float start = Math.max(-0.4375f, -0.875f + 2 * offset);
@@ -1156,7 +1169,9 @@ public class CoverDigitalInterface extends CoverBase
             } else if (start > 0.4375) {
                 endAlpha = (int) (510 - 255 / 0.4375 * offset);
             }
-            RenderUtil.renderRect(-7f / 16, -7f / 16, progress * 14f / (maxProgress * 16), 3f / 16, 0.002f, 0XFFFF5F44);
+            RenderUtil.renderRect(-7f / 16, -7f / 16,
+                    CoverDigitalInterfaceHelper.computeBarWidth(progress, maxProgress, 0f),
+                    3f / 16, 0.002f, 0XFFFF5F44);
             RenderUtil.renderText(0, -5.5F / 16, 0, 1.0f / (isProxy() ? 110 : 70), 0XFFFFFFFF,
                     readAmountOrCountOrEnergy(progress * 100L / maxProgress, MODE.MACHINE), true);
             RenderUtil.renderGradientRect(start, -4f / 16, width, 1f / 16, 0.002f,
@@ -1195,7 +1210,8 @@ public class CoverDigitalInterface extends CoverBase
                 false);
         // Bandaid fix to prevent overflowing renders when dealing with items that cause long overflow, ie Ultimate
         // Battery
-        RenderUtil.renderRect(-7f / 16, -7f / 16, Math.max(0, energyStored * 14f / (energyCapability * 16)), 3f / 16,
+        RenderUtil.renderRect(-7f / 16, -7f / 16,
+                CoverDigitalInterfaceHelper.computeBarWidth(energyStored, energyCapability, 0f), 3f / 16,
                 0.002f, 0XFFFFD817);
         RenderUtil.renderText(0, -5.5F / 16, 0, 1.0f / (isProxy() ? 110 : 70), 0XFFFFFFFF,
                 readAmountOrCountOrEnergy(energyStored, MODE.ENERGY), true);
@@ -1208,12 +1224,13 @@ public class CoverDigitalInterface extends CoverBase
             RenderUtil.renderItemOverLay(-8f / 16, -5f / 16, 0, 1f / 32, itemStack);
             if (maxItemCapability != 0) {
                 RenderUtil.renderRect(-7f / 16, -7f / 16,
-                        Math.max(itemStack.getCount() * 14f / (maxItemCapability * 16), 0.001f), 3f / 16, 0.002f,
-                        0XFF25B9FF);
+                        CoverDigitalInterfaceHelper.computeBarWidth(itemStack.getCount(), maxItemCapability, 0.001f),
+                        3f / 16, 0.002f, 0XFF25B9FF);
             } else {
                 RenderUtil.renderRect(-7f / 16, -7f / 16,
-                        Math.max(itemStack.getCount() * 14f / (itemStack.getMaxStackSize() * 16), 0.001f), 3f / 16,
-                        0.002f, 0XFF25B9FF);
+                        CoverDigitalInterfaceHelper.computeBarWidth(itemStack.getCount(), itemStack.getMaxStackSize(),
+                                0.001f),
+                        3f / 16, 0.002f, 0XFF25B9FF);
             }
             RenderUtil.renderText(0, -5.5F / 16, 0, 1.0f / (isProxy() ? 110 : 70), 0XFFFFFFFF,
                     readAmountOrCountOrEnergy(itemStack.getCount(), MODE.ITEM), true);
@@ -1225,42 +1242,18 @@ public class CoverDigitalInterface extends CoverBase
     private void renderFluidMode(int slot) {
         FluidStack fluidStack = fluids[slot].getContents();
         assert fluidStack != null;
-        float height = 10f / 16 * Math.max(fluidStack.amount * 1.0f / fluids[slot].getCapacity(), 0.001f);
+        float height = CoverDigitalInterfaceHelper.computeFluidBarHeight(fluidStack.amount,
+                fluids[slot].getCapacity());
         RenderUtil.renderFluidOverLay(-7f / 16, 0.4375f - height, 14f / 16, height, 0.002f, fluidStack, 0.8f);
         int fluidColor = WidgetOreList.getFluidColor(fluidStack.getFluid());
-        int textColor = ((fluidColor & 0xff) + ((fluidColor >> 8) & 0xff) + ((fluidColor >> 16) & 0xff)) / 3 >
-                (255 / 2) ? 0X0 : 0XFFFFFFFF;
+        int textColor = CoverDigitalInterfaceHelper.selectContrastTextColor(fluidColor);
         RenderUtil.renderRect(-7f / 16, -7f / 16, 14f / 16, 3f / 16, 0.002f, fluidColor | (255 << 24));
         RenderUtil.renderText(0, -5.5F / 16, 0, 1.0f / (isProxy() ? 110 : 70), textColor,
                 readAmountOrCountOrEnergy(fluidStack.amount, MODE.FLUID), true);
     }
 
-    static String[][] units = {
-            { "", "mB", "", "EU" },
-            { "", "B", "K", "KEU" },
-            { "", "KB", "M", "MEU" },
-            { "", "MB", "G", "GEU" },
-            { "", "GB", "T", "TEU" },
-            { "", "TB", "P", "PEU" },
-    };
-
     @SideOnly(Side.CLIENT)
     private static String readAmountOrCountOrEnergy(long number, MODE mode) {
-        int unit = mode == MODE.FLUID ? 1 : mode == MODE.ITEM ? 2 : mode == MODE.ENERGY ? 3 : 0;
-        if (mode == MODE.MACHINE) {
-            return number + "%";
-        }
-
-        if (number / 1000 == 0) {
-            return number + units[0][unit];
-        }
-        int i = 1;
-
-        while (number / 10000000 != 0 && i < units.length) {
-            number = number / 1000;
-            ++i;
-        }
-
-        return new DecimalFormat("#.#").format(number * 1.0f / 1000) + units[i][unit];
+        return CoverDigitalInterfaceHelper.formatDisplayAmount(number, mode.ordinal());
     }
 }

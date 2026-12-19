@@ -457,6 +457,7 @@ public class CoverFluidRegulator extends CoverPump {
     public void readInitialSyncData(@NotNull PacketBuffer packetBuffer) {
         super.readInitialSyncData(packetBuffer);
         this.transferMode = TransferMode.VALUES[packetBuffer.readByte()];
+        this.fluidFilterContainer.setMaxTransferSize(getMaxTransferRate());
     }
 
     @Override
@@ -469,7 +470,7 @@ public class CoverFluidRegulator extends CoverPump {
     @Override
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         this.transferMode = TransferMode.VALUES[tagCompound.getInteger("TransferMode")];
-        this.fluidFilterContainer.setMaxTransferSize(this.transferMode.maxStackSize);
+        this.fluidFilterContainer.setMaxTransferSize(getMaxTransferRate());
         super.readFromNBT(tagCompound);
         // legacy NBT tag
         if (!tagCompound.hasKey("filterv2") && tagCompound.hasKey("TransferAmount")) {

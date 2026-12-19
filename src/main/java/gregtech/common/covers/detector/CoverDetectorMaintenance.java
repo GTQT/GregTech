@@ -46,7 +46,7 @@ public class CoverDetectorMaintenance extends CoverDetectorBase implements ITick
         boolean shouldSignal = isInverted() != maintenance.hasMaintenanceProblems();
         if (shouldSignal && signal != 15) {
             setRedstoneSignalOutput(15);
-        } else if (!shouldSignal && signal == 15) {
+        } else if (!shouldSignal && signal != 0) {
             setRedstoneSignalOutput(0);
         }
     }

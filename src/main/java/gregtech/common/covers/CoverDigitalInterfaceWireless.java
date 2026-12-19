@@ -68,6 +68,8 @@ public class CoverDigitalInterfaceWireless extends CoverDigitalInterface {
     public void readInitialSyncData(PacketBuffer packetBuffer) {
         if (packetBuffer.readBoolean()) {
             this.remote = packetBuffer.readBlockPos();
+        } else {
+            this.remote = null;
         }
         super.readInitialSyncData(packetBuffer);
     }
@@ -81,7 +83,7 @@ public class CoverDigitalInterfaceWireless extends CoverDigitalInterface {
     @Override
     public void update() {
         super.update();
-        if (remote != null && !isRemote() && getOffsetTimer() % 20 == 0) {
+        if (remote != null && !isRemote() && getOffsetTimer() % 20 == 0 && getWorld().isBlockLoaded(remote, false)) {
             TileEntity te = getWorld().getTileEntity(remote);
             if (te instanceof IGregTechTileEntity igtte &&
                     igtte.getMetaTileEntity() instanceof MetaTileEntityCentralMonitor monitor) {

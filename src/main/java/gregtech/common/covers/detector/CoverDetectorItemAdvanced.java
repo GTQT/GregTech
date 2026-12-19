@@ -4,7 +4,6 @@ import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.mui.GTGuis;
-import gregtech.api.util.RedstoneUtil;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.covers.filter.ItemFilterContainer;
 
@@ -108,24 +107,27 @@ public class CoverDetectorItemAdvanced extends CoverDetectorItem implements Cove
                 .child(itemFilter.initUI(guiData, guiSyncManager));
     }
 
-    private long getMinValue() {
+    long getMinValue() {
         return min;
     }
 
-    private long getMaxValue() {
+    long getMaxValue() {
         return max;
     }
 
-    private void setMinValue(long val) {
-        this.min = clamp(val, 0, this.max - 1);
+    void setMinValue(long val) {
+        this.min = CoverDetectorMath.clampMin(val, this.max);
+        markDirty();
     }
 
-    private void setMaxValue(long val) {
-        this.max = clamp(val, this.min + 1, Long.MAX_VALUE);
+    void setMaxValue(long val) {
+        this.max = CoverDetectorMath.clampMax(val, this.min, Long.MAX_VALUE);
+        markDirty();
     }
 
-    private void setLatched(boolean isLatched) {
+    void setLatched(boolean isLatched) {
         this.isLatched = isLatched;
+        markDirty();
     }
 
     public boolean isLatched() {
@@ -148,27 +150,29 @@ public class CoverDetectorItemAdvanced extends CoverDetectorItem implements Cove
         IItemHandler itemHandler = getCoverableView().getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
                 null);
 
-        int storedItems = 0;
+        long storedItems = 0L;
 
         if (itemHandler == null) {
             if (!isLegacyFluidPassthroughHost()) return;
         } else {
-            for (int i = 0; i < itemHandler.getSlots(); i++) {
-                if (itemFilter.test(itemHandler.getStackInSlot(i)))
-                    storedItems += itemHandler.getStackInSlot(i).getCount();
-            }
+            storedItems = CoverDetectorMath.sumItemsFiltered(itemHandler, itemFilter::test);
         }
 
         if (isLatched) {
-            outputAmount = RedstoneUtil.computeLatchedRedstoneBetweenValues(storedItems, max, min, isInverted(),
+            outputAmount = CoverDetectorMath.computeLatchedSignalLong(storedItems, max, min, isInverted(),
                     outputAmount);
         } else {
-            outputAmount = RedstoneUtil.computeRedstoneBetweenValues(storedItems, max, min, isInverted());
+            outputAmount = CoverDetectorMath.computeContinuousSignal(storedItems, max, min, isInverted());
         }
 
         if (itemHandler != null || getRedstoneSignalOutput() != outputAmount) {
             setRedstoneSignalOutput(outputAmount);
         }
+    }
+
+    @Override
+    public void onRemoval() {
+        dropInventoryContents(itemFilter);
     }
 
     @Override
@@ -193,6 +197,7 @@ public class CoverDetectorItemAdvanced extends CoverDetectorItem implements Cove
         }
         this.isLatched = tagCompound.getBoolean("isLatched");
         this.itemFilter.deserializeNBT(tagCompound.getCompoundTag("filter"));
+        this.outputAmount = getRedstoneSignalOutput();
     }
 
     @Override
