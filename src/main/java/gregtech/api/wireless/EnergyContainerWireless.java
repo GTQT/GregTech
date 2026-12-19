@@ -2,9 +2,6 @@ package gregtech.api.wireless;
 
 import gregtech.api.capability.impl.EnergyContainerHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.wireless.TransferContext;
-import gregtech.api.wireless.TransferResult;
-import gregtech.api.wireless.WirelessEnergyService;
 import gregtech.common.wireless.WirelessEnergyServiceImpl;
 
 import java.util.UUID;

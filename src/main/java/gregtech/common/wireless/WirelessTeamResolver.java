@@ -8,7 +8,10 @@ import com.feed_the_beast.ftblib.lib.data.ForgeTeam;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
 
 /**
  * Resolves a player UUID to a canonical network UUID.
@@ -38,6 +41,10 @@ public final class WirelessTeamResolver {
      * @return the canonical network UUID (override > team owner > player self)
      */
     public static UUID resolveNetworkId(UUID actorUuid) {
+        return resolveNetworkId(actorUuid, () -> Mods.FTB_UTILITIES.isModLoaded(), WirelessTeamResolver::resolveWithFTB);
+    }
+
+    static UUID resolveNetworkId(UUID actorUuid, BooleanSupplier ftbLoaded, UnaryOperator<UUID> ftbTeamLookup) {
         if (actorUuid == null) return null;
 
         // Priority 1: admin override
@@ -45,10 +52,11 @@ public final class WirelessTeamResolver {
         if (override != null) return override;
 
         // Priority 2: FTB team
-        if (!Mods.FTB_UTILITIES.isModLoaded()) {
+        if (!ftbLoaded.getAsBoolean()) {
             return actorUuid;
         }
-        return resolveWithFTB(actorUuid);
+        UUID resolved = ftbTeamLookup.apply(actorUuid);
+        return resolved != null ? resolved : actorUuid;
     }
 
     private static UUID resolveWithFTB(UUID actorUuid) {
@@ -68,7 +76,11 @@ public final class WirelessTeamResolver {
      * @param networkOwnerUuid the network owner UUID to join
      */
     public static void setOverride(UUID playerUuid, UUID networkOwnerUuid) {
-        overrideMap.put(playerUuid, networkOwnerUuid);
+        Objects.requireNonNull(playerUuid, "playerUuid");
+        Objects.requireNonNull(networkOwnerUuid, "networkOwnerUuid");
+        if (!networkOwnerUuid.equals(overrideMap.put(playerUuid, networkOwnerUuid))) {
+            markSavedDataDirty();
+        }
     }
 
     /**
@@ -78,7 +90,18 @@ public final class WirelessTeamResolver {
      * @return true if an override was removed
      */
     public static boolean removeOverride(UUID playerUuid) {
-        return overrideMap.remove(playerUuid) != null;
+        boolean removed = overrideMap.remove(playerUuid) != null;
+        if (removed) {
+            markSavedDataDirty();
+        }
+        return removed;
+    }
+
+    private static void markSavedDataDirty() {
+        WirelessEnergySavedData data = WirelessEnergySavedData.getInstance();
+        if (data != null) {
+            data.markDirty();
+        }
     }
 
     /**
