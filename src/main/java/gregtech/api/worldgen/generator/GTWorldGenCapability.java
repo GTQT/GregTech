@@ -30,8 +30,10 @@ public class GTWorldGenCapability {
     public void readFromNBT(NBTTagCompound tagCompound) {
         this.maxHeight = tagCompound.getInteger("H");
         if (tagCompound.hasKey("BH")) {
+            this.maxBottomHeight = tagCompound.getInteger("BH");
+        } else {
             this.maxBottomHeight = maxHeight;
-        } else this.maxBottomHeight = maxHeight;
+        }
     }
 
     public NBTTagCompound writeToNBT() {

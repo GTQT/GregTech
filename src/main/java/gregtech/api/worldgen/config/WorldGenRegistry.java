@@ -35,7 +35,7 @@ public class WorldGenRegistry {
     private final List<BedrockFluidDepositDefinition> registeredBedrockVeinDefinitions = new java.util.ArrayList<>();
     private final Map<WorldProvider, WorldOreVeinCache> oreVeinCache = new WeakHashMap<>();
 
-    private WorldGenRegistry() {}
+    WorldGenRegistry() {}
 
     private class WorldOreVeinCache {
 
@@ -114,6 +114,7 @@ public class WorldGenRegistry {
      */
     public void addVeinDefinitions(OreDepositDefinition definition) {
         registeredVeinDefinitions.add(definition);
+        oreVeinCache.clear();
     }
 
     /**
@@ -123,12 +124,20 @@ public class WorldGenRegistry {
         registeredBedrockVeinDefinitions.add(definition);
     }
 
+    List<OreDepositDefinition> getRegisteredOreDeposits() {
+        return Collections.unmodifiableList(registeredVeinDefinitions);
+    }
+
+    List<BedrockFluidDepositDefinition> getRegisteredBedrockVeinDeposits() {
+        return Collections.unmodifiableList(registeredBedrockVeinDefinitions);
+    }
+
     public static List<OreDepositDefinition> getOreDeposits() {
-        return Collections.unmodifiableList(INSTANCE.registeredVeinDefinitions);
+        return INSTANCE.getRegisteredOreDeposits();
     }
 
     public static List<BedrockFluidDepositDefinition> getBedrockVeinDeposits() {
-        return Collections.unmodifiableList(INSTANCE.registeredBedrockVeinDefinitions);
+        return INSTANCE.getRegisteredBedrockVeinDeposits();
     }
 
     public static Int2ObjectMap<String> getNamedDimensions() {

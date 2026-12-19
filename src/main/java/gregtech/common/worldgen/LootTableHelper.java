@@ -12,12 +12,26 @@ import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import com.google.common.collect.Lists;
-import com.google.gson.*;
+import com.google.gson.Gson;
+import com.google.gson.JsonDeserializationContext;
+import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonSerializationContext;
+import com.google.gson.JsonSerializer;
+import com.google.gson.TypeAdapterFactory;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
-import java.util.*;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
 import java.util.function.BiFunction;
 
 public class LootTableHelper {
@@ -63,7 +77,7 @@ public class LootTableHelper {
         registerLootEntry("gregtech:ore_dict", LootEntryOreDict::deserialize);
     }
 
-    private static class LootTableEntrySerializerDelegate implements JsonSerializer<LootEntry>,
+    static class LootTableEntrySerializerDelegate implements JsonSerializer<LootEntry>,
                                                           JsonDeserializer<LootEntry> {
 
         private final JsonSerializer<LootEntry> delegatedSerializer;
@@ -175,7 +189,7 @@ public class LootTableHelper {
     /**
      * shuffles items by changing their order and splitting stacks
      */
-    private static void shuffleItems(List<ItemStack> stacks, int slotCount, Random rand) {
+    static void shuffleItems(List<ItemStack> stacks, int slotCount, Random rand) {
         List<ItemStack> list = Lists.newArrayList();
         Iterator<ItemStack> iterator = stacks.iterator();
 
@@ -190,7 +204,7 @@ public class LootTableHelper {
             }
         }
 
-        slotCount = slotCount - stacks.size();
+        slotCount = slotCount - stacks.size() - list.size();
 
         while (slotCount > 0 && !list.isEmpty()) {
             ItemStack itemstack2 = list.remove(MathHelper.getInt(rand, 0, list.size() - 1));
@@ -208,6 +222,7 @@ public class LootTableHelper {
             } else {
                 stacks.add(itemstack1);
             }
+            slotCount--;
         }
 
         stacks.addAll(list);

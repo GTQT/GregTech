@@ -25,10 +25,9 @@ public class EllipsoidGenerator extends ShapeGenerator {
 
     @Override
     public void generate(Random gridRandom, IBlockGeneratorAccess blockAccess) {
-        Random rand = new Random();
         int yMax = Math.min(radiusMin, getYRadius());
-        int randomNum = rand.nextInt(5);
-        int randomHig = rand.nextInt(15);
+        int randomNum = gridRandom.nextInt(5);
+        int randomHig = gridRandom.nextInt(15);
         int h=(randomHig+1)/4;
         int p;
 

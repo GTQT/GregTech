@@ -66,7 +66,7 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
             currentValue = createGridCache();
             gridEntryCache.put(world, currentValue);
         }
-        Long gridEntryKey = (long) gridX << 32 | gridZ & 0xFFFFFFFFL;
+        Long gridEntryKey = GridGenerationMath.packChunkKey(gridX, gridZ);
         CachedGridEntry gridEntry = currentValue.getIfPresent(gridEntryKey);
         if (gridEntry == null) {
             gridEntry = new CachedGridEntry(world, gridX, gridZ, primerChunkX, primerChunkZ);
@@ -141,22 +141,9 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
     }
 
     private static BlockPos findOptimalSpot(int gridX, int gridZ, int chunkX, int chunkZ) {
-        int gridCenterX = (gridX * WorldGeneratorImpl.GRID_SIZE_X + WorldGeneratorImpl.GRID_SIZE_X / 2) * 16 + 7;
-        int gridCenterZ = (gridZ * WorldGeneratorImpl.GRID_SIZE_Z + WorldGeneratorImpl.GRID_SIZE_Z / 2) * 16 + 7;
-        int chunkBaseX = chunkX * 16;
-        int chunkBaseZ = chunkZ * 16;
-        BlockPos mostClosePos = null;
-        double mostCloseDistance = Double.MAX_VALUE;
-        for (BlockPos pos : CHUNK_CORNER_SPOTS) {
-            double diffX = (chunkBaseX + pos.getX()) - gridCenterX;
-            double diffZ = (chunkBaseZ + pos.getZ()) - gridCenterZ;
-            double distance = diffX * diffX + diffZ * diffZ;
-            if (mostCloseDistance > distance) {
-                mostCloseDistance = distance;
-                mostClosePos = pos;
-            }
-        }
-        return mostClosePos;
+        int index = GridGenerationMath.findOptimalCornerIndex(gridX, gridZ, chunkX, chunkZ,
+                WorldGeneratorImpl.GRID_SIZE_X, WorldGeneratorImpl.GRID_SIZE_Z);
+        return CHUNK_CORNER_SPOTS[index];
     }
 
     private GTWorldGenCapability searchMasterOrNull(World world) {
@@ -204,7 +191,7 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
     public boolean populateChunk(World world, int chunkX, int chunkZ, Random random) {
         populateStoneLayers(world, chunkX, chunkZ);
         populateOreLayers(world, chunkX, chunkZ, random);
-        return dataByChunkPos.containsKey((long) chunkX << 32 | chunkZ & 0xFFFFFFFFL);
+        return dataByChunkPos.containsKey(GridGenerationMath.packChunkKey(chunkX, chunkZ));
     }
 
     /**
@@ -213,7 +200,7 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
      * final stone layout, no matter which of the 3x3 grid cells the sphere or the vein belongs to.
      */
     public void populateStoneLayers(World world, int chunkX, int chunkZ) {
-        ChunkDataEntry chunkDataEntry = dataByChunkPos.get((long) chunkX << 32 | chunkZ & 0xFFFFFFFFL);
+        ChunkDataEntry chunkDataEntry = dataByChunkPos.get(GridGenerationMath.packChunkKey(chunkX, chunkZ));
         if (chunkDataEntry != null) {
             chunkDataEntry.populateChunk(world, false);
         }
@@ -221,7 +208,7 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
 
     /** Writes veins, their chunk populators and the lean ore shells after all stone layers of the chunk were placed. */
     public void populateOreLayers(World world, int chunkX, int chunkZ, Random random) {
-        long chunkId = (long) chunkX << 32 | chunkZ & 0xFFFFFFFFL;
+        long chunkId = GridGenerationMath.packChunkKey(chunkX, chunkZ);
         ChunkDataEntry chunkDataEntry = dataByChunkPos.get(chunkId);
         GTWorldGenCapability capability = retrieveCapability(world, chunkX, chunkZ);
         capability.setFrom(masterEntry);
@@ -239,15 +226,10 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
 
     @Override
     public Collection<IBlockState> getGeneratedBlocks(OreDepositDefinition definition, int chunkX, int chunkZ) {
-        long chunkId = (long) chunkX << 32 | chunkZ & 0xFFFFFFFFL;
+        long chunkId = GridGenerationMath.packChunkKey(chunkX, chunkZ);
         ChunkDataEntry chunkDataEntry = dataByChunkPos.get(chunkId);
         if (chunkDataEntry != null) {
-            LongSet longSet = chunkDataEntry.generatedBlocksSet.get(definition);
-            List<IBlockState> blockStates = new ArrayList<>();
-            LongIterator iterator = longSet.iterator();
-            while (iterator.hasNext())
-                blockStates.add(Block.getStateById((int) iterator.nextLong()));
-            return blockStates;
+            return chunkDataEntry.getGeneratedBlocks(definition);
         }
         return Collections.emptyList();
     }
@@ -260,9 +242,10 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
         this.veinGeneratedMap = new Object2ObjectOpenHashMap<>();
         if (!cachedDepositMap.isEmpty()) {
             int currentCycle = 0;
-            int maxCycles = ConfigHolder.worldgen.minVeinsInSection +
-                    (ConfigHolder.worldgen.additionalVeinsInSection == 0 ? 0 :
-                            gridRandom.nextInt(ConfigHolder.worldgen.additionalVeinsInSection + 1));
+            int maxCycles = GridGenerationMath.computeMaxCycles(
+                    ConfigHolder.worldgen.minVeinsInSection,
+                    ConfigHolder.worldgen.additionalVeinsInSection,
+                    gridRandom);
             List<OreDepositDefinition> veins = new ArrayList<>();
             while (currentCycle < cachedDepositMap.size() && currentCycle < maxCycles) {
                 // instead of removing already generated veins, we swap last element with one we selected
@@ -290,13 +273,15 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
         int topHeightOffset = currentOreVein.getShapeGenerator().getMaxSize().getY() / 2 + 4;
         // Extended height worlds use the vein's deepYields range (explicit, or scaled from the vanilla range).
         int[] heightLimit = currentOreVein.getHeightLimit(WorldHeightCompat.isExtended(world));
-        int maximumHeight = Math.min(masterEntry.getMaxBottomHeight(), heightLimit[1] - topHeightOffset);
         // The registered height limit is used as-is; the only adjustment is the world's own bottom, so veins can
         // also generate in the negative Y range of extended height worlds.
-        int minimumHeight = Math.max(minY + 3, heightLimit[0]);
-        if (minimumHeight >= maximumHeight) {
+        int[] heightRange = GridGenerationMath.computeVeinHeightRange(
+                heightLimit[0], heightLimit[1], topHeightOffset, masterEntry.getMaxBottomHeight(), minY);
+        if (heightRange == null) {
             return;
         }
+        int minimumHeight = heightRange[0];
+        int maximumHeight = heightRange[1];
         this.veinCenterX = calculateVeinCenterX();
         this.veinCenterY = minimumHeight + gridRandom.nextInt(maximumHeight - minimumHeight);
         this.veinCenterZ = calculateVeinCenterZ();
@@ -310,17 +295,13 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
     }
 
     private int calculateVeinCenterX() {
-        int gridSizeX = WorldGeneratorImpl.GRID_SIZE_X * 16;
-        int offset = (ConfigHolder.worldgen.generateVeinsInCenterOfChunk && currentOreVein.isVein()) ? gridSizeX / 2 :
-                gridRandom.nextInt(gridSizeX);
-        return gridX * gridSizeX + offset;
+        return GridGenerationMath.computeVeinCenterCoord(gridX, WorldGeneratorImpl.GRID_SIZE_X * 16,
+                ConfigHolder.worldgen.generateVeinsInCenterOfChunk, currentOreVein.isVein(), gridRandom);
     }
 
     private int calculateVeinCenterZ() {
-        int gridSizeZ = WorldGeneratorImpl.GRID_SIZE_Z * 16;
-        int offset = (ConfigHolder.worldgen.generateVeinsInCenterOfChunk && currentOreVein.isVein()) ? gridSizeZ / 2 :
-                gridRandom.nextInt(gridSizeZ);
-        return gridZ * gridSizeZ + offset;
+        return GridGenerationMath.computeVeinCenterCoord(gridZ, WorldGeneratorImpl.GRID_SIZE_Z * 16,
+                ConfigHolder.worldgen.generateVeinsInCenterOfChunk, currentOreVein.isVein(), gridRandom);
     }
 
     @Override
@@ -356,7 +337,7 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
         int localX = worldX - chunkX * 16;
         int localZ = worldZ - chunkZ * 16;
         if (worldY > minY) {
-            long chunkKey = (long) chunkX << 32 | chunkZ & 0xFFFFFFFFL;
+            long chunkKey = GridGenerationMath.packChunkKey(chunkX, chunkZ);
             ChunkDataEntry dataEntry = dataByChunkPos.get(chunkKey);
             if (dataEntry == null) {
                 dataEntry = new ChunkDataEntry(chunkX, chunkZ, gridRandom, minY);
@@ -367,11 +348,6 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
     }
 
     // === Lean Ore Scattering ===
-
-    /** Probability at the inner box surface (adjacent to the normal ore box). */
-    private static final double LEAN_ORE_PROB_NEAR = 1.0 / 16.0;
-    /** Probability at the outer box surface. */
-    private static final double LEAN_ORE_PROB_FAR = 1.0 / 25.0;
 
     /**
      * Scatters lean ore blocks in a hollow box around each vein.
@@ -399,16 +375,14 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
 
             // 小盒子（正常矿区域）半宽 = maxSize / 2，大盒子 = 小盒子以中心等比例放大 2 倍，半宽 = maxSize
             Vec3i maxSize = definition.getShapeGenerator().getMaxSize();
-            int innerHalfX = maxSize.getX() / 2;
-            int innerHalfY = maxSize.getY() / 2;
-            int innerHalfZ = maxSize.getZ() / 2;
             int outerHalfX = maxSize.getX();
             int outerHalfY = maxSize.getY();
             int outerHalfZ = maxSize.getZ();
 
-            int dx = Math.abs(veinCenter.getX() - chunkBaseX);
-            int dz = Math.abs(veinCenter.getZ() - chunkBaseZ);
-            if (dx > outerHalfX + 16 || dz > outerHalfZ + 16) continue;
+            if (!GridGenerationMath.isChunkNearLeanShell(veinCenter.getX(), veinCenter.getZ(),
+                    chunkBaseX, chunkBaseZ, outerHalfX, outerHalfZ)) {
+                continue;
+            }
 
             Set<Material> materials = collectPrimaryMaterials(definition);
             if (materials.isEmpty()) continue;
@@ -447,15 +421,10 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
                         if (y <= minY) continue;
 
                         int ddy = Math.abs(y - veinCenter.getY());
-                        // 小盒子内是正常矿区域，跳过
-                        if (ddx <= innerHalfX && ddy <= innerHalfY && ddz <= innerHalfZ) continue;
-
-                        // 按大盒子归一化"盒半径"：小盒表面 norm=0.5，大盒表面 norm=1，概率由 1/16 线性降到 1/25
-                        double norm = Math.max(Math.max(ddx / (double) outerHalfX, ddy / (double) outerHalfY),
-                                ddz / (double) outerHalfZ);
-                        double prob = LEAN_ORE_PROB_NEAR + (LEAN_ORE_PROB_FAR - LEAN_ORE_PROB_NEAR) * (2 * norm - 1);
-
-                        if (rand.nextFloat() > prob) continue;
+                        // 小盒子内是正常矿区域，跳过；外盒按归一化距离线性插值概率
+                        double prob = GridGenerationMath.computeLeanOreProbability(
+                                ddx, ddy, ddz, outerHalfX, outerHalfY, outerHalfZ);
+                        if (prob < 0.0 || rand.nextFloat() > prob) continue;
 
                         // 盒内读写全部直通区块存储，绕开 World#getBlockState/setBlockState 的完整路径
                         pos.setPos(worldX, y, worldZ);
@@ -558,10 +527,10 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
                 int localY = y & 15;
                 int localZ = pos.getZ() & 15;
                 IBlockState oldState = section.get(localX, localY, localZ);
-                if (oldState.getLightOpacity(world, pos) == newState.getLightOpacity(world, pos)
-                        && oldState.getLightValue(world, pos) == newState.getLightValue(world, pos)
-                        && !oldState.getBlock().hasTileEntity(oldState)
-                        && !newState.getBlock().hasTileEntity(newState)) {
+                if (GridGenerationMath.isDirectWriteSafe(
+                        oldState.getLightOpacity(world, pos), newState.getLightOpacity(world, pos),
+                        oldState.getLightValue(world, pos), newState.getLightValue(world, pos),
+                        oldState.getBlock().hasTileEntity(oldState), newState.getBlock().hasTileEntity(newState))) {
                     section.set(localX, localY, localZ, newState);
                     return;
                 }
@@ -591,8 +560,7 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
         }
 
         public void setBlock(int x, int y, int z, OreDepositDefinition definition, int index) {
-            int xzValue = (x & 0xFF) | ((z & 0xFF) << 8) | (((y - minY) & 0xFFFF) << 16);
-            long blockIndex = (long) xzValue << 32 | index & 0xFFFFFFFFL;
+            long blockIndex = GridGenerationMath.packBlockIndex(x, y, z, minY, index);
             MutablePair<LongList, Integer> pair = oreBlocks.get(definition);
             LongList longList;
             if (pair == null) {
@@ -605,6 +573,19 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
                 }
             }
             longList.add(blockIndex);
+        }
+
+        Collection<IBlockState> getGeneratedBlocks(OreDepositDefinition definition) {
+            LongSet longSet = generatedBlocksSet.get(definition);
+            if (longSet == null) {
+                return Collections.emptyList();
+            }
+            List<IBlockState> blockStates = new ArrayList<>();
+            LongIterator iterator = longSet.iterator();
+            while (iterator.hasNext()) {
+                blockStates.add(Block.getStateById((int) iterator.nextLong()));
+            }
+            return blockStates;
         }
 
         public boolean populateChunk(World world, boolean veins) {
@@ -621,8 +602,9 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
             List<Map.Entry<OreDepositDefinition, MutablePair<LongList, Integer>>> entries =
                     new ArrayList<>(oreBlocks.entrySet());
             entries.removeIf(entry -> entry.getKey().isVein() != veins);
-            entries.sort(Comparator.comparingInt((Map.Entry<OreDepositDefinition, MutablePair<LongList, Integer>> e) ->
-                    -e.getKey().getPriority()).thenComparing(e -> e.getKey().getDepositName()));
+            entries.sort((e1, e2) -> GridGenerationMath.compareDepositPriorityDesc(
+                    e1.getKey().getPriority(), e1.getKey().getDepositName(),
+                    e2.getKey().getPriority(), e2.getKey().getDepositName()));
             for (Map.Entry<OreDepositDefinition, MutablePair<LongList, Integer>> entry : entries) {
                 OreDepositDefinition definition = entry.getKey();
                 LongList blockIndexList = entry.getValue().getLeft();
@@ -632,12 +614,11 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
                 // enhanced for loops cause boxing and unboxing with FastUtil collections
                 // noinspection ForLoopReplaceableByForEach
                 for (int i = 0; i < blockIndexList.size(); i++) {
-                    long blockIndex = blockIndexList.get(i);
-                    int xyzValue = (int) (blockIndex >> 32);
-                    int blockX = (byte) xyzValue;
-                    int blockZ = (byte) (xyzValue >> 8);
-                    int blockY = ((xyzValue >>> 16) & 0xFFFF) + minY;
-                    int index = (int) blockIndex;
+                    long blockIndex = blockIndexList.getLong(i);
+                    int blockX = GridGenerationMath.unpackLocalX(blockIndex);
+                    int blockZ = GridGenerationMath.unpackLocalZ(blockIndex);
+                    int blockY = GridGenerationMath.unpackWorldY(blockIndex, minY);
+                    int index = GridGenerationMath.unpackBlockIndex(blockIndex);
                     blockPos.setPos(chunkX * 16 + blockX, blockY, chunkZ * 16 + blockZ);
                     IBlockState currentState = getBlockStateFast(world, storage, blockPos, extended);
                     IBlockState newState;
