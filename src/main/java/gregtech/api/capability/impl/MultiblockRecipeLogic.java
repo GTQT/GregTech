@@ -40,6 +40,7 @@ import net.minecraft.item.EnumDyeColor;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.Tuple;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.items.IItemHandler;
@@ -244,11 +245,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 voltage = energyContainer.getOutputVoltage();
                 amperage = energyContainer.getOutputAmperage();
             }
-            return voltage * amperage;
+            return MultiblockSchedulerMath.totalPowerBudget(voltage, amperage);
         }
         long voltage = Math.max(energyContainer.getInputVoltage(), energyContainer.getOutputVoltage());
         long amperage = Math.max(energyContainer.getInputAmperage(), energyContainer.getOutputAmperage());
-        return voltage * Math.max(1, amperage);
+        return MultiblockSchedulerMath.totalPowerBudget(voltage, Math.max(1L, amperage));
     }
 
     /**
@@ -678,7 +679,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             this.baseEUt = baseEUt;
             this.baseDuration = baseDuration;
             this.inputParallel = inputParallel;
-            this.basePowerDemand = baseEUt * inputParallel;
+            this.basePowerDemand = MultiblockSchedulerMath.saturatingMultiply(baseEUt, inputParallel);
         }
     }
 
@@ -706,15 +707,10 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         int effectiveParallelLimit = Math.min(
                 Math.max(1, getEffectiveParallelLimit(trimmed, importInventory, importFluids)),
                 Math.max(1, getMaxRecipeOperations(trimmed)));
-        int boundedParallelBudget = Math.min(maxParallelBudget, effectiveParallelLimit);
-
-        int maxInputParallel = shouldParallelMultiplyPower()
-                ? (int) Math.min(boundedParallelBudget, remainingBasePower / Math.max(1, baseEUt))
-                : boundedParallelBudget;
-        if (perSlotParallelCap > 0) {
-            maxInputParallel = Math.min(maxInputParallel, perSlotParallelCap);
-        }
-        maxInputParallel = Math.max(1, maxInputParallel);
+        int maxInputParallel = MultiblockSchedulerMath.allocateInputParallel(
+                maxParallelBudget, effectiveParallelLimit, perSlotParallelCap,
+                remainingBasePower, baseEUt, shouldParallelMultiplyPower());
+        if (maxInputParallel <= 0) return null;
 
         int inputParallel = ParallelLogic.getMaxRecipeMultiplier(
                 trimmed, importInventory, importFluids, maxInputParallel);
@@ -752,7 +748,9 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         int baseDuration = alloc.baseDuration;
         int inputParallel = alloc.inputParallel;
 
-        long totalBaseEUt = shouldParallelMultiplyPower() ? baseEUt * inputParallel : baseEUt;
+        long totalBaseEUt = shouldParallelMultiplyPower()
+                ? MultiblockSchedulerMath.saturatingMultiply(baseEUt, inputParallel)
+                : baseEUt;
         OCParams params = new OCParams();
         OCResult result = new OCResult();
         long maxOCVoltage = shouldParallelMultiplyPower() ? ocPowerBudget : getMaximumOverclockVoltage();
@@ -773,9 +771,17 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 : (result.parallelEUt() > 0 ? result.parallelEUt() : overclockedEUt);
 
         if (shouldParallelMultiplyPower() && plannedSlotEUt > ocPowerBudget) {
-            long perParallelEUt = Math.max(1, plannedSlotEUt / inputParallel);
-            inputParallel = (int) (ocPowerBudget / Math.max(1, perParallelEUt));
+            int oldParallel = inputParallel;
+            long prevOverclockedEUt = overclockedEUt;
+            long perParallelEUt = Math.max(1L, plannedSlotEUt / oldParallel);
+            inputParallel = MultiblockSchedulerMath.shrinkParallelForPowerBudget(
+                    oldParallel, perParallelEUt, ocPowerBudget);
             if (inputParallel <= 0) return false;
+            overclockedEUt = MultiblockSchedulerMath.recomputeOverclockedEUt(
+                    overclockedEUt, oldParallel, inputParallel, subTickParallel, ocPowerBudget);
+            if ((prevOverclockedEUt > 0L || baseEUt > 0L) && overclockedEUt <= 0L) {
+                return false;
+            }
             plannedTotalOperations = (long) inputParallel * subTickParallel;
         }
 
@@ -857,15 +863,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     }
 
     private static int saturatingOperationCount(long operations) {
-        if (operations <= 0) return 0;
-        return operations > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) operations;
+        return MultiblockSchedulerMath.saturatingOperationCount(operations);
     }
 
     private static long saturatingMultiply(long value, int multiplier) {
-        if (value == 0 || multiplier == 0) return 0;
-        if (value > 0 && value > Long.MAX_VALUE / multiplier) return Long.MAX_VALUE;
-        if (value < 0 && value < Long.MIN_VALUE / multiplier) return Long.MIN_VALUE;
-        return value * multiplier;
+        return MultiblockSchedulerMath.saturatingMultiply(value, multiplier);
     }
 
     protected boolean canStartCrossRecipeSlot(long candidateEUt) {
@@ -884,9 +886,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     }
 
     private static long saturatingAdd(long left, long right) {
-        if (right > 0 && left > Long.MAX_VALUE - right) return Long.MAX_VALUE;
-        if (right < 0 && left < Long.MIN_VALUE - right) return Long.MIN_VALUE;
-        return left + right;
+        return RecipeLogicMath.saturatedAdd(left, right);
     }
 
     protected int distributeAndOverclock(@NotNull List<SlotAllocation> allocations,
@@ -894,18 +894,22 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                                          @NotNull CrossRecipeParallelScheduler scheduler) {
         if (allocations.isEmpty()) return 0;
 
-        long totalBaseDemand = 0;
+        long totalBaseDemand = 0L;
         for (SlotAllocation alloc : allocations) {
-            totalBaseDemand += alloc.basePowerDemand;
+            totalBaseDemand = RecipeLogicMath.saturatedAdd(totalBaseDemand, alloc.basePowerDemand);
         }
-        long surplusPower = Math.max(0, totalPowerBudget - totalBaseDemand);
+        long surplusPower = totalPowerBudget > totalBaseDemand ? totalPowerBudget - totalBaseDemand : 0L;
 
         int started = 0;
         for (int i = 0; i < allocations.size(); i++) {
             SlotAllocation alloc = allocations.get(i);
-            long ocBudget = totalBaseDemand > 0
-                    ? alloc.basePowerDemand + (long) ((double) surplusPower * alloc.basePowerDemand / totalBaseDemand)
-                    : totalPowerBudget / allocations.size();
+            long ocBudget;
+            if (totalBaseDemand > 0L) {
+                long share = (long) ((double) surplusPower * alloc.basePowerDemand / totalBaseDemand);
+                ocBudget = RecipeLogicMath.saturatedAdd(alloc.basePowerDemand, share);
+            } else {
+                ocBudget = Math.max(0L, totalPowerBudget) / allocations.size();
+            }
             ocBudget = Math.max(ocBudget, alloc.basePowerDemand);
 
             if (overclockAndStartSlot(alloc, ocBudget, i > 0)) {
@@ -923,11 +927,25 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     protected void multiplyOutputs(@NotNull List<ItemStack> itemOutputs,
                                    @NotNull List<FluidStack> fluidOutputs,
                                    int parallelCount) {
-        for (ItemStack stack : itemOutputs) {
-            stack.setCount(stack.getCount() * parallelCount);
+        if (parallelCount <= 0) {
+            throw new IllegalArgumentException("parallelCount must be > 0, got " + parallelCount);
         }
-        for (FluidStack fluid : fluidOutputs) {
-            fluid.amount *= parallelCount;
+        if (parallelCount == 1) {
+            return;
+        }
+        for (int i = 0; i < itemOutputs.size(); i++) {
+            ItemStack stack = itemOutputs.get(i);
+            if (stack.isEmpty()) continue;
+            ItemStack copy = stack.copy();
+            copy.setCount(MultiblockSchedulerMath.checkedParallelAmount(copy.getCount(), parallelCount));
+            itemOutputs.set(i, copy);
+        }
+        for (int i = 0; i < fluidOutputs.size(); i++) {
+            FluidStack fluid = fluidOutputs.get(i);
+            if (fluid == null) continue;
+            FluidStack copy = fluid.copy();
+            copy.amount = MultiblockSchedulerMath.checkedParallelAmount(copy.amount, parallelCount);
+            fluidOutputs.set(i, copy);
         }
     }
 
@@ -994,7 +1012,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
         for (GTRecipeInput recipeInput : recipe.getInputs()) {
             if (recipeInput.isNonConsumable()) continue;
-            int remaining = recipeInput.getAmount() * parallelCount;
+            int remaining = MultiblockSchedulerMath.checkedParallelAmount(recipeInput.getAmount(), parallelCount);
             for (int i = 0; i < importInventory.getSlots() && remaining > 0; i++) {
                 ItemStack stackInSlot = importInventory.getStackInSlot(i);
                 if (stackInSlot.isEmpty() || !recipeInput.acceptsStack(stackInSlot)) continue;
@@ -1026,7 +1044,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
         for (GTRecipeInput recipeFluidInput : recipe.getFluidInputs()) {
             if (recipeFluidInput.isNonConsumable()) continue;
-            int remaining = recipeFluidInput.getAmount() * parallelCount;
+            int remaining = MultiblockSchedulerMath.checkedParallelAmount(recipeFluidInput.getAmount(), parallelCount);
             for (IMultipleTankHandler.ITankEntry tank : importFluids.getFluidTanks()) {
                 if (remaining <= 0) break;
                 FluidStack fluidInTank = tank.getFluid();
@@ -1682,7 +1700,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         super.modifyOverclockPre(ocParams, storage);
         Tuple<Integer, Double> maintenanceValues = getMaintenanceValues();
         if (maintenanceValues.getSecond() != 1.0) {
-            ocParams.setDuration((int) Math.round(ocParams.duration() * maintenanceValues.getSecond()));
+            ocParams.setDuration(RecipeLogicMath.scaleDuration(ocParams.duration(), maintenanceValues.getSecond()));
         }
     }
 
@@ -1698,7 +1716,8 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         super.modifyOverclockPost(ocResult, storage);
         Tuple<Integer, Double> maintenanceValues = getMaintenanceValues();
         if (maintenanceValues.getFirst() > 0) {
-            ocResult.setDuration((int) (ocResult.duration() * (1 + 0.1 * maintenanceValues.getFirst())));
+            ocResult.setDuration(MultiblockSchedulerMath.clampPostOverclockDuration(
+                    ocResult.duration(), maintenanceValues.getFirst()));
         }
     }
 
@@ -1775,9 +1794,15 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
         super.deserializeNBT(compound);
         this.crossRecipeSchedulerActive = compound.getBoolean("crossRecipeActive");
-        if (crossRecipeSchedulerActive && compound.hasKey("crossRecipeScheduler")) {
+        if (crossRecipeSchedulerActive && compound.hasKey("crossRecipeScheduler", Constants.NBT.TAG_COMPOUND)) {
             crossRecipeScheduler = new CrossRecipeParallelScheduler(getParallelLimit());
             crossRecipeScheduler.deserializeNBT(compound.getCompoundTag("crossRecipeScheduler"));
+        } else {
+            if (crossRecipeScheduler != null) {
+                crossRecipeScheduler.invalidateAll(getRecipeConditions());
+            }
+            this.crossRecipeScheduler = null;
+            this.crossRecipeSchedulerActive = false;
         }
     }
 
@@ -1868,7 +1893,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         for (IEnergyContainer container : hatches) {
             if (container instanceof IUpgradeSlots hatch &&
                     hatch.consumeUpgradeKit(UpgradeKitType.BACKUP_CAPACITOR)) {
-                this.progressTime = 0;
+                this.progressTime = 1;
                 metaTileEntity.noticePlayer("[跳电保护]位于" + metaTileEntity.getPos() + "的" +
                         metaTileEntity.getStackForm().getDisplayName() + "消耗了备用电容");
                 return true;

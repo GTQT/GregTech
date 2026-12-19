@@ -35,7 +35,7 @@ public class NightvisionGoggles extends ArmorLogicSuite {
         NBTTagCompound nbtData = GTUtility.getOrCreateNbtCompound(itemStack);
 
         ItemStack headSlot = player.getItemStackFromSlot(EntityEquipmentSlot.HEAD);
-        if (!headSlot.equals(itemStack)) {
+        if (!ItemStack.areItemStacksEqual(headSlot, itemStack)) {
             disableNightVision(world, player, false);
             return;
         }
@@ -61,10 +61,16 @@ public class NightvisionGoggles extends ArmorLogicSuite {
             nbtData.setBoolean("Nightvision", nightvision);
         }
 
-        if (nightvision && !world.isRemote && item.getCharge() >= energyPerUse) {
-            player.removePotionEffect(MobEffects.BLINDNESS);
-            player.addPotionEffect(new PotionEffect(MobEffects.NIGHT_VISION, 999999, 0, true, false));
-            item.discharge(energyPerUse, this.tier, true, false, false);
+        if (nightvision && !world.isRemote) {
+            if (item.getCharge() >= energyPerUse) {
+                player.removePotionEffect(MobEffects.BLINDNESS);
+                player.addPotionEffect(new PotionEffect(MobEffects.NIGHT_VISION, 999999, 0, true, false));
+                item.discharge(energyPerUse, this.tier, true, false, false);
+            } else {
+                nightvision = false;
+                nbtData.setBoolean("Nightvision", false);
+                disableNightVision(world, player, false);
+            }
         }
 
         if (toggleTimer > 0) toggleTimer--;

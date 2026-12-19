@@ -1,9 +1,9 @@
 package gregtech.api.items.toolitem.aoe;
 
 import gregtech.api.items.toolitem.ToolHelper;
+import gregtech.api.items.toolitem.ToolStatMath;
 
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.common.util.Constants;
 
 import com.google.common.base.Preconditions;
@@ -16,34 +16,30 @@ public class AoESymmetrical {
     public static AoESymmetrical readMax(NBTTagCompound tag) {
         int column = 0, row = 0, layer = 0;
         if (tag.hasKey(ToolHelper.MAX_AOE_COLUMN_KEY, Constants.NBT.TAG_INT)) {
-            column = tag.getInteger(ToolHelper.MAX_AOE_COLUMN_KEY);
+            column = ToolStatMath.clampAoE(tag.getInteger(ToolHelper.MAX_AOE_COLUMN_KEY), Integer.MAX_VALUE);
         }
         if (tag.hasKey(ToolHelper.MAX_AOE_ROW_KEY, Constants.NBT.TAG_INT)) {
-            row = tag.getInteger(ToolHelper.MAX_AOE_ROW_KEY);
+            row = ToolStatMath.clampAoE(tag.getInteger(ToolHelper.MAX_AOE_ROW_KEY), Integer.MAX_VALUE);
         }
         if (tag.hasKey(ToolHelper.MAX_AOE_LAYER_KEY, Constants.NBT.TAG_INT)) {
-            layer = tag.getInteger(ToolHelper.MAX_AOE_LAYER_KEY);
+            layer = ToolStatMath.clampAoE(tag.getInteger(ToolHelper.MAX_AOE_LAYER_KEY), Integer.MAX_VALUE);
         }
         return column == 0 && row == 0 && layer == 0 ? NONE : new AoESymmetrical(column, row, layer);
     }
 
     public static AoESymmetrical read(NBTTagCompound tag, @Nullable AoESymmetrical defaultDefinition) {
-        int column, row, layer;
-        if (tag.hasKey(ToolHelper.AOE_COLUMN_KEY, Constants.NBT.TAG_INT)) {
-            column = tag.getInteger(ToolHelper.AOE_COLUMN_KEY);
-        } else {
-            column = defaultDefinition == null ? 0 : defaultDefinition.column;
-        }
-        if (tag.hasKey(ToolHelper.AOE_ROW_KEY, Constants.NBT.TAG_INT)) {
-            row = tag.getInteger(ToolHelper.AOE_ROW_KEY);
-        } else {
-            row = defaultDefinition == null ? 0 : defaultDefinition.row;
-        }
-        if (tag.hasKey(ToolHelper.AOE_LAYER_KEY, Constants.NBT.TAG_INT)) {
-            layer = tag.getInteger(ToolHelper.AOE_LAYER_KEY);
-        } else {
-            layer = defaultDefinition == null ? 0 : defaultDefinition.layer;
-        }
+        int maxCol = defaultDefinition == null ? Integer.MAX_VALUE : defaultDefinition.column;
+        int maxRow = defaultDefinition == null ? Integer.MAX_VALUE : defaultDefinition.row;
+        int maxLayer = defaultDefinition == null ? Integer.MAX_VALUE : defaultDefinition.layer;
+        int column = tag.hasKey(ToolHelper.AOE_COLUMN_KEY, Constants.NBT.TAG_INT) ?
+                ToolStatMath.clampAoE(tag.getInteger(ToolHelper.AOE_COLUMN_KEY), maxCol) :
+                (defaultDefinition == null ? 0 : defaultDefinition.column);
+        int row = tag.hasKey(ToolHelper.AOE_ROW_KEY, Constants.NBT.TAG_INT) ?
+                ToolStatMath.clampAoE(tag.getInteger(ToolHelper.AOE_ROW_KEY), maxRow) :
+                (defaultDefinition == null ? 0 : defaultDefinition.row);
+        int layer = tag.hasKey(ToolHelper.AOE_LAYER_KEY, Constants.NBT.TAG_INT) ?
+                ToolStatMath.clampAoE(tag.getInteger(ToolHelper.AOE_LAYER_KEY), maxLayer) :
+                (defaultDefinition == null ? 0 : defaultDefinition.layer);
         if (column == 0 && row == 0 && layer == 0) {
             return NONE;
         }
@@ -75,45 +71,45 @@ public class AoESymmetrical {
     }
 
     public static void setColumn(NBTTagCompound tag, int i, AoESymmetrical defaultDefinition) {
-        tag.setInteger(ToolHelper.AOE_COLUMN_KEY, MathHelper.clamp(i, 0, defaultDefinition.column));
+        tag.setInteger(ToolHelper.AOE_COLUMN_KEY, ToolStatMath.clampAoE(i, defaultDefinition.column));
     }
 
     public static void setRow(NBTTagCompound tag, int i, AoESymmetrical defaultDefinition) {
-        tag.setInteger(ToolHelper.AOE_ROW_KEY, MathHelper.clamp(i, 0, defaultDefinition.row));
+        tag.setInteger(ToolHelper.AOE_ROW_KEY, ToolStatMath.clampAoE(i, defaultDefinition.row));
     }
 
     public static void setLayer(NBTTagCompound tag, int i, AoESymmetrical defaultDefinition) {
-        tag.setInteger(ToolHelper.AOE_LAYER_KEY, MathHelper.clamp(i, 0, defaultDefinition.layer));
+        tag.setInteger(ToolHelper.AOE_LAYER_KEY, ToolStatMath.clampAoE(i, defaultDefinition.layer));
     }
 
     public static void increaseColumn(NBTTagCompound tag, AoESymmetrical defaultDefinition) {
         int currentColumn = getColumn(tag, defaultDefinition);
-        setColumn(tag, currentColumn + 1, defaultDefinition);
+        setColumn(tag, ToolStatMath.increaseAoE(currentColumn, 1, defaultDefinition.column), defaultDefinition);
     }
 
     public static void increaseRow(NBTTagCompound tag, AoESymmetrical defaultDefinition) {
         int currentRow = getRow(tag, defaultDefinition);
-        setRow(tag, currentRow + 1, defaultDefinition);
+        setRow(tag, ToolStatMath.increaseAoE(currentRow, 1, defaultDefinition.row), defaultDefinition);
     }
 
     public static void increaseLayer(NBTTagCompound tag, AoESymmetrical defaultDefinition) {
         int currentLayer = getLayer(tag, defaultDefinition);
-        setLayer(tag, currentLayer + 1, defaultDefinition);
+        setLayer(tag, ToolStatMath.increaseAoE(currentLayer, 1, defaultDefinition.layer), defaultDefinition);
     }
 
     public static void decreaseColumn(NBTTagCompound tag, AoESymmetrical defaultDefinition) {
         int currentColumn = getColumn(tag, defaultDefinition);
-        setColumn(tag, currentColumn - 1, defaultDefinition);
+        setColumn(tag, ToolStatMath.increaseAoE(currentColumn, -1, defaultDefinition.column), defaultDefinition);
     }
 
     public static void decreaseRow(NBTTagCompound tag, AoESymmetrical defaultDefinition) {
         int currentRow = getRow(tag, defaultDefinition);
-        setRow(tag, currentRow - 1, defaultDefinition);
+        setRow(tag, ToolStatMath.increaseAoE(currentRow, -1, defaultDefinition.row), defaultDefinition);
     }
 
     public static void decreaseLayer(NBTTagCompound tag, AoESymmetrical defaultDefinition) {
         int currentLayer = getLayer(tag, defaultDefinition);
-        setLayer(tag, currentLayer - 1, defaultDefinition);
+        setLayer(tag, ToolStatMath.increaseAoE(currentLayer, -1, defaultDefinition.layer), defaultDefinition);
     }
 
     public static AoESymmetrical none() {

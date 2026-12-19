@@ -2,6 +2,7 @@ package gregtech.common.items.armor;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorLogicSuite;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.input.KeyBind;
@@ -142,11 +143,9 @@ public class PistonBoots extends ArmorLogicSuite implements IStepAssist {
     public ArmorProperties getProperties(EntityLivingBase player, @NotNull ItemStack armor, DamageSource source,
                                          double damage, EntityEquipmentSlot equipmentSlot) {
         IElectricItem container = armor.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
-        int damageLimit = Integer.MAX_VALUE;
         if (source == DamageSource.FALL) {
-            if (energyPerUse > 0 && container != null) {
-                damageLimit = (int) Math.min(damageLimit, 25.0 * container.getCharge() / (energyPerUse * 10.0D));
-            }
+            int damageLimit = ArmorLogicMath.damageLimit(
+                    container == null ? 0L : container.getCharge(), energyPerUse, 10, container != null);
             return new ArmorProperties(10, (damage <= FALL_ABSORPTION) ? 0 : damage - FALL_ABSORPTION, damageLimit);
         }
         return new ArmorProperties(0, 0.0D, 0);

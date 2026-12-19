@@ -78,7 +78,7 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
                 handlerIndices.put(itemHandler, index);
             }
             this.slotCounts[index++] = slots;
-            currentSlotIndex += slots;
+            currentSlotIndex = Math.addExact(currentSlotIndex, slots);
             if (itemHandler instanceof INotifiableHandler notifiableHandler) {
                 notifiers.add(notifiableHandler);
             }
@@ -171,7 +171,6 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        if (itemHandler == null) return;
         int actualSlot = slot - offsetOf(itemHandler);
         if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return;
         if (itemHandler.getClass() == VanillaHopperItemHandler.class) {
@@ -199,7 +198,6 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return ItemStack.EMPTY;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        if (itemHandler == null) return ItemStack.EMPTY;
         int actualSlot = slot - offsetOf(itemHandler);
         if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return ItemStack.EMPTY;
         return itemHandler.getStackInSlot(actualSlot);
@@ -210,7 +208,6 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return 0;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        if (itemHandler == null) return 0;
         int actualSlot = slot - offsetOf(itemHandler);
         if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return 0;
         return itemHandler.getSlotLimit(actualSlot);
@@ -222,7 +219,6 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return stack;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        if (itemHandler == null) return stack;
         int actualSlot = slot - offsetOf(itemHandler);
         if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return stack;
         return itemHandler.insertItem(actualSlot, stack, simulate);
@@ -234,7 +230,6 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return ItemStack.EMPTY;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        if (itemHandler == null) return ItemStack.EMPTY;
         int actualSlot = slot - offsetOf(itemHandler);
         if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return ItemStack.EMPTY;
         return itemHandler.extractItem(actualSlot, amount, simulate);
@@ -245,7 +240,6 @@ public class ItemHandlerList implements IItemHandlerModifiable, IMultipleNotifia
         if (invalidSlot(slot)) return false;
         ensureSlotIndexBuilt();
         IItemHandler itemHandler = handlerBySlotIndex.get(slot);
-        if (itemHandler == null) return false;
         int actualSlot = slot - offsetOf(itemHandler);
         if (actualSlot < 0 || actualSlot >= itemHandler.getSlots()) return false;
         return itemHandler.isItemValid(actualSlot, stack);

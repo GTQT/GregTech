@@ -49,6 +49,7 @@ import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
 import static gregtech.api.util.ColorUtil.ARGBHelper;
@@ -177,7 +178,8 @@ public class CreativeSprayBehavior extends AbstractSprayBehavior implements Item
                                         .asIcon()
                                         .margin(4, 0)
                                         .height(8))
-                        .addTooltipLine(IKey.lang("metaitem.spray.creative.tip." + helper.toString().toLowerCase())));
+                        .addTooltipLine(
+                                IKey.lang("metaitem.spray.creative.tip." + helper.toString().toLowerCase(Locale.ROOT))));
     }
 
     @Override
@@ -190,8 +192,8 @@ public class CreativeSprayBehavior extends AbstractSprayBehavior implements Item
 
     @Override
     public @Nullable EnumDyeColor getColor(@NotNull ItemStack sprayCan) {
-        NBTTagCompound tag = GTUtility.getOrCreateNbtCompound(sprayCan);
-        if (tag.hasKey(KEY_COLOR, Constants.NBT.TAG_INT)) {
+        NBTTagCompound tag = sprayCan.getTagCompound();
+        if (tag != null && tag.hasKey(KEY_COLOR, Constants.NBT.TAG_INT)) {
             int color = tag.getInteger(KEY_COLOR);
             if (color < 0 || color > 15) return null;
             return EnumDyeColor.values()[color];
@@ -202,8 +204,9 @@ public class CreativeSprayBehavior extends AbstractSprayBehavior implements Item
 
     @Override
     public int getColorInt(@NotNull ItemStack sprayCan) {
-        NBTTagCompound tag = GTUtility.getOrCreateNbtCompound(sprayCan);
-        return tag.getBoolean(KEY_USES_RGB) ? tag.getInteger(KEY_RGB_COLOR) : super.getColorInt(sprayCan);
+        NBTTagCompound tag = sprayCan.getTagCompound();
+        return tag != null && tag.getBoolean(KEY_USES_RGB) ? tag.getInteger(KEY_RGB_COLOR) :
+                super.getColorInt(sprayCan);
     }
 
     @Override
@@ -225,7 +228,8 @@ public class CreativeSprayBehavior extends AbstractSprayBehavior implements Item
     }
 
     public boolean usesRGB(@NotNull ItemStack sprayCan) {
-        return GTUtility.getOrCreateNbtCompound(sprayCan).getBoolean(KEY_USES_RGB);
+        NBTTagCompound tag = sprayCan.getTagCompound();
+        return tag != null && tag.getBoolean(KEY_USES_RGB);
     }
 
     public void useRGB(@NotNull ItemStack sprayCan, boolean bool) {

@@ -42,7 +42,7 @@ public class FilteredExportItemHandler implements IItemHandlerModifiable,
 
     @Override
     public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-        if (!filter.test(stack)) return stack;
+        if (filter != null && !filter.test(stack)) return stack;
         return delegate.insertItem(slot, stack, simulate);
     }
 

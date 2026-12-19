@@ -37,6 +37,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemTool;
 import net.minecraft.item.crafting.Ingredient;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
@@ -224,7 +225,7 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
                                @Nullable IBlockState blockState) {
         ItemStack selected = getHandler(stack).getSelectedStack();
         if (!selected.isEmpty()) {
-            return selected.getItem().getHarvestLevel(stack, toolClass, player, blockState);
+            return selected.getItem().getHarvestLevel(selected, toolClass, player, blockState);
         } else return definition$getHarvestLevel(stack, toolClass, player, blockState);
     }
 
@@ -394,10 +395,11 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
 
     @Override
     public @NotNull ItemStack getContainerItem(@NotNull ItemStack stack) {
-        if (getHandler(stack).dealCraftDamageToSelected()) {
-            return stack.copy();
+        ItemStack copy = stack.copy();
+        if (getHandler(copy).dealCraftDamageToSelected()) {
+            return copy;
         }
-        return super.getContainerItem(stack);
+        return super.getContainerItem(copy);
     }
 
     public void setOnCraftIngredient(ItemStack stack, Ingredient ingredient) {
@@ -450,7 +452,7 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
 
             sendToServer(hand, buf -> buf.writeInt(handler.selectedSlot));
             InventoryPlayer inv = Minecraft.getMinecraft().player.inventory;
-            inv.mainInventory.set(inv.currentItem, stack);
+            inv.mainInventory.set(inv.currentItem, copy);
             event.setCanceled(true);
         }
     }
@@ -492,17 +494,19 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
 
     @Override
     public @NotNull String getItemStackDisplayName(@NotNull ItemStack stack) {
-        ItemStack tool = getHandler(stack).getSelectedStack();
-        getHandler(stack).disablePassthrough();
-        String name;
-        if (!tool.isEmpty()) {
-            name = LocalizationUtils.format(getTranslationKey() + ".select", getToolMaterial(stack).getLocalizedName(),
-                    tool.getDisplayName());
-        } else {
-            name = LocalizationUtils.format(getTranslationKey(), getToolMaterial(stack).getLocalizedName());
+        ToolStackHandler handler = getHandler(stack);
+        ItemStack tool = handler.getSelectedStack();
+        handler.disablePassthrough();
+        try {
+            if (!tool.isEmpty()) {
+                return LocalizationUtils.format(getTranslationKey() + ".select",
+                        getToolMaterial(stack).getLocalizedName(), tool.getDisplayName());
+            } else {
+                return LocalizationUtils.format(getTranslationKey(), getToolMaterial(stack).getLocalizedName());
+            }
+        } finally {
+            handler.enablePassthrough();
         }
-        getHandler(stack).enablePassthrough();
-        return name;
     }
 
     @Override
@@ -533,10 +537,13 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         if (tintIndex == 0) {
             return this.getColor(stack);
         }
-        getHandler(stack).disablePassthrough();
-        int color = super.getColor(stack, tintIndex);
-        getHandler(stack).enablePassthrough();
-        return color;
+        ToolStackHandler handler = getHandler(stack);
+        handler.disablePassthrough();
+        try {
+            return super.getColor(stack, tintIndex);
+        } finally {
+            handler.enablePassthrough();
+        }
     }
 
     @Override
@@ -584,7 +591,8 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
                 Material material = GregTechAPI.materialManager.getMaterial(toolTag.getString(MATERIAL_KEY));
                 if (material == null) return 4;
                 ToolProperty toolProperty = material.getProperty(PropertyKey.TOOL);
-                return Math.min(8, 2 + toolProperty.getToolHarvestLevel());
+                if (toolProperty == null) return 4;
+                return Math.min(8, 2 + Math.max(0, toolProperty.getToolHarvestLevel()));
             };
         }
 
@@ -640,7 +648,31 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         }
     }
 
-    protected static final ToolStackHandler FALLBACK = new ToolStackHandler(0);
+    protected static final ToolStackHandler FALLBACK = new ToolStackHandler(0) {
+
+        @Override
+        public void setSelectedSlot(int selectedSlot) {}
+
+        @Override
+        public void incrementSelectedSlot() {}
+
+        @Override
+        public void decrementSelectedSlot() {}
+
+        @Override
+        public void disablePassthrough() {}
+
+        @Override
+        public void enablePassthrough() {}
+
+        @Override
+        public void deserializeNBT(NBTTagCompound nbt) {}
+
+        @Override
+        public void setSize(int size) {
+            super.setSize(0);
+        }
+    };
 
     public static class ToolStackHandler extends ItemStackHandler {
 
@@ -659,10 +691,18 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         }
 
         public void incrementSelectedSlot() {
+            if (getSlots() <= 0) {
+                this.selectedSlot = -1;
+                return;
+            }
             if ((this.selectedSlot += 1) >= this.getSlots()) this.selectedSlot = -1;
         }
 
         public void decrementSelectedSlot() {
+            if (getSlots() <= 0) {
+                this.selectedSlot = -1;
+                return;
+            }
             if ((this.selectedSlot -= 1) < -1) this.selectedSlot = this.getSlots() - 1;
         }
 
@@ -672,7 +712,11 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         }
 
         public void setSelectedSlot(int selectedSlot) {
-            this.selectedSlot = Math.min(getSlots() - 1, Math.max(selectedSlot, -1));
+            if (getSlots() <= 0 || selectedSlot < 0) {
+                this.selectedSlot = -1;
+            } else {
+                this.selectedSlot = ToolStatMath.clampSelectedSlot(selectedSlot, getSlots());
+            }
         }
 
         public void enablePassthrough() {
@@ -725,15 +769,32 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
 
         @Override
         public void deserializeNBT(NBTTagCompound nbt) {
-            super.deserializeNBT(nbt);
-            setSelectedSlot(nbt.hasKey("SelectedSlot") ? nbt.getByte("SelectedSlot") : -1);
+            // Preserve the configured toolbelt capacity instead of trusting NBT "Size".
+            int expectedSize = getSlots();
+            for (int i = 0; i < expectedSize; i++) {
+                this.stacks.set(i, ItemStack.EMPTY);
+            }
+            if (nbt != null) {
+                NBTTagList tagList = nbt.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+                for (int i = 0; i < tagList.tagCount(); i++) {
+                    NBTTagCompound itemTags = tagList.getCompoundTagAt(i);
+                    int slot = itemTags.getInteger("Slot");
+                    if (slot >= 0 && slot < expectedSize) {
+                        this.stacks.set(slot, new ItemStack(itemTags));
+                    }
+                }
+            }
+            onLoad();
+            setSelectedSlot(nbt != null && nbt.hasKey("SelectedSlot") ? nbt.getByte("SelectedSlot") : -1);
         }
 
         @Override
         public void setSize(int size) {
-            super.setSize(size);
-            this.gtTools = new IGTTool[size];
-            this.tools = new ItemTool[size];
+            int safeSize = Math.max(0, size);
+            super.setSize(safeSize);
+            this.gtTools = new IGTTool[safeSize];
+            this.tools = new ItemTool[safeSize];
+            setSelectedSlot(this.selectedSlot);
         }
 
         @Override
@@ -788,7 +849,9 @@ public class ItemGTToolbelt extends ItemGTTool implements IDyeableItem, IMouseEv
         }
 
         public void dealCraftDamageToSlot(int slot) {
+            if (slot < 0 || slot >= getSlots()) return;
             ItemStack stack = this.getStackInSlot(slot);
+            if (stack.isEmpty()) return;
             this.setStackInSlot(slot, stack.getItem().getContainerItem(stack));
         }
 

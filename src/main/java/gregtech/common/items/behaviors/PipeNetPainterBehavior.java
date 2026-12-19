@@ -32,17 +32,16 @@ public class PipeNetPainterBehavior extends AbstractUsableBehaviour {
         this.color = color;
     }
 
-    private void onActionDone(ItemStack stack, EntityPlayer player, EnumHand hand, int walked) {
-        int usesLeft = getUsesLeft(stack);
-        usesLeft -= walked;
-        if (!player.capabilities.isCreativeMode) {
-            if (--usesLeft <= 0) {
-                player.setHeldItem(hand, empty.copy());
-
-                return;
-            }
-            setUsesLeft(stack, usesLeft);
+    void onActionDone(ItemStack stack, EntityPlayer player, EnumHand hand, int walked) {
+        if (walked <= 0 || player.capabilities.isCreativeMode) {
+            return;
         }
+        int remaining = ItemBehaviorMath.usesLeftAfterConsume(getUsesLeft(stack), walked);
+        if (remaining <= 0) {
+            player.setHeldItem(hand, empty.copy());
+            return;
+        }
+        setUsesLeft(stack, remaining);
     }
 
     @Override
@@ -55,9 +54,13 @@ public class PipeNetPainterBehavior extends AbstractUsableBehaviour {
         if (KeyBind.TOOL_AOE_CHANGE.isKeyDown(player)) {
             TileEntity te = world.getTileEntity(pos);
             if (te instanceof IPipeTile<?, ?>pipe) {
+                if (world.isRemote) return EnumActionResult.SUCCESS;
+                ItemStack toolStack = player.getHeldItem(hand);
+                if (!player.canPlayerEdit(pos, side, toolStack) || !world.isBlockModifiable(player, pos)) {
+                    return EnumActionResult.FAIL;
+                }
 
                 var block = pipe.getPipeBlock();
-                ItemStack toolStack = player.getHeldItem(hand);
 
                 CuboidRayTraceResult rayTraceResult = block.getServerCollisionRayTrace(player, pos, world);
 
@@ -67,11 +70,14 @@ public class PipeNetPainterBehavior extends AbstractUsableBehaviour {
 
                 if (gridSide == null) return EnumActionResult.FAIL;
 
+                ITraverseOption option = TraverseOptions.COLORING.get(color);
+                if (option == null) return EnumActionResult.FAIL;
+
                 int maxWalks = getUsesLeft(toolStack);
                 if (maxWalks <= 0) return EnumActionResult.FAIL;
 
                 int walkedBlocks = PipeOperationWalker.collectPipeNet(world, pos, pipe, gridSide,
-                        TraverseOptions.COLORING.get(color), maxWalks);
+                        option, maxWalks);
 
                 onActionDone(toolStack, player, hand, walkedBlocks);
 

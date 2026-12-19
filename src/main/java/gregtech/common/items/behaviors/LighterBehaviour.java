@@ -43,7 +43,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.awt.*;
+import java.awt.Color;
 import java.util.List;
 
 public class LighterBehaviour implements IItemBehaviour, IItemDurabilityManager, ISubItemHandler {
@@ -160,8 +160,8 @@ public class LighterBehaviour implements IItemBehaviour, IItemDurabilityManager,
         int usesLeft = getUsesLeft(stack);
 
         // if there is enough fuel, consume 1
-        if (usesLeft - 1 >= 0) {
-            setUsesLeft(entity, stack, usesLeft - 1);
+        if (usesLeft > 0) {
+            setUsesLeft(entity, stack, ItemBehaviorMath.usesLeftAfterConsume(usesLeft, 1));
             return true;
         }
         return false;
@@ -201,8 +201,13 @@ public class LighterBehaviour implements IItemBehaviour, IItemDurabilityManager,
             }
         } else if (hasMultipleUses) {
             if (usesLeft == 0) {
-                stack.setCount(0);
-                entity.addItemStackToInventory(new ItemStack(destroyItem));
+                stack.shrink(1);
+                if (entity != null && destroyItem != Items.AIR) {
+                    ItemStack replacement = new ItemStack(destroyItem);
+                    if (!entity.addItemStackToInventory(replacement)) {
+                        entity.dropItem(replacement, false);
+                    }
+                }
             } else {
                 GTUtility.getOrCreateNbtCompound(stack).setInteger(USES_LEFT, usesLeft);
             }
@@ -227,14 +232,16 @@ public class LighterBehaviour implements IItemBehaviour, IItemDurabilityManager,
             IFluidHandlerItem fluidHandlerItem = itemStack
                     .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
             if (fluidHandlerItem == null) return 0.0;
-            IFluidTankProperties fluidTankProperties = fluidHandlerItem.getTankProperties()[0];
+            IFluidTankProperties[] properties = fluidHandlerItem.getTankProperties();
+            if (properties.length == 0) return 0.0;
+            IFluidTankProperties fluidTankProperties = properties[0];
             FluidStack fluidStack = fluidTankProperties.getContents();
             return fluidStack == null ? 0.0 :
                     GTUtility.calculateDurabilityFromRemaining(fluidStack.amount, fluidTankProperties.getCapacity());
         }
         if (hasMultipleUses) {
             // Matchbox
-            return GTUtility.calculateDurabilityFromRemaining(getUsesLeft(itemStack), maxUses);
+            return maxUses <= 0 ? 0.0 : GTUtility.calculateDurabilityFromRemaining(getUsesLeft(itemStack), maxUses);
         }
         // no durability for Match
         return 0.0;

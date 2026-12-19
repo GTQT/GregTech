@@ -10,6 +10,7 @@ import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 
+import com.google.common.math.LongMath;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -198,7 +199,10 @@ public class BatteryCaseInventory extends ItemStackHandler {
         for (int i = 0; i < getSlots(); i++) {
             IElectricItem item = getBattery(getStackInSlot(i));
             if (item != null) {
-                total += item.getCharge();
+                long charge = item.getCharge();
+                if (charge > 0L) {
+                    total = LongMath.saturatedAdd(total, charge);
+                }
             }
         }
         return total;
@@ -211,7 +215,10 @@ public class BatteryCaseInventory extends ItemStackHandler {
         for (int i = 0; i < getSlots(); i++) {
             IElectricItem item = getBattery(getStackInSlot(i));
             if (item != null) {
-                total += item.getMaxCharge();
+                long maxCharge = item.getMaxCharge();
+                if (maxCharge > 0L) {
+                    total = LongMath.saturatedAdd(total, maxCharge);
+                }
             }
         }
         return total;

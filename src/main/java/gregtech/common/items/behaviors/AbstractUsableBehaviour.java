@@ -23,17 +23,25 @@ public class AbstractUsableBehaviour implements IItemBehaviour {
     public boolean useItemDurability(EntityPlayer player, EnumHand hand, ItemStack stack, ItemStack replacementStack) {
         int usesLeft = getUsesLeft(stack);
         if (!player.capabilities.isCreativeMode) {
-            if (--usesLeft <= 0) {
+            int remaining = ItemBehaviorMath.usesLeftAfterConsume(usesLeft, 1);
+            if (remaining <= 0) {
                 if (replacementStack.isEmpty()) {
                     // if replacement stack is empty, just shrink resulting stack
                     stack.shrink(1);
                 } else {
-                    // otherwise, update held item to replacement stack
-                    player.setHeldItem(hand, replacementStack);
+                    ItemStack replacement = replacementStack.copy();
+                    if (stack.getCount() <= 1) {
+                        player.setHeldItem(hand, replacement);
+                    } else {
+                        stack.shrink(1);
+                        if (!player.addItemStackToInventory(replacement)) {
+                            player.dropItem(replacement, false);
+                        }
+                    }
                 }
                 return true;
             }
-            setUsesLeft(stack, usesLeft);
+            setUsesLeft(stack, remaining);
         }
         return true;
     }

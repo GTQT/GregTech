@@ -47,18 +47,17 @@ public class InventoryItemSource extends ItemSource {
      */
     public int insertItem(ItemStack stack, int amount, boolean simulate, Object2IntMap<ItemSource> insertedMap) {
         int itemsInserted = 0;
-        if (itemHandler == null) return itemsInserted;
+        if (itemHandler == null || amount <= 0 || stack.isEmpty()) return itemsInserted;
         ItemStack itemStack = stack.copy();
         for (int i = 0; i < itemHandler.getSlots(); i++) {
             itemStack.setCount(amount - itemsInserted);
             ItemStack remainderStack = itemHandler.insertItem(i, itemStack, simulate);
-            itemsInserted += (itemStack.getCount() - remainderStack.getCount());
-            if (itemsInserted == amount) break;
+            itemsInserted = saturatingAdd(itemsInserted, itemStack.getCount() - remainderStack.getCount());
+            if (itemsInserted >= amount) break;
         }
         if (itemsInserted > 0 && !simulate) {
-            int finalItemsInserted = itemsInserted;
-            insertedMap.computeIfPresent(this, (source, count) -> count + finalItemsInserted);
-            insertedMap.putIfAbsent(this, amount);
+            int prev = insertedMap.containsKey(this) ? insertedMap.getInt(this) : 0;
+            insertedMap.put(this, saturatingAdd(prev, itemsInserted));
         }
         return itemsInserted;
     }
@@ -68,21 +67,20 @@ public class InventoryItemSource extends ItemSource {
      */
     public int extractItem(ItemStack stack, int amount, boolean simulate, Object2IntMap<ItemSource> extractedMap) {
         int itemsExtracted = 0;
-        if (itemHandler == null) return itemsExtracted;
+        if (itemHandler == null || amount <= 0 || stack.isEmpty()) return itemsExtracted;
         for (int i = 0; i < itemHandler.getSlots(); i++) {
             ItemStack stackInSlot = itemHandler.getStackInSlot(i);
             if (stackInSlot.isEmpty()) continue;
             if (!ItemStackHashStrategy.comparingAllButCount().equals(stack, stackInSlot)) continue;
             ItemStack extractedStack = itemHandler.extractItem(i, amount - itemsExtracted, simulate);
             if (!extractedStack.isEmpty()) {
-                itemsExtracted += extractedStack.getCount();
+                itemsExtracted = saturatingAdd(itemsExtracted, extractedStack.getCount());
             }
-            if (itemsExtracted == amount) break;
+            if (itemsExtracted >= amount) break;
         }
         if (itemsExtracted > 0 && !simulate) {
-            int finalItemsExtracted = itemsExtracted;
-            extractedMap.computeIfPresent(this, (source, count) -> count + finalItemsExtracted);
-            extractedMap.putIfAbsent(this, amount);
+            int prev = extractedMap.containsKey(this) ? extractedMap.getInt(this) : 0;
+            extractedMap.put(this, saturatingAdd(prev, itemsExtracted));
         }
         return itemsExtracted;
     }
@@ -102,8 +100,18 @@ public class InventoryItemSource extends ItemSource {
         for (int i = 0; i < itemHandler.getSlots(); i++) {
             ItemStack itemStack = itemHandler.extractItem(i, Integer.MAX_VALUE, true);
             if (itemStack.isEmpty()) continue;
-            amountMap.put(itemStack, amountMap.getInt(itemStack) + itemStack.getCount());
+            ItemStack key = itemStack.copy();
+            key.setCount(1);
+            amountMap.put(key, saturatingAdd(amountMap.getInt(key), itemStack.getCount()));
         }
         this.itemStackByAmountMap = amountMap;
+    }
+
+    private static int saturatingAdd(int a, int b) {
+        long sum = (long) a + b;
+        if (sum > Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return sum < 0L ? 0 : (int) sum;
     }
 }

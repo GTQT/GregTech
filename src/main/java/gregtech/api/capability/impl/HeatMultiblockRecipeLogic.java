@@ -83,7 +83,7 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         super.setupRecipe(recipe);
 
         if (recipeEUt != 0) {
-            recipeHeat = Math.max((int) recipeEUt, 7);
+            recipeHeat = SpecializedRecipeLogicMath.clampRecipeHeat(recipeEUt);
             recipeTemperature = Math.max(473 + 200 * GTUtility.getTierByVoltage(recipeEUt), 373);
         } else {
             //最低写7，对应ULV
@@ -96,6 +96,13 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
     @MustBeInvokedByOverriders
     protected void completeRecipe() {
         super.completeRecipe();
+        recipeHeat = 0;
+        recipeTemperature = 0;
+    }
+
+    @Override
+    public void invalidate() {
+        super.invalidate();
         recipeHeat = 0;
         recipeTemperature = 0;
     }
@@ -123,10 +130,10 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
 
     @Override
     public boolean checkRecipe(@NotNull Recipe recipe) {
-        recipeTemperature = recipe.getProperty(TemperatureProperty.getInstance(), 0);
-        if (metaTileEntity.getTemperature() >= recipeTemperature)
+        int requiredTemperature = recipe.getProperty(TemperatureProperty.getInstance(), 0);
+        if (metaTileEntity.getTemperature() >= requiredTemperature)
             return super.checkRecipe(recipe);
-        setRecipeFailure(RecipeFailureCode.LOW_TEMPERATURE, recipeTemperature);
+        setRecipeFailure(RecipeFailureCode.LOW_TEMPERATURE, requiredTemperature);
         return false;
     }
 
@@ -163,12 +170,13 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
     protected boolean drawHeat(long recipeHeat, boolean simulate) {
         recipeHeat = appendEfficiency(recipeHeat);
         // this should be the ONLY time eut is negative!
-        if (consumesHeat()) recipeHeat = -recipeHeat;
-        long resultHeat = metaTileEntity.getHeatStored() + recipeHeat;
-        if (resultHeat >= 0L && resultHeat <= metaTileEntity.getHeatCapacity()) {
+        if (consumesHeat()) recipeHeat = recipeHeat == Long.MIN_VALUE ? Long.MIN_VALUE : -recipeHeat;
+        if (SpecializedRecipeLogicMath.canApplyHeatDelta(metaTileEntity.getHeatStored(),
+                metaTileEntity.getHeatCapacity(), recipeHeat)) {
             if (!simulate) metaTileEntity.changeHeat(recipeHeat);
             return true;
-        } else return false;
+        }
+        return false;
     }
 
     private boolean consumesHeat() {
@@ -181,13 +189,15 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
 
         // 每高出配方温度200k，耗时*90%一次
         int currentTemperature = getTemperature();
+        int targetTemperature = storage.contains(TemperatureProperty.getInstance()) ?
+                storage.get(TemperatureProperty.getInstance(), 0) : recipeTemperature;
 
-        if (currentTemperature > recipeTemperature) {
-            int excessTemperature = currentTemperature - recipeTemperature;
+        if (currentTemperature > targetTemperature) {
+            int excessTemperature = currentTemperature - targetTemperature;
             int bonusCount = excessTemperature / 200; // 每高出200K计算一次加成
 
             double multiplier = Math.pow(0.9, bonusCount);
-            int newDuration = (int) (ocResult.duration() * multiplier);
+            int newDuration = Math.max(1, (int) (ocResult.duration() * multiplier));
 
             ocResult.setDuration(newDuration);
         }
@@ -205,10 +215,7 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
     }
 
     public int calculateBousCount() {
-        if (getTemperature() < 473) return 0; //ULV
-        int excessTemperature = getTemperature() - 273;
-        // 每高出200K计算一次加成
-        //刚好473也算ULV 474-673 LV 674-873 MV
-        return (excessTemperature / 200) - 1;
+        // 每高出200K计算一次加成，钳制在有效电压等级范围内
+        return SpecializedRecipeLogicMath.clampHeatBonusTier(getTemperature(), GTValues.V.length - 1);
     }
 }

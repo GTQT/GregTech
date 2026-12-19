@@ -11,6 +11,7 @@ import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.properties.MaterialToolProperty;
 import gregtech.api.unification.material.properties.PropertyKey;
 import gregtech.api.unification.ore.OrePrefix;
+import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.function.QuintFunction;
 import gregtech.common.ConfigHolder;
@@ -305,7 +306,8 @@ public final class ToolHelper {
         if (!(entity instanceof EntityPlayer) || !((EntityPlayer) entity).capabilities.isCreativeMode) {
             Random random = entity == null ? GTValues.RNG : entity.getRNG();
             if (tool.isElectric()) {
-                int electricDamage = damage * ConfigHolder.machines.energyUsageMultiplier;
+                int electricDamage = ToolStatMath.electricDamageCost(damage,
+                        ConfigHolder.machines.energyUsageMultiplier);
                 IElectricItem electricItem = stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM,
                         null);
                 if (electricItem != null) {
@@ -330,7 +332,7 @@ public final class ToolHelper {
             if (damage <= 0) {
                 return;
             }
-            int newDurability = stack.getItemDamage() + damage;
+            int newDurability = ToolStatMath.addDamageSaturated(stack.getItemDamage(), damage);
             if (entity instanceof EntityPlayerMP) {
                 CriteriaTriggers.ITEM_DURABILITY_CHANGED.trigger((EntityPlayerMP) entity, stack, newDurability);
             }
@@ -459,7 +461,7 @@ public final class ToolHelper {
         stack = toolbeltPassthrough(stack);
         int currentDurability = getToolTag(stack).getInteger(DURABILITY_KEY);
         int maximumDurability = getToolTag(stack).getInteger(MAX_DURABILITY_KEY);
-        int remainingUses = maximumDurability - currentDurability;
+        long remainingUses = (long) maximumDurability - (long) currentDurability;
         Set<BlockPos> harvestableBlocks = getHarvestableBlocks(stack, player);
         if (!harvestableBlocks.isEmpty()) {
             for (BlockPos pos : harvestableBlocks) {
@@ -469,7 +471,7 @@ public final class ToolHelper {
 
                 remainingUses--;
                 if (stack.getItem() instanceof IGTTool && !((IGTTool) stack.getItem()).isElectric() &&
-                        remainingUses == 0) {
+                        remainingUses <= 0L) {
                     return true;
                 }
                 // If the tool is an electric tool, catch the tool breaking and cancel the remaining AOE
@@ -528,7 +530,9 @@ public final class ToolHelper {
                                 BlockPos pos = rayTraceResult.getBlockPos().add(
                                         isX ? (isNegative ? x : -x) : (isNegative ? z : -z), y,
                                         isX ? (isNegative ? z : -z) : (isNegative ? x : -x));
-                                if (function.apply(stack, world, player, pos, rayTraceResult.getBlockPos())) {
+                                if (player.canPlayerEdit(pos.offset(rayTraceResult.sideHit), rayTraceResult.sideHit,
+                                        stack) &&
+                                        function.apply(stack, world, player, pos, rayTraceResult.getBlockPos())) {
                                     validPositions.add(pos);
                                 }
                             }
@@ -712,22 +716,19 @@ public final class ToolHelper {
                 if (hammerRecipe != null && hammerRecipe.matches(true, dropAsList, Collections.emptyList())) {
                     drops.clear();
                     OrePrefix prefix = OreDictUnifier.getPrefix(silktouchDrop);
-                    if (prefix == null) {
-                        for (ItemStack output : hammerRecipe.getOutputs()) {
-                            if (dropChance == 1.0F || random.nextFloat() <= dropChance) {
-                                drops.add(output.copy());
-                            }
-                        }
-                    } else if (prefix.name.startsWith("ore")) {
-                        for (ItemStack output : hammerRecipe.getOutputs()) {
-                            if (dropChance == 1.0F || random.nextFloat() <= dropChance) {
-                                // Only apply fortune on ore -> crushed forge hammer recipes
-                                if (OreDictUnifier.getPrefix(output) == OrePrefix.crushed) {
-                                    output = output.copy();
-                                    output.grow(random.nextInt(fortune));
-                                    drops.add(output);
+                    boolean isOre = prefix != null && prefix.name.startsWith("ore");
+                    for (ItemStack output : hammerRecipe.getOutputs()) {
+                        if (dropChance == 1.0F || random.nextFloat() <= dropChance) {
+                            ItemStack copy = output.copy();
+                            // Only apply fortune on ore -> crushed forge hammer recipes
+                            if (isOre && OreDictUnifier.getPrefix(copy) == OrePrefix.crushed) {
+                                int roll = fortune > 0 ? random.nextInt(fortune) : 0;
+                                int bonus = ToolStatMath.hammerFortuneBonus(fortune, roll);
+                                if (bonus > 0) {
+                                    copy.grow(bonus);
                                 }
                             }
+                            drops.add(copy);
                         }
                     }
                 }
@@ -860,10 +861,11 @@ public final class ToolHelper {
      * Get maximum durability of material from ToolProperty,
      * this method is just a lazy method to change ToolProperty#getToolDurability().
      */
-    public static int getMaxDurability(Material material)
-    {
-        if (!material.hasProperty(PropertyKey.TOOL))
-            System.out.println("Material " + material.getName() + " does not have ToolProperty!");
+    public static int getMaxDurability(Material material) {
+        if (!material.hasProperty(PropertyKey.TOOL)) {
+            GTLog.logger.warn("Material {} does not have ToolProperty!", material.getName());
+            return 0;
+        }
         return material.getProperty(PropertyKey.TOOL).getToolDurability();
     }
 
@@ -871,11 +873,11 @@ public final class ToolHelper {
      * Get maximum crafting durability of material from ToolProperty.
      * This method is a choice to get crafting durability via material.
      */
-
-    public static int  getMaxCraftingDurability(Material material)
-    {
-        if (!material.hasProperty(PropertyKey.TOOL))
-            System.out.println("Material " + material.getName() + " does not have ToolProperty!");
+    public static int getMaxCraftingDurability(Material material) {
+        if (!material.hasProperty(PropertyKey.TOOL)) {
+            GTLog.logger.warn("Material {} does not have ToolProperty!", material.getName());
+            return 0;
+        }
         return material.getProperty(PropertyKey.TOOL).getToolDurability() / 2;
     }
 

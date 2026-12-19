@@ -52,7 +52,16 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
     }
 
     private MultiFluidTankEntry wrapIntoEntry(IFluidTank tank) {
-        return tank instanceof MultiFluidTankEntry entry ? entry : new MultiFluidTankEntry(this, tank);
+        return tank instanceof MultiFluidTankEntry entry && entry.getParent() == this ?
+                entry : new MultiFluidTankEntry(this, tank);
+    }
+
+    private static int saturatingAddInt(int a, int b) {
+        long sum = (long) a + b;
+        if (sum > Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return sum < 0L ? 0 : (int) sum;
     }
 
     @NotNull
@@ -109,7 +118,7 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
             if (resource.isFluidEqual(tank.getFluid())) {
                 int inserted = tank.fill(resource, doFill);
                 if (inserted > 0) {
-                    totalInserted += inserted;
+                    totalInserted = saturatingAddInt(totalInserted, inserted);
                     if (resource.amount - inserted <= 0) {
                         return totalInserted;
                     }
@@ -130,11 +139,11 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
         for (ITankEntry tank : fluidTanks) {
             // if the tank uses distinct fluid fill (allowSameFluidFill disabled) and another distinct tank had
             // received the fluid, skip this tank
-            boolean usesDistinctFluidFill = tank.allowSameFluidFill();
-            if ((usesDistinctFluidFill || !distinctSlotVisited) && tank.getFluidAmount() == 0) {
+            boolean allowsSameFluidFill = tank.allowSameFluidFill();
+            if ((allowsSameFluidFill || !distinctSlotVisited) && tank.getFluidAmount() == 0) {
                 int inserted = tank.fill(resource, doFill);
                 if (inserted > 0) {
-                    totalInserted += inserted;
+                    totalInserted = saturatingAddInt(totalInserted, inserted);
                     if (resource.amount - inserted <= 0) {
                         return totalInserted;
                     }
@@ -143,7 +152,7 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
                         resource = resource.copy();
                     }
                     resource.amount -= inserted;
-                    if (!usesDistinctFluidFill) {
+                    if (!allowsSameFluidFill) {
                         distinctSlotVisited = true;
                     }
                 }
@@ -166,11 +175,11 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
                 continue;
             }
             FluidStack drain = handler.drain(amountLeft, doDrain);
-            if (drain != null) {
+            if (drain != null && drain.amount > 0) {
                 if (totalDrained == null) {
                     totalDrained = drain;
                 } else {
-                    totalDrained.amount += drain.amount;
+                    totalDrained.amount = saturatingAddInt(totalDrained.amount, drain.amount);
                 }
                 amountLeft -= drain.amount;
                 if (amountLeft <= 0) {
@@ -190,8 +199,9 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
         FluidStack totalDrained = null;
         for (IFluidTank handler : fluidTanks) {
             if (totalDrained == null) {
-                totalDrained = handler.drain(maxDrain, doDrain);
-                if (totalDrained != null) {
+                FluidStack drain = handler.drain(maxDrain, doDrain);
+                if (drain != null && drain.amount > 0) {
+                    totalDrained = drain;
                     maxDrain -= totalDrained.amount;
                 }
             } else {
@@ -199,8 +209,8 @@ public class FluidTankList implements IMultipleTankHandler, INBTSerializable<NBT
                     continue;
                 }
                 FluidStack drain = handler.drain(maxDrain, doDrain);
-                if (drain != null) {
-                    totalDrained.amount += drain.amount;
+                if (drain != null && drain.amount > 0) {
+                    totalDrained.amount = saturatingAddInt(totalDrained.amount, drain.amount);
                     maxDrain -= drain.amount;
                 }
             }

@@ -66,8 +66,7 @@ public class MiningLaserBehavior implements IItemBehaviour {
 
     private int getMode(ItemStack stack) {
         if (!stack.hasTagCompound() || stack.getTagCompound() == null) return MODE_MINING;
-        int mode = stack.getTagCompound().getInteger(MODE_TAG);
-        return mode >= 0 && mode < MODE_COUNT ? mode : MODE_MINING;
+        return ItemBehaviorMath.clampModeIndex(stack.getTagCompound().getInteger(MODE_TAG), MODE_COUNT);
     }
 
     private void setMode(ItemStack stack, int mode) {
@@ -80,7 +79,7 @@ public class MiningLaserBehavior implements IItemBehaviour {
     }
 
     private void nextMode(ItemStack stack, EntityPlayer player) {
-        int newMode = (getMode(stack) + 1) % MODE_COUNT;
+        int newMode = ItemBehaviorMath.nextMode(getMode(stack), MODE_COUNT);
         setMode(stack, newMode);
 
         if (!player.world.isRemote) {
@@ -192,8 +191,7 @@ public class MiningLaserBehavior implements IItemBehaviour {
             return EnumActionResult.FAIL;
         }
 
-        double vertical = Math.abs(direction.y);
-        boolean mostlyHorizontal = vertical < 1.0D / Math.sqrt(2.0D);
+        boolean mostlyHorizontal = ItemBehaviorMath.isMostlyHorizontal(direction.y);
         boolean mostlyVertical = !mostlyHorizontal;
 
         if (mode == MODE_HORIZONTAL && mostlyVertical) {
@@ -294,13 +292,7 @@ public class MiningLaserBehavior implements IItemBehaviour {
     }
 
     private void playShotSound(World world, EntityPlayer player, int mode) {
-        float pitch = switch (mode) {
-            case MODE_LOW_FOCUS -> 1.8F;
-            case MODE_LONG_RANGE -> 0.8F;
-            case MODE_EXPLOSIVE -> 0.6F;
-            case MODE_SCATTER, MODE_3X3 -> 1.2F;
-            default -> 1.0F;
-        };
+        float pitch = ItemBehaviorMath.miningLaserPitch(mode);
         world.playSound(null, player.posX, player.posY, player.posZ, SoundEvents.ENTITY_FIREWORK_BLAST,
                 SoundCategory.PLAYERS, 0.5F, pitch);
     }

@@ -7,7 +7,6 @@ import gregtech.api.recipes.ingredients.IntCircuitIngredient;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
@@ -123,9 +122,10 @@ public class GhostCircuitItemStackHandler extends GTItemStackHandler
      * @param configDelta Amount of circuit value to add, can be negative
      */
     public void addCircuitValue(int configDelta) {
-        if (hasCircuitValue()) {
-            setCircuitValue(MathHelper.clamp(getCircuitValue() + configDelta,
-                    IntCircuitIngredient.CIRCUIT_MIN, IntCircuitIngredient.CIRCUIT_MAX));
+        if (GhostSlotMath.isConfigurableIndex(getCircuitValue(), NO_CONFIG, CUSTOM_ITEM_CONFIG)) {
+            setCircuitValue(GhostSlotMath.addIndexClamped(getCircuitValue(), configDelta,
+                    IntCircuitIngredient.CIRCUIT_MIN, IntCircuitIngredient.CIRCUIT_MAX,
+                    NO_CONFIG, CUSTOM_ITEM_CONFIG));
         }
     }
 

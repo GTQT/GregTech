@@ -97,8 +97,18 @@ public class OrbItems extends StandardMetaItem {
      * @param item  the MetaValueItem representing the planet / dimension
      */
     public static void setDisplayItem(int dimId, MetaItem<?>.MetaValueItem item) {
+        MetaItem<?>.MetaValueItem previousItem = DIM_TO_ITEM.remove(dimId);
+        if (previousItem != null) {
+            ITEM_TO_DIM.removeInt(previousItem);
+        }
+        if (item == null) {
+            return;
+        }
+        int previousDim = ITEM_TO_DIM.put(item, dimId);
+        if (previousDim != Integer.MIN_VALUE && previousDim != dimId) {
+            DIM_TO_ITEM.remove(previousDim);
+        }
         DIM_TO_ITEM.put(dimId, item);
-        ITEM_TO_DIM.put(item, dimId);
     }
 
     /**

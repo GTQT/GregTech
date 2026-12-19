@@ -4,6 +4,7 @@ import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.IGTToolDefinition;
 import gregtech.api.items.toolitem.ItemGTTool;
 import gregtech.api.items.toolitem.ToolBuilder;
+import gregtech.api.items.toolitem.ToolStatMath;
 
 import gregtech.common.items.ToolItems;
 import net.minecraft.entity.player.EntityPlayer;
@@ -65,8 +66,11 @@ public class ItemMultiTool extends ItemGTTool {
     }
 
     private IGTTool getNextTool() {
+        if (MULTI_TOOLS.isEmpty()) {
+            return this;
+        }
         int index = MULTI_TOOLS.indexOf(this);
-        return MULTI_TOOLS.get((index + 1) % MULTI_TOOLS.size());
+        return MULTI_TOOLS.get(ToolStatMath.cycleToolIndex(index, MULTI_TOOLS.size()));
     }
 
     public static class Builder extends ToolBuilder<ItemMultiTool> {

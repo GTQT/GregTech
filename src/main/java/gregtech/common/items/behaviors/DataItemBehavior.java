@@ -62,6 +62,9 @@ public class DataItemBehavior implements IItemBehaviour, IDataItem {
             lines.add(KeyUtil.lang("behavior.data_item.assemblyline.title"));
             Collection<ItemStack> added = new ObjectOpenCustomHashSet<>(ItemStackHashStrategy.comparingAllButCount());
             for (Recipe recipe : recipes) {
+                if (recipe.getOutputs().isEmpty()) {
+                    continue;
+                }
                 ItemStack output = recipe.getOutputs().get(0);
                 if (added.add(output)) {
                     lines.add(KeyUtil.lang("behavior.data_item.assemblyline.data", output.getDisplayName()));
@@ -77,6 +80,9 @@ public class DataItemBehavior implements IItemBehaviour, IDataItem {
             lines.add(I18n.format("behavior.data_item.assemblyline.title"));
             Collection<ItemStack> added = new ObjectOpenCustomHashSet<>(ItemStackHashStrategy.comparingAllButCount());
             for (Recipe recipe : recipes) {
+                if (recipe.getOutputs().isEmpty()) {
+                    continue;
+                }
                 ItemStack output = recipe.getOutputs().get(0);
                 if (added.add(output)) {
                     lines.add(I18n.format("behavior.data_item.assemblyline.data", output.getDisplayName()));
@@ -89,13 +95,16 @@ public class DataItemBehavior implements IItemBehaviour, IDataItem {
     @Override
     public EnumActionResult onItemUseFirst(EntityPlayer player, World world, BlockPos pos, EnumFacing side, float hitX,
                                            float hitY, float hitZ, EnumHand hand) {
+        if (world.isRemote) {
+            return EnumActionResult.PASS;
+        }
         // 机器自己定义了数据棒语义时，不抢占这次右键：
         // 不写入无线接入点坐标、不弹提示，交给机器的 onDataStickRightClick 处理
         MetaTileEntity metaTileEntity = GTUtility.getMetaTileEntity(world, pos);
         if (metaTileEntity instanceof IDataStickIntractable) {
             return EnumActionResult.PASS;
         }
-        ItemStack dataStick = player.getHeldItemMainhand();
+        ItemStack dataStick = player.getHeldItem(hand);
         if (MetaItems.TOOL_DATA_STICK.isItemEqual(dataStick)) {
             updateLocationData(dataStick, pos);
             player.sendStatusMessage(new TextComponentTranslation("无线接入点坐标已写入"), true);

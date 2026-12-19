@@ -16,6 +16,6 @@ public class CycleItemStackHandler extends ItemStackHandler {
     @Override
     public ItemStack getStackInSlot(int slot) {
         return stacks.isEmpty() ? ItemStack.EMPTY :
-                super.getStackInSlot(Math.abs((int) (System.currentTimeMillis() / 1000) % stacks.size()));
+                super.getStackInSlot(Math.floorMod((int) (System.currentTimeMillis() / 1000L), stacks.size()));
     }
 }

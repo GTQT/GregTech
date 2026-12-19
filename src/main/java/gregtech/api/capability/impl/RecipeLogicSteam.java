@@ -119,7 +119,7 @@ public class RecipeLogicSteam extends AbstractRecipeLogic implements IVentable {
         if (dataId == GregtechDataCodes.NEEDS_VENTING) {
             this.needsVenting = buf.readBoolean();
         } else if (dataId == GregtechDataCodes.VENTING_SIDE) {
-            this.ventingSide = EnumFacing.VALUES[buf.readByte()];
+            this.ventingSide = EnumFacing.VALUES[SpecializedRecipeLogicMath.safeFacingIndex(buf.readByte())];
             getMetaTileEntity().scheduleRenderUpdate();
         } else if (dataId == GregtechDataCodes.VENTING_STUCK) {
             this.ventingStuck = buf.readBoolean();
@@ -137,7 +137,7 @@ public class RecipeLogicSteam extends AbstractRecipeLogic implements IVentable {
     @Override
     public void receiveInitialSyncData(@NotNull PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        this.ventingSide = EnumFacing.VALUES[buf.readByte()];
+        this.ventingSide = EnumFacing.VALUES[SpecializedRecipeLogicMath.safeFacingIndex(buf.readByte())];
         this.needsVenting = buf.readBoolean();
         this.ventingStuck = buf.readBoolean();
     }
@@ -279,7 +279,7 @@ public class RecipeLogicSteam extends AbstractRecipeLogic implements IVentable {
 
     @Override
     protected boolean hasEnoughPower(long eut, int duration) {
-        long totalSteam = (long) (eut * duration / conversionRate);
+        long totalSteam = SpecializedRecipeLogicMath.saturatedSteamCost(eut, duration, conversionRate);
         if (totalSteam > 0) {
             long steamStored = getEnergyStored();
             long steamCapacity = getEnergyCapacity();
@@ -307,7 +307,8 @@ public class RecipeLogicSteam extends AbstractRecipeLogic implements IVentable {
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
         super.deserializeNBT(compound);
-        this.ventingSide = EnumFacing.VALUES[compound.getInteger("VentingSide")];
+        this.ventingSide = EnumFacing.VALUES[SpecializedRecipeLogicMath
+                .safeFacingIndex(compound.getInteger("VentingSide"))];
         this.needsVenting = compound.getBoolean("NeedsVenting");
         this.ventingStuck = compound.getBoolean("VentingStuck");
     }

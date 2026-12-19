@@ -3,6 +3,7 @@ package gregtech.api.capability.impl;
 import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.util.GTUtility;
 import gregtech.api.worldgen.bedrockFluids.BedrockFluidVeinHandler;
 import gregtech.common.ConfigHolder;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityFluidDrill;
@@ -108,7 +109,7 @@ public class FluidDrillLogic {
         int chance = metaTileEntity.getDepletionChance();
 
         // chance to deplete based on the rig
-        if (chance == 0) return;
+        if (chance <= 0) return;
         if (chance == 1 || GTValues.RNG.nextInt(chance) == 0)
             BedrockFluidVeinHandler.depleteVein(metaTileEntity.getWorld(), getChunkX(), getChunkZ(), 0, false);
     }
@@ -120,15 +121,16 @@ public class FluidDrillLogic {
         int remainingOperations = BedrockFluidVeinHandler.getOperationsRemaining(metaTileEntity.getWorld(), getChunkX(),
                 getChunkZ());
 
-        int produced = Math.max(depletedYield,
-                regularYield * remainingOperations / BedrockFluidVeinHandler.MAXIMUM_VEIN_OPERATIONS);
-        produced *= metaTileEntity.getRigMultiplier();
+        long produced = Math.max(depletedYield,
+                SpecializedRecipeLogicMath.computeFluidDrillYield(regularYield, remainingOperations,
+                        BedrockFluidVeinHandler.MAXIMUM_VEIN_OPERATIONS));
+        produced = GTUtility.multiplySaturated(produced, Math.max(0, metaTileEntity.getRigMultiplier()));
 
         // Overclocks produce 50% more fluid
         if (isOverclocked()) {
-            produced = produced * 3 / 2;
+            produced = GTUtility.multiplySaturated(produced, 3L) / 2L;
         }
-        return produced;
+        return GTUtility.safeCastLongToInt(produced);
     }
 
     /**

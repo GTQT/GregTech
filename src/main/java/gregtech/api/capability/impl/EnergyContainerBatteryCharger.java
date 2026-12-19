@@ -43,6 +43,7 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
         if (side == null || inputsEnergy(side)) {
             if (voltage > getInputVoltage()) {
                 metaTileEntity.doExplosion(GTUtility.getExplosionPower(voltage));
+                return usedAmps;
             }
 
             // Prioritizes as many packets as available from the buffer
@@ -50,9 +51,11 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
 
             usedAmps = Math.min(usedAmps, maxAmps - internalAmps);
             amps += usedAmps;
-            energyInputPerSec += usedAmps * voltage;
+            energyInputPerSec = EnergyContainerMath.saturatingAdd(
+                    energyInputPerSec, EnergyContainerMath.saturatingMultiply(usedAmps, voltage));
 
-            long energy = (usedAmps + internalAmps) * voltage;
+            long energy = EnergyContainerMath.saturatingMultiply(
+                    EnergyContainerMath.saturatingAdd(usedAmps, internalAmps), voltage);
             long distributed = energy / batteries.size();
 
             for (Object item : batteries) {
@@ -69,7 +72,7 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
             }
 
             // Remove energy used and then transfer overflow energy into the internal buffer
-            setEnergyStored(getInternalStorage() - internalAmps * voltage + energy);
+            setEnergyStored(getInternalStorage() - EnergyContainerMath.saturatingMultiply(internalAmps, voltage) + energy);
             return usedAmps;
         }
         return 0;
@@ -98,12 +101,12 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
             ItemStack batteryStack = inventory.getStackInSlot(i);
             IElectricItem electricItem = getBatteryContainer(batteryStack);
             if (electricItem != null) {
-                if (electricItem.getCharge() < electricItem.getMaxCharge()) {
+                if (electricItem.chargeable() && electricItem.getCharge() < electricItem.getMaxCharge()) {
                     batteries.add(electricItem);
                 }
             } else if (ConfigHolder.compat.energy.nativeEUToFE) {
                 IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
-                if (energyStorage != null) {
+                if (energyStorage != null && energyStorage.canReceive()) {
                     if (energyStorage.getEnergyStored() < energyStorage.getMaxEnergyStored()) {
                         batteries.add(energyStorage);
                     }
@@ -121,11 +124,11 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
             ItemStack batteryStack = inventory.getStackInSlot(i);
             IElectricItem electricItem = getBatteryContainer(batteryStack);
             if (electricItem != null) {
-                energyCapacity = saturatingAdd(energyCapacity, electricItem.getMaxCharge());
+                energyCapacity = EnergyContainerMath.saturatingAdd(energyCapacity, electricItem.getMaxCharge());
             } else if (ConfigHolder.compat.energy.nativeEUToFE) {
                 IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
                 if (energyStorage != null) {
-                    energyCapacity = saturatingAdd(energyCapacity,
+                    energyCapacity = EnergyContainerMath.saturatingAdd(energyCapacity,
                             FeCompat.toEu(energyStorage.getMaxEnergyStored(), FeCompat.ratio(false)));
                 }
             }
@@ -141,20 +144,16 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
             ItemStack batteryStack = inventory.getStackInSlot(i);
             IElectricItem electricItem = getBatteryContainer(batteryStack);
             if (electricItem != null) {
-                energyStored = saturatingAdd(energyStored, electricItem.getCharge());
+                energyStored = EnergyContainerMath.saturatingAdd(energyStored, electricItem.getCharge());
             } else if (ConfigHolder.compat.energy.nativeEUToFE) {
                 IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
                 if (energyStorage != null) {
-                    energyStored = saturatingAdd(energyStored,
+                    energyStored = EnergyContainerMath.saturatingAdd(energyStored,
                             FeCompat.toEu(energyStorage.getEnergyStored(), FeCompat.ratio(false)));
                 }
             }
         }
         return energyStored;
-    }
-
-    private static long saturatingAdd(long a, long b) {
-        return b > 0L && a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
     }
 
     @Override
@@ -166,14 +165,15 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
             IElectricItem electricItem = getBatteryContainer(batteryStack);
             if (electricItem != null) {
                 if (electricItem.chargeable()) {
-                    long space = Math.max(0L, electricItem.getMaxCharge() - electricItem.getCharge());
-                    insertable = saturatingAdd(insertable, space);
+                    long space = EnergyContainerMath.availableSpace(electricItem.getCharge(), electricItem.getMaxCharge());
+                    insertable = EnergyContainerMath.saturatingAdd(insertable, space);
                 }
             } else if (ConfigHolder.compat.energy.nativeEUToFE) {
                 IEnergyStorage energyStorage = batteryStack.getCapability(CapabilityEnergy.ENERGY, null);
                 if (energyStorage != null && energyStorage.canReceive()) {
                     long spaceFe = (long) energyStorage.getMaxEnergyStored() - energyStorage.getEnergyStored();
-                    insertable = saturatingAdd(insertable, FeCompat.toEu(Math.max(0L, spaceFe), FeCompat.ratio(false)));
+                    insertable = EnergyContainerMath.saturatingAdd(insertable,
+                            FeCompat.toEu(Math.max(0L, spaceFe), FeCompat.ratio(false)));
                 }
             }
         }
@@ -222,7 +222,8 @@ public class EnergyContainerBatteryCharger extends EnergyContainerHandler {
     @Override
     public void setEnergyStored(long energyStored) {
         this.energyStored = energyStored;
-        if (!metaTileEntity.getWorld().isRemote) {
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) {
             metaTileEntity.markDirty();
             notifyEnergyListener(false);
         }

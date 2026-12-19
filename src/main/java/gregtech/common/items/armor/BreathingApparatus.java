@@ -8,9 +8,11 @@
  */
 package gregtech.common.items.armor;
 
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorMetaItem;
 import gregtech.api.items.armor.IArmorLogic;
 import gregtech.api.items.armor.IOxygenTank;
+import gregtech.api.util.GTUtility;
 
 import net.minecraft.block.material.Material;
 import net.minecraft.enchantment.EnchantmentDurability;
@@ -65,11 +67,11 @@ public class BreathingApparatus implements IArmorLogic, IOxygenTank {
 
     @Override
     public double getOxygen(ItemStack stack) {
-        if (stack.getTagCompound() == null) return 1;
-        if (!stack.getTagCompound().hasKey("oxygen")) {
-            stack.getTagCompound().setDouble("oxygen", maxOxygen);
+        NBTTagCompound compound = GTUtility.getOrCreateNbtCompound(stack);
+        if (!compound.hasKey("oxygen")) {
+            compound.setDouble("oxygen", Math.max(0.0D, maxOxygen));
         }
-        return stack.getTagCompound().getDouble("oxygen");
+        return ArmorLogicMath.oxygenAfterDelta(compound.getDouble("oxygen"), 0.0D, maxOxygen);
     }
 
     @Override
@@ -79,42 +81,37 @@ public class BreathingApparatus implements IArmorLogic, IOxygenTank {
 
     @Override
     public void changeOxygen(ItemStack stack, double delta) {
-        if (!stack.hasTagCompound()) return;
-        NBTTagCompound compound = stack.getTagCompound();
-        compound.setDouble("oxygen", getOxygen(stack) + delta);
-        stack.setTagCompound(compound);
+        double current = getOxygen(stack);
+        stack.getTagCompound().setDouble("oxygen", ArmorLogicMath.oxygenAfterDelta(current, delta, maxOxygen));
     }
 
     // ---- Durability ----
 
     protected int getDurability(ItemStack stack) {
-        if (stack.getTagCompound() == null) return 0;
-        if (!stack.getTagCompound().hasKey("durability")) {
-            stack.getTagCompound().setInteger("durability", maxDurability);
+        NBTTagCompound compound = GTUtility.getOrCreateNbtCompound(stack);
+        if (!compound.hasKey("durability")) {
+            compound.setInteger("durability", Math.max(0, maxDurability));
         }
-        return stack.getTagCompound().getInteger("durability");
+        return ArmorLogicMath.durabilityAfterDamage(compound.getInteger("durability"), 0, maxDurability);
     }
 
     protected void changeDurability(ItemStack stack, int delta) {
-        if (!stack.hasTagCompound()) return;
-        NBTTagCompound compound = stack.getTagCompound();
-        compound.setInteger("durability", getDurability(stack) + delta);
-        stack.setTagCompound(compound);
+        int current = getDurability(stack);
+        stack.getTagCompound().setInteger("durability",
+                ArmorLogicMath.durabilityAfterDamage(current, delta, maxDurability));
     }
 
     @Override
     public void damageArmor(EntityLivingBase entity, ItemStack itemStack, DamageSource source, int damage,
                             EntityEquipmentSlot equipmentSlot) {
-        itemStack.attemptDamageItem(damage, entity.getRNG(), null);
-        if (damage > 0) {
-            int unlvl = EnchantmentHelper.getEnchantmentLevel(Enchantments.UNBREAKING, itemStack);
-            int negated = 0;
-            for (int k = 0; unlvl > 0 && k < damage; ++k) {
-                if (EnchantmentDurability.negateDamage(itemStack, unlvl, entity.getRNG())) ++negated;
-            }
-            damage -= negated;
-            if (damage <= 0) return;
+        if (damage <= 0) return;
+        int unlvl = EnchantmentHelper.getEnchantmentLevel(Enchantments.UNBREAKING, itemStack);
+        int negated = 0;
+        for (int k = 0; unlvl > 0 && k < damage; ++k) {
+            if (EnchantmentDurability.negateDamage(itemStack, unlvl, entity.getRNG())) ++negated;
         }
+        damage -= negated;
+        if (damage <= 0) return;
         changeDurability(itemStack, -damage);
     }
 
@@ -140,7 +137,7 @@ public class BreathingApparatus implements IArmorLogic, IOxygenTank {
         if (chestStack.getItem() instanceof ArmorMetaItem) {
             ArmorMetaItem<?> armorItem = (ArmorMetaItem<?>) chestStack.getItem();
             ArmorMetaItem<?>.ArmorMetaValueItem meta = armorItem.getItem(chestStack);
-            if (meta.getArmorLogic() instanceof IOxygenTank tank) {
+            if (meta != null && meta.getArmorLogic() instanceof IOxygenTank tank) {
                 return tank;
             }
         }

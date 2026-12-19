@@ -31,12 +31,19 @@ public final class TrolleyHelper {
     }
 
     public static EnumActionResult pickUp(World world, BlockPos pos, ItemStack trolley, EntityPlayer player) {
-        if (world.isRemote) {
+        if (world.isRemote || !world.isBlockLoaded(pos, false)) {
             return EnumActionResult.PASS;
         }
         MetaTileEntity mte = getMachine(world, pos);
         if (mte == null) {
             return EnumActionResult.PASS;
+        }
+        if (trolley.isEmpty() || trolley.getCount() != 1) {
+            return EnumActionResult.FAIL;
+        }
+        if (!world.isBlockModifiable(player, pos) || !player.canPlayerEdit(pos, EnumFacing.UP, trolley) ||
+                !mte.canBeModifiedBy(player)) {
+            return EnumActionResult.FAIL;
         }
         if (TrolleyData.hasMachine(trolley)) {
             message(player, "gregtech.message.trolley.already_loaded");
@@ -84,7 +91,7 @@ public final class TrolleyHelper {
         }
 
         MTERegistry registry = GregTechAPI.mteManager.getRegistry(id.getNamespace());
-        MetaTileEntity sample = registry.getObject(id);
+        MetaTileEntity sample = registry == null ? null : registry.getObject(id);
         if (sample == null) {
             message(player, "gregtech.message.trolley.unknown_machine", id);
             return EnumActionResult.SUCCESS;
@@ -95,6 +102,7 @@ public final class TrolleyHelper {
             return EnumActionResult.SUCCESS;
         }
 
+        EnumFacing editSide = side == null ? EnumFacing.UP : side;
         BlockPos targetPos = side == null ? clickedPos : clickedPos.offset(side);
         if (!canPlaceAt(world, targetPos)) {
             if (side == null || !canPlaceAt(world, clickedPos)) {
@@ -102,6 +110,10 @@ public final class TrolleyHelper {
                 return EnumActionResult.SUCCESS;
             }
             targetPos = clickedPos;
+        }
+        if (!world.isBlockLoaded(targetPos, false) || !world.isBlockModifiable(player, targetPos) ||
+                !player.canPlayerEdit(targetPos, editSide, trolley)) {
+            return EnumActionResult.FAIL;
         }
 
         IBlockState state = resolveState(trolley, block, sample);
@@ -140,7 +152,7 @@ public final class TrolleyHelper {
     }
 
     private static boolean canPlaceAt(World world, BlockPos pos) {
-        if (world.isOutsideBuildHeight(pos)) {
+        if (!world.isBlockLoaded(pos, false) || world.isOutsideBuildHeight(pos)) {
             return false;
         }
         IBlockState state = world.getBlockState(pos);

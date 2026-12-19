@@ -129,10 +129,21 @@ public final class MoverTransform {
     public static long calculateEnergyCost(int blockCount, int tileEntityCount, @NotNull RotationStep rotation,
                                            int baseCost, int perBlock, int perTile, int perQuarterTurn) {
         long base = Math.max(0, baseCost);
-        long blocks = (long) Math.max(0, perBlock) * Math.max(0, blockCount);
-        long tiles = (long) Math.max(0, perTile) * Math.max(0, tileEntityCount);
-        long turns = (long) Math.max(0, perQuarterTurn) * rotation.getChargedQuarterTurns();
-        return base + blocks + tiles + turns;
+        long blocks = saturatingMul(Math.max(0, perBlock), Math.max(0, blockCount));
+        long tiles = saturatingMul(Math.max(0, perTile), Math.max(0, tileEntityCount));
+        long turns = saturatingMul(Math.max(0, perQuarterTurn), rotation.getChargedQuarterTurns());
+        return saturatingAdd(saturatingAdd(base, blocks), saturatingAdd(tiles, turns));
+    }
+
+    private static long saturatingAdd(long a, long b) {
+        return a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
+    }
+
+    private static long saturatingMul(long a, long b) {
+        if (a == 0L || b == 0L) {
+            return 0L;
+        }
+        return a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
     }
 
     public static void validateSpan(@NotNull Collection<BlockPos> positions, int maxAxisLength, int maxBlocks)
@@ -153,7 +164,10 @@ public final class MoverTransform {
             maxY = Math.max(maxY, pos.getY());
             maxZ = Math.max(maxZ, pos.getZ());
         }
-        if (maxX - minX + 1 > maxAxisLength || maxY - minY + 1 > maxAxisLength || maxZ - minZ + 1 > maxAxisLength) {
+        long spanX = (long) maxX - (long) minX + 1L;
+        long spanY = (long) maxY - (long) minY + 1L;
+        long spanZ = (long) maxZ - (long) minZ + 1L;
+        if (spanX > maxAxisLength || spanY > maxAxisLength || spanZ > maxAxisLength) {
             throw new MoverFailure("gregtech.multiblock_mover.error.too_large");
         }
     }

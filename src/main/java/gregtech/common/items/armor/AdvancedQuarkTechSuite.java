@@ -2,8 +2,8 @@ package gregtech.common.items.armor;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorMetaItem;
-import gregtech.api.items.armor.ArmorUtils;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.input.KeyBind;
 
@@ -19,24 +19,17 @@ import net.minecraft.util.DamageSource;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.EnumParticleTypes;
-import net.minecraft.util.NonNullList;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ISpecialArmor.ArmorProperties;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Iterator;
 import java.util.List;
 
 public class AdvancedQuarkTechSuite extends QuarkTechSuite implements IJetpack {
-
-    // A replacement for checking the current world time, to get around the gamerule that stops it
-    private long timer = 0L;
-    private List<Pair<NonNullList<ItemStack>, List<Integer>>> inventoryIndexMap;
 
     public AdvancedQuarkTechSuite(int energyPerUse, long capacity, int tier) {
         super(EntityEquipmentSlot.CHEST, energyPerUse, capacity, tier);
@@ -100,42 +93,7 @@ public class AdvancedQuarkTechSuite extends QuarkTechSuite implements IJetpack {
             player.extinguish();
 
         if (canShare && !world.isRemote) {
-            if (timer % 100 == 0)
-                inventoryIndexMap = ArmorUtils.getChargeableItem(player, cont.getTier());
-
-            if (inventoryIndexMap != null && !inventoryIndexMap.isEmpty()) {
-                for (int i = 0; i < inventoryIndexMap.size(); i++) {
-                    Pair<NonNullList<ItemStack>, List<Integer>> inventoryMap = inventoryIndexMap.get(i);
-                    Iterator<Integer> inventoryIterator = inventoryMap.getValue().iterator();
-                    while (inventoryIterator.hasNext()) {
-                        int slot = inventoryIterator.next();
-                        IElectricItem chargable = inventoryMap.getKey().get(slot)
-                                .getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
-
-                        if (chargable == null || chargable == cont) {
-                            inventoryIterator.remove();
-                            continue;
-                        }
-
-                        long attemptedChargeAmount = chargable.getTransferLimit() * 10;
-
-                        if (chargable.getCharge() < chargable.getMaxCharge() && cont.canUse(attemptedChargeAmount) &&
-                                timer % 10 == 0) {
-                            long delta = chargable.charge(attemptedChargeAmount, cont.getTier(), true, false);
-                            if (delta > 0) {
-                                cont.discharge(delta, cont.getTier(), true, false, false);
-                            }
-                            if (chargable.getCharge() == chargable.getMaxCharge()) {
-                                inventoryIterator.remove();
-                            }
-                            player.inventoryContainer.detectAndSendChanges();
-                        }
-                    }
-
-                    if (inventoryMap.getValue().isEmpty())
-                        inventoryIndexMap.remove(inventoryMap);
-                }
-            }
+            AdvancedNanoMuscleSuite.shareEnergy(player, cont, world.getTotalWorldTime());
         }
 
         if (toggleTimer > 0) toggleTimer--;
@@ -145,10 +103,6 @@ public class AdvancedQuarkTechSuite extends QuarkTechSuite implements IJetpack {
         data.setBoolean("hover", hoverMode);
         data.setByte("toggleTimer", toggleTimer);
         player.inventoryContainer.detectAndSendChanges();
-
-        timer++;
-        if (timer == Long.MAX_VALUE)
-            timer = 0;
     }
 
     @Override
@@ -169,6 +123,7 @@ public class AdvancedQuarkTechSuite extends QuarkTechSuite implements IJetpack {
                 status = I18n.format("metaarmor.hud.status.enabled");
         }
         lines.add(I18n.format("metaarmor.hud.hover_mode", status));
+        status = I18n.format("metaarmor.hud.status.disabled");
         if (data.hasKey("cancelInertia")) {
             if (data.getBoolean("cancelInertia"))
                 status = I18n.format("metaarmor.hud.status.enabled");
@@ -241,14 +196,11 @@ public class AdvancedQuarkTechSuite extends QuarkTechSuite implements IJetpack {
     @Override
     public ArmorProperties getProperties(EntityLivingBase player, @NotNull ItemStack armor, DamageSource source,
                                          double damage, EntityEquipmentSlot equipmentSlot) {
-        int damageLimit = Integer.MAX_VALUE;
         IElectricItem item = armor.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (item == null) {
-            return new ArmorProperties(0, 0, damageLimit);
+            return new ArmorProperties(0, 0, 0);
         }
-        if (energyPerUse > 0) {
-            damageLimit = (int) Math.min(damageLimit, 25.0D * item.getCharge() / (energyPerUse * 250.0D));
-        }
+        int damageLimit = ArmorLogicMath.damageLimit(item.getCharge(), energyPerUse, 250, true);
         return new ArmorProperties(8, getDamageAbsorption() * getAbsorption(armor), damageLimit);
     }
 

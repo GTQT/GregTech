@@ -4,6 +4,7 @@ import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.metaitem.stats.IItemDurabilityManager;
 import gregtech.api.items.metaitem.stats.IItemMaxStackSizeProvider;
 import gregtech.common.items.behaviors.AbstractMaterialPartBehavior;
+import gregtech.common.items.behaviors.ItemBehaviorMath;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -16,7 +17,7 @@ public class NuclearComponentBehavior extends AbstractMaterialPartBehavior
     int MaxDurability;
 
     public NuclearComponentBehavior(int Durability) {
-        this.MaxDurability = Durability;
+        this.MaxDurability = Math.max(1, Durability);
     }
 
     @Nullable
@@ -33,7 +34,12 @@ public class NuclearComponentBehavior extends AbstractMaterialPartBehavior
     }
 
     public double getDurabilityPercent(ItemStack itemStack) {
-        return 1 - (double) getPartDamage(itemStack) / getPartMaxDurability(itemStack);
+        int maxDurability = getPartMaxDurability(itemStack);
+        if (maxDurability <= 0) {
+            return 0.0D;
+        }
+        int clampedDamage = Math.max(0, Math.min(getPartDamage(itemStack), maxDurability));
+        return 1.0D - (double) clampedDamage / (double) maxDurability;
     }
 
     /**
@@ -64,13 +70,13 @@ public class NuclearComponentBehavior extends AbstractMaterialPartBehavior
     }
 
     public boolean applyDamage(ItemStack itemStack, int damageApplied) {
-        int Durability = getPartMaxDurability(itemStack);
-        int resultDamage = getPartDamage(itemStack) + damageApplied;
-        if (resultDamage >= Durability) {
+        int maxDurability = getPartMaxDurability(itemStack);
+        int currentDamage = getPartDamage(itemStack);
+        if (ItemBehaviorMath.isDamageExhausted(currentDamage, damageApplied, maxDurability)) {
             itemStack.shrink(1);
             return false;
         } else {
-            setPartDamage(itemStack, resultDamage);
+            setPartDamage(itemStack, ItemBehaviorMath.applyPartDamage(currentDamage, damageApplied, maxDurability));
             return true;
         }
     }

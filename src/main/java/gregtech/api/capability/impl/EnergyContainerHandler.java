@@ -116,9 +116,13 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
         return compound;
     }
 
+    long clampDeserializedEnergy(long stored) {
+        return EnergyContainerMath.clampStored(stored, maxCapacity);
+    }
+
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
-        this.energyStored = compound.getLong("EnergyStored");
+        this.energyStored = clampDeserializedEnergy(compound.getLong("EnergyStored"));
         this.gridDisconnected = compound.getBoolean("GridDisconnected");
         this.fuseBaseline = compound.hasKey("FuseBaseline") ? compound.getIntArray("FuseBaseline") : null;
         notifyEnergyListener(true);
@@ -131,9 +135,9 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
 
     public void setEnergyStored(long energyStored) {
         if (energyStored > this.energyStored) {
-            energyInputPerSec += energyStored - this.energyStored;
+            energyInputPerSec = EnergyContainerMath.saturatingAdd(energyInputPerSec, energyStored - this.energyStored);
         } else {
-            energyOutputPerSec += this.energyStored - energyStored;
+            energyOutputPerSec = EnergyContainerMath.saturatingAdd(energyOutputPerSec, this.energyStored - energyStored);
         }
         this.energyStored = energyStored;
         if (metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
@@ -164,7 +168,7 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
     private boolean handleElectricItem(IElectricItem electricItem) {
         int machineTier = GTUtility.getTierByVoltage(Math.max(getInputVoltage(), getOutputVoltage()));
         int chargeTier = Math.min(machineTier, electricItem.getTier());
-        double chargePercent = getEnergyStored() / (getEnergyCapacity() * 1.0);
+        double chargePercent = EnergyContainerMath.chargeFraction(getEnergyStored(), getEnergyCapacity());
 
         // Check if the item is a battery (or similar), and if we can receive some amount of energy
         if (electricItem.canProvideChargeExternally() && getEnergyCanBeInserted() > 0) {
@@ -188,21 +192,19 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
 
     private boolean handleForgeEnergyItem(IEnergyStorage energyStorage) {
         int machineTier = GTUtility.getTierByVoltage(Math.max(getInputVoltage(), getOutputVoltage()));
-        double chargePercent = getEnergyStored() / (getEnergyCapacity() * 1.0);
+        double chargePercent = EnergyContainerMath.chargeFraction(getEnergyStored(), getEnergyCapacity());
 
         if (chargePercent > 0.66) { // 2/3rds full
-            long chargedBy = FeCompat.insertEu(energyStorage, GTValues.V[machineTier]);
+            long maxToTransfer = EnergyContainerMath.computeFeInsertCap(
+                    getEnergyStored(), getEnergyCapacity(), GTValues.V[machineTier]);
+            long chargedBy = FeCompat.insertEu(energyStorage, maxToTransfer);
             removeEnergy(chargedBy);
             return chargedBy > 0;
         }
         return false;
     }
 
-    @Override
-    public void update() {
-        amps = 0;
-        if (getMetaTileEntity().getWorld().isRemote)
-            return;
+    void handleGridStateOnUpdate() {
         if (gridUpdatePending) {
             gridUpdatePending = false;
             notifyGridNeighbors();
@@ -212,6 +214,14 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
             fuseBaseline = null;
             notifyGridNeighbors();
         }
+    }
+
+    @Override
+    public void update() {
+        amps = 0;
+        if (getMetaTileEntity().getWorld().isRemote)
+            return;
+        handleGridStateOnUpdate();
         if (metaTileEntity.getOffsetTimer() % 20 == 0) {
             lastEnergyOutputPerSec = energyOutputPerSec;
             lastEnergyInputPerSec = energyInputPerSec;
@@ -232,33 +242,35 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
                     IEnergyContainer energyContainer = tileEntity
                             .getCapability(GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, oppositeSide);
                     if (energyContainer == null || !energyContainer.inputsEnergy(oppositeSide)) continue;
-                    amperesUsed += energyContainer.acceptEnergyFromNetwork(oppositeSide, outputVoltage,
-                            outputAmperes - amperesUsed);
-                    if (amperesUsed == outputAmperes) break;
+                    amperesUsed = EnergyContainerMath.saturatingAdd(amperesUsed,
+                            energyContainer.acceptEnergyFromNetwork(oppositeSide, outputVoltage,
+                                    outputAmperes - amperesUsed));
+                    if (amperesUsed >= outputAmperes) break;
                 }
             }
             if (amperesUsed > 0) {
-                setEnergyStored(getEnergyStored() - amperesUsed * outputVoltage);
+                long drained = EnergyContainerMath.saturatingMultiply(Math.min(amperesUsed, outputAmperes), outputVoltage);
+                setEnergyStored(Math.max(0L, getEnergyStored() - drained));
             }
         }
     }
 
     @Override
     public long acceptEnergyFromNetwork(EnumFacing side, long voltage, long amperage) {
-        if (gridDisconnected) return 0;
+        if (gridDisconnected || amperage <= 0L) return 0;
         if (amps >= getInputAmperage()) return 0;
-        long canAccept = getEnergyCapacity() - getEnergyStored();
+        long canAccept = EnergyContainerMath.availableSpace(getEnergyStored(), getEnergyCapacity());
         if (voltage > 0L && (side == null || inputsEnergy(side))) {
             if (voltage > getMaxSafeInputVoltage()) {
                 return onOverVoltage(voltage, amperage);
             }
-            if (canAccept >= voltage) {
-                long amperesAccepted = Math.min(canAccept / voltage, Math.min(amperage, getInputAmperage() - amps));
-                if (amperesAccepted > 0) {
-                    setEnergyStored(getEnergyStored() + voltage * amperesAccepted);
-                    amps += amperesAccepted;
-                    return amperesAccepted;
-                }
+            long amperesAccepted = EnergyContainerMath.computeAcceptedAmps(
+                    canAccept, voltage, amperage, getInputAmperage() - amps);
+            if (amperesAccepted > 0) {
+                long added = EnergyContainerMath.saturatingMultiply(voltage, amperesAccepted);
+                setEnergyStored(EnergyContainerMath.saturatingAdd(getEnergyStored(), added));
+                amps = EnergyContainerMath.saturatingAdd(amps, amperesAccepted);
+                return amperesAccepted;
             }
         }
         return 0;
@@ -333,9 +345,9 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
             fuseBaseline = captureFuseCounts();
             return false;
         }
-        int slotsToCheck = Math.min(inventory.getSlots(), fuseBaseline.length);
-        for (int slot = 0; slot < slotsToCheck; slot++) {
-            if (countFuses(inventory.getStackInSlot(slot)) > fuseBaseline[slot]) {
+        for (int slot = 0; slot < inventory.getSlots(); slot++) {
+            int baseline = slot < fuseBaseline.length ? fuseBaseline[slot] : 0;
+            if (countFuses(inventory.getStackInSlot(slot)) > baseline) {
                 return true;
             }
         }
@@ -370,10 +382,7 @@ public class EnergyContainerHandler extends MTETrait implements IEnergyContainer
     @Override
     public long changeEnergy(long energyToAdd) {
         long oldEnergyStored = getEnergyStored();
-        long newEnergyStored = (maxCapacity - oldEnergyStored < energyToAdd) ? maxCapacity :
-                (oldEnergyStored + energyToAdd);
-        if (newEnergyStored < 0)
-            newEnergyStored = 0;
+        long newEnergyStored = EnergyContainerMath.computeHeatAfterChange(oldEnergyStored, energyToAdd, maxCapacity);
         if (newEnergyStored == oldEnergyStored) return 0L;
         setEnergyStored(newEnergyStored);
         return newEnergyStored - oldEnergyStored;

@@ -253,6 +253,7 @@ public class GregtechDataCodes {
         try {
             for (Field field : clazz.getDeclaredFields()) {
                 if (field.getType() != Integer.TYPE) continue;
+                if (!Modifier.isPublic(field.getModifiers())) continue;
                 if (!Modifier.isStatic(field.getModifiers())) continue;
                 if (!Modifier.isFinal(field.getModifiers())) continue;
                 int id = field.getInt(null);

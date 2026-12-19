@@ -48,14 +48,15 @@ public class ItemFluidContainer implements IItemContainerItemProvider, IItemBeha
 
     @Override
     public ItemStack getContainerItem(ItemStack itemStack) {
-        IFluidHandlerItem handler = FluidUtil.getFluidHandler(itemStack);
+        ItemStack copy = itemStack.copy();
+        IFluidHandlerItem handler = FluidUtil.getFluidHandler(copy);
         if (handler != null) {
             FluidStack drained = handler.drain(1000, false);
             if (drained == null || drained.amount != 1000) return ItemStack.EMPTY;
             handler.drain(1000, true);
             return handler.getContainer().copy();
         }
-        return itemStack;
+        return copy;
     }
 
     @Override
@@ -103,8 +104,13 @@ public class ItemFluidContainer implements IItemContainerItemProvider, IItemBeha
                 return pass(stack);
             }
             pos = result.getBlockPos();
+            BlockPos placePos = pos.offset(result.sideHit);
+            if (!world.isBlockModifiable(player, placePos) ||
+                    !player.canPlayerEdit(placePos, result.sideHit, cellStack)) {
+                return fail(stack);
+            }
 
-            if (tryPlace(cellHandler, world, pos.offset(result.sideHit), result.sideHit, player)) {
+            if (tryPlace(cellHandler, world, placePos, result.sideHit, player)) {
                 addToPlayerInventory(stack, cellHandler.getContainer(), player, hand);
                 return success(stack);
             }
@@ -116,7 +122,8 @@ public class ItemFluidContainer implements IItemContainerItemProvider, IItemBeha
     private static boolean tryPlace(IFluidHandlerItem cellHandler, World world, BlockPos pos, EnumFacing side,
                                     EntityPlayer player) {
         var cellFluid = cellHandler.drain(Fluid.BUCKET_VOLUME, false);
-        if (cellFluid == null || !cellFluid.getFluid().canBePlacedInWorld())
+        if (cellFluid == null || cellFluid.amount != Fluid.BUCKET_VOLUME ||
+                !cellFluid.getFluid().canBePlacedInWorld())
             return false;
 
         IFluidHandler blockHandler = getOrCreate(cellFluid, world, pos, side);
@@ -134,7 +141,9 @@ public class ItemFluidContainer implements IItemContainerItemProvider, IItemBeha
 
         // check vaporize
         if (world.provider.doesWaterVaporize() && cellFluid.getFluid().doesVaporize(cellFluid)) {
-            cellHandler.drain(Fluid.BUCKET_VOLUME, true);
+            if (!player.isSpectator() && !player.isCreative()) {
+                cellHandler.drain(Fluid.BUCKET_VOLUME, true);
+            }
             cellFluid.getFluid().vaporize(player, world, pos, cellFluid);
             return true;
         }

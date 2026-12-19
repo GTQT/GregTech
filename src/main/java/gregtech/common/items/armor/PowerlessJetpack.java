@@ -2,11 +2,16 @@ package gregtech.common.items.armor;
 
 import gregtech.api.capability.IFilter;
 import gregtech.api.capability.impl.GTFluidHandlerItemStack;
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorMetaItem;
 import gregtech.api.items.armor.ArmorMetaItem.ArmorMetaValueItem;
 import gregtech.api.items.armor.ArmorUtils;
 import gregtech.api.items.armor.ISpecialArmorLogic;
-import gregtech.api.items.metaitem.stats.*;
+import gregtech.api.items.metaitem.stats.IItemBehaviour;
+import gregtech.api.items.metaitem.stats.IItemCapabilityProvider;
+import gregtech.api.items.metaitem.stats.IItemDurabilityManager;
+import gregtech.api.items.metaitem.stats.IItemHUDProvider;
+import gregtech.api.items.metaitem.stats.ISubItemHandler;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMaps;
 import gregtech.api.unification.material.Materials;
@@ -22,7 +27,13 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.EntityEquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.*;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.DamageSource;
+import net.minecraft.util.EnumActionResult;
+import net.minecraft.util.EnumHand;
+import net.minecraft.util.NonNullList;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.SoundEvent;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ISpecialArmor;
@@ -38,7 +49,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.awt.*;
+import java.awt.Color;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -46,10 +57,7 @@ import java.util.Objects;
 public class PowerlessJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvider {
 
     public static final int tankCapacity = 16000;
-
-    private Recipe previousRecipe = null;
-    private Recipe currentRecipe = null;
-    private int burnTimer = 0;
+    private static final String NBT_BURN_TIMER = "burnTimer";
 
     @SideOnly(Side.CLIENT)
     private ArmorUtils.ModularHUD HUD;
@@ -71,7 +79,6 @@ public class PowerlessJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDP
         byte toggleTimer = 0;
         boolean hover = false;
 
-        if (data.hasKey("burnTimer")) burnTimer = data.getShort("burnTimer");
         if (data.hasKey("toggleTimer")) toggleTimer = data.getByte("toggleTimer");
         if (data.hasKey("hover")) hover = data.getBoolean("hover");
 
@@ -87,18 +94,12 @@ public class PowerlessJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDP
             }
         }
 
-        // This causes a caching issue. currentRecipe is only set to null in findNewRecipe, so the fuel is never updated
-        // Rewrite in Armor Rework
-        if (currentRecipe == null)
-            findNewRecipe(stack);
-
         performFlying(player, hover, false, stack);
 
         if (toggleTimer > 0)
             toggleTimer--;
 
         data.setBoolean("hover", hover);
-        data.setShort("burnTimer", (short) burnTimer);
         data.setByte("toggleTimer", toggleTimer);
         player.inventoryContainer.detectAndSendChanges();
     }
@@ -124,7 +125,7 @@ public class PowerlessJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDP
         IFluidHandlerItem tank = item.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         if (tank != null) {
             IFluidTankProperties[] prop = tank.getTankProperties();
-            if (prop[0] != null) {
+            if (prop.length > 0 && prop[0] != null) {
                 if (prop[0].getContents() != null) {
                     if (prop[0].getContents().amount == 0) return;
                     String formated = String.format("%.1f",
@@ -154,74 +155,93 @@ public class PowerlessJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDP
 
     @Override
     public boolean canUseEnergy(ItemStack stack, int amount) {
-        FluidStack fuel = getFuel();
-        if (fuel == null) {
+        if (getBurnTimer(stack) > 0) {
+            return true;
+        }
+        Recipe recipe = findRecipe(stack);
+        if (recipe == null || recipe.getFluidInputs().isEmpty()) {
             return false;
         }
-
+        FluidStack fuel = recipe.getFluidInputs().get(0).getInputFluidStack();
         IFluidHandlerItem fluidHandlerItem = getIFluidHandlerItem(stack);
-        if (fluidHandlerItem == null)
+        if (fluidHandlerItem == null || fuel == null) {
             return false;
-
+        }
         FluidStack fluidStack = fluidHandlerItem.drain(fuel, false);
-        if (fluidStack == null)
-            return false;
-
-        return fluidStack.amount >= fuel.amount;
+        return fluidStack != null && fluidStack.amount >= fuel.amount;
     }
 
     @Override
     public void drainEnergy(ItemStack stack, int amount) {
-        if (this.burnTimer == 0) {
-            FluidStack fuel = getFuel();
-            if (fuel == null) return;
-            getIFluidHandlerItem(stack).drain(fuel, true);
-            burnTimer = currentRecipe.getDuration();
+        int currentBurnTimer = getBurnTimer(stack);
+        if (currentBurnTimer <= 0) {
+            Recipe recipe = findRecipe(stack);
+            IFluidHandlerItem fluidHandlerItem = getIFluidHandlerItem(stack);
+            if (recipe == null || fluidHandlerItem == null || recipe.getFluidInputs().isEmpty()) {
+                setBurnTimer(stack, 0);
+                return;
+            }
+            FluidStack fuel = recipe.getFluidInputs().get(0).getInputFluidStack();
+            if (fuel == null) {
+                setBurnTimer(stack, 0);
+                return;
+            }
+            FluidStack drained = fluidHandlerItem.drain(fuel, true);
+            if (drained == null || drained.amount < fuel.amount) {
+                setBurnTimer(stack, 0);
+                return;
+            }
+            setBurnTimer(stack, ArmorLogicMath.burnTimerAfterTick(currentBurnTimer, recipe.getDuration()));
+            return;
         }
-        this.burnTimer--;
+        setBurnTimer(stack, ArmorLogicMath.burnTimerAfterTick(currentBurnTimer, 0));
     }
 
     @Override
     public boolean hasEnergy(ItemStack stack) {
-        return burnTimer > 0 || currentRecipe != null;
+        return getBurnTimer(stack) > 0 || findRecipe(stack) != null;
+    }
+
+    private static int getBurnTimer(@NotNull ItemStack stack) {
+        NBTTagCompound data = stack.getTagCompound();
+        if (data == null || !data.hasKey(NBT_BURN_TIMER)) {
+            return 0;
+        }
+        return Math.max(0, data.getInteger(NBT_BURN_TIMER));
+    }
+
+    private static void setBurnTimer(@NotNull ItemStack stack, int value) {
+        GTUtility.getOrCreateNbtCompound(stack).setInteger(NBT_BURN_TIMER, Math.max(0, value));
     }
 
     private static IFluidHandlerItem getIFluidHandlerItem(@NotNull ItemStack stack) {
         return stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
     }
 
-    public void findNewRecipe(@NotNull ItemStack stack) {
+    @Nullable
+    private static Recipe findRecipe(@NotNull ItemStack stack) {
         IFluidHandlerItem internalTank = getIFluidHandlerItem(stack);
-        if (internalTank != null) {
-            FluidStack fluidStack = internalTank.drain(1, false);
-            if (previousRecipe != null && fluidStack != null &&
-                    fluidStack.isFluidEqual(previousRecipe.getFluidInputs().get(0).getInputFluidStack()) &&
-                    fluidStack.amount > 0) {
-                currentRecipe = previousRecipe;
-                return;
-            } else if (fluidStack != null) {
-                Recipe recipe = RecipeMaps.COMBUSTION_GENERATOR_FUELS.find(Collections.emptyList(),
-                        Collections.singletonList(fluidStack), (Objects::nonNull));
-                if (recipe != null) {
-                    previousRecipe = recipe;
-                    currentRecipe = previousRecipe;
-                    return;
-                }
-            }
+        if (internalTank == null) {
+            return null;
         }
-        currentRecipe = null;
+        FluidStack fluidStack = internalTank.drain(1, false);
+        if (fluidStack == null || fluidStack.amount <= 0) {
+            return null;
+        }
+        return RecipeMaps.COMBUSTION_GENERATOR_FUELS.find(Collections.emptyList(),
+                Collections.singletonList(fluidStack), Objects::nonNull);
+    }
+
+    public void findNewRecipe(@NotNull ItemStack stack) {
+        // Fuel recipe resolution is now performed directly per stack to avoid cross-player state leakage.
+        findRecipe(stack);
     }
 
     public void resetRecipe() {
-        currentRecipe = null;
-        previousRecipe = null;
+        // No singleton recipe state is retained anymore.
     }
 
     public FluidStack getFuel() {
-        if (currentRecipe != null) {
-            return currentRecipe.getFluidInputs().get(0).getInputFluidStack();
-        }
-
         return null;
     }
 
@@ -245,8 +265,8 @@ public class PowerlessJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDP
     public ISpecialArmor.ArmorProperties getProperties(EntityLivingBase player, @NotNull ItemStack armor,
                                                        @NotNull DamageSource source, double damage,
                                                        EntityEquipmentSlot equipmentSlot) {
-        int damageLimit = (int) Math.min(Integer.MAX_VALUE, burnTimer * 1.0 / 32 * 25.0);
         if (source.isUnblockable()) return new ISpecialArmor.ArmorProperties(0, 0.0, 0);
+        int damageLimit = ArmorLogicMath.damageLimit(getBurnTimer(armor), 32, 1, true);
         return new ISpecialArmor.ArmorProperties(0, 0, damageLimit);
     }
 
@@ -284,7 +304,9 @@ public class PowerlessJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDP
             IFluidHandlerItem fluidHandlerItem = itemStack
                     .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
             if (fluidHandlerItem == null) return 1.0d;
-            IFluidTankProperties fluidTankProperties = fluidHandlerItem.getTankProperties()[0];
+            IFluidTankProperties[] properties = fluidHandlerItem.getTankProperties();
+            if (properties.length == 0 || properties[0] == null) return 1.0d;
+            IFluidTankProperties fluidTankProperties = properties[0];
             FluidStack fluidStack = fluidTankProperties.getContents();
             return fluidStack == null ? 1.0d :
                     GTUtility.calculateDurabilityFromRemaining(fluidStack.amount, fluidTankProperties.getCapacity());

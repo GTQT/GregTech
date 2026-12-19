@@ -139,7 +139,8 @@ public class EnergyContainerList implements IEnergyContainer {
         long amperesUsed = 0L;
         List<IEnergyContainer> energyContainerList = this.energyContainerList;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            amperesUsed += iEnergyContainer.acceptEnergyFromNetwork(null, voltage, amperage - amperesUsed);
+            amperesUsed = LongMath.saturatedAdd(amperesUsed,
+                    iEnergyContainer.acceptEnergyFromNetwork(null, voltage, amperage - amperesUsed));
             if (amperesUsed >= amperage) {
                 return amperesUsed;
             }
@@ -149,12 +150,15 @@ public class EnergyContainerList implements IEnergyContainer {
 
     @Override
     public long changeEnergy(long energyToAdd) {
+        if (energyToAdd == 0L) return 0L;
         long energyAdded = 0L;
         List<IEnergyContainer> energyContainerList = this.energyContainerList;
 
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            energyAdded += iEnergyContainer.changeEnergy(energyToAdd - energyAdded);
-            if (energyAdded == energyToAdd) {
+            long negatedAdded = energyAdded == Long.MIN_VALUE ? Long.MAX_VALUE : -energyAdded;
+            long remaining = EnergyContainerMath.saturatingAdd(energyToAdd, negatedAdded);
+            energyAdded = LongMath.saturatedAdd(energyAdded, iEnergyContainer.changeEnergy(remaining));
+            if (energyToAdd > 0L ? energyAdded >= energyToAdd : energyAdded <= energyToAdd) {
                 return energyAdded;
             }
         }
@@ -166,8 +170,13 @@ public class EnergyContainerList implements IEnergyContainer {
         if (maxInsert <= 0L) return 0L;
         long remaining = maxInsert;
         for (IEnergyContainer container : energyContainerList) {
-            remaining -= container.insertEnergy(remaining);
-            if (remaining == 0L) break;
+            long moved = container.insertEnergy(remaining);
+            if (moved >= remaining) {
+                return maxInsert;
+            }
+            if (moved > 0L) {
+                remaining -= moved;
+            }
         }
         return maxInsert - remaining;
     }
@@ -177,21 +186,22 @@ public class EnergyContainerList implements IEnergyContainer {
         if (maxExtract <= 0L) return 0L;
         long remaining = maxExtract;
         for (IEnergyContainer container : energyContainerList) {
-            remaining -= container.extractEnergy(remaining);
-            if (remaining == 0L) break;
+            long moved = container.extractEnergy(remaining);
+            if (moved >= remaining) {
+                return maxExtract;
+            }
+            if (moved > 0L) {
+                remaining -= moved;
+            }
         }
         return maxExtract - remaining;
-    }
-
-    private static long saturatingAdd(long a, long b) {
-        return b > 0L && a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
     }
 
     @Override
     public long getEnergyStored() {
         long energyStored = 0L;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            energyStored = saturatingAdd(energyStored, Math.max(0L, iEnergyContainer.getEnergyStored()));
+            energyStored = LongMath.saturatedAdd(energyStored, Math.max(0L, iEnergyContainer.getEnergyStored()));
         }
         return energyStored;
     }
@@ -200,7 +210,7 @@ public class EnergyContainerList implements IEnergyContainer {
     public long getEnergyCapacity() {
         long energyCapacity = 0L;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            energyCapacity = saturatingAdd(energyCapacity, Math.max(0L, iEnergyContainer.getEnergyCapacity()));
+            energyCapacity = LongMath.saturatedAdd(energyCapacity, Math.max(0L, iEnergyContainer.getEnergyCapacity()));
         }
         return energyCapacity;
     }
@@ -209,7 +219,7 @@ public class EnergyContainerList implements IEnergyContainer {
     public long getEnergyCanBeInserted() {
         long insertable = 0L;
         for (IEnergyContainer iEnergyContainer : energyContainerList) {
-            insertable = saturatingAdd(insertable, Math.max(0L, iEnergyContainer.getEnergyCanBeInserted()));
+            insertable = LongMath.saturatedAdd(insertable, Math.max(0L, iEnergyContainer.getEnergyCanBeInserted()));
         }
         return insertable;
     }

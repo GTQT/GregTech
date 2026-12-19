@@ -93,6 +93,9 @@ public class CoverCopyPasteBehavior implements IItemBehaviour {
             // 不是可安装覆盖板的方块：不干扰正常交互（例如打开机器界面）
             return EnumActionResult.PASS;
         }
+        if (!world.isBlockModifiable(player, pos) || !player.canPlayerEdit(pos, side, stack)) {
+            return EnumActionResult.FAIL;
+        }
 
         EnumFacing coverSide = findCoverSide(holder, side, hitX, hitY, hitZ);
         Cover cover = coverSide == null ? null : holder.getCoverAtSide(coverSide);
@@ -177,9 +180,9 @@ public class CoverCopyPasteBehavior implements IItemBehaviour {
             return false;
         }
 
-        NBTTagCompound data = tag.getCompoundTag(NBT_COVER_DATA);
+        NBTTagCompound data = tag.getCompoundTag(NBT_COVER_DATA).copy();
         try {
-            cover.readFromNBT(data);
+            cover.readFromNBT(data.copy());
         } catch (Exception e) {
             GTLog.logger.error("Failed to paste cover data onto {} at {}", copiedCoverId, holder.getPos(), e);
             sendMessage(player, "behavior.cover_copy_paste.failed");

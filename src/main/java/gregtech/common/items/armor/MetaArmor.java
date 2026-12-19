@@ -1,6 +1,7 @@
 package gregtech.common.items.armor;
 
 import gregtech.api.GTValues;
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorMetaItem;
 import gregtech.common.ConfigHolder;
 import gregtech.common.items.MetaItems;
@@ -18,11 +19,11 @@ public class MetaArmor extends ArmorMetaItem<ArmorMetaItem<?>.ArmorMetaValueItem
 
         MetaItems.SEMIFLUID_JETPACK = addItem(2, "liquid_fuel_jetpack").setArmorLogic(new PowerlessJetpack());
         MetaItems.ELECTRIC_JETPACK = addItem(3, "electric_jetpack").setArmorLogic(new Jetpack(30,
-                1_000_000L * (long) Math.max(1, Math.pow(4, ConfigHolder.tools.voltageTierImpeller - 2)),
+                ArmorLogicMath.tieredCapacity(1_000_000L, ConfigHolder.tools.voltageTierImpeller, 2),
                 ConfigHolder.tools.voltageTierImpeller)).setModelAmount(8).setRarity(EnumRarity.UNCOMMON);
         MetaItems.ELECTRIC_JETPACK_ADVANCED = addItem(4, "advanced_electric_jetpack")
                 .setArmorLogic(new AdvancedJetpack(512,
-                        6_400_000L * (long) Math.max(1, Math.pow(4, ConfigHolder.tools.voltageTierAdvImpeller - 4)),
+                        ArmorLogicMath.tieredCapacity(6_400_000L, ConfigHolder.tools.voltageTierAdvImpeller, 4),
                         ConfigHolder.tools.voltageTierAdvImpeller))
                 .setRarity(EnumRarity.RARE);
 
@@ -42,7 +43,7 @@ public class MetaArmor extends ArmorMetaItem<ArmorMetaItem<?>.ArmorMetaValueItem
 
         int energyPerUse = 512;
         int tier = ConfigHolder.tools.voltageTierNanoSuit;
-        long maxCapacity = 6_400_000L * (long) Math.max(1, Math.pow(4, tier - 3));
+        long maxCapacity = ArmorLogicMath.tieredCapacity(6_400_000L, tier, 3);
         MetaItems.NANO_HELMET = addItem(20, "nms.helmet")
                 .setArmorLogic(new NanoMuscleSuite(EntityEquipmentSlot.HEAD, energyPerUse, maxCapacity, tier))
                 .setRarity(EnumRarity.UNCOMMON);
@@ -57,13 +58,13 @@ public class MetaArmor extends ArmorMetaItem<ArmorMetaItem<?>.ArmorMetaValueItem
                 .setRarity(EnumRarity.UNCOMMON);
         MetaItems.NANO_CHESTPLATE_ADVANCED = addItem(30, "nms.advanced_chestplate")
                 .setArmorLogic(new AdvancedNanoMuscleSuite(energyPerUse,
-                        12_800_000L * (long) Math.max(1, Math.pow(4, ConfigHolder.tools.voltageTierAdvNanoSuit - 3)),
+                        ArmorLogicMath.tieredCapacity(12_800_000L, ConfigHolder.tools.voltageTierAdvNanoSuit, 3),
                         ConfigHolder.tools.voltageTierAdvNanoSuit))
                 .setRarity(EnumRarity.RARE);
 
         energyPerUse = 8192;
         tier = ConfigHolder.tools.voltageTierQuarkTech;
-        maxCapacity = 100_000_000L * (long) Math.max(1, Math.pow(4, tier - 5));
+        maxCapacity = ArmorLogicMath.tieredCapacity(100_000_000L, tier, 5);
         MetaItems.QUANTUM_HELMET = addItem(40, "qts.helmet")
                 .setArmorLogic(new QuarkTechSuite(EntityEquipmentSlot.HEAD, energyPerUse, maxCapacity, tier))
                 .setRarity(EnumRarity.RARE);
@@ -78,8 +79,7 @@ public class MetaArmor extends ArmorMetaItem<ArmorMetaItem<?>.ArmorMetaValueItem
                 .setRarity(EnumRarity.RARE);
         MetaItems.QUANTUM_CHESTPLATE_ADVANCED = addItem(50, "qts.advanced_chestplate")
                 .setArmorLogic(new AdvancedQuarkTechSuite(energyPerUse,
-                        1_000_000_000L *
-                                (long) Math.max(1, Math.pow(4, ConfigHolder.tools.voltageTierAdvQuarkTech - 6)),
+                        ArmorLogicMath.tieredCapacity(1_000_000_000L, ConfigHolder.tools.voltageTierAdvQuarkTech, 6),
                         ConfigHolder.tools.voltageTierAdvQuarkTech))
                 .setRarity(EnumRarity.EPIC);
 

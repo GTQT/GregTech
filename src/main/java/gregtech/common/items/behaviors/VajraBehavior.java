@@ -58,7 +58,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static gregtech.api.GTValues.*;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.ULV;
+import static gregtech.api.GTValues.VA;
 
 public class VajraBehavior implements IItemBehaviour, IEnchantabilityHelper, ItemUIFactory {
 
@@ -149,8 +151,13 @@ public class VajraBehavior implements IItemBehaviour, IEnchantabilityHelper, Ite
                                      @NotNull World world, @NotNull BlockPos pos, long energyCost) {
         if (world.isRemote) return true;
 
-        // Energy check
-        if (!player.isCreative() && !drainEnergy(stack, energyCost, false)) {
+        if (!world.isBlockLoaded(pos, false) || !player.canPlayerEdit(pos, EnumFacing.UP, stack) ||
+                !world.isBlockModifiable(player, pos)) {
+            return false;
+        }
+
+        // Energy check (simulate first; drain only after block is actually broken)
+        if (!player.isCreative() && !drainEnergy(stack, energyCost, true)) {
             return false;
         }
 
@@ -305,10 +312,7 @@ public class VajraBehavior implements IItemBehaviour, IEnchantabilityHelper, Ite
     }
 
     private static int getIntervalStep(@NotNull MouseData data) {
-        int step = 1;
-        if (data.shift) step *= 10;
-        if (data.ctrl) step *= 50;
-        return step;
+        return ItemBehaviorMath.vajraIntervalStep(data.shift, data.ctrl);
     }
 
     @Override

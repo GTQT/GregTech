@@ -19,9 +19,9 @@ public class TileItemSource extends InventoryItemSource {
 
     public TileItemSource(World world, BlockPos blockPos, EnumFacing accessSide) {
         super(world, 0);
-        this.blockPos = blockPos;
+        this.blockPos = blockPos.toImmutable();
         this.accessSide = accessSide;
-        this.accessedBlockPos = blockPos.offset(accessSide);
+        this.accessedBlockPos = this.blockPos.offset(accessSide);
     }
 
     public BlockPos getBlockPos() {

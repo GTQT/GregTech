@@ -12,7 +12,12 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemFood;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.NetHandlerPlayServer;
-import net.minecraft.util.*;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.EnumActionResult;
+import net.minecraft.util.EnumParticleTypes;
+import net.minecraft.util.NonNullList;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.SoundEvent;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -33,7 +38,8 @@ import java.util.List;
 
 public class ArmorUtils {
 
-    public static final Side SIDE = FMLCommonHandler.instance().getSide();
+    public static final Side SIDE = FMLCommonHandler.instance().getSidedDelegate() != null ?
+            FMLCommonHandler.instance().getSide() : Side.SERVER;
     public static final SoundEvent JET_ENGINE = new SoundEvent(new ResourceLocation("gregtech:jet_engine"));
 
     /**
@@ -42,8 +48,8 @@ public class ArmorUtils {
     public static boolean isPossibleToCharge(ItemStack chargeable) {
         IElectricItem container = chargeable.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (container != null) {
-            return container.getCharge() < container.getMaxCharge() &&
-                    (container.getCharge() + container.getTransferLimit()) <= container.getMaxCharge();
+            return ArmorLogicMath.isPossibleToCharge(container.getCharge(), container.getMaxCharge(),
+                    container.getTransferLimit(), container.chargeable());
         }
         return false;
     }
@@ -148,7 +154,7 @@ public class ArmorUtils {
      * @return result of eating food
      */
     public static ActionResult<ItemStack> canEat(EntityPlayer player, ItemStack food) {
-        if(player==null)return new ActionResult<>(EnumActionResult.FAIL, food);
+        if (player == null || player.world.isRemote) return new ActionResult<>(EnumActionResult.FAIL, food);
         if (!(food.getItem() instanceof ItemFood)) {
             return new ActionResult<>(EnumActionResult.FAIL, food);
         }
@@ -186,15 +192,21 @@ public class ArmorUtils {
      * @return Formated list
      */
     public static List<ItemStack> format(List<ItemStack> input) {
-        Object2IntMap<ItemStack> items = new Object2IntOpenCustomHashMap<>(
+        Object2IntOpenCustomHashMap<ItemStack> items = new Object2IntOpenCustomHashMap<>(
                 ItemStackHashStrategy.comparingAllButCount());
         List<ItemStack> output = new ArrayList<>();
         for (ItemStack itemStack : input) {
+            if (itemStack == null || itemStack.isEmpty()) {
+                continue;
+            }
             if (items.containsKey(itemStack)) {
-                int amount = items.get(itemStack);
-                items.replace(itemStack, ++amount);
+                int current = items.getInt(itemStack);
+                long sum = (long) current + (long) itemStack.getCount();
+                items.put(itemStack, sum >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) sum);
             } else {
-                items.put(itemStack, 1);
+                ItemStack key = itemStack.copy();
+                key.setCount(1);
+                items.put(key, itemStack.getCount());
             }
         }
         for (Object2IntMap.Entry<ItemStack> entry : items.object2IntEntrySet()) {
