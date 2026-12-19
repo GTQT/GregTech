@@ -365,12 +365,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         if (error == null) {
             return "";
         }
-        for (List<ItemStack> group : error.getCandidates()) {
-            if (group != null && !group.isEmpty() && !group.get(0).isEmpty()) {
-                return group.get(0).getDisplayName();
-            }
-        }
-        return "";
+        List<ItemStack> representatives = error.getRepresentatives();
+        return representatives.isEmpty() ? "" : representatives.get(0).getDisplayName();
     }
 
     @NotNull

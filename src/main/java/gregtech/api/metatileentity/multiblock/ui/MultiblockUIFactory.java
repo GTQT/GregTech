@@ -7,6 +7,7 @@ import gregtech.api.capability.IGenerator;
 import gregtech.api.capability.IRecipeControl;
 import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.metatileentity.multiblock.ProgressBarMultiblock;
+import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.sync.MultiblockPartsSyncHandler;
@@ -86,6 +87,9 @@ public class MultiblockUIFactory {
 
     public MultiblockUIFactory(@NotNull MultiblockWithDisplayBase mte) {
         this.mte = mte;
+        if (mte instanceof RecipeMapMultiblockController controller && controller.supportsRunSettings()) {
+            createParallelButton((guiData, manager) -> RunSettingsPanel.button(controller, manager));
+        }
         configureDisplayText(builder -> builder.title(mte.getMetaFullName())
                 .structureFormed(mte.isStructureFormed())
                 .addMissingStructureAbilities(mte.getMissingStructureAbilities()));
@@ -514,6 +518,9 @@ public class MultiblockUIFactory {
 
         if (displayText != NO_OP) {
             MultiblockUIBuilder display = builder();
+            if (mte instanceof RecipeMapMultiblockController controller && controller.supportsRunSettings()) {
+                display.setRunController(controller);
+            }
             display.setAction(this.displayText);
             display.sync("display", syncManager);
 

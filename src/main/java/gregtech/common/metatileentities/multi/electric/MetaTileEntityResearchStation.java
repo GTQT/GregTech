@@ -199,6 +199,11 @@ public class MetaTileEntityResearchStation extends RecipeMapMultiblockController
     }
 
     @Override
+    public boolean supportsRunSettings() {
+        return false;
+    }
+
+    @Override
     protected void configureDisplayText(MultiblockUIBuilder builder) {
         builder.setWorkingStatus(recipeMapWorkable.isWorkingEnabled(), recipeMapWorkable.isActive())
                 .addEnergyUsageLine(this.getEnergyContainer())

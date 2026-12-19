@@ -315,6 +315,11 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
     }
 
     @Override
+    public boolean supportsRunSettings() {
+        return false;
+    }
+
+    @Override
     protected MultiblockUIFactory createUIFactory() {
         IDrawable title;
 

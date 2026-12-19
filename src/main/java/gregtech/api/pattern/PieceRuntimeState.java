@@ -241,7 +241,8 @@ public final class PieceRuntimeState {
                 traversal.getXOffset(), traversal.getYOffset(), traversal.getZOffset(),
                 (x, y, z) -> (axis == 0 ? x : axis == 1 ? y : z) == boundaryIndex,
                 cell -> {
-                    worldState.updateFromBlockAccess(snap, cell.worldPos, session, cell.previewEntry);
+                    worldState.updateFromBlockAccess(snap, cell.worldPos, session);
+                    worldState.element = cell.element;
                     return checkElement(cell.element, session, StructureEvaluationContext.Operation.MATCH_SNAPSHOT);
                 });
     }
@@ -324,12 +325,14 @@ public final class PieceRuntimeState {
             if (blockAccess == null) {
                 throw new IllegalArgumentException("Snapshot fixed-structure check requires an IBlockAccess");
             }
-            worldState.updateFromBlockAccess(blockAccess, cell.worldPos, session, cell.previewEntry);
+            worldState.updateFromBlockAccess(blockAccess, cell.worldPos, session);
+            worldState.element = cell.element;
         } else {
             if (world == null) {
                 throw new IllegalArgumentException("Live fixed-structure check requires a World");
             }
-            worldState.update(world, cell.worldPos, session, cell.previewEntry);
+            worldState.update(world, cell.worldPos, session);
+            worldState.element = cell.element;
             if (!world.isBlockLoaded(cell.worldPos, false)) {
                 worldState.setError(new PatternStringError("gregtech.multiblock.pattern.error.unloaded"));
                 return false;
@@ -578,8 +581,7 @@ public final class PieceRuntimeState {
                         orientation.getStructureFront(), orientation.getUp(),
                         orientation.isFlipped(), template.getStructureDir())
                 .add(centerPos);
-        return new FixedStructureCell(pos, element,
-                StructureElementPreviewEntry.of(element.getPreview(), PiecePreviewBuilder.previewTooltip(element)));
+        return new FixedStructureCell(pos, element);
     }
 
     // --- Nested types ---
@@ -605,15 +607,10 @@ public final class PieceRuntimeState {
         final BlockPos worldPos;
         @NotNull
         final IStructureElement<?> element;
-        @NotNull
-        final StructureElementPreviewEntry previewEntry;
 
-        private FixedStructureCell(@NotNull BlockPos worldPos,
-                                   @NotNull IStructureElement<?> element,
-                                   @NotNull StructureElementPreviewEntry previewEntry) {
+        private FixedStructureCell(@NotNull BlockPos worldPos, @NotNull IStructureElement<?> element) {
             this.worldPos = worldPos;
             this.element = element;
-            this.previewEntry = previewEntry;
         }
     }
 
@@ -768,15 +765,17 @@ public final class PieceRuntimeState {
                 IStructureElement<?> element = template.getElements()[aisleIndex][elementY][elementX];
                 StructureElementPreview preview = element.getPreview();
                 if (!preview.isEmpty()) {
-                    BlockInfo info = PiecePreviewBuilder.selectPreviewBlockInfo(
+                    StructureElementPreview.CandidateGroup group = PiecePreviewBuilder.pickPreviewGroup(
                             preview, previewLayerCounts, previewState, channelValues, null);
+                    BlockInfo info = PiecePreviewBuilder.selectPreviewBlockInfo(
+                            preview, group, previewState, channelValues, null);
                     if (PiecePreviewBuilder.isVisiblePreviewBlock(info)) {
                         BlockPos pos = RelativeDirection.setActualRelativeOffset(
                                 elementX - centerX, elementY - centerY, localZ,
                                 previewOrientation.getStructureFront(), previewOrientation.getUp(),
                                 previewOrientation.isFlipped(), template.getStructureDir());
-                        consumer.accept(pos, info,
-                                StructureElementPreviewEntry.of(preview, PiecePreviewBuilder.previewTooltip(element)));
+                        consumer.accept(pos, info, new StructureElementPreviewEntry(
+                                preview, PiecePreviewBuilder.previewTooltip(element), group));
                     }
                 }
                 advancePosition();

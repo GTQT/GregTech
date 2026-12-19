@@ -19,6 +19,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * V3 wrapper that applies count and preview limits to any structure element.
@@ -118,7 +119,7 @@ public final class CountedElement implements IStructureElement<Object> {
         if (!hasAnyLimit()) {
             return preview;
         }
-        return limitedPreview();
+        return limitedPreview(preview);
     }
 
     @NotNull
@@ -128,15 +129,17 @@ public final class CountedElement implements IStructureElement<Object> {
     }
 
     @NotNull
-    private StructureElementPreview limitedPreview() {
+    private StructureElementPreview limitedPreview(StructureElementPreview preview) {
         // Keep the delegate's channel, otherwise counted(tieredCasing) hides the tier channel from JEI.
-        StructureElementPreview.CandidateGroup delegateGroup = findDelegateGroup();
+        StructureElementPreview.CandidateGroup delegateGroup = findDelegateGroup(preview);
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
         StructureElementPreview.CandidateGroup.Builder group =
                 StructureElementPreview.CandidateGroup.builder(this::getCandidates);
         if (delegateGroup != null) {
             group.channel(delegateGroup.getChannelName())
                     .defaultCandidate(delegateGroup.getDefaultCandidate())
+                    .itemCandidates(() -> Stream.concat(preview.getCommon().stream(), preview.getLimited().stream())
+                            .flatMap(StructureElementPreview.CandidateGroup::getItemCandidates))
                     .tooltip(delegateGroup::getTooltip);
         }
         if (hasGlobalLimit()) {
@@ -153,8 +156,7 @@ public final class CountedElement implements IStructureElement<Object> {
     }
 
     @Nullable
-    private StructureElementPreview.CandidateGroup findDelegateGroup() {
-        StructureElementPreview preview = delegate.getPreview();
+    private static StructureElementPreview.CandidateGroup findDelegateGroup(StructureElementPreview preview) {
         List<StructureElementPreview.CandidateGroup> groups = preview.getLimited();
         if (groups.isEmpty()) {
             groups = preview.getCommon();

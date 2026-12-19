@@ -11,6 +11,7 @@ import gregtech.api.capability.IPatternBufferIsolatedHandler;
 import gregtech.api.capability.IRecipeMapBoundInput;
 import gregtech.api.capability.IRecipeMapHolder;
 import gregtech.api.items.metaitem.stats.UpgradeKitType;
+import gregtech.api.metatileentity.GCYMRecipeMapMultiblockController;
 import gregtech.api.metatileentity.IUpgradeSlots;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
@@ -58,6 +59,8 @@ import java.util.Set;
 import static gregtech.api.recipes.logic.OverclockingLogic.subTickParallelOC;
 
 public class MultiblockRecipeLogic extends AbstractRecipeLogic {
+
+    private final MultiblockRunSettings settings = new MultiblockRunSettings();
 
     // Used for distinct mode
     protected int lastRecipeIndex = 0;
@@ -201,6 +204,71 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         return true;
     }
 
+    public int getUserOverclockTier() {
+        return settings.overclockTier;
+    }
+
+    public int getEffectiveOverclockTier() {
+        return isAllowOverclocking() ? settings.effectiveTier(getOverclockForTier(getMaximumOverclockVoltage())) : 0;
+    }
+
+    public void setUserOverclockTier(int tier) {
+        if (tier < -1 || tier > GTValues.MAX_TRUE || tier == settings.overclockTier) return;
+        settings.overclockTier = tier;
+        onRunSettingsChanged();
+    }
+
+    public int getUserParallelLimit() {
+        return settings.parallelLimit;
+    }
+
+    public void setUserParallelLimit(int limit) {
+        int max = getParallelLimit();
+        if (metaTileEntity instanceof GCYMRecipeMapMultiblockController || limit < 0 ||
+                limit > max || (limit > 0 && max <= 1) || limit == settings.parallelLimit) return;
+        settings.parallelLimit = limit;
+        onRunSettingsChanged();
+    }
+
+    public void onRunSettingsChanged() {
+        resetInvalidatedInputs();
+        isOutputsFull = false;
+        metaTileEntity.markDirty();
+    }
+
+    private int getConfiguredParallelLimit() {
+        return Math.max(1, limitNewParallel(getParallelLimit()));
+    }
+
+    public long getPowerBudgetForDisplay() {
+        return getTotalPowerBudget();
+    }
+
+    public int getTotalParallelLimit() {
+        return MultiblockRunSettings.totalParallel(getConfiguredParallelLimit(), Math.max(1, getThreadLimit()),
+                isCrossRecipeParallelEnabled());
+    }
+
+    @Override
+    protected int limitNewParallel(int available) {
+        return settings.limitParallel(available);
+    }
+
+    @Override
+    protected int limitOverclocks(int available, long singleEUt) {
+        if (settings.overclockTier < 0) return available;
+        return settings.limitOverclocks(available, GTUtility.getOCTierByVoltage(singleEUt));
+    }
+
+    @Override
+    public void copyUserSettingsFrom(@NotNull AbstractRecipeLogic other) {
+        if (other == this) return;
+        if (other instanceof MultiblockRecipeLogic source) {
+            settings.copyFrom(source.settings, metaTileEntity instanceof GCYMRecipeMapMultiblockController);
+        }
+        super.copyUserSettingsFrom(other);
+    }
+
     // ==================== Cross-Recipe Parallel Scheduler Integration ====================
 
     /**
@@ -215,13 +283,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         crossRecipeScheduler.setTotalPowerBudget(getTotalPowerBudget());
 
         int threads = Math.max(1, getThreadLimit());
-        int parallel = Math.max(1, getParallelLimit());
+        int parallel = getConfiguredParallelLimit();
         boolean crossRecipe = isCrossRecipeParallelEnabled();
         boolean threaded = !crossRecipe && threads > 1;
 
-        long totalParallel = (long) parallel * threads;
-        crossRecipeScheduler.setParallelLimit(threaded ?
-                (int) Math.min(Integer.MAX_VALUE, totalParallel) : parallel);
+        crossRecipeScheduler.setParallelLimit(MultiblockRunSettings.totalParallel(parallel, threads, crossRecipe));
         crossRecipeScheduler.setMaxSlots(crossRecipe ? 0 : threads);
         crossRecipeScheduler.setPerSlotParallelCap(threaded ? parallel : 0);
         return crossRecipeScheduler;
@@ -705,7 +771,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         if (remainingBasePower < baseEUt) return null;
 
         int effectiveParallelLimit = Math.min(
-                Math.max(1, getEffectiveParallelLimit(trimmed, importInventory, importFluids)),
+                Math.max(1, limitNewParallel(getEffectiveParallelLimit(trimmed, importInventory, importFluids))),
                 Math.max(1, getMaxRecipeOperations(trimmed)));
         int maxInputParallel = MultiblockSchedulerMath.allocateInputParallel(
                 maxParallelBudget, effectiveParallelLimit, perSlotParallelCap,
@@ -754,7 +820,8 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         OCParams params = new OCParams();
         OCResult result = new OCResult();
         long maxOCVoltage = shouldParallelMultiplyPower() ? ocPowerBudget : getMaximumOverclockVoltage();
-        runOverclockPipeline(trimmed, totalBaseEUt, baseDuration, getNumberOfOCs(baseEUt),
+        int count = limitOverclocks(getNumberOfOCs(baseEUt), baseEUt);
+        runOverclockPipeline(trimmed, totalBaseEUt, baseDuration, count,
                 maxOCVoltage, params, result);
 
         long overclockedEUt = result.eut();
@@ -1783,6 +1850,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     @Override
     public NBTTagCompound serializeNBT() {
         NBTTagCompound compound = super.serializeNBT();
+        settings.write(compound);
         compound.setBoolean("crossRecipeActive", crossRecipeSchedulerActive);
         if (crossRecipeSchedulerActive && crossRecipeScheduler != null) {
             compound.setTag("crossRecipeScheduler", crossRecipeScheduler.serializeNBT());
@@ -1793,6 +1861,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
         super.deserializeNBT(compound);
+        settings.read(compound, metaTileEntity instanceof GCYMRecipeMapMultiblockController);
         this.crossRecipeSchedulerActive = compound.getBoolean("crossRecipeActive");
         if (crossRecipeSchedulerActive && compound.hasKey("crossRecipeScheduler", Constants.NBT.TAG_COMPOUND)) {
             crossRecipeScheduler = new CrossRecipeParallelScheduler(getParallelLimit());

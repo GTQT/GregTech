@@ -23,6 +23,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * Direct element accepting hatches for any of a shared ability set.
@@ -92,13 +93,15 @@ public class AbilityElement implements ITypedStructureElement<Object> {
 
     @Override
     public BlockInfo[] getCandidates() {
+        return registeredTiles().map(AbilityElement::candidateInfo).toArray(BlockInfo[]::new);
+    }
+
+    private Stream<MetaTileEntity> registeredTiles() {
         return Arrays.stream(abilities)
                 .map(MultiblockAbility.REGISTRY::get)
                 .filter(Objects::nonNull)
                 .flatMap(List::stream)
-                .filter(Objects::nonNull)
-                .map(AbilityElement::candidateInfo)
-                .toArray(BlockInfo[]::new);
+                .filter(Objects::nonNull);
     }
 
     @Override
@@ -170,7 +173,8 @@ public class AbilityElement implements ITypedStructureElement<Object> {
     private StructureElementPreview buildPreview() {
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
         StructureElementPreview.CandidateGroup.Builder groupBuilder =
-                StructureElementPreview.CandidateGroup.builder(this::getCandidates);
+                StructureElementPreview.CandidateGroup.builder(this::getCandidates)
+                        .itemCandidates(() -> registeredTiles().map(MetaTileEntity::getStackForm));
         boolean isLimited = hasCountConstraint() || minLayerCount > 0 || maxLayerCount >= 0;
         if (hasCountConstraint()) {
             groupBuilder.global(minCount, maxCount);

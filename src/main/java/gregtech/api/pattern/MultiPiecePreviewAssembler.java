@@ -5,6 +5,7 @@ import gregtech.api.metatileentity.MetaTileEntityHolder;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pattern.element.FormedStructureMetadata;
+import gregtech.api.pattern.element.StructureElementPreview;
 import gregtech.api.util.BlockInfo;
 import gregtech.api.util.RelativeDirection;
 
@@ -175,26 +176,17 @@ public final class MultiPiecePreviewAssembler {
                     if (info == null || info.getBlockState() == null) continue;
                     BlockPos baseRelative = entry.getKey().subtract(preview.getCenter());
                     StructureElementPreviewEntry previewEntry = preview.getPreviewEntries().get(entry.getKey());
-                    BlockInfo selected = info;
                     BlockPos relative = baseRelative.add(canonicalShift);
                     BlockPos global = pieceCenter.add(relative);
                     if (toolingVisible) {
-                        if (!abilityTracker.canPlace(selected)) {
-                            selected = findFallback(previewEntry, abilityTracker);
-                        }
-                        abilityTracker.record(selected);
-                        pieceBlocks.put(relative, selected);
                         BlockInfo existing = allBlocks.get(global);
+                        BlockInfo selected = selectPlacement(info, existing, previewEntry, abilityTracker, false);
+                        pieceBlocks.put(relative, selected);
                         if (isOccupied(selected) || !isOccupied(existing)) {
                             allBlocks.put(global, selected);
+                            allPreviewEntries.put(global, previewEntry);
+                            abilityTracker.record(selected);
                         }
-                    }
-                }
-
-                if (toolingVisible) {
-                    for (Map.Entry<BlockPos, StructureElementPreviewEntry> entry : preview.getPreviewEntries().entrySet()) {
-                        BlockPos relative = entry.getKey().subtract(preview.getCenter()).add(canonicalShift);
-                        allPreviewEntries.put(pieceCenter.add(relative), entry.getValue());
                     }
                 }
             });
@@ -653,15 +645,13 @@ public final class MultiPiecePreviewAssembler {
                     }
                     selected = pinned;
                 }
-                if (!abilityTracker.canPlace(selected)) {
-                    selected = findFallback(previewEntry, abilityTracker);
-                }
+                selected = selectPlacement(selected, blocks.get(global), previewEntry, abilityTracker, override != null);
                 if (!isOccupied(selected)) {
                     continue;
                 }
-                abilityTracker.record(selected);
                 blocks.put(global, selected);
                 previewEntries.put(global, previewEntry);
+                abilityTracker.record(selected);
             }
         }
 
@@ -908,6 +898,27 @@ public final class MultiPiecePreviewAssembler {
             }
         }
         return null;
+    }
+
+    @NotNull
+    private static BlockInfo selectPlacement(@NotNull BlockInfo preferred,
+                                             @Nullable BlockInfo existing,
+                                             @NotNull StructureElementPreviewEntry previewEntry,
+                                             @NotNull AbilityPlacementTracker tracker,
+                                             boolean pinned) {
+        if (!isOccupied(preferred)) return preferred;
+        if (existing != null) tracker.release(existing);
+        if (tracker.canPlace(preferred)) return preferred;
+        StructureElementPreview.CandidateGroup group = previewEntry.selectedGroup;
+        if (!pinned && group != null) {
+            BlockInfo alternative = tracker.selectHatch(group.getCandidates(),
+                    info -> AbilityPlacementTracker.getAbilities(info.getTileEntity()));
+            if (alternative != null) return PiecePreviewBuilder.copyPreviewTileEntity(alternative);
+        }
+        BlockInfo fallback = findFallback(previewEntry, tracker);
+        if (fallback != null) return fallback;
+        if (existing != null) tracker.record(existing);
+        return BlockInfo.EMPTY;
     }
 
     @Nullable

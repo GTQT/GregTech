@@ -2,6 +2,7 @@ package gregtech.api.recipes.logic;
 
 import gregtech.api.recipes.Recipe;
 import gregtech.api.util.GTLog;
+import gregtech.api.util.GTUtility;
 import gregtech.common.ConfigHolder;
 
 import net.minecraft.item.ItemStack;
@@ -301,7 +302,7 @@ public class RecipeSlot {
 
             NBTTagList itemList = new NBTTagList();
             for (ItemStack stack : itemOutputs) {
-                itemList.appendTag(stack.writeToNBT(new NBTTagCompound()));
+                itemList.appendTag(GTUtility.writeItemStackWithIntCount(stack));
             }
             tag.setTag("itemOutputs", itemList);
 
@@ -341,7 +342,7 @@ public class RecipeSlot {
             NBTTagList itemList = tag.getTagList("itemOutputs", Constants.NBT.TAG_COMPOUND);
             this.itemOutputs = new ArrayList<>(itemList.tagCount());
             for (int i = 0; i < itemList.tagCount(); i++) {
-                this.itemOutputs.add(new ItemStack(itemList.getCompoundTagAt(i)));
+                this.itemOutputs.add(GTUtility.readItemStackWithIntCount(itemList.getCompoundTagAt(i)));
             }
 
             NBTTagList fluidList = tag.getTagList("fluidOutputs", Constants.NBT.TAG_COMPOUND);

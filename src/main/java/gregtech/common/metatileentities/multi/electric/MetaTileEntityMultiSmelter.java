@@ -21,7 +21,6 @@ import gregtech.api.recipes.RecipeMaps;
 import gregtech.api.recipes.logic.OCParams;
 import gregtech.api.recipes.logic.OCResult;
 import gregtech.api.recipes.properties.RecipePropertyStorage;
-import gregtech.api.util.GTUtility;
 import gregtech.api.util.KeyUtil;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
@@ -107,9 +106,9 @@ public class MetaTileEntityMultiSmelter extends RecipeMapMultiblockController {
     protected void configureDisplayText(MultiblockUIBuilder builder) {
         builder.setWorkingStatus(recipeMapWorkable.isWorkingEnabled(), recipeMapWorkable.isActive())
                 .addEnergyUsageLine(getEnergyContainer())
-                .addEnergyTierLine(GTUtility.getTierByVoltage(recipeMapWorkable.getMaxVoltage()))
+                .addEnergyTierLine(recipeMapWorkable)
                 .addCustom((richText, syncer) -> {
-                    if (!isStructureFormed()) return;
+                    if (!syncer.syncBoolean(this::isStructureFormed)) return;
 
                     int discount = syncer.syncInt(heatingCoilDiscount);
                     if (discount > 1) {
@@ -124,20 +123,6 @@ public class MetaTileEntityMultiSmelter extends RecipeMapMultiblockController {
                                 "gregtech.multiblock.multi_furnace.heating_coil_discount_hover");
 
                         richText.add(KeyUtil.setHover(base, hoverText));
-                    }
-
-                    int pLimit = syncer.syncInt(recipeMapWorkable.getParallelLimit());
-                    if (pLimit > 0) {
-                        IKey parallels = KeyUtil.number(TextFormatting.DARK_PURPLE, pLimit);
-
-                        IKey bodyText = KeyUtil.lang(TextFormatting.GRAY,
-                                "gregtech.multiblock.parallel",
-                                parallels);
-
-                        IKey hoverText = KeyUtil.lang(TextFormatting.GRAY,
-                                "gregtech.multiblock.multi_furnace.parallel_hover");
-
-                        richText.add(KeyUtil.setHover(bodyText, hoverText));
                     }
                 })
                 .addWorkingStatusLine();

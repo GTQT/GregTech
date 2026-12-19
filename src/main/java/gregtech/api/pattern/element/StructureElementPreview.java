@@ -1,7 +1,11 @@
 package gregtech.api.pattern.element;
 
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.util.BlockInfo;
+
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -12,6 +16,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Direct-element preview/build metadata.
@@ -124,6 +129,8 @@ public final class StructureElementPreview {
 
         @NotNull
         private final Supplier<BlockInfo[]> candidates;
+        @Nullable
+        private final Supplier<Stream<ItemStack>> itemCandidates;
         private final int minGlobalCount;
         private final int maxGlobalCount;
         private final int minLayerCount;
@@ -137,6 +144,7 @@ public final class StructureElementPreview {
         private final Supplier<List<String>> tooltip;
 
         private CandidateGroup(@NotNull Supplier<BlockInfo[]> candidates,
+                               @Nullable Supplier<Stream<ItemStack>> itemCandidates,
                                int minGlobalCount,
                                int maxGlobalCount,
                                int minLayerCount,
@@ -146,6 +154,7 @@ public final class StructureElementPreview {
                                @Nullable Supplier<? extends MetaTileEntity> defaultCandidate,
                                @NotNull Supplier<List<String>> tooltip) {
             this.candidates = candidates;
+            this.itemCandidates = itemCandidates;
             this.minGlobalCount = minGlobalCount;
             this.maxGlobalCount = maxGlobalCount;
             this.minLayerCount = minLayerCount;
@@ -180,6 +189,30 @@ public final class StructureElementPreview {
         public BlockInfo[] getCandidates() {
             BlockInfo[] infos = candidates.get();
             return infos == null ? new BlockInfo[0] : Arrays.copyOf(infos, infos.length);
+        }
+
+        @NotNull
+        public Stream<ItemStack> getItemCandidates() {
+            if (itemCandidates != null) {
+                return itemCandidates.get();
+            }
+            BlockInfo[] infos = candidates.get();
+            return infos == null ? Stream.empty() : Arrays.stream(infos).map(CandidateGroup::itemStackFrom);
+        }
+
+        @NotNull
+        private static ItemStack itemStackFrom(@Nullable BlockInfo info) {
+            if (info == null || info.getBlockState() == null || info.getBlockState().getBlock() == null) {
+                return ItemStack.EMPTY;
+            }
+            if (info.getTileEntity() instanceof IGregTechTileEntity holder) {
+                MetaTileEntity metaTileEntity = holder.getMetaTileEntity();
+                if (metaTileEntity != null) {
+                    return metaTileEntity.getStackForm();
+                }
+            }
+            return new ItemStack(Item.getItemFromBlock(info.getBlockState().getBlock()), 1,
+                    info.getBlockState().getBlock().damageDropped(info.getBlockState()));
         }
 
         public int getMinGlobalCount() {
@@ -220,14 +253,14 @@ public final class StructureElementPreview {
 
         @NotNull
         public CandidateGroup withChannel(@Nullable String channelName) {
-            return new CandidateGroup(candidates, minGlobalCount, maxGlobalCount,
+            return new CandidateGroup(candidates, itemCandidates, minGlobalCount, maxGlobalCount,
                     minLayerCount, maxLayerCount, previewCount, channelName,
                     defaultCandidate, tooltip);
         }
 
         @NotNull
         public CandidateGroup withDefaultCandidate(@Nullable Supplier<? extends MetaTileEntity> defaultCandidate) {
-            return new CandidateGroup(candidates, minGlobalCount, maxGlobalCount,
+            return new CandidateGroup(candidates, itemCandidates, minGlobalCount, maxGlobalCount,
                     minLayerCount, maxLayerCount, previewCount, channelName,
                     defaultCandidate, tooltip);
         }
@@ -237,7 +270,7 @@ public final class StructureElementPreview {
             if (additionalTooltip.isEmpty()) {
                 return this;
             }
-            return new CandidateGroup(candidates, minGlobalCount, maxGlobalCount,
+            return new CandidateGroup(candidates, itemCandidates, minGlobalCount, maxGlobalCount,
                     minLayerCount, maxLayerCount, previewCount, channelName,
                     defaultCandidate, () -> {
                         List<String> merged = new ArrayList<>(getTooltip());
@@ -252,6 +285,7 @@ public final class StructureElementPreview {
             if (!(obj instanceof CandidateGroup)) return false;
             CandidateGroup other = (CandidateGroup) obj;
             return candidates == other.candidates
+                    && itemCandidates == other.itemCandidates
                     && minGlobalCount == other.minGlobalCount
                     && maxGlobalCount == other.maxGlobalCount
                     && minLayerCount == other.minLayerCount
@@ -265,6 +299,7 @@ public final class StructureElementPreview {
         @Override
         public int hashCode() {
             int result = System.identityHashCode(candidates);
+            result = 31 * result + System.identityHashCode(itemCandidates);
             result = 31 * result + minGlobalCount;
             result = 31 * result + maxGlobalCount;
             result = 31 * result + minLayerCount;
@@ -280,6 +315,8 @@ public final class StructureElementPreview {
 
             @Nullable
             private final Supplier<BlockInfo[]> candidates;
+            @Nullable
+            private Supplier<Stream<ItemStack>> itemCandidates;
             private int minGlobalCount = -1;
             private int maxGlobalCount = -1;
             private int minLayerCount = -1;
@@ -294,6 +331,12 @@ public final class StructureElementPreview {
 
             private Builder(@Nullable Supplier<BlockInfo[]> candidates) {
                 this.candidates = candidates;
+            }
+
+            @NotNull
+            public Builder itemCandidates(@NotNull Supplier<Stream<ItemStack>> itemCandidates) {
+                this.itemCandidates = itemCandidates;
+                return this;
             }
 
             @NotNull
@@ -337,7 +380,7 @@ public final class StructureElementPreview {
             @NotNull
             public CandidateGroup build() {
                 Supplier<BlockInfo[]> candidateSupplier = candidates == null ? () -> new BlockInfo[0] : candidates;
-                return new CandidateGroup(candidateSupplier, minGlobalCount, maxGlobalCount,
+                return new CandidateGroup(candidateSupplier, itemCandidates, minGlobalCount, maxGlobalCount,
                         minLayerCount, maxLayerCount, previewCount, channelName,
                         defaultCandidate, tooltip);
             }

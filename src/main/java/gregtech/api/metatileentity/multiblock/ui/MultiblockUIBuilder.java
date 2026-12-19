@@ -7,6 +7,8 @@ import gregtech.api.capability.impl.ComputationRecipeLogic;
 import gregtech.api.capability.impl.MultiblockRecipeLogic;
 import gregtech.api.capability.impl.NoEnergyMultiblockRecipeLogic;
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
 import gregtech.api.mui.GTByteBufAdapters;
 import gregtech.api.mui.drawable.GTObjectDrawable;
 import gregtech.api.pattern.CountLimitError;
@@ -41,6 +43,7 @@ import com.cleanroommc.modularui.utils.serialization.IByteBufDeserializer;
 import com.cleanroommc.modularui.utils.serialization.IByteBufSerializer;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
+import com.google.common.math.LongMath;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -90,6 +93,11 @@ public class MultiblockUIBuilder {
     private IKey pausedKey = IKey.lang("gregtech.multiblock.work_paused").style(TextFormatting.GOLD);
     private IKey runningKey = IKey.lang("gregtech.multiblock.running").style(TextFormatting.GREEN);
     private Runnable onRebuild;
+    private RecipeMapMultiblockController runController;
+
+    void setRunController(RecipeMapMultiblockController controller) {
+        this.runController = controller;
+    }
 
     public void setAction(Consumer<MultiblockUIBuilder> action) {
         this.action = action;
@@ -150,16 +158,12 @@ public class MultiblockUIBuilder {
         boolean hasError = getSyncer().syncBoolean(error != null);
         if (!hasError) return this;
 
-        List<ItemStack> candidates = new ArrayList<>();
+        List<ItemStack> candidates;
         String position = "";
         String detailKey = "";
         int detailNumber = 0;
         if (isServer() && error != null) {
-            for (List<ItemStack> group : error.getCandidates()) {
-                if (group != null && !group.isEmpty() && !group.get(0).isEmpty()) {
-                    candidates.add(group.get(0));
-                }
-            }
+            candidates = error.getRepresentatives();
             position = error.getPosString(error.getPos());
 
             if (error instanceof PatternStringError stringError) {
@@ -168,6 +172,8 @@ public class MultiblockUIBuilder {
                 detailKey = "gregtech.multiblock.pattern.error.limited." + countError.getKind().getIndex();
                 detailNumber = countError.getLimit();
             }
+        } else {
+            candidates = new ArrayList<>();
         }
 
         candidates = getSyncer().syncCollection(candidates, ByteBufAdapters.ITEM_STACK);
@@ -237,40 +243,88 @@ public class MultiblockUIBuilder {
     public MultiblockUIBuilder addEnergyUsageLine(IEnergyContainer energyContainer) {
         if (!isStructureFormed) return this;
 
-        // cannot use method reference since energy container can be null on client
-        long capacity = getSyncer().syncLong(() -> energyContainer.getEnergyCapacity());
+        if (!getSyncer().syncBoolean(() -> energyContainer != null && energyContainer.getEnergyCapacity() > 0)) {
+            return this;
+        }
         long inV = getSyncer().syncLong(() -> energyContainer.getInputVoltage());
         long outV = getSyncer().syncLong(() -> energyContainer.getOutputVoltage());
+        long voltage = Math.max(inV, outV);
+        long amps = getSyncer().syncLong(() -> inV > outV ?
+                energyContainer.getInputAmperage() : energyContainer.getOutputAmperage());
+        if (voltage <= 0 || amps <= 0) return this;
 
-        if (capacity <= 0) return this;
-
-        long maxVoltage = Math.max(inV, outV);
-        int tier = GTUtility.getFloorTierByVoltage(maxVoltage);
-
-        addKey(KeyUtil.lang(TextFormatting.GRAY,
-                "gregtech.multiblock.max_energy_per_tick",
-                KeyUtil.number(maxVoltage),
-                KeyUtil.string(GTValues.VOCNF[tier])));
-        addKey(KeyUtil.lang(TextFormatting.GRAY,
-                "gregtech.multiblock.max_energy_per_tick_hover"));
+        addKey(KeyUtil.lang(TextFormatting.GRAY, inV > outV ?
+                "gregtech.multiblock.input_rating" : "gregtech.multiblock.output_rating",
+                KeyUtil.number(voltage), KeyUtil.number(amps)));
+        long budget = runController == null ? LongMath.saturatedMultiply(voltage, amps) :
+                getSyncer().syncLong(() -> runController.getRecipeMapWorkable().getPowerBudgetForDisplay());
+        addHoverableKey(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.power_budget",
+                        KeyUtil.number(budget)),
+                KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.max_energy_per_tick_hover"));
         return this;
     }
 
-    /**
-     * Adds the max Recipe Tier that this multiblock can use for recipe lookup.
-     * <br>
-     * Added if the structure is formed and if the passed tier is a valid energy tier index for {@link GTValues#VNF}.
-     */
     public MultiblockUIBuilder addEnergyTierLine(int tier) {
         if (!isStructureFormed) return this;
-        tier = getSyncer().syncInt(tier);
-        if (tier < GTValues.ULV || tier > GTValues.MAX_TRUE) return this;
+        if (runController != null) return addEnergyTierLine(runController.getRecipeMapWorkable());
+        return addTier(getSyncer().syncInt(tier), 0);
+    }
 
-        addKey(KeyUtil.lang(TextFormatting.GRAY,
-                "gregtech.multiblock.max_recipe_tier", GTValues.VOCNF[tier]));
-        addKey(KeyUtil.lang(TextFormatting.GRAY,
-                "gregtech.multiblock.max_recipe_tier_hover"));
+    public MultiblockUIBuilder addEnergyTierLine(MultiblockRecipeLogic logic) {
+        if (!isStructureFormed) return this;
+        long voltage = getSyncer().syncLong(logic::getMaxVoltage);
+        if (voltage > 0) addTier(GTUtility.getOCTierByVoltage(voltage), voltage);
+        if (runController != null) addRunStatus(logic);
         return this;
+    }
+
+    private MultiblockUIBuilder addTier(int tier, long voltage) {
+        if (tier < GTValues.ULV || tier > GTValues.MAX_TRUE) return this;
+        IKey name = KeyUtil.string(GTValues.VOCNF[tier]);
+        if (voltage > 0 && voltage != GTValues.VOC[tier]) {
+            name = KeyUtil.lang("gregtech.multiblock.exact_voltage", name, KeyUtil.number(voltage));
+        }
+        addHoverableKey(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.max_recipe_tier", name),
+                KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.max_recipe_tier_hover"));
+        return this;
+    }
+
+    private void addRunStatus(MultiblockRecipeLogic logic) {
+        int preference = getSyncer().syncInt(logic::getUserOverclockTier);
+        int effective = getSyncer().syncInt(logic::getEffectiveOverclockTier);
+        IKey ceiling = effective > 0 ? KeyUtil.string(GTValues.VOCNF[effective]) :
+                KeyUtil.lang("gregtech.run.off");
+        addKey(KeyUtil.lang(TextFormatting.GRAY, "gregtech.run.oc_status",
+                RunSettingsPanel.overclockName(preference), ceiling));
+
+        int limit = getSyncer().syncInt(logic::getTotalParallelLimit);
+        int threads = getSyncer().syncInt(logic::getThreadLimit);
+        boolean cross = getSyncer().syncBoolean(logic::isCrossRecipeParallelEnabled);
+        boolean hasThreadHatch = getSyncer().syncBoolean(
+                () -> cross && !runController.getAbilities(MultiblockAbility.THREAD_HATCH).isEmpty());
+        boolean parallel = getSyncer().syncBoolean(() -> limit > 1 || logic.usesParallelScheduler());
+        IKey mode = cross ? KeyUtil.lang("gregtech.run.cross") :
+                threads > 1 ? KeyUtil.lang("gregtech.run.threaded", threads) :
+                        KeyUtil.lang(parallel ? "gregtech.run.parallel" : "gregtech.run.serial");
+
+        CrossRecipeParallelScheduler scheduler = logic.getCrossRecipeScheduler();
+        boolean scheduled = getSyncer().syncBoolean(() -> scheduler != null && scheduler.hasActiveSlots());
+        int occupied = getSyncer().syncInt(() -> scheduled ? scheduler.getTotalParallelCount() :
+                logic.getProgress() > 0 ? Math.max(1, logic.getParallelRecipesPerformed()) : 0);
+        int pending = getSyncer().syncInt(() -> scheduled ? scheduler.getRunningParallelCount() : occupied);
+        int paused = getSyncer().syncInt(() -> {
+            if (!logic.isWorkingEnabled()) return pending;
+            if (scheduled) return scheduler.getPausedParallelCount();
+            return logic.isPaused() || logic.isHasNotEnoughEnergy() ? pending : 0;
+        });
+        addKey(KeyUtil.lang(TextFormatting.AQUA, "gregtech.run.parallel_status", mode, occupied, limit));
+        if (scheduled || paused > 0) {
+            addKey(KeyUtil.lang(TextFormatting.GRAY, "gregtech.run.slot_status",
+                    pending - paused, paused, occupied - pending));
+        }
+        if (hasThreadHatch) {
+            addKey(KeyUtil.lang(TextFormatting.GOLD, "gregtech.run.shared_limit"));
+        }
     }
 
     /**
@@ -485,7 +539,7 @@ public class MultiblockUIBuilder {
      * Added if structure is formed and the number of parallels is greater than one.
      */
     public MultiblockUIBuilder addParallelsLine(int numParallels) {
-        if (!isStructureFormed) return this;
+        if (!isStructureFormed || runController != null) return this;
         numParallels = getSyncer().syncInt(numParallels);
         if (numParallels > 1) {
             addKey(KeyUtil.lang(TextFormatting.GRAY,
@@ -591,10 +645,10 @@ public class MultiblockUIBuilder {
         if (!isStructureFormed) return this;
 
         // Sync the branch condition so both sides take the same path
-        boolean isCrossRecipe = getSyncer().syncBoolean(
-                logic.usesParallelScheduler() && logic.getCrossRecipeScheduler() != null);
+        boolean scheduled = getSyncer().syncBoolean(() -> logic.getCrossRecipeScheduler() != null &&
+                logic.getCrossRecipeScheduler().hasActiveSlots());
 
-        if (isCrossRecipe) {
+        if (scheduled) {
             addSyncedCrossRecipeDisplay(logic);
         } else {
             addProgressLine(logic.getProgress(), logic.getMaxProgress())
@@ -616,15 +670,16 @@ public class MultiblockUIBuilder {
         // Unpowered machines reserve virtual EU/t for scheduling only.
         boolean virtualPower = logic instanceof NoEnergyMultiblockRecipeLogic;
 
-        int totalParallel = getSyncer().syncInt(scheduler == null ? 0 : scheduler.getTotalParallelCount());
-        int parallelLimit = getSyncer().syncInt(scheduler == null ? 0 : scheduler.getParallelLimit());
-        long totalEUt = getSyncer().syncLong(
-                scheduler == null || virtualPower ? 0 : scheduler.getTotalEnergyConsumption());
-
-        addKey(KeyUtil.lang(TextFormatting.AQUA,
-                "gregtech.multiblock.cross_recipe_parallel.status",
-                totalParallel, parallelLimit,
-                KeyUtil.number(TextFormatting.RED, totalEUt)));
+        long totalEUt = getSyncer().syncLong(() -> virtualPower || !logic.isWorkingEnabled() ? 0 :
+                scheduler.getTotalEnergyConsumption());
+        if (runController == null) {
+            int total = getSyncer().syncInt(() -> scheduler.getTotalParallelCount());
+            int limit = getSyncer().syncInt(() -> scheduler.getParallelLimit());
+            addKey(KeyUtil.lang(TextFormatting.AQUA, "gregtech.run.occupied", total, limit));
+        }
+        if (!virtualPower) {
+            addKey(KeyUtil.lang(TextFormatting.GRAY, "gregtech.run.draw", KeyUtil.number(totalEUt)));
+        }
 
         // Use merged display slots to combine fragmented slots with the same recipe and duration
         List<CrossRecipeParallelScheduler.MergedSlotDisplay> mergedSlots =
@@ -866,10 +921,12 @@ public class MultiblockUIBuilder {
      *
      * @param map the {@link RecipeMap} to get the name of
      */
-    public MultiblockUIBuilder addRecipeMapLine(RecipeMap<?> map) {
+    public MultiblockUIBuilder addRecipeMapLine(@Nullable RecipeMap<?> map) {
         if (!isStructureFormed) return this;
 
-        IKey mapName = KeyUtil.lang(TextFormatting.YELLOW, map.getTranslationKey());
+        String key = getSyncer().syncString(map == null ? "" : map.getTranslationKey());
+        if (key.isEmpty()) return this;
+        IKey mapName = KeyUtil.lang(TextFormatting.YELLOW, key);
         addKey(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.machine_mode", mapName));
 
         return this;
@@ -893,7 +950,8 @@ public class MultiblockUIBuilder {
     public MultiblockUIBuilder addRecipeOutputLine(AbstractRecipeLogic arl, int maxLines) {
         // todo recipe is null on first load, fix in the future
         Recipe recipe;
-        if (arl.isBatchEnable()) recipe = arl.getShowRecipes();
+        boolean batch = getSyncer().syncBoolean(arl::isBatchEnable);
+        if (batch) recipe = arl.getShowRecipes();
         else recipe = arl.getPreviousRecipe();
 
         if (getSyncer().syncBoolean(recipe == null)) return this;
@@ -906,12 +964,12 @@ public class MultiblockUIBuilder {
             trimmed = Recipe.trimRecipeOutputs(recipe, map, mte.getItemOutputLimit(), mte.getFluidOutputLimit());
         }
         int p;
-        if (arl.isBatchEnable()) p = 1;
+        if (batch) p = 1;
         else p = getSyncer().syncInt(arl.getParallelRecipesPerformed());
         if (p == 0) p = 1;
 
         long eut = getSyncer().syncLong(trimmed == null ? 0 : trimmed.getEUt());
-        long maxVoltage = getSyncer().syncLong(arl.getMaximumOverclockVoltage());
+        long maxVoltage = getSyncer().syncLong(arl::getMaximumOverclockVoltage);
         int maxProgress = getSyncer().syncInt(arl.getMaxProgress());
 
         if (maxProgress == 0) return this;
@@ -1100,7 +1158,22 @@ public class MultiblockUIBuilder {
 
     /** Add custom text dynamically, allowing for custom application logic. */
     public MultiblockUIBuilder addCustom(BiConsumer<KeyManager, UISyncer> customConsumer) {
-        customConsumer.accept(this::addOperation, getSyncer());
+        InternalSyncer stream = getSyncer();
+        if (runController == null) {
+            customConsumer.accept(this::addOperation, stream);
+        } else if (isServer()) {
+            int start = stream.internal.writerIndex();
+            stream.internal.writeInt(0);
+            customConsumer.accept(this::addOperation, stream);
+            stream.internal.setInt(start, stream.internal.writerIndex() - start - Integer.BYTES);
+        } else {
+            int length = stream.internal.readInt();
+            if (runController.isStructureFormed() == isStructureFormed) {
+                customConsumer.accept(this::addOperation, stream);
+            } else {
+                stream.internal.skipBytes(length);
+            }
+        }
         return this;
     }
 
@@ -1175,7 +1248,8 @@ public class MultiblockUIBuilder {
 
     public class InternalSyncer implements UISyncer {
 
-        private final PacketBuffer internal = new PacketBuffer(Unpooled.buffer());
+        private PacketBuffer internal = new PacketBuffer(Unpooled.buffer());
+        private PacketBuffer previous;
         private final boolean isServer;
 
         InternalSyncer(boolean isServer) {
@@ -1309,7 +1383,7 @@ public class MultiblockUIBuilder {
         }
 
         public void writeBuffer(ByteBuf buf) {
-            buf.writeBytes(internal);
+            buf.writeBytes(internal, internal.readerIndex(), internal.readableBytes());
         }
 
         public boolean hasChanged() {

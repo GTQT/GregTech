@@ -797,7 +797,7 @@ public class CircuitRecipes {
                 .output(BASIC_CIRCUIT_BOARD)
                 .duration(200).EUt(VA[ULV]).buildAndRegister();
 
-        if (!Loader.isModLoaded(GTQT_TEST)) {
+        if (!Loader.isModLoaded(GTQT_TEST) && !Loader.isModLoaded(GTQT_CORE)) {
             // Phenolic Board
             ASSEMBLER_RECIPES.recipeBuilder()
                     .input(dust, Wood)
