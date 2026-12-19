@@ -8,7 +8,6 @@ import gregtech.common.items.MetaItems;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
@@ -97,25 +96,19 @@ public class GhostMoldItemStackHandler extends GTItemStackHandler
      */
 
     public void setMoldValueFromStack(@NotNull ItemStack stack) {
-        if(!stack.isEmpty())
-        {
-            if(stack.getItem()==MetaItems.SHAPE_MOLDS[0].getStackForm().getItem() &&
-                    stack.getMetadata() >= MetaItems.SHAPE_MOLDS[0].getMetaValue() &&
-                    stack.getMetadata() <= MetaItems.SHAPE_MOLDS[MetaItems.SHAPE_MOLDS.length-1].getMetaValue()
-            )
-            {
-                for (int i = 0; i < MetaItems.SHAPE_MOLDS.length; i++) {
-                    if(stack.getMetadata()==MetaItems.SHAPE_MOLDS[i].getMetaValue())
-                    {
-                        setCircuitValue(i);
-                        break;
-                    }
+        int matched = NO_CONFIG;
+        if (!stack.isEmpty() && MetaItems.SHAPE_MOLDS.length > 0 &&
+                stack.getItem() == MetaItems.SHAPE_MOLDS[0].getStackForm().getItem() &&
+                stack.getMetadata() >= MetaItems.SHAPE_MOLDS[0].getMetaValue() &&
+                stack.getMetadata() <= MetaItems.SHAPE_MOLDS[MetaItems.SHAPE_MOLDS.length - 1].getMetaValue()) {
+            for (int i = 0; i < MetaItems.SHAPE_MOLDS.length; i++) {
+                if (stack.getMetadata() == MetaItems.SHAPE_MOLDS[i].getMetaValue()) {
+                    matched = i;
+                    break;
                 }
             }
-        }else
-        {
-            setCircuitValue(NO_CONFIG);
         }
+        setCircuitValue(matched);
     }
 
     public void setCustomStack(@NotNull ItemStack stack) {
@@ -141,9 +134,10 @@ public class GhostMoldItemStackHandler extends GTItemStackHandler
      * @param configDelta 要添加的电路值，可以是负数
      */
     public void addCircuitValue(int configDelta) {
-        if (hasCircuitValue()) {
-            setCircuitValue(MathHelper.clamp(getCircuitValue() + configDelta,
-                    0, MetaItems.SHAPE_MOLDS.length));
+        if (MetaItems.SHAPE_MOLDS.length > 0 &&
+                GhostSlotMath.isConfigurableIndex(getCircuitValue(), NO_CONFIG, CUSTOM_ITEM_CONFIG)) {
+            setCircuitValue(GhostSlotMath.addIndexClamped(getCircuitValue(), configDelta,
+                    0, MetaItems.SHAPE_MOLDS.length - 1, NO_CONFIG, CUSTOM_ITEM_CONFIG));
         }
     }
 
@@ -222,7 +216,7 @@ public class GhostMoldItemStackHandler extends GTItemStackHandler
         }
         int circuitValue = tag.hasKey("GhostMould", Constants.NBT.TAG_ANY_NUMERIC) ? tag.getInteger("GhostMould") :
                 NO_CONFIG;
-        if (circuitValue < 0 || circuitValue > MetaItems.SHAPE_MOLDS.length)
+        if (!GhostSlotMath.isValidMoldIndex(circuitValue, MetaItems.SHAPE_MOLDS.length))
             circuitValue = NO_CONFIG;
         setCircuitValue(circuitValue);
     }

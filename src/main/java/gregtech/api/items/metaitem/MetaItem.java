@@ -96,8 +96,6 @@ import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -316,7 +314,10 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         ArrayList<ICapabilityProvider> providers = new ArrayList<>();
         for (IItemComponent itemComponent : metaValueItem.getAllStats()) {
             if (itemComponent instanceof IItemCapabilityProvider provider) {
-                providers.add(provider.createProvider(stack));
+                ICapabilityProvider created = provider.createProvider(stack);
+                if (created != null) {
+                    providers.add(created);
+                }
             }
         }
         return new CombinedCapabilityProvider(providers);
@@ -652,18 +653,21 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         IFluidHandlerItem fluidHandler = ItemHandlerHelper.copyStackWithSize(itemStack, 1)
                 .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
         if (fluidHandler != null) {
-            IFluidTankProperties fluidTankProperties = fluidHandler.getTankProperties()[0];
-            FluidStack fluid = fluidTankProperties.getContents();
+            IFluidTankProperties[] properties = fluidHandler.getTankProperties();
+            if (properties.length > 0) {
+                IFluidTankProperties fluidTankProperties = properties[0];
+                FluidStack fluid = fluidTankProperties.getContents();
 
-            String fluidName = fluid == null ? I18n.format("fluid.empty") : fluid.getLocalizedName();
-            lines.add(I18n.format("metaitem.generic.fluid_container.tooltip",
-                    fluidName,
-                    fluid == null ? 0 : fluid.amount,
-                    fluidTankProperties.getCapacity()));
+                String fluidName = fluid == null ? I18n.format("fluid.empty") : fluid.getLocalizedName();
+                lines.add(I18n.format("metaitem.generic.fluid_container.tooltip",
+                        fluidName,
+                        fluid == null ? 0 : fluid.amount,
+                        fluidTankProperties.getCapacity()));
 
-            if (fluidHandler instanceof IFilteredFluidContainer filtered &&
-                    filtered.getFilter() instanceof IPropertyFluidFilter<?>propertyFilter) {
-                propertyFilter.appendTooltips(lines, false, true);
+                if (fluidHandler instanceof IFilteredFluidContainer filtered &&
+                        filtered.getFilter() instanceof IPropertyFluidFilter<?>propertyFilter) {
+                    propertyFilter.appendTooltips(lines, false, true);
+                }
             }
         }
 
@@ -685,32 +689,21 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         return null;
     }
     private static void addDischargeItemTooltip(List<String> tooltip, long maxCharge, long currentCharge, int tier) {
-        if (currentCharge == 0) { // do not display when empty
-            tooltip.add(I18n.format("metaitem.generic.electric_item.tooltip", GTValues.VNF[tier], currentCharge,
-                    maxCharge));
+        int safeNameTier = ElectricItemMath.clampedTierIndex(tier, GTValues.VNF.length);
+        if (currentCharge <= 0L) { // do not display when empty
+            tooltip.add(I18n.format("metaitem.generic.electric_item.tooltip", GTValues.VNF[safeNameTier],
+                    currentCharge, maxCharge));
             return;
         }
-        Instant start = Instant.now();
-        Instant end = Instant.now().plusSeconds((long) ((currentCharge * 1.0) / GTValues.V[tier] / 20));
-        Duration duration = Duration.between(start, end);
-        double percentRemaining = currentCharge * 1.0 / maxCharge * 100; // used for color
-
-        long timeRemaining;
-        String unit;
-        if (duration.getSeconds() <= 180) {
-            timeRemaining = duration.getSeconds();
-            unit = I18n.format("metaitem.battery.charge_unit.second");
-        } else if (duration.toMinutes() <= 180) {
-            timeRemaining = duration.toMinutes();
-            unit = I18n.format("metaitem.battery.charge_unit.minute");
-        } else {
-            timeRemaining = duration.toHours();
-            unit = I18n.format("metaitem.battery.charge_unit.hour");
-        }
+        int safeTier = ElectricItemMath.clampedTierIndex(tier, GTValues.V.length);
+        long seconds = ElectricItemMath.remainingSeconds(currentCharge, GTValues.V[safeTier]);
+        int unitCode = ElectricItemMath.durationUnitCode(seconds);
+        long timeRemaining = ElectricItemMath.durationDisplayValue(seconds);
+        String unitKey = unitCode == 0 ? "metaitem.battery.charge_unit.second" :
+                unitCode == 1 ? "metaitem.battery.charge_unit.minute" : "metaitem.battery.charge_unit.hour";
+        char color = ElectricItemMath.chargeColorChar(currentCharge, maxCharge);
         tooltip.add(I18n.format("metaitem.battery.charge_detailed", currentCharge, maxCharge));
-        tooltip.add(I18n.format("metaitem.battery.charge_remaining",
-                percentRemaining < 30 ? 'c' : percentRemaining < 60 ? 'e' : 'a',
-                timeRemaining, unit));
+        tooltip.add(I18n.format("metaitem.battery.charge_remaining", color, timeRemaining, I18n.format(unitKey)));
     }
 
     @Override

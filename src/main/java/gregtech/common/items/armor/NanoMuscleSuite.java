@@ -2,13 +2,13 @@ package gregtech.common.items.armor;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorLogicSuite;
 import gregtech.api.items.armor.ArmorUtils;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.input.KeyBind;
 import gregtech.common.items.MetaItems;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
@@ -69,10 +69,16 @@ public class NanoMuscleSuite extends ArmorLogicSuite implements IStepAssist {
                 nbtData.setBoolean("Nightvision", nightvision);
             }
 
-            if (nightvision && !world.isRemote && item.getCharge() >= 4) {
-                player.removePotionEffect(MobEffects.BLINDNESS);
-                player.addPotionEffect(new PotionEffect(MobEffects.NIGHT_VISION, 999999, 0, true, false));
-                item.discharge((4), this.tier, true, false, false);
+            if (nightvision && !world.isRemote) {
+                if (item.getCharge() >= 4) {
+                    player.removePotionEffect(MobEffects.BLINDNESS);
+                    player.addPotionEffect(new PotionEffect(MobEffects.NIGHT_VISION, 999999, 0, true, false));
+                    item.discharge(4, this.tier, true, false, false);
+                } else {
+                    nightvision = false;
+                    nbtData.setBoolean("Nightvision", false);
+                    disableNightVision(world, player, false);
+                }
             }
 
             if (toggleTimer > 0) {
@@ -102,11 +108,9 @@ public class NanoMuscleSuite extends ArmorLogicSuite implements IStepAssist {
     public ArmorProperties getProperties(EntityLivingBase player, @NotNull ItemStack armor, DamageSource source,
                                          double damage, EntityEquipmentSlot equipmentSlot) {
         IElectricItem container = armor.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
-        int damageLimit = Integer.MAX_VALUE;
         if (source == DamageSource.FALL && this.getEquipmentSlot(armor) == EntityEquipmentSlot.FEET) {
-            if (energyPerUse > 0 && container != null) {
-                damageLimit = (int) Math.min(damageLimit, 25.0 * container.getCharge() / (energyPerUse * 10.0D));
-            }
+            int damageLimit = ArmorLogicMath.damageLimit(
+                    container == null ? 0L : container.getCharge(), energyPerUse, 10, container != null);
             return new ArmorProperties(10, (damage < 8.0) ? 1.0 : 0.875, damageLimit);
         }
         return super.getProperties(player, armor, source, damage, equipmentSlot);
@@ -128,8 +132,8 @@ public class NanoMuscleSuite extends ArmorLogicSuite implements IStepAssist {
 
     @Override
     public String getArmorTexture(ItemStack stack, Entity entity, EntityEquipmentSlot slot, String type) {
-        ItemStack currentChest = Minecraft.getMinecraft().player.inventory
-                .armorItemInSlot(EntityEquipmentSlot.CHEST.getIndex());
+        ItemStack currentChest = entity instanceof EntityLivingBase ?
+                ((EntityLivingBase) entity).getItemStackFromSlot(EntityEquipmentSlot.CHEST) : ItemStack.EMPTY;
         ItemStack advancedChest = MetaItems.NANO_CHESTPLATE_ADVANCED.getStackForm();
         String armorTexture = "nano_muscule_suite";
         if (advancedChest.isItemEqual(currentChest)) armorTexture = "advanced_nano_muscle_suite";

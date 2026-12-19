@@ -27,7 +27,6 @@ public class FluidBallPopulator implements VeinBufferPopulator {
         if (random.nextFloat() <= springGenerationChance) {
             // 球体半径，随机在3-5格之间
             int radius = 3 + random.nextInt(3);
-            int centerY = gridEntryInfo.getCenterPos(depositDefinition).getY();
 
             // 生成球体
             for (int x = -radius; x <= radius; x++) {
@@ -38,7 +37,7 @@ public class FluidBallPopulator implements VeinBufferPopulator {
                         // 判断是否在球体范围内
                         if (distanceSq <= radius * radius) {
                             // 设置流体方块，索引为0表示满流体
-                            modifier.setBlock(x, centerY + y, z, 0);
+                            modifier.setBlock(x, y, z, 0);
                         }
                     }
                 }

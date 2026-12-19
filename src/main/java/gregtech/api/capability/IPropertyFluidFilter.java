@@ -30,7 +30,7 @@ public interface IPropertyFluidFilter<R> extends IFilter<FluidStack> {
     @Override
     default boolean test(@NotNull FluidStack stack) {
         Fluid fluid = stack.getFluid();
-        if (fluid.getTemperature() < CRYOGENIC_FLUID_THRESHOLD && !isCryoProof()) return false;
+        if (fluid.getTemperature(stack) < CRYOGENIC_FLUID_THRESHOLD && !isCryoProof()) return false;
 
         if (fluid instanceof AttributedFluid attributedFluid) {
             FluidState state = attributedFluid.getState();
@@ -45,15 +45,16 @@ public interface IPropertyFluidFilter<R> extends IFilter<FluidStack> {
             // plasma ignores temperature requirements
             if (state == FluidState.PLASMA) return true;
         } else {
-            if (fluid.isGaseous() && !canContain(FluidState.GAS)) {
-                return false;
-            }
-            if (!canContain(FluidState.LIQUID)) {
+            if (fluid.isGaseous(stack)) {
+                if (!canContain(FluidState.GAS)) {
+                    return false;
+                }
+            } else if (!canContain(FluidState.LIQUID)) {
                 return false;
             }
         }
 
-        return fluid.getTemperature() <= getMaxFluidTemperature();
+        return fluid.getTemperature(stack) <= getMaxFluidTemperature();
     }
 
     @Override

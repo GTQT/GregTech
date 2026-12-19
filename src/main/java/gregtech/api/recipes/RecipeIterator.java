@@ -59,6 +59,9 @@ public class RecipeIterator implements Iterator<Recipe> {
      */
     public void exclude(@NotNull Recipe recipe) {
         exclusionSet.add(recipe);
+        if (cachedNext == recipe) {
+            cachedNext = null;
+        }
     }
 
     /**

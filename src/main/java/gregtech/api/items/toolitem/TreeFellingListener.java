@@ -11,20 +11,24 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.relauncher.Side;
 
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
 
 public final class TreeFellingListener {
 
+    private static final int MAX_TREE_BLOCKS = 4096;
+
     private final EntityPlayerMP player;
+    private final World world;
     private final ItemStack tool;
     private final Deque<BlockPos> orderedBlocks;
 
-    private TreeFellingListener(EntityPlayerMP player, ItemStack tool, Deque<BlockPos> orderedBlocks) {
+    private TreeFellingListener(EntityPlayerMP player, World world, ItemStack tool, Deque<BlockPos> orderedBlocks) {
         this.player = player;
+        this.world = world;
         this.tool = tool;
         this.orderedBlocks = orderedBlocks;
     }
@@ -35,51 +39,29 @@ public final class TreeFellingListener {
         Block block = state.getBlock();
         BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
 
-        Queue<BlockPos> checking = new ArrayDeque<>();
-        Set<BlockPos> visited = new ObjectOpenHashSet<>();
-        checking.add(start);
-
-        while (!checking.isEmpty()) {
-            BlockPos check = checking.remove();
-            if (check != start) {
-                visited.add(check);
-            }
-            for (int y = 0; y <= 1; y++) {
-                for (int x = -1; x <= 1; x++) {
-                    for (int z = -1; z <= 1; z++) {
-                        if (x != 0 || y != 0 || z != 0) {
-                            mutablePos.setPos(check.getX() + x, check.getY() + y, check.getZ() + z);
-                            if (!visited.contains(mutablePos)) {
-                                // Check that the found block matches the original block state, which is wood.
-                                if (block == world.getBlockState(mutablePos).getBlock()) {
-                                    if (!checking.contains(mutablePos)) {
-                                        BlockPos immutablePos = mutablePos.toImmutable();
-                                        checking.add(immutablePos);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        List<BlockPos> visited = ToolStatMath.collectTreeOffsets(start.getX(), start.getY(), start.getZ(),
+                (x, y, z) -> {
+                    mutablePos.setPos(x, y, z);
+                    return world.isBlockLoaded(mutablePos, false) && block == world.getBlockState(mutablePos).getBlock();
+                }, MAX_TREE_BLOCKS);
 
         if (!visited.isEmpty()) {
-            Deque<BlockPos> orderedBlocks = visited.stream()
-                    .sorted(Comparator.comparingInt(pos -> start.getY() - pos.getY()))
-                    .collect(Collectors.toCollection(ArrayDeque::new));
-            MinecraftForge.EVENT_BUS.register(new TreeFellingListener(player, tool, orderedBlocks));
+            MinecraftForge.EVENT_BUS.register(
+                    new TreeFellingListener(player, world, tool, new ArrayDeque<>(visited)));
         }
     }
 
     @SubscribeEvent
     public void onWorldTick(@NotNull TickEvent.WorldTickEvent event) {
-        if (event.phase == TickEvent.Phase.START && event.world == player.world && event.side == Side.SERVER) {
-            if (orderedBlocks.isEmpty() || tool.isEmpty()) {
+        if (event.phase == TickEvent.Phase.START && event.side == Side.SERVER) {
+            if (player.isDead || player.hasDisconnected() || player.world != world || orderedBlocks.isEmpty() ||
+                    tool.isEmpty()) {
                 MinecraftForge.EVENT_BUS.unregister(this);
                 return;
             }
-            ToolHelper.breakBlockRoutine(player, tool, orderedBlocks.removeLast());
+            if (event.world == world) {
+                ToolHelper.breakBlockRoutine(player, tool, orderedBlocks.removeLast());
+            }
         }
     }
 }

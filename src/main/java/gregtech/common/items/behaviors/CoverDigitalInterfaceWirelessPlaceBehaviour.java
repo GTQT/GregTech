@@ -20,6 +20,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.Constants;
 
 import java.util.List;
 
@@ -31,7 +32,8 @@ public class CoverDigitalInterfaceWirelessPlaceBehaviour extends CoverItemBehavi
 
     public static BlockPos getRemotePos(ItemStack itemStack) {
         NBTTagCompound tag = itemStack.getTagCompound();
-        if (tag != null) {
+        if (tag != null && tag.hasKey("X", Constants.NBT.TAG_INT) && tag.hasKey("Y", Constants.NBT.TAG_INT) &&
+                tag.hasKey("Z", Constants.NBT.TAG_INT)) {
             return NBTUtil.getPosFromTag(tag);
         }
         return null;
@@ -66,10 +68,17 @@ public class CoverDigitalInterfaceWirelessPlaceBehaviour extends CoverItemBehavi
         TileEntity tileEntity = world.getTileEntity(pos);
         if (tileEntity instanceof IGregTechTileEntity &&
                 ((IGregTechTileEntity) tileEntity).getMetaTileEntity() instanceof MetaTileEntityCentralMonitor) {
-            ItemStack itemStack = player.getHeldItem(hand);
-            itemStack.setTagCompound(NBTUtil.createPosTag(pos));
-            NBTTagCompound tag = itemStack.getTagCompound();
-            if (tag != null && !tag.hasKey("dimension")) {
+            if (!world.isRemote) {
+                ItemStack itemStack = player.getHeldItem(hand);
+                NBTTagCompound tag = itemStack.getTagCompound();
+                if (tag == null) {
+                    tag = new NBTTagCompound();
+                    itemStack.setTagCompound(tag);
+                }
+                NBTTagCompound posTag = NBTUtil.createPosTag(pos);
+                tag.setInteger("X", posTag.getInteger("X"));
+                tag.setInteger("Y", posTag.getInteger("Y"));
+                tag.setInteger("Z", posTag.getInteger("Z"));
                 tag.setInteger("dimension", world.provider.getDimension());
             }
             return EnumActionResult.SUCCESS;
@@ -79,11 +88,14 @@ public class CoverDigitalInterfaceWirelessPlaceBehaviour extends CoverItemBehavi
 
     @Override
     public ActionResult<ItemStack> onItemRightClick(World world, EntityPlayer player, EnumHand hand) {
+        ItemStack stack = player.getHeldItem(hand);
         if (player.isSneaking()) {
-            player.getHeldItem(hand).setTagCompound(null);
-            return ActionResult.newResult(EnumActionResult.SUCCESS, player.getHeldItem(hand));
+            if (!world.isRemote) {
+                stack.setTagCompound(null);
+            }
+            return ActionResult.newResult(EnumActionResult.SUCCESS, stack);
         }
-        return ActionResult.newResult(EnumActionResult.PASS, player.getHeldItem(hand));
+        return ActionResult.newResult(EnumActionResult.PASS, stack);
     }
 
     @Override

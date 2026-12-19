@@ -6,6 +6,7 @@ import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.properties.impl.ComputationProperty;
 import gregtech.api.recipes.properties.impl.TotalComputationProperty;
+import gregtech.api.util.GTUtility;
 
 import net.minecraft.nbt.NBTTagCompound;
 
@@ -86,11 +87,13 @@ public class ComputationRecipeLogic extends MultiblockRecipeLogic {
                 if (isDurationTotalCWU) {
                     // draw as much CWU as possible, and increase progress by this amount
                     currentDrawnCWUt = provider.requestCWUt(availableCWUt, false);
-                    progressTime += currentDrawnCWUt;
+                    if (currentDrawnCWUt > 0) {
+                        progressTime = SpecializedRecipeLogicMath.saturatedProgressAdd(progressTime, currentDrawnCWUt);
+                    }
                 } else {
                     // draw only the recipe CWU/t, and increase progress by 1
                     provider.requestCWUt(recipeCWUt, false);
-                    progressTime++;
+                    progressTime = SpecializedRecipeLogicMath.saturatedProgressAdd(progressTime, 1);
                 }
                 if (progressTime > maxProgressTime) {
                     completeRecipe();
@@ -103,7 +106,7 @@ public class ComputationRecipeLogic extends MultiblockRecipeLogic {
                     decreaseProgress();
                 }
             }
-            if (this.hasNotEnoughEnergy && getEnergyInputPerSecond() > 19L * recipeEUt) {
+            if (this.hasNotEnoughEnergy && getEnergyInputPerSecond() > GTUtility.multiplySaturated(19L, recipeEUt)) {
                 this.hasNotEnoughEnergy = false;
             }
         } else if (recipeEUt > 0) {
@@ -115,6 +118,15 @@ public class ComputationRecipeLogic extends MultiblockRecipeLogic {
     @Override
     protected void completeRecipe() {
         super.completeRecipe();
+        this.recipeCWUt = 0;
+        this.isDurationTotalCWU = false;
+        this.hasNotEnoughComputation = false;
+        this.currentDrawnCWUt = 0;
+    }
+
+    @Override
+    public void invalidate() {
+        super.invalidate();
         this.recipeCWUt = 0;
         this.isDurationTotalCWU = false;
         this.hasNotEnoughComputation = false;
@@ -150,6 +162,11 @@ public class ComputationRecipeLogic extends MultiblockRecipeLogic {
         if (this.progressTime > 0) {
             recipeCWUt = compound.getInteger("RecipeCWUt");
             isDurationTotalCWU = compound.getBoolean("IsDurationTotalCWU");
+        } else {
+            recipeCWUt = 0;
+            isDurationTotalCWU = false;
+            hasNotEnoughComputation = false;
+            currentDrawnCWUt = 0;
         }
     }
 

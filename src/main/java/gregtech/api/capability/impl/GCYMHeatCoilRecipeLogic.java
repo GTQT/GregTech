@@ -13,7 +13,7 @@ import org.jetbrains.annotations.NotNull;
 public class GCYMHeatCoilRecipeLogic extends GCYMMultiblockRecipeLogic {
 
     public GCYMHeatCoilRecipeLogic(RecipeMapMultiblockController tileEntity) {
-        super(tileEntity);
+        this(tileEntity, false);
     }
 
     public GCYMHeatCoilRecipeLogic(RecipeMapMultiblockController tileEntity, boolean hasPerfectOC) {

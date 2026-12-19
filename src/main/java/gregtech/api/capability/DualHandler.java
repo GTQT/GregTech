@@ -56,7 +56,24 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
     }
 
     private DualEntry wrap(ITankEntry entry) {
-        return entry instanceof DualEntry ? (DualEntry) entry : new DualEntry(this, entry);
+        return entry instanceof DualEntry dualEntry && dualEntry.getParent() == this ?
+                dualEntry : new DualEntry(this, entry);
+    }
+
+    private static INotifiableHandler unwrapNotifiableTank(ITankEntry entry) {
+        Object current = entry;
+        INotifiableHandler fallback = null;
+        while (current instanceof ITankEntry tankEntry) {
+            if (current instanceof INotifiableHandler handler && !(current instanceof DualEntry)) {
+                fallback = handler;
+            }
+            Object next = tankEntry.getDelegate();
+            if (next == current) {
+                break;
+            }
+            current = next;
+        }
+        return current instanceof INotifiableHandler handler ? handler : fallback;
     }
 
     public boolean isExport() {
@@ -101,7 +118,7 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
 
     @Override
     public void setStackInSlot(int slot, @NotNull ItemStack stack) {
-        var oldStack = itemDelegate.getStackInSlot(slot);
+        var oldStack = itemDelegate.getStackInSlot(slot).copy();
         itemDelegate.setStackInSlot(slot, stack);
         if (!strategy.equals(oldStack, stack))
             onContentsChanged();
@@ -132,14 +149,14 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
     @Override
     public FluidStack drain(FluidStack resource, boolean doDrain) {
         var drained = fluidDelegate.drain(resource, doDrain);
-        if (doDrain && drained != null) onContentsChanged();
+        if (doDrain && drained != null && drained.amount > 0) onContentsChanged();
         return drained;
     }
 
     @Override
     public FluidStack drain(int maxDrain, boolean doDrain) {
         var drained = fluidDelegate.drain(maxDrain, doDrain);
-        if (doDrain && drained != null) onContentsChanged();
+        if (doDrain && drained != null && drained.amount > 0) onContentsChanged();
         return drained;
     }
 
@@ -188,7 +205,8 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
             }
         }
         for (ITankEntry entry : getFluidDelegate()) {
-            if (entry.getDelegate() instanceof INotifiableHandler handler) {
+            INotifiableHandler handler = unwrapNotifiableTank(entry);
+            if (handler != null) {
                 handler.addNotifiableMetaTileEntity(metaTileEntity);
             }
         }
@@ -207,7 +225,8 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
             }
         }
         for (ITankEntry entry : getFluidDelegate()) {
-            if (entry.getDelegate() instanceof INotifiableHandler handler) {
+            INotifiableHandler handler = unwrapNotifiableTank(entry);
+            if (handler != null) {
                 handler.removeNotifiableMetaTileEntity(metaTileEntity);
             }
         }
@@ -234,7 +253,8 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
         }
 
         for (var tank : fluidDelegate) {
-            if (tank instanceof INotifiableHandler notifiableHandler) {
+            INotifiableHandler notifiableHandler = unwrapNotifiableTank(tank);
+            if (notifiableHandler != null) {
                 handlerList.add(notifiableHandler);
             }
         }
@@ -281,7 +301,7 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
         @Override
         public FluidStack drain(FluidStack resource, boolean doDrain) {
             var drained = getDelegate().drain(resource, doDrain);
-            if (doDrain && drained != null)
+            if (doDrain && drained != null && drained.amount > 0)
                 tank.onContentsChanged(this);
             return drained;
         }
@@ -289,7 +309,7 @@ public class DualHandler implements IItemHandlerModifiable, IMultipleTankHandler
         @Override
         public FluidStack drain(int maxDrain, boolean doDrain) {
             var drained = getDelegate().drain(maxDrain, doDrain);
-            if (doDrain && drained != null)
+            if (doDrain && drained != null && drained.amount > 0)
                 tank.onContentsChanged(this);
             return drained;
         }

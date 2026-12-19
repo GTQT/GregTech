@@ -30,8 +30,6 @@ public class MetaOreDictItem extends StandardMetaItem {
     private static final List<MaterialIconType> DISALLOWED_TYPES = ImmutableList.of(
             MaterialIconType.block, MaterialIconType.ore, MaterialIconType.oreLean,
             MaterialIconType.frameGt,MaterialIconType.sheet);
-    private static final ModelResourceLocation MISSING_LOCATION = new ModelResourceLocation("builtin/missing",
-            "inventory");
 
     public MetaOreDictItem(short metaItemOffset) {
         super(metaItemOffset);
@@ -116,7 +114,9 @@ public class MetaOreDictItem extends StandardMetaItem {
 
         public ItemStack getItemStack(int amount) {
             ItemStack stack = OreDictUnifier.get(getOre());
-            stack.setCount(amount);
+            if (!stack.isEmpty()) {
+                stack.setCount(amount);
+            }
             return stack;
         }
 

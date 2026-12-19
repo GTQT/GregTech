@@ -89,13 +89,12 @@ public class AlloyBlastRecipeProducer {
     protected @NotNull BlastRecipeBuilder createBuilder(@NotNull BlastProperty property, @NotNull Material material) {
         BlastRecipeBuilder builder = GCYMRecipeMaps.ALLOY_BLAST_RECIPES.recipeBuilder();
         // apply the duration override
-        int duration = property.getDurationOverride();
-        if (duration < 0) duration = Math.max(1, (int) (material.getMass() * property.getBlastTemperature() / 100L));
+        int duration = AlloyBlastRecipeHelper.computeBaseDuration(
+                property.getDurationOverride(), material.getMass(), property.getBlastTemperature());
         builder.duration(duration);
 
         // apply the EUt override
-        int EUt = property.getEUtOverride();
-        if (EUt < 0) EUt = GTValues.VA[GTValues.MV];
+        int EUt = AlloyBlastRecipeHelper.computeBaseEUt(property.getEUtOverride(), GTValues.VA[GTValues.MV]);
         builder.EUt(EUt);
 
         return builder.blastFurnaceTemp(property.getBlastTemperature());
@@ -144,19 +143,16 @@ public class AlloyBlastRecipeProducer {
                                 @NotNull RecipeBuilder<BlastRecipeBuilder> builder) {
         builder.fluidOutputs(new FluidStack(molten, GTValues.L * outputAmount));
 
-        int duration = builder.getDuration() * outputAmount * 3 / 4;
+        int duration = AlloyBlastRecipeHelper.computeTotalDuration(builder.getDuration(), outputAmount);
 
         BlastProperty.GasTier requiredTier = property.getGasTier();
         if (requiredTier != null) {
-            int baseGasDuration = (int) (duration * 0.75);
-
             for (BlastProperty.GasTier tier : BlastProperty.GasTier.values()) {
                 if (tier.ordinal() >= requiredTier.ordinal()) {
                     List<FluidStack> gases = CraftingComponent.EBF_GASES.get(tier);
                     if (gases != null && !gases.isEmpty()) {
                         int tierDiff = tier.ordinal() - requiredTier.ordinal();
-                        int newDuration = (int) (baseGasDuration * (1 - 0.1 * tierDiff));
-                        if (newDuration < 1) newDuration = 1;
+                        int newDuration = AlloyBlastRecipeHelper.computeGasDuration(duration, tierDiff);
 
                         for (FluidStack gas : gases) {
                             RecipeBuilder<BlastRecipeBuilder> builderGas = builder.copy();
@@ -199,36 +195,37 @@ public class AlloyBlastRecipeProducer {
             throw new IllegalArgumentException("Material mass must be positive");
         }
 
-        final int vacuumDuration = property.getVacuumDurationOverride() == -1 ?
-                (int) material.getMass() * 3 : property.getVacuumDurationOverride();
-        final int vacuumEUt = property.getVacuumEUtOverride() == -1 ?
-                VA[MV] : property.getVacuumEUtOverride();
+        final int vacuumDuration = AlloyBlastRecipeHelper.computeVacuumDuration(
+                property.getVacuumDurationOverride(), material.getMass());
+        final int vacuumEUt = AlloyBlastRecipeHelper.computeVacuumEUt(
+                property.getVacuumEUtOverride(), VA[MV]);
+        final int coolant = AlloyBlastRecipeHelper.selectFreezerCoolant(property.getBlastTemperature());
 
         // 构建基础冷冻配方
         RecipeBuilder<?> freezerBuilder = createBaseRecipeBuilder(molten, material, vacuumDuration, vacuumEUt)
                 .notConsumable(MetaItems.SHAPE_MOLD_INGOT.getStackForm())
                 .output(OrePrefix.ingot, material);
 
-        if (property.getBlastTemperature() >= 2000) {
-            addNitrogenToRecipe(freezerBuilder);
-        } else if (property.getBlastTemperature() >= 5000) {
-            addHeliumToRecipe(freezerBuilder);
-        }
+        applyCoolantToRecipe(freezerBuilder, coolant);
         freezerBuilder.buildAndRegister();
 
         // 构建流体输出版本配方
         if (material.hasFluid()) {
             RecipeBuilder<?> freezerFluidBuilder = createBaseRecipeBuilder(molten, material,
-                    vacuumDuration * 4 / 5, vacuumEUt)
+                    AlloyBlastRecipeHelper.computeFluidFreezerDuration(vacuumDuration), vacuumEUt)
                     .fluidOutputs(material.getFluid(GTValues.L))
                     .circuitMeta(1);
 
-            if (property.getBlastTemperature() >= 2000) {
-                addNitrogenToRecipe(freezerFluidBuilder);
-            } else if (property.getBlastTemperature() >= 5000) {
-                addHeliumToRecipe(freezerFluidBuilder);
-            }
+            applyCoolantToRecipe(freezerFluidBuilder, coolant);
             freezerFluidBuilder.buildAndRegister();
+        }
+    }
+
+    private void applyCoolantToRecipe(RecipeBuilder<?> builder, int coolant) {
+        if (coolant == AlloyBlastRecipeHelper.COOLANT_HELIUM) {
+            addHeliumToRecipe(builder);
+        } else if (coolant == AlloyBlastRecipeHelper.COOLANT_NITROGEN) {
+            addNitrogenToRecipe(builder);
         }
     }
 

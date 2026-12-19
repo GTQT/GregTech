@@ -2,6 +2,7 @@ package gregtech.common.items.armor;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorMetaItem;
 import gregtech.api.items.armor.ArmorUtils;
 import gregtech.api.util.GTUtility;
@@ -26,14 +27,9 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Iterator;
 import java.util.List;
 
 public class AdvancedNanoMuscleSuite extends NanoMuscleSuite implements IJetpack {
-
-    // A replacement for checking the current world time, to get around the gamerule that stops it
-    private long timer = 0L;
-    private List<Pair<NonNullList<ItemStack>, List<Integer>>> inventoryIndexMap;
 
     public AdvancedNanoMuscleSuite(int energyPerUse, long capacity, int tier) {
         super(EntityEquipmentSlot.CHEST, energyPerUse, capacity, tier);
@@ -81,42 +77,7 @@ public class AdvancedNanoMuscleSuite extends NanoMuscleSuite implements IJetpack
         performFlying(player, hoverMode, false, item);
 
         if (canShare && !world.isRemote) {
-            if (timer % 100 == 0)
-                inventoryIndexMap = ArmorUtils.getChargeableItem(player, cont.getTier());
-
-            if (inventoryIndexMap != null && !inventoryIndexMap.isEmpty()) {
-                for (int i = 0; i < inventoryIndexMap.size(); i++) {
-                    Pair<NonNullList<ItemStack>, List<Integer>> inventoryMap = inventoryIndexMap.get(i);
-                    Iterator<Integer> inventoryIterator = inventoryMap.getValue().iterator();
-                    while (inventoryIterator.hasNext()) {
-                        int slot = inventoryIterator.next();
-                        IElectricItem chargable = inventoryMap.getKey().get(slot)
-                                .getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
-
-                        if (chargable == null || chargable == cont) {
-                            inventoryIterator.remove();
-                            continue;
-                        }
-
-                        long attemptedChargeAmount = chargable.getTransferLimit() * 10;
-
-                        if (chargable.getCharge() < chargable.getMaxCharge() && cont.canUse(attemptedChargeAmount) &&
-                                timer % 10 == 0) {
-                            long delta = chargable.charge(attemptedChargeAmount, cont.getTier(), true, false);
-                            if (delta > 0) {
-                                cont.discharge(delta, cont.getTier(), true, false, false);
-                            }
-                            if (chargable.getCharge() == chargable.getMaxCharge()) {
-                                inventoryIterator.remove();
-                            }
-                            player.inventoryContainer.detectAndSendChanges();
-                        }
-                    }
-
-                    if (inventoryMap.getValue().isEmpty())
-                        inventoryIndexMap.remove(inventoryMap);
-                }
-            }
+            shareEnergy(player, cont, world.getTotalWorldTime());
         }
 
         if (toggleTimer > 0) toggleTimer--;
@@ -125,10 +86,36 @@ public class AdvancedNanoMuscleSuite extends NanoMuscleSuite implements IJetpack
         data.setBoolean("hover", hoverMode);
         data.setByte("toggleTimer", toggleTimer);
         player.inventoryContainer.detectAndSendChanges();
+    }
 
-        timer++;
-        if (timer == Long.MAX_VALUE)
-            timer = 0;
+    static void shareEnergy(EntityPlayer player, IElectricItem cont, long timer) {
+        if (timer % 10 != 0) {
+            return;
+        }
+        List<Pair<NonNullList<ItemStack>, List<Integer>>> targets =
+                ArmorUtils.getChargeableItem(player, cont.getTier());
+        for (Pair<NonNullList<ItemStack>, List<Integer>> inventoryMap : targets) {
+            boolean changed = false;
+            for (int slot : inventoryMap.getValue()) {
+                IElectricItem chargeable = inventoryMap.getKey().get(slot)
+                        .getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+                if (chargeable == null || chargeable == cont) {
+                    continue;
+                }
+                long attemptedChargeAmount = ArmorLogicMath.attemptedChargeAmount(chargeable.getTransferLimit());
+                if (attemptedChargeAmount > 0L && chargeable.getCharge() < chargeable.getMaxCharge() &&
+                        cont.canUse(attemptedChargeAmount)) {
+                    long delta = chargeable.charge(attemptedChargeAmount, cont.getTier(), true, false);
+                    if (delta > 0) {
+                        cont.discharge(delta, cont.getTier(), true, false, false);
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) {
+                player.inventoryContainer.detectAndSendChanges();
+            }
+        }
     }
 
     @Override

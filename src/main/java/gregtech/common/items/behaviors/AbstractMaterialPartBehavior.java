@@ -64,7 +64,7 @@ public abstract class AbstractMaterialPartBehavior implements IItemBehaviour, II
 
     public void setPartDamage(ItemStack itemStack, int damage) {
         NBTTagCompound compound = getOrCreatePartStatsTag(itemStack);
-        compound.setInteger("Damage", Math.min(getPartMaxDurability(itemStack), damage));
+        compound.setInteger("Damage", ItemBehaviorMath.applyPartDamage(0, damage, getPartMaxDurability(itemStack)));
     }
 
     @Override
@@ -90,6 +90,10 @@ public abstract class AbstractMaterialPartBehavior implements IItemBehaviour, II
 
     @Override
     public double getDurabilityForDisplay(ItemStack itemStack) {
-        return GTUtility.calculateDurabilityFromDamageTaken(getPartDamage(itemStack), getPartMaxDurability(itemStack));
+        int maxDurability = getPartMaxDurability(itemStack);
+        if (maxDurability <= 0) {
+            return 0.0D;
+        }
+        return GTUtility.calculateDurabilityFromDamageTaken(getPartDamage(itemStack), maxDurability);
     }
 }

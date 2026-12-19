@@ -59,10 +59,11 @@ public class ProgrammingToolkit implements ItemUIFactory, IItemBehaviour, IItemC
             @NotNull
             @Override
             public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                if (slot != 0 || amount <= 0) return ItemStack.EMPTY;
                 ItemStack outputStack = getStackInSlot(0);
                 if (outputStack.isEmpty()) return ItemStack.EMPTY;
                 ItemStack extracted = outputStack.copy();
-                extracted.setCount(Math.min(amount, 64));
+                extracted.setCount(Math.min(amount, outputStack.getCount()));
                 return extracted;
             }
         };

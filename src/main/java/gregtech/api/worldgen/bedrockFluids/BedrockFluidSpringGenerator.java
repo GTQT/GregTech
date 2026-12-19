@@ -12,9 +12,6 @@ import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.gen.IChunkGenerator;
 import net.minecraftforge.fml.common.IWorldGenerator;
 
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import it.unimi.dsi.fastutil.longs.LongSet;
-
 import java.util.Random;
 
 /**
@@ -28,66 +25,39 @@ public class BedrockFluidSpringGenerator implements IWorldGenerator {
 
     public static final BedrockFluidSpringGenerator INSTANCE = new BedrockFluidSpringGenerator();
 
-    private static final int VEIN_CHUNK_SIZE = 8;
-    private static final int MIN_SPRINGS = 12;
-    private static final int MAX_SPRINGS = 16;
-    /** 喷口相对单位中心的偏移上限（方块），保证喷口落在中心区块 16x16 内 */
-    private static final int MAX_SPRING_DISTANCE = 7;
-    /** 高斯分布标准差，中心密度随距离快速衰减 */
-    private static final double SPRING_SIGMA = 3.0;
-
     private BedrockFluidSpringGenerator() {}
 
     @Override
     public void generate(Random random, int chunkX, int chunkZ, World world, IChunkGenerator chunkGenerator,
                          IChunkProvider chunkProvider) {
-        int veinX = Math.floorDiv(chunkX, VEIN_CHUNK_SIZE);
-        int veinZ = Math.floorDiv(chunkZ, VEIN_CHUNK_SIZE);
-        int centerChunkX = veinX * VEIN_CHUNK_SIZE + VEIN_CHUNK_SIZE / 2;
-        int centerChunkZ = veinZ * VEIN_CHUNK_SIZE + VEIN_CHUNK_SIZE / 2;
         // 只在矿脉单位中心区块生成，避免重复
-        if (chunkX != centerChunkX || chunkZ != centerChunkZ) return;
+        if (!BedrockSpringLayout.isCenterChunk(chunkX, chunkZ)) return;
 
         BedrockFluidVeinHandler.FluidVeinWorldEntry entry = BedrockFluidVeinHandler
                 .getFluidVeinWorldEntry(world, chunkX, chunkZ);
+        if (entry == null) return;
         BedrockFluidDepositDefinition definition = entry.getDefinition();
         if (definition == null || !definition.getDimensionFilter().test(world.provider)) return;
 
+        int veinX = Math.floorDiv(chunkX, BedrockSpringLayout.VEIN_CHUNK_SIZE);
+        int veinZ = Math.floorDiv(chunkZ, BedrockSpringLayout.VEIN_CHUNK_SIZE);
         Random springRandom = new XoShiRo256PlusPlusRandom(
-                31L * 31 * veinX + veinZ * 31L + Long.hashCode(world.getSeed()));
+                BedrockSpringLayout.springSeed(world.getSeed(), veinX, veinZ));
 
-        int count = MIN_SPRINGS + springRandom.nextInt(MAX_SPRINGS - MIN_SPRINGS + 1);
-        int centerBlockX = centerChunkX * 16 + 8;
-        int centerBlockZ = centerChunkZ * 16 + 8;
+        int count = BedrockSpringLayout.sampleSpringCount(springRandom);
+        int centerBlockX = chunkX * 16 + 8;
+        int centerBlockZ = chunkZ * 16 + 8;
+        // 基岩层位于世界最低 Y：普通世界为 0，Farmer's Future Delight 的拓展高度世界为 -64
+        int bedrockY = WorldHeightCompat.minY(world);
 
-        LongSet placed = new LongOpenHashSet();
         BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
-        for (int i = 0; i < count; i++) {
-            int dx = gaussianOffset(springRandom);
-            int dz = gaussianOffset(springRandom);
-
-            // 去重：两个喷口不能落在同一格
-            long key = (long) dx << 32 | (dz & 0xFFFFFFFFL);
-            if (!placed.add(key)) {
-                i--;
-                continue;
-            }
-
-            // 基岩层位于世界最低 Y：普通世界为 0，Farmer's Future Delight 的拓展高度世界为 -64
-            mpos.setPos(centerBlockX + dx, WorldHeightCompat.minY(world), centerBlockZ + dz);
+        for (long packed : BedrockSpringLayout.generateUniqueOffsets(springRandom, count)) {
+            mpos.setPos(centerBlockX + BedrockSpringLayout.unpackDx(packed), bedrockY,
+                    centerBlockZ + BedrockSpringLayout.unpackDz(packed));
             // 只替换基岩（超平坦等无基岩的世界天然跳过）
             if (world.getBlockState(mpos).getBlock() != Blocks.BEDROCK) continue;
 
             world.setBlockState(mpos, MetaBlocks.BEDROCK_FLUID_SPRING.getDefaultState(), 3);
         }
-    }
-
-    /** 高斯偏移（拒绝采样限制在最大距离内），越靠近中心概率越高 */
-    private static int gaussianOffset(Random random) {
-        int offset;
-        do {
-            offset = (int) Math.round(random.nextGaussian() * SPRING_SIGMA);
-        } while (offset < -MAX_SPRING_DISTANCE || offset > MAX_SPRING_DISTANCE);
-        return offset;
     }
 }

@@ -1,6 +1,7 @@
 package gregtech.common.items.tool;
 
 import gregtech.api.GTValues;
+import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.items.toolitem.behavior.IToolBehavior;
 import gregtech.common.blocks.explosive.BlockGTExplosive;
 
@@ -54,7 +55,7 @@ public class FlintAndSteelToolBehavior implements IToolBehavior {
                 }
             }
         }
-        stack.damageItem(1, player);
+        ToolHelper.damageItem(stack, player);
         return EnumActionResult.SUCCESS;
     }
 }

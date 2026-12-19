@@ -151,13 +151,22 @@ public class MultiblockFuelRecipeLogic extends MultiblockRecipeLogic {
         previousDuration = recipe.getDuration();
         FluidStack requiredFluidInput = recipe.getFluidInputs().get(0).getInputFluidStack();
 
-        int ocAmount = GTUtility.safeCastLongToInt(getMaxVoltage() / recipe.getEUt());
-        int neededAmount = ocAmount * requiredFluidInput.amount;
-        if (rotorHolder != null && rotorHolder.hasRotor()) {
-            neededAmount = (int) (neededAmount / (rotorHolder.getTotalEfficiency() / 100.0));
-        } else if (rotorHolder != null && !rotorHolder.hasRotor()) {
-            return null;
+        long recipeEUt = recipe.getEUt();
+        if (recipeEUt == 0L) return null;
+        long absEut = recipeEUt == Long.MIN_VALUE ? Long.MAX_VALUE : Math.abs(recipeEUt);
+        int ocAmount = GTUtility.safeCastLongToInt(getMaxVoltage() / absEut);
+        int efficiency = 100;
+        if (rotorHolder != null) {
+            if (!rotorHolder.hasRotor()) {
+                return null;
+            }
+            efficiency = rotorHolder.getTotalEfficiency();
+            if (efficiency <= 0) {
+                return null;
+            }
         }
+        int neededAmount = SpecializedRecipeLogicMath.computeFuelFluidRate(
+                requiredFluidInput.amount, ocAmount, absEut, efficiency);
         return TextFormatting.RED + TextFormattingUtil.formatNumbers(neededAmount) + "L";
     }
 
@@ -191,7 +200,7 @@ public class MultiblockFuelRecipeLogic extends MultiblockRecipeLogic {
         if (previousRecipe == null) {
             Recipe recipe = findRecipe(Integer.MAX_VALUE, getInputInventory(), getInputTank());
 
-            return recipe == null ? null : getInputTank().drain(
+            return recipe == null || recipe.getFluidInputs().isEmpty() ? null : getInputTank().drain(
                     new FluidStack(recipe.getFluidInputs().get(0).getInputFluidStack().getFluid(), Integer.MAX_VALUE),
                     false);
         }

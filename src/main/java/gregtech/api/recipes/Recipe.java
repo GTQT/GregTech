@@ -148,7 +148,8 @@ public class Recipe {
     @NotNull
     public Recipe copy() {
         return new Recipe(this.inputs, this.outputs, this.chancedOutputs, this.fluidInputs,
-                this.fluidOutputs, this.chancedFluidOutputs, this.mufflerDustList,this.duration,
+                this.fluidOutputs, this.chancedFluidOutputs,
+                this.hasSpecialMufflerDust ? this.mufflerDustList : Collections.emptyList(), this.duration,
                 this.EUt, this.hidden, this.recipePropertyStorage, this.recipeCategory);
     }
 
@@ -748,8 +749,9 @@ public class Recipe {
             FluidStack stackToAdd = chancedOutput.getIngredient().copy();
             for (FluidStack stackInList : resultChanced) {
                 int insertable = stackInList.amount;
-                if (insertable > 0 && stackInList.getFluid() == stackToAdd.getFluid()) {
-                    stackInList.amount += stackToAdd.amount;
+                if (insertable > 0 && stackInList.isFluidEqual(stackToAdd)) {
+                    stackInList.amount = (int) Math.min((long) stackInList.amount + stackToAdd.amount,
+                            Integer.MAX_VALUE);
                     stackToAdd = null;
                     break;
                 }

@@ -9,11 +9,13 @@ import gregtech.api.metatileentity.multiblock.RecipeMapSteamMultiblockController
 import gregtech.api.pattern.casing.DeclarativePatternBuilder;
 import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.recipes.RecipeMaps;
+import gregtech.api.unification.material.Materials;
 import gregtech.api.util.tooltips.TooltipBuilder;
 import gregtech.client.particle.VanillaParticleEffects;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.blocks.BlockMetalCasing;
+import gregtech.common.blocks.BlockTurbineCasing;
 import gregtech.common.blocks.MetaBlocks;
 
 import net.minecraft.block.state.IBlockState;
@@ -37,11 +39,14 @@ public class MetaTileEntitySteamGrinder extends RecipeMapSteamMultiblockControll
 
     private static final StructureDefinition<?> STRUCTURE_DEFINITION = StructureDefinition.getOrBuild(
             "gregtech:steam_grinder", () -> DeclarativePatternBuilder.start()
-                    .aisle("XXX", "XXX", "XXX")
-                    .aisle("XXX", "X#X", "XXX")
-                    .aisle("XXX", "XSX", "XXX")
+                    .aisle("XXX", "FXF", "FXF", " X ")
+                    .aisle("XXX", "X#X", "X#X", "XGX")
+                    .aisle("XXX", "FSF", "FXF", " X ")
                     .self('S', MetaTileEntitySteamGrinder.class)
                     .air('#')
+                    .any(' ')
+                    .frames('F', Materials.Bronze)
+                    .block('G', getGearState())
                     .casing('X', getCasingState())
                     .hatch(MultiblockAbility.STEAM, 1, 2)
                     .optionalHatch(MultiblockAbility.STEAM_IMPORT_ITEMS, 2)
@@ -57,13 +62,17 @@ public class MetaTileEntitySteamGrinder extends RecipeMapSteamMultiblockControll
         return MetaBlocks.METAL_CASING.getState(BlockMetalCasing.MetalCasingType.BRONZE_BRICKS);
     }
 
+    private static @NotNull IBlockState getGearState() {
+        return MetaBlocks.TURBINE_CASING.getState(BlockTurbineCasing.TurbineCasingType.BRONZE_GEARBOX);
+    }
+
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity metaTileEntityHolder) {
         return new MetaTileEntitySteamGrinder(metaTileEntityId);
     }
 
     @Override
-    protected StructureDefinition<?> createStructureDefinition() {
+    protected @NotNull StructureDefinition<?> createStructureDefinition() {
         return STRUCTURE_DEFINITION;
     }
 

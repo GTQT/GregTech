@@ -54,7 +54,7 @@ public class FeCompat {
      * @return eu
      */
     public static long toEu(long fe, int ratio) {
-        return fe / ratio;
+        return ratio <= 0 ? 0L : fe / ratio;
     }
 
     /**
@@ -98,12 +98,16 @@ public class FeCompat {
      * @return amount of EU extracted
      */
     public static long extractEu(IEnergyStorage storage, long amountEU) {
-        if (amountEU <= 0L) {
+        int euToFeRatio = ratio(false);
+        if (amountEU <= 0L || euToFeRatio <= 0) {
             return 0L;
         }
-        int euToFeRatio = ratio(false);
         int extract = storage.extractEnergy(toFeBounded(amountEU, euToFeRatio, Integer.MAX_VALUE), true);
         int aligned = extract - extract % euToFeRatio;
-        return aligned <= 0 ? 0L : toEu(storage.extractEnergy(aligned, false), euToFeRatio);
+        if (aligned <= 0) {
+            return 0L;
+        }
+        int extracted = storage.extractEnergy(aligned, false);
+        return extracted <= 0 ? 0L : toEu(extracted, euToFeRatio);
     }
 }

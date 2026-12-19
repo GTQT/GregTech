@@ -13,6 +13,7 @@ import it.unimi.dsi.fastutil.Hash;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -45,35 +46,49 @@ public final class GTRecipeInputCache {
     @ApiStatus.Internal
     public static void enableCache() {
         if (!isCacheEnabled()) {
-            int size = calculateOptimalExpectedSize();
-            instances = new ObjectOpenHashSet<>(size);
+            enableCache(calculateOptimalExpectedSize());
+        }
+    }
+
+    static void enableCache(int expectedSize) {
+        if (!isCacheEnabled()) {
+            instances = new ObjectOpenHashSet<>(expectedSize);
 
             if (ConfigHolder.misc.debug || GTValues.isDeobfEnvironment()) {
-                GTLog.logger.info("GTRecipeInput cache enabled with expected size {}", size);
+                GTLog.logger.info("GTRecipeInput cache enabled with expected size {}", expectedSize);
             }
         }
     }
 
     @ApiStatus.Internal
     public static void disableCache() {
-        if (isCacheEnabled()) {
-            int size = instances.size();
-            if (ConfigHolder.misc.debug || GTValues.isDeobfEnvironment()) {
-                GTLog.logger.info("GTRecipeInput cache disabled; releasing {} unique instances", size);
-            }
-            instances = null;
-
-            if (size >= MINIMUM_CACHE_SIZE && size < MAXIMUM_CACHE_SIZE) {
-                NBTTagCompound tagCompound = PersistentData.instance().getTag();
-                if (getExpectedInstanceAmount(tagCompound) != size) {
-                    tagCompound.setInteger(DATA_NAME, size);
-                    PersistentData.instance().save();
-                }
-            }
+        if (isCacheEnabled() && disableCache(PersistentData.instance().getTag())) {
+            PersistentData.instance().save();
         }
     }
 
-    private static int getExpectedInstanceAmount(@NotNull NBTTagCompound tagCompound) {
+    static boolean disableCache(@Nullable NBTTagCompound persistTarget) {
+        if (isCacheEnabled()) {
+            int size = disableCacheInternal();
+            if (persistTarget != null && size >= MINIMUM_CACHE_SIZE && size < MAXIMUM_CACHE_SIZE &&
+                    getExpectedInstanceAmount(persistTarget) != size) {
+                persistTarget.setInteger(DATA_NAME, size);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int disableCacheInternal() {
+        int size = instances.size();
+        if (ConfigHolder.misc.debug || GTValues.isDeobfEnvironment()) {
+            GTLog.logger.info("GTRecipeInput cache disabled; releasing {} unique instances", size);
+        }
+        instances = null;
+        return size;
+    }
+
+    static int getExpectedInstanceAmount(@NotNull NBTTagCompound tagCompound) {
         return MathHelper.clamp(tagCompound.getInteger(DATA_NAME), MINIMUM_CACHE_SIZE, MAXIMUM_CACHE_SIZE);
     }
 
@@ -138,8 +153,12 @@ public final class GTRecipeInputCache {
      * @return the optimal expected input cache size
      */
     private static int calculateOptimalExpectedSize() {
-        int min = Math.max(getExpectedInstanceAmount(PersistentData.instance().getTag()), MINIMUM_CACHE_SIZE);
-        for (int i = 13; i < 31; i++) {
+        return calculateOptimalExpectedSize(getExpectedInstanceAmount(PersistentData.instance().getTag()));
+    }
+
+    static int calculateOptimalExpectedSize(int minExpected) {
+        int min = Math.max(minExpected, MINIMUM_CACHE_SIZE);
+        for (int i = 13; i < 30; i++) {
             int sizeToTest = 1 << i;
             int arraySize = nextHighestPowerOf2((int) (sizeToTest / Hash.DEFAULT_LOAD_FACTOR));
             int maxStoredBeforeRehash = (int) (arraySize * Hash.DEFAULT_LOAD_FACTOR);
@@ -148,7 +167,7 @@ public final class GTRecipeInputCache {
                 return sizeToTest;
             }
         }
-        return MINIMUM_CACHE_SIZE;
+        return 1 << 29;
     }
 
     /**

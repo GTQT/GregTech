@@ -206,8 +206,9 @@ public class CrossRecipeParallelScheduler {
      * @param slot the slot to release
      */
     public void releaseSlot(@NotNull RecipeSlot slot) {
-        activeSlots.remove(slot);
-        returnSlotToPool(slot);
+        if (activeSlots.remove(slot)) {
+            returnSlotToPool(slot);
+        }
     }
 
     private void returnSlotToPool(@NotNull RecipeSlot slot) {
@@ -573,6 +574,14 @@ public class CrossRecipeParallelScheduler {
         return total;
     }
 
+    public int getPausedParallelCount() {
+        int total = 0;
+        for (RecipeSlot slot : activeSlots) {
+            if (slot.isRunning() && slot.isPaused()) total += slot.getParallelCount();
+        }
+        return total;
+    }
+
     public boolean isHasNotEnoughEnergy() {
         return hasNotEnoughEnergy;
     }
@@ -804,6 +813,7 @@ public class CrossRecipeParallelScheduler {
         this.parallelLimit = tag.getInteger("parallelLimit");
         this.maxVoltage = tag.getLong("maxVoltage");
         this.totalPowerBudget = tag.getLong("totalPowerBudget");
+        this.hasNotEnoughEnergy = false;
 
         NBTTagList slotList = tag.getTagList("slots", Constants.NBT.TAG_COMPOUND);
         this.activeSlots = new ArrayList<>(slotList.tagCount());

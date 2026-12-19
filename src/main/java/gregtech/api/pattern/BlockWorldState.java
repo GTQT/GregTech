@@ -1,5 +1,7 @@
 package gregtech.api.pattern;
 
+import gregtech.api.pattern.element.IStructureElement;
+
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
@@ -26,6 +28,8 @@ public class BlockWorldState {
     protected boolean tileEntityInitialized;
     protected StructureMatchSession session;
     protected StructureElementPreviewEntry previewEntry;
+    @Nullable
+    IStructureElement<?> element;
     protected PatternError error;
 
     public void update(World worldIn, BlockPos posIn, @Nullable StructureMatchSession session) {
@@ -37,6 +41,7 @@ public class BlockWorldState {
         this.tileEntityInitialized = false;
         this.session = session;
         this.previewEntry = null;
+        this.element = null;
         this.error = null;
     }
 
@@ -60,6 +65,7 @@ public class BlockWorldState {
         this.tileEntityInitialized = false;
         this.session = session;
         this.previewEntry = null;
+        this.element = null;
         this.error = null;
     }
 
@@ -97,6 +103,9 @@ public class BlockWorldState {
 
     @Nullable
     public StructureElementPreviewEntry getPreviewEntry() {
+        if (previewEntry == null && element != null) {
+            previewEntry = StructureElementPreviewEntry.fromElement(element);
+        }
         return previewEntry;
     }
 

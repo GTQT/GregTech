@@ -64,7 +64,7 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
             network.tickStats();
             anyDirty |= network.checkAndClearDirty();
         }
-        if (anyDirty) savedData.markDirty();
+        if (anyDirty) markSavedDataDirty();
     }
 
     @Override
@@ -94,21 +94,23 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
         WirelessEnergyNetwork network = getNetwork(actor, true);
         if (network == null) return -1;
         WirelessEnergyChannel channel = network.createChannel(name);
-        savedData.markDirty();
+        markSavedDataDirty();
         return channel.getChannelId();
     }
 
     @Override
     public boolean renameChannel(UUID actor, int channelId, String name) {
         WirelessEnergyNetwork network = getNetwork(actor, false);
-        return network != null && network.renameChannel(channelId, name);
+        if (network == null || !network.renameChannel(channelId, name)) return false;
+        markSavedDataDirty();
+        return true;
     }
 
     @Override
     public boolean deleteChannel(UUID actor, int channelId) {
         WirelessEnergyNetwork network = getNetwork(actor, false);
         if (network == null || !network.deleteChannel(channelId)) return false;
-        savedData.markDirty();
+        markSavedDataDirty();
         return true;
     }
 
@@ -120,6 +122,7 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
         if (channel == null) return false;
         channel.setWirelessChargingEnabled(enabled);
         channel.setWirelessChargingSlots(slotMask);
+        markSavedDataDirty();
         return true;
     }
 
@@ -129,7 +132,10 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
         WirelessEnergyNetwork network = getNetwork(actor, false);
         if (network == null) return;
         WirelessEnergyChannel channel = network.getChannel(channelId);
-        if (channel != null) channel.touchEndpoint(key, type, dimension, position, chunkLoaded, forceLoaded, gameTime);
+        if (channel != null) {
+            channel.touchEndpoint(key, type, dimension, position, chunkLoaded, forceLoaded, gameTime);
+            markSavedDataDirty();
+        }
     }
 
     @Override
@@ -143,6 +149,7 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
         if (source == null || target == null) return TransferResult.noNetwork();
         if (source.extract(amount).signum() == 0) return TransferResult.insufficientEnergy();
         target.insert(amount);
+        markSavedDataDirty();
         return TransferResult.success(amount);
     }
 
@@ -184,11 +191,13 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
     @Override
     public TransferResult insert(UUID actor, int channelId, BigInteger amount, TransferContext context) {
         if (amount.signum() <= 0) return TransferResult.success(BigInteger.ZERO);
-        WirelessEnergyNetwork network = getNetwork(actor, true);
+        WirelessEnergyNetwork network = getNetwork(actor, channelId == WirelessEnergyNetwork.DEFAULT_CHANNEL_ID);
         if (network == null) return TransferResult.noNetwork();
         WirelessEnergyChannel channel = network.getChannel(channelId);
         if (channel == null) return TransferResult.noNetwork();
-        return TransferResult.success(channel.insert(amount));
+        BigInteger inserted = channel.insert(amount);
+        markSavedDataDirty();
+        return TransferResult.success(inserted);
     }
 
     @Override
@@ -204,7 +213,11 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
         WirelessEnergyChannel channel = network.getChannel(channelId);
         if (channel == null) return TransferResult.noNetwork();
         BigInteger extracted = channel.extract(amount);
-        return extracted.signum() > 0 ? TransferResult.success(extracted) : TransferResult.insufficientEnergy();
+        if (extracted.signum() > 0) {
+            markSavedDataDirty();
+            return TransferResult.success(extracted);
+        }
+        return TransferResult.insufficientEnergy();
     }
 
     @Override
@@ -221,7 +234,12 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
         if (channel == null) return TransferResult.noNetwork();
         BigInteger extracted = channel.extractUpTo(amount);
         if (extracted.signum() == 0) return TransferResult.insufficientEnergy();
+        markSavedDataDirty();
         return extracted.equals(amount) ? TransferResult.success(extracted) : TransferResult.partial(extracted);
+    }
+
+    private void markSavedDataDirty() {
+        if (!savedData.isDirty()) savedData.markDirty();
     }
 
     private WirelessEnergyNetwork getNetwork(UUID actor, boolean create) {

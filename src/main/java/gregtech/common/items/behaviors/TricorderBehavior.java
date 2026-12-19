@@ -56,7 +56,6 @@ import java.util.UUID;
 public class TricorderBehavior implements IItemBehaviour {
 
     private final int debugLevel;
-    private int energyCost = Integer.MAX_VALUE;
 
     public TricorderBehavior(int debugLevel) {
         this.debugLevel = debugLevel;
@@ -65,9 +64,10 @@ public class TricorderBehavior implements IItemBehaviour {
     @Override
     public EnumActionResult onItemUseFirst(EntityPlayer player, World world, BlockPos pos, EnumFacing side, float hitX,
                                            float hitY, float hitZ, EnumHand hand) {
-        if (!world.isRemote && !world.isAirBlock(pos)) {
-
-            List<ITextComponent> info = getScannerInfo(player, world, pos);
+        if (!world.isRemote && world.isBlockLoaded(pos, false) && !world.isAirBlock(pos)) {
+            int[] costOut = new int[] { 100 };
+            List<ITextComponent> info = collectScannerInfo(player, world, pos, costOut);
+            int energyCost = costOut[0];
             if (player.isCreative() || drainEnergy(player.getHeldItem(hand), energyCost, true)) {
                 if (!player.isCreative()) {
                     drainEnergy(player.getHeldItem(hand), energyCost, false);
@@ -84,8 +84,12 @@ public class TricorderBehavior implements IItemBehaviour {
         return EnumActionResult.SUCCESS;
     }
 
-    @SuppressWarnings("deprecation")
     public List<ITextComponent> getScannerInfo(EntityPlayer player, World world, BlockPos pos) {
+        return collectScannerInfo(player, world, pos, new int[] { 100 });
+    }
+
+    @SuppressWarnings("deprecation")
+    private List<ITextComponent> collectScannerInfo(EntityPlayer player, World world, BlockPos pos, int[] energyCostOut) {
         int energyCost = 100;
 
         List<ITextComponent> list = new ArrayList<>();
@@ -153,7 +157,8 @@ public class TricorderBehavior implements IItemBehaviour {
 
             UUID owner = metaTileEntity.getOwnerGT();
             if (owner != null) {
-                EntityPlayer ownerEntity = metaTileEntity.getWorld().getPlayerEntityByUUID(owner);
+                World mteWorld = metaTileEntity.getWorld();
+                EntityPlayer ownerEntity = mteWorld == null ? null : mteWorld.getPlayerEntityByUUID(owner);
                 if (ownerEntity != null) {
                     list.add(new TextComponentTranslation("behavior.tricorder.mte_owner",
                             new TextComponentTranslation(ownerEntity.getName())
@@ -355,12 +360,14 @@ public class TricorderBehavior implements IItemBehaviour {
         // crops (adds 1000EU)
 
         // bedrock fluids
+        int chunkX = ItemBehaviorMath.chunkCoordFromBlock(pos.getX());
+        int chunkZ = ItemBehaviorMath.chunkCoordFromBlock(pos.getZ());
         list.add(new TextComponentTranslation("behavior.tricorder.divider"));
-        Fluid fluid = BedrockFluidVeinHandler.getFluidInChunk(world, pos.getX() / 16, pos.getZ() / 16);// -# to only
+        Fluid fluid = BedrockFluidVeinHandler.getFluidInChunk(world, chunkX, chunkZ);// -# to only
                                                                                                        // read
         if (fluid != null) {
             FluidStack stack = new FluidStack(fluid,
-                    BedrockFluidVeinHandler.getOperationsRemaining(world, pos.getX() / 16, pos.getZ() / 16));
+                    BedrockFluidVeinHandler.getOperationsRemaining(world, chunkX, chunkZ));
             double fluidPercent = stack.amount * 100.0 / BedrockFluidVeinHandler.MAXIMUM_VEIN_OPERATIONS;
 
             if (player.isCreative()) {
@@ -368,7 +375,7 @@ public class TricorderBehavior implements IItemBehaviour {
                         new TextComponentTranslation(fluid.getLocalizedName(stack))
                                 .setStyle(new Style().setColor(TextFormatting.GOLD)),
                         new TextComponentTranslation(String.valueOf(
-                                BedrockFluidVeinHandler.getFluidYield(world, pos.getX() / 16, pos.getZ() / 16)))
+                                BedrockFluidVeinHandler.getFluidYield(world, chunkX, chunkZ)))
                                         .setStyle(new Style().setColor(TextFormatting.GOLD)),
                         new TextComponentTranslation(String.valueOf(fluidPercent))
                                 .setStyle(new Style().setColor(TextFormatting.YELLOW))));
@@ -394,7 +401,7 @@ public class TricorderBehavior implements IItemBehaviour {
             list.addAll(((MetaTileEntityHolder) tileEntity).getDebugInfo(player, debugLevel));
         }
 
-        this.energyCost = energyCost;
+        energyCostOut[0] = energyCost;
         return list;
     }
 

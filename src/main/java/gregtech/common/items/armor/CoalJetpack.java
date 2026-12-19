@@ -1,6 +1,7 @@
 package gregtech.common.items.armor;
 
 import gregtech.api.capability.impl.CommonFluidFilters;
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorMetaItem.ArmorMetaValueItem;
 import gregtech.api.items.armor.ArmorUtils;
 import gregtech.api.items.armor.ISpecialArmorLogic;
@@ -75,7 +76,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.awt.*;
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -276,8 +277,7 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
             return new ISpecialArmor.ArmorProperties(0, 0.0, 0);
         }
         State state = getState(armor);
-        int damageLimit = state == null ? 0 : (int) Math.min(Integer.MAX_VALUE,
-                state.currentTemperature * 1.0 / 32 * 25.0);
+        int damageLimit = state == null ? 0 : ArmorLogicMath.damageLimit(state.currentTemperature, 32, 1, true);
         return new ISpecialArmor.ArmorProperties(0, 0, damageLimit);
     }
 
@@ -556,13 +556,14 @@ public class CoalJetpack implements ISpecialArmorLogic, IJetpack, IItemHUDProvid
                         timeBeforeCoolingDown = COOLDOWN_INTERVAL;
                     }
                 }
-            } else if (timeBeforeCoolingDown == 0) {
+            } else if (timeBeforeCoolingDown > 0) {
+                timeBeforeCoolingDown = ArmorLogicMath.cooldownStep(timeBeforeCoolingDown);
+            } else {
+                timeBeforeCoolingDown = 0;
                 if (currentTemperature > 0) {
                     currentTemperature -= COOL_DOWN_RATE;
                     timeBeforeCoolingDown = COOLDOWN_INTERVAL;
                 }
-            } else {
-                timeBeforeCoolingDown--;
             }
         }
 

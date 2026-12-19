@@ -11,7 +11,9 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pattern.StructureFailureTrace;
 import gregtech.api.pattern.StructureRuntime;
 import gregtech.api.util.GTLog;
+import gregtech.api.worldgen.generator.WorldHeightCompat;
 import gregtech.common.ConfigHolder;
+import gregtech.common.items.behaviors.ItemBehaviorMath;
 import gregtech.common.items.behaviors.MultiblockToolBehavior;
 import gregtech.common.items.behaviors.multiblock.mover.MoverSessionManager.MoverFailure;
 import gregtech.common.items.behaviors.multiblock.mover.MoverTransform.RotationStep;
@@ -50,9 +52,6 @@ public final class MultiblockRelocator {
 
     public static final long ENERGY_CAPACITY = 64_000_000L;
     public static final int ENERGY_TIER = GTValues.IV;
-
-    private static final int MIN_SUCCESS_PARTICLES = 16;
-    private static final int MAX_SUCCESS_PARTICLES = 64;
 
     private MultiblockRelocator() {}
 
@@ -152,12 +151,14 @@ public final class MultiblockRelocator {
     private static void validateDestinations(@NotNull EntityPlayerMP player, @NotNull WorldServer world,
                                              @NotNull Set<BlockPos> sourcePositions,
                                              @NotNull Map<BlockPos, BlockEntry> destinations) throws MoverFailure {
-        int worldHeight = world.getActualHeight();
+        int minY = WorldHeightCompat.minY(world);
+        int maxYExclusive = minY == WorldHeightCompat.VANILLA_MIN_Y
+                ? world.getActualHeight() : WorldHeightCompat.maxYExclusive(world);
         for (BlockPos pos : destinations.keySet()) {
-            if (!MoverTransform.isWithinWorldHeight(pos.getY(), worldHeight)) {
+            if (!MoverTransform.isWithinWorldHeight(pos.getY(), minY, maxYExclusive)) {
                 throw new MoverFailure("gregtech.multiblock_mover.error.out_of_world");
             }
-            if (!world.isBlockLoaded(pos)) {
+            if (!world.isBlockLoaded(pos, false)) {
                 throw new MoverFailure("gregtech.multiblock_mover.error.chunk_unloaded");
             }
             if (!canEdit(player, world, pos)) {
@@ -338,6 +339,11 @@ public final class MultiblockRelocator {
     public static boolean consumeEnergy(@NotNull EntityPlayerMP player, @NotNull ItemStack mover, long amount) {
         if (player.capabilities.isCreativeMode || amount <= 0) return true;
         IElectricItem electricItem = mover.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+        return consumeElectricItem(electricItem, amount);
+    }
+
+    static boolean consumeElectricItem(@Nullable IElectricItem electricItem, long amount) {
+        if (amount <= 0) return true;
         if (electricItem == null || !electricItem.canUse(amount)) return false;
         long discharged = electricItem.discharge(amount, Integer.MAX_VALUE, true, false, false);
         if (discharged == amount) return true;
@@ -365,8 +371,7 @@ public final class MultiblockRelocator {
                                          @NotNull BlockPos targetController, int blockCount) {
         if (!ConfigHolder.multiblockMover.enableEffects) return;
         WorldServer world = player.getServerWorld();
-        int count = Math.min(MAX_SUCCESS_PARTICLES,
-                MIN_SUCCESS_PARTICLES + (int) Math.ceil(Math.sqrt(Math.max(1, blockCount)) * 2.0D));
+        int count = ItemBehaviorMath.relocatorParticleCount(blockCount);
         world.playSound(null, sourceController, SoundEvents.ENTITY_ENDERMEN_TELEPORT,
                 SoundCategory.BLOCKS, 0.65F, 0.85F);
         spawnParticles(world, EnumParticleTypes.PORTAL, sourceController, count, 0.6D, 0.08D);

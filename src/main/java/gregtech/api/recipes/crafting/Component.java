@@ -64,6 +64,12 @@ public final class Component {
      */
     @SuppressWarnings("unused")
     public void updateIngredients(@NotNull Component other, boolean updateFallback) {
+        for (int key : other.itemEntries.keySet()) {
+            stringEntries.remove(key);
+        }
+        for (int key : other.stringEntries.keySet()) {
+            itemEntries.remove(key);
+        }
         itemEntries.putAll(other.itemEntries);
         stringEntries.putAll(other.stringEntries);
         if (updateFallback) {

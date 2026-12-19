@@ -31,10 +31,11 @@ public class DefaultSubItemHandler implements ISubItemHandler {
     @Override
     public void getSubItems(ItemStack itemStack, CreativeTabs creativeTab, NonNullList<ItemStack> subItems) {
         subItems.add(itemStack.copy());
-        IElectricItem electricItem = itemStack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+        ItemStack chargedCopy = itemStack.copy();
+        IElectricItem electricItem = chargedCopy.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (electricItem != null) {
             electricItem.charge(Long.MAX_VALUE, Integer.MAX_VALUE, true, false);
-            subItems.add(itemStack);
+            subItems.add(chargedCopy);
         }
         if (creativeTab == CreativeTabs.SEARCH) {
             if (itemStack.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)) {
@@ -49,8 +50,11 @@ public class DefaultSubItemHandler implements ISubItemHandler {
         IFluidHandlerItem fluidHandler = itemStack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY,
                 null);
         if (fluidHandler != null) {
-            IFluidTankProperties fluidTankProperties = fluidHandler.getTankProperties()[0];
-            FluidStack fluid = fluidTankProperties.getContents();
+            IFluidTankProperties[] properties = fluidHandler.getTankProperties();
+            if (properties.length == 0) {
+                return "";
+            }
+            FluidStack fluid = properties[0].getContents();
             return String.format("f=%s", fluid == null ? "empty" : fluid.getFluid().getName());
         }
         return "";
@@ -63,7 +67,8 @@ public class DefaultSubItemHandler implements ISubItemHandler {
                     .getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
             if (fluidContainer != null) {
                 fluidContainer.fill(new FluidStack(fluid, Integer.MAX_VALUE), true);
-                if (fluidContainer.drain(Integer.MAX_VALUE, false) == null)
+                FluidStack drained = fluidContainer.drain(Integer.MAX_VALUE, false);
+                if (drained == null || drained.amount <= 0)
                     continue;
                 subItems.add(fluidContainer.getContainer());
             }

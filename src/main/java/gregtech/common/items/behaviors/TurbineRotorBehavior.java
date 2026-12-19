@@ -22,33 +22,33 @@ public class TurbineRotorBehavior extends AbstractMaterialPartBehavior implement
     public int getPartMaxDurability(ItemStack itemStack) {
         Material material = getPartMaterial(itemStack);
         RotorProperty property = material.getProperty(PropertyKey.ROTOR);
-        return property == null ? -1 : 800 * (int) Math.pow(property.getDurability(), 0.65);
+        return property == null ? -1 : ItemBehaviorMath.rotorMaxDurability(property.getDurability());
     }
 
     public static int getRotorEfficiency(ItemStack stack) {
         Material material = getPartMaterial(stack);
         RotorProperty property = material.getProperty(PropertyKey.ROTOR);
-        return property == null ? -1 : ((int) ((60 + property.getSpeed() * 8)) / 5 * 5);
+        return property == null ? -1 : ItemBehaviorMath.rotorEfficiency(property.getSpeed());
     }
 
     public int getRotorDurabilityPercent(ItemStack itemStack) {
-        return 100 - 100 * getPartDamage(itemStack) / getPartMaxDurability(itemStack);
+        return ItemBehaviorMath.rotorDurabilityPercent(getPartDamage(itemStack), getPartMaxDurability(itemStack));
     }
 
     public void applyRotorDamage(ItemStack itemStack, int damageApplied) {
         int rotorDurability = getPartMaxDurability(itemStack);
-        int resultDamage = getPartDamage(itemStack) + damageApplied;
-        if (resultDamage >= rotorDurability) {
+        int currentDamage = getPartDamage(itemStack);
+        if (ItemBehaviorMath.isDamageExhausted(currentDamage, damageApplied, rotorDurability)) {
             itemStack.shrink(1);
         } else {
-            setPartDamage(itemStack, resultDamage);
+            setPartDamage(itemStack, ItemBehaviorMath.applyPartDamage(currentDamage, damageApplied, rotorDurability));
         }
     }
 
     public static int getRotorPower(ItemStack stack) {
         Material material = getPartMaterial(stack);
         RotorProperty property = material.getProperty(PropertyKey.ROTOR);
-        return property == null ? -1 : (int) (40 + property.getDamage() * 30);
+        return property == null ? -1 : ItemBehaviorMath.rotorPower(property.getDamage());
     }
 
     @Override

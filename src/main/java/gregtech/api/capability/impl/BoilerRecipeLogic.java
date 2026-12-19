@@ -88,31 +88,37 @@ public class BoilerRecipeLogic extends AbstractRecipeLogic implements ICategoryO
             Recipe dieselRecipe = RecipeMaps.COMBUSTION_GENERATOR_FUELS.findRecipe(
                     GTValues.V[GTValues.MAX], Collections.emptyList(), Collections.singletonList(fuelStack));
             // run only if it can apply a certain amount of "parallel", this is to mitigate int division
-            if (dieselRecipe != null &&
-                    fuelStack.amount >= dieselRecipe.getFluidInputs().get(0).getAmount() * FLUID_DRAIN_MULTIPLIER) {
-                fluidTank.drain(dieselRecipe.getFluidInputs().get(0).getAmount() * FLUID_DRAIN_MULTIPLIER, true);
-                // divide by 2, as it is half burntime for combustion
-                setMaxProgress(adjustBurnTimeForThrottle(Math.max(1, boiler.boilerType.runtimeBoost(
-                        GTUtility.safeCastLongToInt((Math.abs(dieselRecipe.getEUt()) * dieselRecipe.getDuration()) /
-                                FLUID_BURNTIME_TO_EU / 2)))));
-                didStartRecipe = true;
-                break;
+            if (dieselRecipe != null && !dieselRecipe.getFluidInputs().isEmpty()) {
+                long drainLong = (long) dieselRecipe.getFluidInputs().get(0).getAmount() * FLUID_DRAIN_MULTIPLIER;
+                if (drainLong > 0L && drainLong <= Integer.MAX_VALUE && fuelStack.amount >= drainLong) {
+                    fluidTank.drain((int) drainLong, true);
+                    long rawEut = dieselRecipe.getEUt();
+                    long absEut = rawEut == Long.MIN_VALUE ? Long.MAX_VALUE : Math.abs(rawEut);
+                    long totalEu = GTUtility.multiplySaturated(absEut, dieselRecipe.getDuration());
+                    // divide by 2, as it is half burntime for combustion
+                    setMaxProgress(adjustBurnTimeForThrottle(Math.max(1, boiler.boilerType.runtimeBoost(
+                            GTUtility.safeCastLongToInt(totalEu / FLUID_BURNTIME_TO_EU / 2)))));
+                    didStartRecipe = true;
+                    break;
+                }
             }
 
             Recipe denseFuelRecipe = RecipeMaps.SEMI_FLUID_GENERATOR_FUELS.findRecipe(
                     GTValues.V[GTValues.MAX], Collections.emptyList(), Collections.singletonList(fuelStack));
             // run only if it can apply a certain amount of "parallel", this is to mitigate int division
-            if (denseFuelRecipe != null &&
-                    fuelStack.amount >= denseFuelRecipe.getFluidInputs().get(0).getAmount() * FLUID_DRAIN_MULTIPLIER) {
-                fluidTank.drain(denseFuelRecipe.getFluidInputs().get(0).getAmount() * FLUID_DRAIN_MULTIPLIER, true);
-                // multiply by 2, as it is 2x burntime for semi-fluid
-                setMaxProgress(adjustBurnTimeForThrottle(
-                        Math.max(1,
-                                boiler.boilerType
-                                        .runtimeBoost(GTUtility.safeCastLongToInt((Math.abs(denseFuelRecipe.getEUt()) *
-                                                denseFuelRecipe.getDuration() / FLUID_BURNTIME_TO_EU * 2))))));
-                didStartRecipe = true;
-                break;
+            if (denseFuelRecipe != null && !denseFuelRecipe.getFluidInputs().isEmpty()) {
+                long drainLong = (long) denseFuelRecipe.getFluidInputs().get(0).getAmount() * FLUID_DRAIN_MULTIPLIER;
+                if (drainLong > 0L && drainLong <= Integer.MAX_VALUE && fuelStack.amount >= drainLong) {
+                    fluidTank.drain((int) drainLong, true);
+                    long rawEut = denseFuelRecipe.getEUt();
+                    long absEut = rawEut == Long.MIN_VALUE ? Long.MAX_VALUE : Math.abs(rawEut);
+                    long totalEu = GTUtility.multiplySaturated(absEut, denseFuelRecipe.getDuration());
+                    // multiply by 2, as it is 2x burntime for semi-fluid
+                    setMaxProgress(adjustBurnTimeForThrottle(Math.max(1, boiler.boilerType.runtimeBoost(
+                            GTUtility.safeCastLongToInt(GTUtility.multiplySaturated(totalEu / FLUID_BURNTIME_TO_EU, 2L))))));
+                    didStartRecipe = true;
+                    break;
+                }
             }
         }
 
@@ -123,12 +129,13 @@ public class BoilerRecipeLogic extends AbstractRecipeLogic implements ICategoryO
                 int fuelBurnTime = (int) Math.ceil(TileEntityFurnace.getItemBurnTime(stack));
                 if (fuelBurnTime / 8 > 0) { // try to ensure this fuel can burn for at least 1 tick
                     if (FluidUtil.getFluidHandler(stack) != null) continue;
+                    if (importItems.extractItem(i, 1, true).isEmpty()) continue;
                     this.excessFuel += fuelBurnTime % 8;
                     int excessProgress = this.excessFuel / 8;
                     this.excessFuel %= 8;
-                    setMaxProgress(excessProgress +
-                            adjustBurnTimeForThrottle(boiler.boilerType.runtimeBoost(fuelBurnTime / 8)));
-                    stack.shrink(1);
+                    setMaxProgress(SpecializedRecipeLogicMath.saturatedProgressAdd(excessProgress,
+                            adjustBurnTimeForThrottle(boiler.boilerType.runtimeBoost(fuelBurnTime / 8))));
+                    importItems.extractItem(i, 1, false);
                     didStartRecipe = true;
                     break;
                 }
@@ -150,8 +157,9 @@ public class BoilerRecipeLogic extends AbstractRecipeLogic implements ICategoryO
     @Override
     protected void updateRecipeProgress() {
         if (canRecipeProgress) {
-            int generatedSteam = GTUtility
-                    .safeCastLongToInt(this.recipeEUt * getMaximumHeatFromMaintenance() / getMaximumHeat());
+            int maxHeat = getMaximumHeat();
+            int generatedSteam = maxHeat <= 0 ? 0 : GTUtility
+                    .safeCastLongToInt(this.recipeEUt * (long) getMaximumHeatFromMaintenance() / maxHeat);
             if (generatedSteam > 0) {
                 int amount = (generatedSteam + STEAM_PER_WATER) / STEAM_PER_WATER;
                 excessWater += amount * STEAM_PER_WATER - generatedSteam;
@@ -160,13 +168,13 @@ public class BoilerRecipeLogic extends AbstractRecipeLogic implements ICategoryO
 
                 FluidStack drainedWater = getBoilerFluidFromContainer(getInputTank(), amount);
                 if (amount != 0 && (drainedWater == null || drainedWater.amount < amount)) {
-                    getMetaTileEntity().explodeMultiblock((1.0f * currentHeat / getMaximumHeat()) * 8.0f);
+                    getMetaTileEntity().explodeMultiblock((1.0f * currentHeat / maxHeat) * 8.0f);
                 } else {
                     setLastTickSteam(generatedSteam);
                     getOutputTank().fill(Materials.Steam.getFluid(generatedSteam), true);
                 }
             }
-            if (currentHeat < getMaximumHeat()) {
+            if (currentHeat < maxHeat) {
                 setHeat(currentHeat + 1);
             }
 
@@ -192,11 +200,12 @@ public class BoilerRecipeLogic extends AbstractRecipeLogic implements ICategoryO
         MetaTileEntityLargeBoiler boiler = (MetaTileEntityLargeBoiler) metaTileEntity;
         int EUt = boiler.boilerType.steamPerTick();
         int adjustedEUt = adjustEUtForThrottle(EUt);
-        int adjustedBurnTime = rawBurnTime * EUt / adjustedEUt;
-        this.excessProjectedEU += (EUt * rawBurnTime) - (adjustedEUt * adjustedBurnTime);
-        adjustedBurnTime += this.excessProjectedEU / adjustedEUt;
-        this.excessProjectedEU %= adjustedEUt;
-        return adjustedBurnTime;
+        long projectedEU = SpecializedRecipeLogicMath.saturatedBurnEnergy(rawBurnTime, EUt);
+        long adjustedBurnLong = projectedEU / adjustedEUt;
+        long excessLong = (long) this.excessProjectedEU + (projectedEU - (long) adjustedEUt * adjustedBurnLong);
+        adjustedBurnLong += excessLong / adjustedEUt;
+        this.excessProjectedEU = (int) (excessLong % adjustedEUt);
+        return GTUtility.safeCastLongToInt(Math.max(0L, adjustedBurnLong));
     }
 
     private int getMaximumHeat() {
@@ -204,11 +213,12 @@ public class BoilerRecipeLogic extends AbstractRecipeLogic implements ICategoryO
     }
 
     public int getHeatScaled() {
-        return (int) Math.round(currentHeat / (1.0 * getMaximumHeat()) * 100);
+        int maxHeat = getMaximumHeat();
+        return maxHeat <= 0 ? 0 : (int) Math.round(currentHeat / (1.0 * maxHeat) * 100);
     }
 
     public void setHeat(int heat) {
-        if (heat != this.currentHeat && !metaTileEntity.getWorld().isRemote) {
+        if (heat != this.currentHeat && metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
             writeCustomData(BOILER_HEAT, b -> b.writeVarInt(heat));
         }
         this.currentHeat = heat;
@@ -219,7 +229,8 @@ public class BoilerRecipeLogic extends AbstractRecipeLogic implements ICategoryO
     }
 
     public void setLastTickSteam(int lastTickSteamOutput) {
-        if (lastTickSteamOutput != this.lastTickSteamOutput && !metaTileEntity.getWorld().isRemote) {
+        if (lastTickSteamOutput != this.lastTickSteamOutput && metaTileEntity.getWorld() != null &&
+                !metaTileEntity.getWorld().isRemote) {
             writeCustomData(BOILER_LAST_TICK_STEAM, b -> b.writeInt(lastTickSteamOutput));
         }
         this.lastTickSteamOutput = lastTickSteamOutput;

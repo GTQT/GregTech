@@ -59,17 +59,19 @@ public class SmartItemFilter extends BaseFilter {
 
             Recipe recipe = filterMode.recipeMap.findRecipe(Long.MAX_VALUE,
                     Collections.singletonList(infinitelyBigStack), Collections.emptyList());
-            if (recipe == null) {
-                filterMode.transferStackSizesCache.put(itemAndMetadata, 0);
-                cachedTransferRateValue = 0;
-            } else {
-                GTRecipeInput inputIngredient = recipe.getInputs().iterator().next();
-                filterMode.transferStackSizesCache.put(itemAndMetadata, inputIngredient.getAmount());
-                cachedTransferRateValue = inputIngredient.getAmount();
-            }
+            cachedTransferRateValue = extractTransferLimit(recipe);
+            filterMode.transferStackSizesCache.put(itemAndMetadata, cachedTransferRateValue);
         }
 
         return cachedTransferRateValue;
+    }
+
+    static int extractTransferLimit(@Nullable Recipe recipe) {
+        if (recipe == null || recipe.getInputs().isEmpty()) {
+            return 0;
+        }
+        GTRecipeInput inputIngredient = recipe.getInputs().iterator().next();
+        return inputIngredient.getAmount();
     }
 
     @Override
@@ -168,29 +170,6 @@ public class SmartItemFilter extends BaseFilter {
         @Override
         public String getName() {
             return localeName;
-        }
-    }
-
-    private static class ItemAndMetadataAndStackSize {
-
-        public final ItemAndMetadata itemAndMetadata;
-        public final int transferStackSize;
-
-        public ItemAndMetadataAndStackSize(ItemAndMetadata itemAndMetadata, int transferStackSize) {
-            this.itemAndMetadata = itemAndMetadata;
-            this.transferStackSize = transferStackSize;
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) return true;
-            if (!(o instanceof ItemAndMetadataAndStackSize that)) return false;
-            return itemAndMetadata.equals(that.itemAndMetadata);
-        }
-
-        @Override
-        public int hashCode() {
-            return itemAndMetadata.hashCode();
         }
     }
 }

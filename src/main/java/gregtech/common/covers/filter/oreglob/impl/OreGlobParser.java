@@ -1,5 +1,6 @@
 package gregtech.common.covers.filter.oreglob.impl;
 
+import gregtech.api.util.LocalizationUtils;
 import gregtech.api.util.oreglob.OreGlobCompileResult;
 import gregtech.api.util.oreglob.OreGlobCompileResult.Report;
 import gregtech.common.covers.filter.oreglob.node.OreGlobNode;
@@ -9,8 +10,18 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
 
-import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.*;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.AND;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.ANY;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.ANY_CHAR;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.EOF;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.LITERAL;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.LPAR;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.NOT;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.OR;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.RPAR;
+import static gregtech.common.covers.filter.oreglob.impl.OreGlobParser.TokenType.XOR;
 
 /**
  * Top-down parser for oreGlob expression.
@@ -48,6 +59,7 @@ public final class OreGlobParser {
     private boolean error;
 
     private final boolean ignoreCase;
+    private final BiFunction<String, Object[], String> localizer;
     private int inputIndex;
 
     private TokenType tokenType;
@@ -56,8 +68,13 @@ public final class OreGlobParser {
     private String tokenLiteralValue;
 
     public OreGlobParser(String input, boolean ignoreCase) {
+        this(input, ignoreCase, LocalizationUtils::format);
+    }
+
+    OreGlobParser(String input, boolean ignoreCase, BiFunction<String, Object[], String> localizer) {
         this.input = input;
         this.ignoreCase = ignoreCase;
+        this.localizer = localizer;
     }
 
     // Get codepoint at current position and incr index
@@ -106,7 +123,7 @@ public final class OreGlobParser {
     }
 
     private String getTokenSection() {
-        return this.tokenType == EOF ? OreGlobMessages.compileEOF() :
+        return this.tokenType == EOF ? OreGlobMessages.compileEOF(this.localizer) :
                 this.input.substring(this.tokenStart, this.tokenStart + this.tokenLength);
     }
 
@@ -119,17 +136,17 @@ public final class OreGlobParser {
                 case '\\' -> {
                     c = readNextChar();
                     if (c == CHAR_EOF) {
-                        error(OreGlobMessages.compileErrorEOFAfterEscape(), i, 1);
+                        error(OreGlobMessages.compileErrorEOFAfterEscape(this.localizer), i, 1);
                         return stb.toString();
                     }
                 }
-                case ' ', '\t', '\n', '\r', '(', ')', '|', '&', '!', '^', '*', '?', '$', CHAR_EOF -> {
+                case ' ', '\t', '\n', '\r', '(', ')', '|', '&', '!', '^', '*', '?', CHAR_EOF -> {
                     this.inputIndex = i;
                     return stb.toString();
                 }
             }
             if (c > 0xFFFF) {
-                error(OreGlobMessages.compileErrorInvalidChar(c), i, 1);
+                error(OreGlobMessages.compileErrorInvalidChar(c, this.localizer), i, 1);
                 c = '?';
             }
             stb.appendCodePoint(c);
@@ -147,7 +164,7 @@ public final class OreGlobParser {
         if (tokenType != EOF) {
             OreGlobNode expr = or();
             if (tokenType != EOF) { // likely caused by program error, not user issue
-                error(OreGlobMessages.compileErrorUnexpectedTokenAfterEOF(getTokenSection()));
+                error(OreGlobMessages.compileErrorUnexpectedTokenAfterEOF(getTokenSection(), this.localizer));
             }
             if (!error) {
                 return new OreGlobCompileResult(new NodeOreGlob(expr), this.reports);
@@ -213,12 +230,12 @@ public final class OreGlobParser {
                     case RPAR -> advance();
                     case EOF -> {}
                     // likely caused by program error, not user issue
-                    default -> error(OreGlobMessages.compileErrorUnexpectedToken(getTokenSection()));
+                    default -> error(OreGlobMessages.compileErrorUnexpectedToken(getTokenSection(), this.localizer));
                 }
             }
         } else {
             if (not && nested) {
-                warn(OreGlobMessages.compileWarnNestedNegation());
+                warn(OreGlobMessages.compileWarnNestedNegation(this.localizer));
             }
             root = primary();
         }
@@ -228,7 +245,7 @@ public final class OreGlobParser {
                 int tokenStart = this.tokenStart;
                 OreGlobNode node = not(nested || not);
                 if (OreGlobNodes.isNegatedMatch(root) && OreGlobNodes.isNegatedMatch(node)) {
-                    warn(OreGlobMessages.compileWarnConsecutiveNegation(), tokenStart,
+                    warn(OreGlobMessages.compileWarnConsecutiveNegation(this.localizer), tokenStart,
                             tokenStart + tokenLength - tokenStart);
                 }
                 root = OreGlobNodes.append(root, node);
@@ -275,11 +292,11 @@ public final class OreGlobParser {
             case ANY -> nOrMore(0, true);
             case ANY_CHAR -> nOrMore(1, false);
             case EOF -> {
-                error(OreGlobMessages.compileErrorUnexpectedEOF());
+                error(OreGlobMessages.compileErrorUnexpectedEOF(this.localizer));
                 yield OreGlobNodes.error();
             }
             default -> {
-                error(OreGlobMessages.compileErrorUnexpectedToken(getTokenSection()));
+                error(OreGlobMessages.compileErrorUnexpectedToken(getTokenSection(), this.localizer));
                 advance();
                 yield OreGlobNodes.error();
             }

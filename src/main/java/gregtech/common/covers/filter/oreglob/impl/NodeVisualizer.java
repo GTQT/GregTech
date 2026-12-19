@@ -17,6 +17,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.BiFunction;
 
 class NodeVisualizer implements NodeVisitor {
 
@@ -24,34 +25,69 @@ class NodeVisualizer implements NodeVisitor {
 
     private final OreGlobTextBuilder visualizer;
     private final int indents;
+    private final BiFunction<String, Object[], String> localizer;
 
     NodeVisualizer(OreGlobTextBuilder visualizer) {
-        this(visualizer, 0);
+        this(visualizer, 0, LocalizationUtils::format);
     }
 
     NodeVisualizer(OreGlobTextBuilder visualizer, int indents) {
+        this(visualizer, indents, LocalizationUtils::format);
+    }
+
+    NodeVisualizer(OreGlobTextBuilder visualizer, BiFunction<String, Object[], String> localizer) {
+        this(visualizer, 0, localizer);
+    }
+
+    NodeVisualizer(OreGlobTextBuilder visualizer, int indents, BiFunction<String, Object[], String> localizer) {
         this.visualizer = visualizer;
         this.indents = indents;
+        this.localizer = localizer;
     }
 
     public static void everything(OreGlobTextBuilder visualizer) {
-        appendNodeXML(visualizer, OreGlobMessages.PREVIEW_EVERYTHING);
+        everything(visualizer, LocalizationUtils::format);
+    }
+
+    static void everything(OreGlobTextBuilder visualizer, BiFunction<String, Object[], String> localizer) {
+        appendNodeXML(visualizer, localizer, OreGlobMessages.PREVIEW_EVERYTHING);
     }
 
     public static void impossible(OreGlobTextBuilder visualizer) {
-        appendNodeXML(visualizer, OreGlobMessages.PREVIEW_IMPOSSIBLE);
+        impossible(visualizer, LocalizationUtils::format);
+    }
+
+    static void impossible(OreGlobTextBuilder visualizer, BiFunction<String, Object[], String> localizer) {
+        appendNodeXML(visualizer, localizer, OreGlobMessages.PREVIEW_IMPOSSIBLE);
     }
 
     public static void nonempty(OreGlobTextBuilder visualizer) {
-        appendNodeXML(visualizer, OreGlobMessages.PREVIEW_NONEMPTY);
+        nonempty(visualizer, LocalizationUtils::format);
+    }
+
+    static void nonempty(OreGlobTextBuilder visualizer, BiFunction<String, Object[], String> localizer) {
+        appendNodeXML(visualizer, localizer, OreGlobMessages.PREVIEW_NONEMPTY);
     }
 
     public static void empty(OreGlobTextBuilder visualizer) {
-        appendNodeXML(visualizer, OreGlobMessages.PREVIEW_EMPTY);
+        empty(visualizer, LocalizationUtils::format);
+    }
+
+    static void empty(OreGlobTextBuilder visualizer, BiFunction<String, Object[], String> localizer) {
+        appendNodeXML(visualizer, localizer, OreGlobMessages.PREVIEW_EMPTY);
     }
 
     public static void error(OreGlobTextBuilder visualizer) {
-        appendNodeXML(visualizer, OreGlobMessages.PREVIEW_ERROR);
+        error(visualizer, LocalizationUtils::format);
+    }
+
+    static void error(OreGlobTextBuilder visualizer, BiFunction<String, Object[], String> localizer) {
+        appendNodeXML(visualizer, localizer, OreGlobMessages.PREVIEW_ERROR);
+    }
+
+    @Nullable
+    static String sanitize(@Nullable Object o) {
+        return toSanitizedString(o);
     }
 
     // To provide flexible localization option while keeping benefits of
@@ -61,7 +97,8 @@ class NodeVisualizer implements NodeVisitor {
     // scheme defined by visualizer. Visualization hint is expressed using
     // tags, and the inner contents of tags are appended to the builder
     // with appropriate formatting applied.
-    private static void appendNodeXML(OreGlobTextBuilder visualizer, String key, Object... args) {
+    private static void appendNodeXML(OreGlobTextBuilder visualizer, BiFunction<String, Object[], String> localizer,
+                                      String key, Object... args) {
         SAXParserFactory factory = SAXParserFactory.newInstance();
         factory.setNamespaceAware(false);
         factory.setXIncludeAware(false);
@@ -75,7 +112,7 @@ class NodeVisualizer implements NodeVisitor {
                 args2[i] = toSanitizedString(args[i]);
             }
 
-            String xml = "<root>" + LocalizationUtils.format(key, args2) + "</root>";
+            String xml = "<root>" + localizer.apply(key, args2) + "</root>";
 
             saxParser.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)),
                     new NodeVisualXMLHandler(visualizer));
@@ -90,7 +127,7 @@ class NodeVisualizer implements NodeVisitor {
             // no-op
         }
         // fallback: just append localization result
-        visualizer.getStringBuilder().append(LocalizationUtils.format(key, args));
+        visualizer.getStringBuilder().append(localizer.apply(key, args));
     }
 
     @Nullable
@@ -129,6 +166,9 @@ class NodeVisualizer implements NodeVisitor {
                         }
                     }
                 }
+            } else if (stb == null) {
+                stb = new StringBuilder();
+                stb.append(s, 0, i);
             }
         }
 
@@ -141,7 +181,7 @@ class NodeVisualizer implements NodeVisitor {
             if (first) first = false;
             else {
                 visualizer.newLine(indents);
-                appendNodeXML(visualizer, OreGlobMessages.PREVIEW_NEXT);
+                appendNodeXML(visualizer, this.localizer, OreGlobMessages.PREVIEW_NEXT);
             }
             node.visit(this);
             node = node.getNext();
@@ -150,30 +190,30 @@ class NodeVisualizer implements NodeVisitor {
 
     @Override
     public void match(String match, boolean ignoreCase, boolean not) {
-        appendNodeXML(visualizer, not ? OreGlobMessages.PREVIEW_MATCH_NOT : OreGlobMessages.PREVIEW_MATCH, match);
+        appendNodeXML(visualizer, this.localizer, not ? OreGlobMessages.PREVIEW_MATCH_NOT : OreGlobMessages.PREVIEW_MATCH, match);
     }
 
     @Override
     public void chars(int amount, boolean not) {
         if (amount == 1) {
-            appendNodeXML(visualizer, not ? OreGlobMessages.PREVIEW_CHAR_NOT : OreGlobMessages.PREVIEW_CHAR);
+            appendNodeXML(visualizer, this.localizer, not ? OreGlobMessages.PREVIEW_CHAR_NOT : OreGlobMessages.PREVIEW_CHAR);
         } else {
-            appendNodeXML(visualizer, not ? OreGlobMessages.PREVIEW_CHARS_NOT : OreGlobMessages.PREVIEW_CHARS, amount);
+            appendNodeXML(visualizer, this.localizer, not ? OreGlobMessages.PREVIEW_CHARS_NOT : OreGlobMessages.PREVIEW_CHARS, amount);
         }
     }
 
     @Override
     public void charsOrMore(int amount, boolean not) {
-        appendNodeXML(visualizer,
+        appendNodeXML(visualizer, this.localizer,
                 not ? OreGlobMessages.PREVIEW_CHARS_OR_MORE_NOT : OreGlobMessages.PREVIEW_CHARS_OR_MORE, amount);
     }
 
     @Override
     public void group(OreGlobNode node, boolean not) {
         if (not) {
-            appendNodeXML(visualizer, OreGlobMessages.PREVIEW_GROUP_NOT);
+            appendNodeXML(visualizer, this.localizer, OreGlobMessages.PREVIEW_GROUP_NOT);
             visualizer.newLine(indents + 1);
-            new NodeVisualizer(visualizer, indents + 1).visit(node);
+            new NodeVisualizer(visualizer, indents + 1, this.localizer).visit(node);
         } else {
             visit(node);
         }
@@ -183,39 +223,39 @@ class NodeVisualizer implements NodeVisitor {
     public void branch(BranchType type, List<OreGlobNode> nodes, boolean not) {
         switch (type) {
             case OR -> {
-                appendNodeXML(visualizer, not ? OreGlobMessages.PREVIEW_NOR : OreGlobMessages.PREVIEW_OR);
+                appendNodeXML(visualizer, this.localizer, not ? OreGlobMessages.PREVIEW_NOR : OreGlobMessages.PREVIEW_OR);
                 for (int i = 0; i < nodes.size(); i++) {
                     OreGlobNode node = nodes.get(i);
                     visualizer.newLine(indents);
-                    appendNodeXML(visualizer,
+                    appendNodeXML(visualizer, this.localizer,
                             i == 0 ? OreGlobMessages.PREVIEW_OR_ENTRY_START : OreGlobMessages.PREVIEW_OR_ENTRY);
-                    new NodeVisualizer(visualizer, indents + 1).visit(node);
+                    new NodeVisualizer(visualizer, indents + 1, this.localizer).visit(node);
                 }
             }
             case AND -> {
-                appendNodeXML(visualizer, not ? OreGlobMessages.PREVIEW_NAND : OreGlobMessages.PREVIEW_AND);
+                appendNodeXML(visualizer, this.localizer, not ? OreGlobMessages.PREVIEW_NAND : OreGlobMessages.PREVIEW_AND);
                 for (int i = 0; i < nodes.size(); i++) {
                     OreGlobNode node = nodes.get(i);
                     visualizer.newLine(indents);
-                    appendNodeXML(visualizer,
+                    appendNodeXML(visualizer, this.localizer,
                             i == 0 ? OreGlobMessages.PREVIEW_AND_ENTRY_START : OreGlobMessages.PREVIEW_AND_ENTRY);
-                    new NodeVisualizer(visualizer, indents + 1).visit(node);
+                    new NodeVisualizer(visualizer, indents + 1, this.localizer).visit(node);
                 }
             }
             case XOR -> {
-                appendNodeXML(visualizer, not ? OreGlobMessages.PREVIEW_XNOR : OreGlobMessages.PREVIEW_XOR);
+                appendNodeXML(visualizer, this.localizer, not ? OreGlobMessages.PREVIEW_XNOR : OreGlobMessages.PREVIEW_XOR);
                 // Needs to do special things because the cursed nature of XOR makes it
                 // impossible to display them in neat, organized fashion
                 for (int i = 0; i < nodes.size() - 1; i++) {
                     visualizer.newLine(indents + i);
-                    appendNodeXML(visualizer, OreGlobMessages.PREVIEW_XOR_ENTRY);
-                    new NodeVisualizer(visualizer, indents + i + 1).visit(nodes.get(i));
+                    appendNodeXML(visualizer, this.localizer, OreGlobMessages.PREVIEW_XOR_ENTRY);
+                    new NodeVisualizer(visualizer, indents + i + 1, this.localizer).visit(nodes.get(i));
                     visualizer.newLine(indents + i);
-                    appendNodeXML(visualizer, OreGlobMessages.PREVIEW_XOR_ENTRY);
+                    appendNodeXML(visualizer, this.localizer, OreGlobMessages.PREVIEW_XOR_ENTRY);
                     if (i == nodes.size() - 2) { // append last entry
-                        new NodeVisualizer(visualizer, indents + i + 1).visit(nodes.get(nodes.size() - 1));
+                        new NodeVisualizer(visualizer, indents + i + 1, this.localizer).visit(nodes.get(nodes.size() - 1));
                     } else { // append another XOR text
-                        appendNodeXML(visualizer, OreGlobMessages.PREVIEW_XOR);
+                        appendNodeXML(visualizer, this.localizer, OreGlobMessages.PREVIEW_XOR);
                     }
                 }
             }
@@ -225,26 +265,26 @@ class NodeVisualizer implements NodeVisitor {
 
     @Override
     public void everything() {
-        everything(this.visualizer);
+        appendNodeXML(this.visualizer, this.localizer, OreGlobMessages.PREVIEW_EVERYTHING);
     }
 
     @Override
     public void nothing() {
-        impossible(this.visualizer);
+        appendNodeXML(this.visualizer, this.localizer, OreGlobMessages.PREVIEW_IMPOSSIBLE);
     }
 
     @Override
     public void nonempty() {
-        nonempty(this.visualizer);
+        appendNodeXML(this.visualizer, this.localizer, OreGlobMessages.PREVIEW_NONEMPTY);
     }
 
     @Override
     public void empty() {
-        empty(this.visualizer);
+        appendNodeXML(this.visualizer, this.localizer, OreGlobMessages.PREVIEW_EMPTY);
     }
 
     @Override
     public void error() {
-        error(this.visualizer);
+        appendNodeXML(this.visualizer, this.localizer, OreGlobMessages.PREVIEW_ERROR);
     }
 }

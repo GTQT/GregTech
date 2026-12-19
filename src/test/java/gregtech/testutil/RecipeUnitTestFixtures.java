@@ -9,6 +9,11 @@ import gregtech.api.recipes.chance.output.ChancedOutputList;
 import gregtech.api.recipes.ingredients.GTRecipeInput;
 import gregtech.api.recipes.properties.RecipePropertyStorage;
 import gregtech.api.recipes.properties.RecipePropertyStorageImpl;
+import gregtech.api.unification.material.MarkerMaterials;
+import gregtech.api.unification.material.Material;
+import gregtech.api.unification.material.Materials;
+import gregtech.api.unification.material.registry.MarkerMaterialRegistry;
+import gregtech.api.unification.ore.OrePrefix;
 
 import net.minecraft.init.Bootstrap;
 import net.minecraft.item.ItemStack;
@@ -22,6 +27,7 @@ import org.mockito.Mockito;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Minimal shared fixtures for headless pure unit tests (Bootstrap, narrow {@link IModuleManager} stub,
@@ -39,6 +45,23 @@ public final class RecipeUnitTestFixtures {
         IModuleManager previous = GregTechAPI.moduleManager;
         if (GregTechAPI.moduleManager == null) {
             GregTechAPI.moduleManager = Mockito.mock(IModuleManager.class);
+        }
+        MarkerMaterialRegistry prevMarker = GregTechAPI.markerMaterialRegistry;
+        try {
+            if (GregTechAPI.markerMaterialRegistry == null) {
+                GregTechAPI.markerMaterialRegistry = MarkerMaterialRegistry.getInstance();
+            }
+            Material prevStone = Materials.Stone;
+            try {
+                if (Materials.Stone == null) {
+                    Materials.Stone = MarkerMaterials.Empty;
+                }
+                Objects.requireNonNull(OrePrefix.dust);
+            } finally {
+                Materials.Stone = prevStone;
+            }
+        } finally {
+            GregTechAPI.markerMaterialRegistry = prevMarker;
         }
         return previous;
     }

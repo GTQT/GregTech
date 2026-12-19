@@ -76,7 +76,7 @@ public class Terminal2Behavior implements IItemBehaviour, ItemUIFactory {
         for (var appEntry : Terminal2.appMap.entrySet()) {
             ResourceLocation appID = appEntry.getKey();
             ITerminalApp app = appEntry.getValue();
-            if (appID == Terminal2.HOME_ID) continue;
+            if (Terminal2.HOME_ID.equals(appID)) continue;
 
             appGrid.child(new ButtonWidget<>()
                     .overlay(app.getIcon())

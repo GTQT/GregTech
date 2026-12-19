@@ -23,7 +23,11 @@ public class FacadeRecipe extends IForgeRegistryEntry.Impl<IRecipe> implements I
     private final ResourceLocation group;
 
     public FacadeRecipe(ResourceLocation group, Ingredient plateIngredient, int facadeAmount) {
-        this.resultStack = MetaItems.COVER_FACADE.getStackForm(facadeAmount);
+        this(group, MetaItems.COVER_FACADE.getStackForm(facadeAmount), plateIngredient);
+    }
+
+    FacadeRecipe(ResourceLocation group, ItemStack resultStack, Ingredient plateIngredient) {
+        this.resultStack = resultStack;
         this.ingredients = NonNullList.from(Ingredient.EMPTY, plateIngredient, FacadeIngredient.INSTANCE);
         this.group = group;
     }

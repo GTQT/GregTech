@@ -4,7 +4,6 @@ import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.mui.GTGuis;
-import gregtech.api.util.RedstoneUtil;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.covers.filter.FluidFilterContainer;
 
@@ -17,10 +16,8 @@ import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraftforge.common.util.Constants;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
-import net.minecraftforge.fluids.capability.IFluidTankProperties;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -126,24 +123,27 @@ public class CoverDetectorFluidAdvanced extends CoverDetectorFluid implements Co
         return " mL";
     }
 
-    private long getMinValue() {
+    long getMinValue() {
         return min;
     }
 
-    private long getMaxValue() {
+    long getMaxValue() {
         return max;
     }
 
-    private void setMinValue(long val) {
-        this.min = clamp(val, 0, max - 1);
+    void setMinValue(long val) {
+        this.min = CoverDetectorMath.clampMin(val, this.max);
+        markDirty();
     }
 
-    private void setMaxValue(long val) {
-        this.max = clamp(val, min + 1, Long.MAX_VALUE);
+    void setMaxValue(long val) {
+        this.max = CoverDetectorMath.clampMax(val, this.min, Long.MAX_VALUE);
+        markDirty();
     }
 
-    private void setLatched(boolean isLatched) {
+    void setLatched(boolean isLatched) {
         this.isLatched = isLatched;
+        markDirty();
     }
 
     public boolean isLatched() {
@@ -158,24 +158,21 @@ public class CoverDetectorFluidAdvanced extends CoverDetectorFluid implements Co
                 null);
         if (fluidHandler == null) return;
 
-        IFluidTankProperties[] tankProperties = fluidHandler.getTankProperties();
-        int storedFluid = 0;
-
-        for (IFluidTankProperties properties : tankProperties) {
-            FluidStack contents = properties.getContents();
-
-            if (contents != null && fluidFilter.test(contents))
-                storedFluid += contents.amount;
-        }
+        long storedFluid = CoverDetectorMath.sumFluidsFiltered(fluidHandler.getTankProperties(), fluidFilter::test);
 
         if (isLatched) {
-            outputAmount = RedstoneUtil.computeLatchedRedstoneBetweenValues(storedFluid, max, min, isInverted(),
+            outputAmount = CoverDetectorMath.computeLatchedSignalLong(storedFluid, max, min, isInverted(),
                     outputAmount);
         } else {
-            outputAmount = RedstoneUtil.computeRedstoneBetweenValues(storedFluid, max, min, isInverted());
+            outputAmount = CoverDetectorMath.computeContinuousSignal(storedFluid, max, min, isInverted());
         }
 
         setRedstoneSignalOutput(outputAmount);
+    }
+
+    @Override
+    public void onRemoval() {
+        dropInventoryContents(fluidFilter);
     }
 
     @Override
@@ -200,6 +197,7 @@ public class CoverDetectorFluidAdvanced extends CoverDetectorFluid implements Co
         }
         this.isLatched = tagCompound.getBoolean("isLatched");
         this.fluidFilter.deserializeNBT(tagCompound.getCompoundTag("filter"));
+        this.outputAmount = getRedstoneSignalOutput();
     }
 
     @Override

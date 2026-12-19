@@ -32,8 +32,6 @@ import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.energy.CapabilityEnergy;
 import net.minecraftforge.energy.IEnergyStorage;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 
 public class ElectricStats implements IItemComponent, IItemCapabilityProvider, IItemMaxStackSizeProvider,
@@ -79,32 +77,53 @@ public class ElectricStats implements IItemComponent, IItemCapabilityProvider, I
 
             IInventory inventoryPlayer = entityPlayer.inventory;
             long transferLimit = electricItem.getTransferLimit();
+            if (transferLimit <= 0L) {
+                return;
+            }
 
             if (Mods.Baubles.isModLoaded()) {
                 inventoryPlayer = BaublesModule.getBaublesWrappedInventory(entityPlayer);
             }
+            dischargeIntoInventory(electricItem, inventoryPlayer, transferLimit);
+        }
+    }
 
-            for (int i = 0; i < inventoryPlayer.getSizeInventory(); i++) {
-                ItemStack itemInSlot = inventoryPlayer.getStackInSlot(i);
-                IElectricItem slotElectricItem = itemInSlot.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM,
-                        null);
-                IEnergyStorage feEnergyItem = itemInSlot.getCapability(CapabilityEnergy.ENERGY, null);
-                if (slotElectricItem != null && !slotElectricItem.canProvideChargeExternally()) {
-
-                    long chargedAmount = chargeElectricItem(transferLimit, electricItem, slotElectricItem);
-                    if (chargedAmount > 0L) {
-                        transferLimit -= chargedAmount;
-                        if (transferLimit == 0L) break;
-                    }
-                } else if (ConfigHolder.compat.energy.nativeEUToFE && feEnergyItem != null) {
-                    if (feEnergyItem.getEnergyStored() < feEnergyItem.getMaxEnergyStored()) {
-                        int energyMissing = feEnergyItem.getMaxEnergyStored() - feEnergyItem.getEnergyStored();
-                        long euToCharge = FeCompat.toEu(energyMissing, ConfigHolder.compat.energy.feToEuRatio);
-                        long energyToTransfer = Math.min(euToCharge, transferLimit);
+    static void dischargeIntoInventory(IElectricItem electricItem, IInventory inventoryPlayer, long transferLimit) {
+        if (transferLimit <= 0L) {
+            return;
+        }
+        int euToFeRatio = FeCompat.ratio(false);
+        for (int i = 0; i < inventoryPlayer.getSizeInventory(); i++) {
+            ItemStack itemInSlot = inventoryPlayer.getStackInSlot(i);
+            IElectricItem slotElectricItem = itemInSlot.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM,
+                    null);
+            IEnergyStorage feEnergyItem = itemInSlot.getCapability(CapabilityEnergy.ENERGY, null);
+            if (slotElectricItem != null && !slotElectricItem.canProvideChargeExternally()) {
+                long chargedAmount = ElectricItemMath.transferElectricItem(transferLimit, electricItem,
+                        slotElectricItem, false);
+                if (chargedAmount > 0L) {
+                    transferLimit -= chargedAmount;
+                    if (transferLimit <= 0L) break;
+                }
+            } else if (ConfigHolder.compat.energy.nativeEUToFE && euToFeRatio > 0 && feEnergyItem != null) {
+                if (feEnergyItem.getEnergyStored() < feEnergyItem.getMaxEnergyStored()) {
+                    long energyMissing = (long) feEnergyItem.getMaxEnergyStored() -
+                            (long) feEnergyItem.getEnergyStored();
+                    long energyToTransfer = ElectricItemMath.clampedEuToTransfer(energyMissing, euToFeRatio,
+                            transferLimit);
+                    if (energyToTransfer > 0L) {
                         long maxDischargeAmount = Math.min(energyToTransfer,
                                 electricItem.discharge(energyToTransfer, electricItem.getTier(), false, true, true));
-                        FeCompat.insertEu(feEnergyItem, maxDischargeAmount);
-                        electricItem.discharge(maxDischargeAmount, electricItem.getTier(), false, true, false);
+                        if (maxDischargeAmount > 0L) {
+                            long insertedEu = Math.min(maxDischargeAmount,
+                                    FeCompat.insertEu(feEnergyItem, maxDischargeAmount));
+                            if (insertedEu > 0L) {
+                                long discharged = electricItem.discharge(insertedEu, electricItem.getTier(), false,
+                                        true, false);
+                                transferLimit -= discharged;
+                                if (transferLimit <= 0L) break;
+                            }
+                        }
                     }
                 }
             }
@@ -112,14 +131,7 @@ public class ElectricStats implements IItemComponent, IItemCapabilityProvider, I
     }
 
     private static long chargeElectricItem(long maxDischargeAmount, IElectricItem source, IElectricItem target) {
-        long maxDischarged = source.discharge(maxDischargeAmount, source.getTier(), false, false, true);
-        long maxReceived = target.charge(maxDischarged, source.getTier(), false, true);
-        if (maxReceived > 0L) {
-            long resultDischarged = source.discharge(maxReceived, source.getTier(), false, true, false);
-            target.charge(resultDischarged, source.getTier(), false, false);
-            return resultDischarged;
-        }
-        return 0L;
+        return ElectricItemMath.transferElectricItem(maxDischargeAmount, source, target, false);
     }
 
     private static void setInDischargeMode(ItemStack itemStack, boolean isDischargeMode) {
@@ -155,23 +167,14 @@ public class ElectricStats implements IItemComponent, IItemCapabilityProvider, I
     }
 
     private static void addTotalChargeTooltip(List<String> tooltip, long maxCharge, int tier) {
-        Instant start = Instant.now();
-        Instant end = Instant.now().plusSeconds((long) ((maxCharge * 1.0) / GTValues.V[tier] / 20));
-        Duration duration = Duration.between(start, end);
-
-        long chargeTime;
-        String unit;
-        if (duration.getSeconds() <= 180) {
-            chargeTime = duration.getSeconds();
-            unit = I18n.format("metaitem.battery.charge_unit.second");
-        } else if (duration.toMinutes() <= 180) {
-            chargeTime = duration.toMinutes();
-            unit = I18n.format("metaitem.battery.charge_unit.minute");
-        } else {
-            chargeTime = duration.toHours();
-            unit = I18n.format("metaitem.battery.charge_unit.hour");
-        }
-        tooltip.add(I18n.format("metaitem.battery.charge_time", chargeTime, unit, GTValues.VNF[tier]));
+        int safeTier = ElectricItemMath.clampedTierIndex(tier, GTValues.V.length);
+        long seconds = ElectricItemMath.remainingSeconds(maxCharge, GTValues.V[safeTier]);
+        int unitCode = ElectricItemMath.durationUnitCode(seconds);
+        long chargeTime = ElectricItemMath.durationDisplayValue(seconds);
+        String unitKey = unitCode == 0 ? "metaitem.battery.charge_unit.second" :
+                unitCode == 1 ? "metaitem.battery.charge_unit.minute" : "metaitem.battery.charge_unit.hour";
+        tooltip.add(I18n.format("metaitem.battery.charge_time", chargeTime, I18n.format(unitKey),
+                GTValues.VNF[ElectricItemMath.clampedTierIndex(tier, GTValues.VNF.length)]));
     }
 
     private static boolean isInDischargeMode(ItemStack itemStack) {
@@ -181,9 +184,8 @@ public class ElectricStats implements IItemComponent, IItemCapabilityProvider, I
 
     @Override
     public int getMaxStackSize(ItemStack itemStack, int defaultValue) {
-        ElectricItem electricItem = (ElectricItem) itemStack
-                .getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
-        if (electricItem == null || electricItem.getCharge() == 0) {
+        IElectricItem electricItem = itemStack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+        if (electricItem == null || electricItem.getCharge() == 0L) {
             return defaultValue;
         }
         return 1;
@@ -202,7 +204,7 @@ public class ElectricStats implements IItemComponent, IItemCapabilityProvider, I
             electricItem.charge(electricItem.getMaxCharge(), electricItem.getTier(), true, false);
             subItems.add(copy);
         } else {
-            subItems.add(itemStack);
+            subItems.add(copy);
         }
     }
 
@@ -227,8 +229,7 @@ public class ElectricStats implements IItemComponent, IItemCapabilityProvider, I
     public int getModelIndex(ItemStack itemStack, int maxIndex) {
         IElectricItem electricItem = itemStack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (electricItem != null) {
-            return (int) Math.min(((electricItem.getCharge() / (electricItem.getMaxCharge() * 1.0)) * maxIndex),
-                    maxIndex);
+            return ElectricItemMath.modelIndex(electricItem.getCharge(), electricItem.getMaxCharge(), maxIndex);
         }
         return 0;
     }

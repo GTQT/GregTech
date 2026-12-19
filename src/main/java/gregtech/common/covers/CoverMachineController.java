@@ -290,18 +290,17 @@ public class CoverMachineController extends CoverBase implements CoverWithUI {
     }
 
     private boolean doesOtherAllowingWork() {
-        boolean otherAllow = true;
-        CoverMachineController cover;
         EnumFacing attachedSide = getAttachedSide();
         CoverableView coverable = getCoverableView();
         for (EnumFacing side : EnumFacing.values()) {
             if (side != attachedSide &&
                     coverable.getCoverAtSide(side) instanceof CoverMachineController machineController) {
-                cover = machineController;
-                otherAllow = otherAllow && cover.controllerMode == controllerMode && cover.shouldAllowWorking();
+                if (machineController.controllerMode == controllerMode && !machineController.shouldAllowWorking()) {
+                    return false;
+                }
             }
         }
-        return otherAllow;
+        return true;
     }
 
     @Override

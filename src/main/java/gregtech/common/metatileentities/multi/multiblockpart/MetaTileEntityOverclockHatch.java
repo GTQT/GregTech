@@ -75,7 +75,10 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setCurrentDivisor(int divisor) {
-        this.currentDivisor = MathHelper.clamp(divisor, 2, this.maxDivisor);
+        int value = MathHelper.clamp(divisor, 2, this.maxDivisor);
+        if (this.currentDivisor == value) return;
+        this.currentDivisor = value;
+        markDirty();
     }
 
     @Override
@@ -218,7 +221,8 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.currentDivisor = data.getInteger("currentDivisor");
+        this.currentDivisor = data.hasKey("currentDivisor") ?
+                MathHelper.clamp(data.getInteger("currentDivisor"), 2, maxDivisor) : maxDivisor;
     }
 
     @Override

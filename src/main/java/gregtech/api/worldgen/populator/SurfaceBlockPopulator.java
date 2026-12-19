@@ -4,7 +4,6 @@ import gregtech.api.util.GTLog;
 import gregtech.api.worldgen.config.OreDepositDefinition;
 import gregtech.api.worldgen.generator.GridEntryInfo;
 
-import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
@@ -17,7 +16,6 @@ public class SurfaceBlockPopulator implements VeinChunkPopulator {
     private final IBlockState blockState;
     private final int minIndicatorAmount;
     private final int maxIndicatorAmount;
-    private int failedGenerationCounter = 0;
 
     public SurfaceBlockPopulator(IBlockState blockState) {
         this(blockState, 1, 3);
@@ -50,6 +48,7 @@ public class SurfaceBlockPopulator implements VeinChunkPopulator {
 
         int baseX = chunkX * 16 + 8;
         int baseZ = chunkZ * 16 + 8;
+        int failedGenerationCounter = 0;
 
         if (stonesCount > 0 && world.getWorldType() != WorldType.FLAT) {
             for (int i = 0; i < stonesCount; i++) {
@@ -79,21 +78,21 @@ public class SurfaceBlockPopulator implements VeinChunkPopulator {
 
     private boolean generateSurfaceBlock(World world, BlockPos pos) {
         BlockPos topBlockPos = SurfaceRockPopulator.findSpawnHeight(world, pos);
-        IBlockState blockState = world.getBlockState(topBlockPos.down());
-        Block blockAtPos = blockState.getBlock();
+        IBlockState groundState = world.getBlockState(topBlockPos.down());
 
         if (topBlockPos.getY() >= world.provider.getActualHeight()) {
             return false;
         }
 
         // Check to see if the selected block has special rendering parameters (like glass) or a special model
-        if (!blockState.isOpaqueCube() || !blockState.isFullBlock()) {
+        if (!groundState.isOpaqueCube() || !groundState.isFullBlock()) {
             return false;
         }
 
         // Checks if the block is a replaceable feature like grass or snow layers. Liquids are replaceable, so
         // exclude one deep liquid blocks, for looks
-        if (!blockAtPos.isReplaceable(world, topBlockPos) || blockState.getMaterial().isLiquid()) {
+        IBlockState targetState = world.getBlockState(topBlockPos);
+        if (!targetState.getBlock().isReplaceable(world, topBlockPos) || targetState.getMaterial().isLiquid()) {
             return false;
         }
 

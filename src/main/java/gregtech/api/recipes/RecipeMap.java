@@ -354,6 +354,7 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
             });
             return true;
         }
+        recurseIngredientTreeRemove(recipe, items, lookup, 0);
         return false;
     }
 

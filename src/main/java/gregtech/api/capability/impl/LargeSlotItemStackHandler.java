@@ -1,6 +1,7 @@
 package gregtech.api.capability.impl;
 
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.util.GTLog;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTBase;
@@ -18,7 +19,7 @@ public class LargeSlotItemStackHandler extends NotifiableItemStackHandler {
     private static final String ITEM_LIST_TAG_KEY = "Items";
     private static final String ITEM_COUNT_TAG_KEY = "Count";
     private static final String BIG_STACK_SIZE_TAG_KEY = "BigStackSize";
-    private static final Byte FAKE_STACK_SIZE = new Byte("1");
+    private static final Byte FAKE_STACK_SIZE = Byte.valueOf((byte) 1);
 
     public LargeSlotItemStackHandler(MetaTileEntity metaTileEntity, int slots, MetaTileEntity entityToNotify,
                                      boolean isExport) {
@@ -44,7 +45,7 @@ public class LargeSlotItemStackHandler extends NotifiableItemStackHandler {
 
     @Override
     public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
-        if (amount == 0) return ItemStack.EMPTY;
+        if (amount <= 0) return ItemStack.EMPTY;
 
         validateSlotIndex(slot);
 
@@ -56,9 +57,10 @@ public class LargeSlotItemStackHandler extends NotifiableItemStackHandler {
             if (!simulate) {
                 this.stacks.set(slot, ItemStack.EMPTY);
                 onContentsChanged(slot);
+                return existing;
             }
 
-            return existing;
+            return existing.copy();
         } else {
             if (!simulate) {
                 this.stacks.set(slot, ItemHandlerHelper.copyStackWithSize(
@@ -93,7 +95,7 @@ public class LargeSlotItemStackHandler extends NotifiableItemStackHandler {
                 NBTTagCompound item = (NBTTagCompound) itemBase;
 
                 byte size = item.getByte(ITEM_COUNT_TAG_KEY);
-                if (size < 0)
+                if (size <= 0)
                     item.setByte(ITEM_COUNT_TAG_KEY, FAKE_STACK_SIZE);
             }
         }
@@ -110,8 +112,20 @@ public class LargeSlotItemStackHandler extends NotifiableItemStackHandler {
 
             for (String tagKey : stackSizes.getKeySet()) {
                 int size = stackSizes.getInteger(tagKey);
-                int slot = Integer.parseInt(tagKey);
-                stacks.get(slot).setCount(size);
+                int slot;
+                try {
+                    slot = Integer.parseInt(tagKey);
+                } catch (NumberFormatException e) {
+                    GTLog.logger.error("Ignoring invalid BigStackSize slot key '{}' in LargeSlotItemStackHandler NBT", tagKey);
+                    continue;
+                }
+                if (size <= 0 || slot < 0 || slot >= stacks.size()) {
+                    continue;
+                }
+                ItemStack stack = stacks.get(slot);
+                if (!stack.isEmpty()) {
+                    stack.setCount(size);
+                }
             }
         }
     }

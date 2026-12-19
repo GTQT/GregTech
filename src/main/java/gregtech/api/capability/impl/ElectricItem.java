@@ -70,19 +70,20 @@ public class ElectricItem implements IElectricItem, ICapabilityProvider {
     public long getMaxCharge() {
         NBTTagCompound tagCompound = itemStack.getTagCompound();
         if (tagCompound == null)
-            return maxCharge;
+            return Math.max(0L, maxCharge);
         if (tagCompound.hasKey("MaxCharge", NBT.TAG_LONG))
-            return tagCompound.getLong("MaxCharge");
-        return maxCharge;
+            return Math.max(0L, tagCompound.getLong("MaxCharge"));
+        return Math.max(0L, maxCharge);
     }
 
     public long getCharge() {
         NBTTagCompound tagCompound = itemStack.getTagCompound();
         if (tagCompound == null)
             return 0;
+        long effectiveMax = getMaxCharge();
         if (tagCompound.getBoolean("Infinite"))
-            return getMaxCharge();
-        return Math.min(tagCompound.getLong("Charge"), getMaxCharge());
+            return effectiveMax;
+        return EnergyContainerMath.clampStored(tagCompound.getLong("Charge"), effectiveMax);
     }
 
     public void setInfiniteCharge(boolean infiniteCharge) {
@@ -91,7 +92,8 @@ public class ElectricItem implements IElectricItem, ICapabilityProvider {
         }
         // noinspection ConstantConditions
         itemStack.getTagCompound().setBoolean("Infinite", infiniteCharge);
-        listeners.forEach(l -> l.accept(itemStack, getMaxCharge()));
+        long notifiedCharge = infiniteCharge ? getMaxCharge() : getCharge();
+        listeners.forEach(l -> l.accept(itemStack, notifiedCharge));
     }
 
     @Override
@@ -110,13 +112,14 @@ public class ElectricItem implements IElectricItem, ICapabilityProvider {
             return 0L;
         }
         if ((chargeable || amount == Long.MAX_VALUE) && (chargerTier >= tier) && amount > 0L) {
-            long canReceive = getMaxCharge() - getCharge();
+            long currentCharge = getCharge();
+            long canReceive = EnergyContainerMath.availableSpace(currentCharge, getMaxCharge());
             if (!ignoreTransferLimit) {
                 amount = Math.min(amount, getTransferLimit());
             }
             long charged = Math.min(amount, canReceive);
-            if (!simulate) {
-                setCharge(getCharge() + charged);
+            if (!simulate && charged > 0L) {
+                setCharge(EnergyContainerMath.saturatingAdd(currentCharge, charged));
             }
             return charged;
         }
@@ -136,7 +139,7 @@ public class ElectricItem implements IElectricItem, ICapabilityProvider {
             }
             long charge = getCharge();
             long discharged = Math.min(amount, charge);
-            if (!simulate) {
+            if (!simulate && discharged > 0L) {
                 setCharge(charge - discharged);
             }
             return discharged;

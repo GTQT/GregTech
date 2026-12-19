@@ -38,10 +38,14 @@ final class PiecePreviewBuilder {
         state.visitFixedStructureCells(repetition, BlockPos.ORIGIN, previewOrientation, 0, 0, 0,
                 (cell, layerCounts) -> {
                     StructureElementPreview preview = cell.element.getPreview();
-                    BlockInfo info = selectPreviewBlockInfo(
+                    StructureElementPreview.CandidateGroup group = pickPreviewGroup(
                             preview, layerCounts, previewState, channelValues, abilityTracker);
+                    BlockInfo info = selectPreviewBlockInfo(preview, group, previewState, channelValues, abilityTracker);
+                    if (abilityTracker != null && isVisiblePreviewBlock(info)) {
+                        abilityTracker.record(info);
+                    }
                     previewState.record(cell.worldPos, info,
-                            StructureElementPreviewEntry.of(preview, previewTooltip(cell.element)));
+                            new StructureElementPreviewEntry(preview, previewTooltip(cell.element), group));
                 });
         PreviewFacingResolver.orientExteriorFacingMetaTileEntities(previewState.blocks);
         return previewState.toCells(calculatePreviewCenter(state.getTemplate(), repetition, previewOrientation));
@@ -49,12 +53,10 @@ final class PiecePreviewBuilder {
 
     @NotNull
     static BlockInfo selectPreviewBlockInfo(@NotNull StructureElementPreview preview,
-                                            @NotNull Map<StructureElementPreview.CandidateGroup, Integer> cacheLayer,
+                                            @Nullable StructureElementPreview.CandidateGroup matchedGroup,
                                             @NotNull PreviewTraversalState previewState,
                                             @Nullable Map<String, Integer> channelValues,
                                             @Nullable AbilityPlacementTracker abilityTracker) {
-        StructureElementPreview.CandidateGroup matchedGroup = pickPreviewGroup(
-                preview, cacheLayer, previewState, channelValues, abilityTracker);
         if (matchedGroup == null) {
             return BlockInfo.EMPTY;
         }
@@ -69,14 +71,11 @@ final class PiecePreviewBuilder {
                 info = fallback;
             }
         }
-        if (abilityTracker != null) {
-            abilityTracker.record(info);
-        }
         return copyPreviewTileEntity(info);
     }
 
     @Nullable
-    private static StructureElementPreview.CandidateGroup pickPreviewGroup(
+    static StructureElementPreview.CandidateGroup pickPreviewGroup(
             @NotNull StructureElementPreview preview,
             @NotNull Map<StructureElementPreview.CandidateGroup, Integer> cacheLayer,
             @NotNull PreviewTraversalState previewState,
@@ -165,7 +164,7 @@ final class PiecePreviewBuilder {
     }
 
     @NotNull
-    private static BlockInfo copyPreviewTileEntity(@NotNull BlockInfo info) {
+    static BlockInfo copyPreviewTileEntity(@NotNull BlockInfo info) {
         if (info.getTileEntity() instanceof MetaTileEntityHolder sourceHolder) {
             MetaTileEntityHolder holder = new MetaTileEntityHolder();
             holder.setMetaTileEntity(sourceHolder.getMetaTileEntity());

@@ -20,7 +20,7 @@ import java.util.function.Predicate;
 public class HeatContainerHandler extends MTETrait implements IHeatable, IThermalEndpoint {
 
     /** 环境温度（K）。任何温度都不会低于它。 */
-    public static final int AMBIENT_TEMPERATURE = 293;
+    public static final int AMBIENT_TEMPERATURE = EnergyContainerMath.DEFAULT_AMBIENT_TEMPERATURE;
 
     protected long maxHeatCapacity;
     protected int maxTemperature;
@@ -39,6 +39,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     private int currentTemperature = AMBIENT_TEMPERATURE;
     private RecipeFailureCode lastThermalFailure = RecipeFailureCode.NONE;
+    private int lastOverheatAttemptTemperature;
     private long lastFlowResetTick = Long.MIN_VALUE;
 
     protected long inputHeatFlowThisTick = 0;
@@ -47,8 +48,8 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     public HeatContainerHandler(MetaTileEntity tileEntity, long maxHeatCapacity, int maxTemperature,
                                 long maxInputHeatFlow, long maxOutputHeatFlow) {
         super(tileEntity);
-        this.maxHeatCapacity = maxHeatCapacity;
-        this.maxTemperature = maxTemperature;
+        this.maxHeatCapacity = Math.max(0L, maxHeatCapacity);
+        this.maxTemperature = EnergyContainerMath.ambientTemperature(maxTemperature);
         this.maxInputHeatFlow = maxInputHeatFlow;
         this.maxOutputHeatFlow = maxOutputHeatFlow;
     }
@@ -116,9 +117,9 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
-        this.heatStored = compound.getLong("HeatStored");
-        this.maxTemperature = compound.getInteger("MaxTemperature");
-        this.maxHeatCapacity = compound.getLong("MaxHeatCapacity");
+        this.maxHeatCapacity = Math.max(0L, compound.getLong("MaxHeatCapacity"));
+        this.heatStored = EnergyContainerMath.clampStored(compound.getLong("HeatStored"), maxHeatCapacity);
+        this.maxTemperature = EnergyContainerMath.ambientTemperature(compound.getInteger("MaxTemperature"));
         this.currentTemperature = isEmptyReceiver() ? AMBIENT_TEMPERATURE :
                 Math.min(maxTemperature, Math.max(AMBIENT_TEMPERATURE, compound.getInteger("Temperature")));
     }
@@ -152,7 +153,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     public void setHeatStored(long heatStored) {
         long oldHeatStored = this.heatStored;
-        this.heatStored = Math.max(0, Math.min(heatStored, maxHeatCapacity));
+        this.heatStored = EnergyContainerMath.clampStored(heatStored, maxHeatCapacity);
         if (isEmptyReceiver()) setTemperature(AMBIENT_TEMPERATURE);
 
         if (this.heatStored > oldHeatStored) {
@@ -186,7 +187,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         if (getHeatStored() > 0 && getMaxOutputHeatFlow() > 0) {
             // 预算同时受"存量"和"本 tick 剩余输出额度"限制
             long budget = Math.min(getHeatStored(),
-                    Math.max(0L, getMaxOutputHeatFlow() - outputHeatFlowThisTick));
+                    EnergyContainerMath.availableSpace(outputHeatFlowThisTick, getMaxOutputHeatFlow()));
 
             for (EnumFacing side : EnumFacing.VALUES) {
                 if (budget <= 0) break;
@@ -217,22 +218,22 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     @Override
     public long transferHeat(long heatToTransfer, int sourceTemperature) {
         if (sourceTemperature > maxTemperature) {
-            lastThermalFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
+            handleOverheat(sourceTemperature);
             return 0L;
         }
         if (heatToTransfer <= 0 || !canAcceptHeat()) return 0;
 
         World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
         if (world != null) resetTickFlows(world);
-        long availableSpace = maxHeatCapacity - heatStored;
-        long availableInput = getMaxInputHeatFlow() - inputHeatFlowThisTick;
+        long availableSpace = EnergyContainerMath.availableSpace(heatStored, maxHeatCapacity);
+        long availableInput = EnergyContainerMath.availableSpace(inputHeatFlowThisTick, getMaxInputHeatFlow());
 
         long heatToAccept = Math.min(Math.min(heatToTransfer, availableSpace), availableInput);
         if (heatToAccept <= 0) return 0;
 
         long storedBefore = heatStored;
         int temperatureBefore = getTemperature();
-        long newStored = storedBefore + heatToAccept;
+        long newStored = EnergyContainerMath.saturatingAdd(storedBefore, heatToAccept);
         double mixed = (storedBefore * (double) temperatureBefore + heatToAccept * (double) sourceTemperature) /
                 newStored;
 
@@ -271,7 +272,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     @Override
     public long changeHeat(long heatToAdd) {
         long oldHeatStored = getHeatStored();
-        long newHeatStored = Math.max(0, Math.min(maxHeatCapacity, oldHeatStored + heatToAdd));
+        long newHeatStored = EnergyContainerMath.computeHeatAfterChange(oldHeatStored, heatToAdd, maxHeatCapacity);
         setHeatStored(newHeatStored);
         return newHeatStored - oldHeatStored;
     }
@@ -298,16 +299,21 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public void setMaxTemperature(int maxTemperature) {
-        this.maxTemperature = maxTemperature;
-        if (currentTemperature > maxTemperature) setTemperature(currentTemperature);
+        this.maxTemperature = EnergyContainerMath.ambientTemperature(maxTemperature);
+        setTemperature(currentTemperature);
     }
 
     protected void handleOverheat(int temperature) {
         lastThermalFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
+        lastOverheatAttemptTemperature = temperature;
+    }
+
+    public int getLastOverheatAttemptTemperature() {
+        return lastOverheatAttemptTemperature;
     }
 
     public long getHeatCanBeInserted() {
-        return maxHeatCapacity - heatStored;
+        return EnergyContainerMath.availableSpace(heatStored, maxHeatCapacity);
     }
 
     public long getHeatCanBeExtracted() {

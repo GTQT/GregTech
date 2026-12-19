@@ -101,14 +101,16 @@ public class EUToFEProvider extends CapabilityCompatProvider {
 
     @Override
     public boolean hasCapability(@NotNull Capability<?> capability, EnumFacing facing) {
-        return ConfigHolder.compat.energy.nativeEUToFE &&
+        return tileEntity != null &&
+                ConfigHolder.compat.energy.nativeEUToFE &&
                 capability == GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER &&
                 hasUpvalueCapability(CapabilityEnergy.ENERGY, facing);
     }
 
     @Override
     public <T> T getCapability(@NotNull Capability<T> capability, EnumFacing facing) {
-        if (!ConfigHolder.compat.energy.nativeEUToFE || capability != GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER)
+        if (tileEntity == null || !ConfigHolder.compat.energy.nativeEUToFE ||
+                capability != GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER)
             return null;
 
         IEnergyStorage energyStorage = getUpvalueCapability(CapabilityEnergy.ENERGY, facing);
@@ -212,12 +214,14 @@ public class EUToFEProvider extends CapabilityCompatProvider {
 
         @Override
         public long getEnergyCapacity() {
-            return FeCompat.toEu(energyStorage.getMaxEnergyStored(), FeCompat.ratio(false));
+            int ratio = FeCompat.ratio(false);
+            return ratio <= 0 ? 0L : FeCompat.toEu(energyStorage.getMaxEnergyStored(), ratio);
         }
 
         @Override
         public long getEnergyStored() {
-            return FeCompat.toEu(energyStorage.getEnergyStored(), FeCompat.ratio(false));
+            int ratio = FeCompat.ratio(false);
+            return ratio <= 0 ? 0L : FeCompat.toEu(energyStorage.getEnergyStored(), ratio);
         }
 
         /**
@@ -240,10 +244,12 @@ public class EUToFEProvider extends CapabilityCompatProvider {
 
         @Override
         public long getInputVoltage() {
+            int ratio = FeCompat.ratio(false);
+            if (ratio <= 0) return 0;
             long maxInput = energyStorage.receiveEnergy(Integer.MAX_VALUE, true);
 
-            if (maxInput == 0) return 0;
-            return GTValues.V[GTUtility.getTierByVoltage(FeCompat.toEu(maxInput, FeCompat.ratio(false)))];
+            if (maxInput <= 0) return 0;
+            return GTValues.V[GTUtility.getTierByVoltage(FeCompat.toEu(maxInput, ratio))];
         }
 
         @Override

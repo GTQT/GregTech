@@ -42,8 +42,12 @@ public class ProgrammableCircuit implements IItemBehaviour {
     @NotNull
     public static ItemStack wrap(@NotNull ItemStack wrappedItem, @NotNull ItemStack circuitStack) {
         if (wrappedItem.isEmpty()) {
-            if (circuitStack.hasTagCompound()) {
-                circuitStack.getTagCompound().removeTag(TAG_TARGET_ITEM);
+            NBTTagCompound tag = circuitStack.getTagCompound();
+            if (tag != null) {
+                tag.removeTag(TAG_TARGET_ITEM);
+                if (tag.isEmpty()) {
+                    circuitStack.setTagCompound(null);
+                }
             }
             return circuitStack;
         }

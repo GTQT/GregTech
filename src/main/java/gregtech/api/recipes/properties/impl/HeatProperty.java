@@ -1,5 +1,6 @@
 package gregtech.api.recipes.properties.impl;
 
+import gregtech.api.GregTechAPI;
 import gregtech.api.recipes.properties.RecipeProperty;
 
 import net.minecraft.client.Minecraft;
@@ -22,6 +23,7 @@ public class HeatProperty extends RecipeProperty<Integer> {
     public static HeatProperty getInstance() {
         if (INSTANCE == null) {
             INSTANCE = new HeatProperty();
+            GregTechAPI.RECIPE_PROPERTIES.register(KEY, INSTANCE);
         }
         return INSTANCE;
     }

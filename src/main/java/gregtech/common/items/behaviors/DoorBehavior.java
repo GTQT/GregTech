@@ -7,7 +7,11 @@ import net.minecraft.block.SoundType;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemDoor;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.*;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.EnumActionResult;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.EnumHand;
+import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
@@ -34,10 +38,8 @@ public class DoorBehavior implements IItemBehaviour {
 
         if (player.canPlayerEdit(pos, facing, stack) && this.block.canPlaceBlockAt(world, pos)) {
             EnumFacing playerFacing = EnumFacing.fromAngle(player.rotationYaw);
-            boolean isRightHinge = playerFacing.getXOffset() < 0 && hitZ < 0.5f ||
-                    playerFacing.getXOffset() > 0 && hitZ > 0.5f ||
-                    playerFacing.getZOffset() < 0 && hitX > 0.5f ||
-                    playerFacing.getZOffset() > 0 && hitX < 0.5f;
+            boolean isRightHinge = ItemBehaviorMath.doorIsRightHinge(playerFacing.getXOffset(),
+                    playerFacing.getZOffset(), hitX, hitZ);
             ItemDoor.placeDoor(world, pos, playerFacing, this.block, isRightHinge);
             SoundType soundType = world.getBlockState(pos).getBlock().getSoundType(world.getBlockState(pos), world, pos,
                     player);

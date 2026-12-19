@@ -5,15 +5,18 @@ import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.util.GTLog;
 import gregtech.client.renderer.texture.Textures;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.items.ItemStackHandler;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
@@ -44,7 +47,17 @@ public class CoverStorage extends CoverBase implements CoverWithUI {
                         @NotNull EnumFacing attachedSide, int inventorySize) {
         super(definition, coverableView, attachedSide);
         this.inventorySize = inventorySize;
-        storageHandler = new ItemStackHandler(inventorySize);
+        storageHandler = new ItemStackHandler(inventorySize) {
+
+            @Override
+            protected void onContentsChanged(int slot) {
+                markDirty();
+            }
+        };
+    }
+
+    ItemStackHandler getStorageHandler() {
+        return storageHandler;
     }
 
     @Override
@@ -120,6 +133,26 @@ public class CoverStorage extends CoverBase implements CoverWithUI {
     @Override
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
-        this.storageHandler.deserializeNBT(tagCompound.getCompoundTag("Storage"));
+        NBTTagCompound storageTag = tagCompound.getCompoundTag("Storage");
+        if (storageTag.hasKey("Size", Constants.NBT.TAG_INT) &&
+                storageTag.getInteger("Size") != inventorySize) {
+            GTLog.logger.error("CoverStorage at {} loaded mismatched size {} (expected {}); clamping slots",
+                    getPos(), storageTag.getInteger("Size"), inventorySize);
+            NBTTagCompound normalized = new NBTTagCompound();
+            normalized.setInteger("Size", inventorySize);
+            NBTTagList items = storageTag.getTagList("Items", Constants.NBT.TAG_COMPOUND);
+            NBTTagList kept = new NBTTagList();
+            for (int i = 0; i < items.tagCount(); i++) {
+                NBTTagCompound slotTag = items.getCompoundTagAt(i);
+                int slot = slotTag.getInteger("Slot");
+                if (slot >= 0 && slot < inventorySize) {
+                    kept.appendTag(slotTag.copy());
+                }
+            }
+            normalized.setTag("Items", kept);
+            this.storageHandler.deserializeNBT(normalized);
+        } else {
+            this.storageHandler.deserializeNBT(storageTag);
+        }
     }
 }

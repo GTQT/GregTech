@@ -1,5 +1,6 @@
 package gregtech.client.renderer.handler.multiblock;
 
+import gregtech.api.worldgen.generator.WorldHeightCompat;
 import gregtech.common.ConfigHolder;
 import gregtech.common.items.behaviors.MultiblockToolBehavior;
 import gregtech.common.items.behaviors.multiblock.mover.MoverTransform;
@@ -163,10 +164,14 @@ public final class MultiblockMoverPreviewRenderer {
         double maxDistance = ConfigHolder.multiblockMover.maxDistance;
         boolean globallyInvalid = targetController.equals(sourceController)
                 || minecraft.player.getDistanceSqToCenter(targetController) > maxDistance * maxDistance;
+        int minY = WorldHeightCompat.minY(minecraft.world);
+        int maxYExclusive = minY == WorldHeightCompat.VANILLA_MIN_Y
+                ? minecraft.world.getActualHeight() : WorldHeightCompat.maxYExclusive(minecraft.world);
         for (PreviewBlock block : blocks) {
             BlockPos destination = targetController.add(block.getRelativePos());
             byte status;
-            if (globallyInvalid || !isDestinationInWorld(minecraft, destination)) {
+            if (globallyInvalid || !MoverTransform.isWithinWorldHeight(destination.getY(), minY, maxYExclusive)
+                    || !minecraft.world.isBlockLoaded(destination)) {
                 status = CachedPreviewBlock.BLOCKED;
             } else if (sourcePositions.contains(destination)) {
                 status = CachedPreviewBlock.OVERLAP;
@@ -200,11 +205,6 @@ public final class MultiblockMoverPreviewRenderer {
         if (minecraft.world.isAirBlock(pos)) return true;
         IBlockState state = minecraft.world.getBlockState(pos);
         return state.getBlock().isReplaceable(minecraft.world, pos);
-    }
-
-    private static boolean isDestinationInWorld(Minecraft minecraft, BlockPos pos) {
-        return MoverTransform.isWithinWorldHeight(pos.getY(), minecraft.world.getActualHeight())
-                && minecraft.world.isBlockLoaded(pos);
     }
 
     private static void appendBox(BufferBuilder buffer, BlockPos pos,

@@ -19,15 +19,37 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 // basically a modified RecipeRepairItem
 public class ToolHeadReplaceRecipe extends IForgeRegistryEntry.Impl<IRecipe> implements IRecipe {
 
     private static final Map<OrePrefix, IGTTool[]> TOOL_HEAD_TO_TOOL_MAP = new HashMap<>();
 
+    private final Function<ItemStack, UnificationEntry> unificationLookup;
+    private final Map<OrePrefix, IGTTool[]> toolHeadMap;
+
+    public ToolHeadReplaceRecipe() {
+        this(OreDictUnifier::getUnificationEntry, TOOL_HEAD_TO_TOOL_MAP);
+    }
+
+    ToolHeadReplaceRecipe(Function<ItemStack, UnificationEntry> unificationLookup,
+                          Map<OrePrefix, IGTTool[]> toolHeadMap) {
+        this.unificationLookup = unificationLookup;
+        this.toolHeadMap = toolHeadMap;
+    }
+
     public static void setToolHeadForTool(OrePrefix toolHead, IGTTool tool) {
+        setToolHeadForTool(TOOL_HEAD_TO_TOOL_MAP, toolHead, tool);
+    }
+
+    static void setToolHeadForTool(Map<OrePrefix, IGTTool[]> toolHeadMap, OrePrefix toolHead, IGTTool tool) {
         if (!tool.isElectric()) return;
-        TOOL_HEAD_TO_TOOL_MAP.computeIfAbsent(toolHead, p -> new IGTTool[GTValues.MAX])[tool.getElectricTier()] = tool;
+        int tier = tool.getElectricTier();
+        if (tier < 0 || tier > GTValues.MAX) {
+            throw new IllegalArgumentException("Electric tier out of bounds: " + tier);
+        }
+        toolHeadMap.computeIfAbsent(toolHead, p -> new IGTTool[GTValues.MAX + 1])[tier] = tool;
     }
 
     @Override
@@ -52,16 +74,18 @@ public class ToolHeadReplaceRecipe extends IForgeRegistryEntry.Impl<IRecipe> imp
             UnificationEntry toolHead;
             if (stack1.getItem() instanceof IGTTool) {
                 tool = (IGTTool) stack1.getItem();
-                toolHead = OreDictUnifier.getUnificationEntry(stack2);
+                toolHead = unificationLookup.apply(stack2);
             } else if (stack2.getItem() instanceof IGTTool) {
                 tool = (IGTTool) stack2.getItem();
-                toolHead = OreDictUnifier.getUnificationEntry(stack1);
+                toolHead = unificationLookup.apply(stack1);
             } else return false;
 
             if (!tool.isElectric()) return false;
             if (toolHead == null) return false;
-            IGTTool[] output = TOOL_HEAD_TO_TOOL_MAP.get(toolHead.orePrefix);
-            return output != null && output[tool.getElectricTier()] != null;
+            int tier = tool.getElectricTier();
+            if (tier < 0 || tier > GTValues.MAX) return false;
+            IGTTool[] output = toolHeadMap.get(toolHead.orePrefix);
+            return output != null && output[tier] != null;
         }
         return false;
     }
@@ -88,17 +112,20 @@ public class ToolHeadReplaceRecipe extends IForgeRegistryEntry.Impl<IRecipe> imp
             if (first.getItem() instanceof IGTTool) {
                 tool = (IGTTool) first.getItem();
                 toolStack = first;
-                toolHead = OreDictUnifier.getUnificationEntry(second);
+                toolHead = unificationLookup.apply(second);
             } else if (second.getItem() instanceof IGTTool) {
                 tool = (IGTTool) second.getItem();
                 toolStack = second;
-                toolHead = OreDictUnifier.getUnificationEntry(first);
+                toolHead = unificationLookup.apply(first);
             } else return ItemStack.EMPTY;
 
             if (!tool.isElectric()) return ItemStack.EMPTY;
             if (toolHead == null) return ItemStack.EMPTY;
-            IGTTool[] toolArray = TOOL_HEAD_TO_TOOL_MAP.get(toolHead.orePrefix);
-            IGTTool newTool = toolArray[tool.getElectricTier()];
+            int tier = tool.getElectricTier();
+            if (tier < 0 || tier > GTValues.MAX) return ItemStack.EMPTY;
+            IGTTool[] toolArray = toolHeadMap.get(toolHead.orePrefix);
+            if (toolArray == null) return ItemStack.EMPTY;
+            IGTTool newTool = toolArray[tier];
             if (newTool == null) return ItemStack.EMPTY;
 
             return newTool.get(toolHead.material,

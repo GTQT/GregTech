@@ -11,17 +11,13 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.NonNullList;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.WorldServer;
-import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 
 public class MultiblockMinerLogic extends MinerLogic {
-
-    private static final int CHUNK_LENGTH = 16;
 
     private final RecipeMap<?> blockDropRecipeMap;
 
@@ -72,20 +68,18 @@ public class MultiblockMinerLogic extends MinerLogic {
         if (!isChunkMode) {
             super.initPos(pos, currentRadius);
         } else {
-            WorldServer world = (WorldServer) this.metaTileEntity.getWorld();
-            Chunk origin = world.getChunk(this.metaTileEntity.getPos());
-            ChunkPos startPos = (world.getChunk(origin.x - currentRadius / CHUNK_LENGTH,
-                    origin.z - currentRadius / CHUNK_LENGTH)).getPos();
-            getX().set(startPos.getXStart());
-            getY().set(this.metaTileEntity.getPos().getY() - 1);
-            getZ().set(startPos.getZStart());
-            getStartX().set(startPos.getXStart());
-            getStartY().set(this.metaTileEntity.getPos().getY());
-            getStartZ().set(startPos.getZStart());
-            getMineX().set(startPos.getXStart());
-            getMineY().set(this.metaTileEntity.getPos().getY() - 1);
-            getMineZ().set(startPos.getZStart());
-            getPipeY().set(this.metaTileEntity.getPos().getY() - 1);
+            int startX = MinerScanMath.chunkOriginCoord(pos.getX(), currentRadius);
+            int startZ = MinerScanMath.chunkOriginCoord(pos.getZ(), currentRadius);
+            getX().set(startX);
+            getY().set(pos.getY() - 1);
+            getZ().set(startZ);
+            getStartX().set(startX);
+            getStartY().set(pos.getY());
+            getStartZ().set(startZ);
+            getMineX().set(startX);
+            getMineY().set(pos.getY() - 1);
+            getMineZ().set(startZ);
+            getPipeY().set(pos.getY() - 1);
         }
     }
 
@@ -108,7 +102,7 @@ public class MultiblockMinerLogic extends MinerLogic {
     public void setChunkMode(boolean isChunkMode) {
         if (!isWorking()) {
             this.isChunkMode = isChunkMode;
-            if (!metaTileEntity.getWorld().isRemote) {
+            if (metaTileEntity.getWorld() != null && !metaTileEntity.getWorld().isRemote) {
                 resetArea();
             }
         }

@@ -5,6 +5,7 @@ import gregtech.api.util.GTUtility;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.ItemStackHandler;
@@ -68,7 +69,12 @@ public class SimpleItemFilterReader extends BaseFilterReader implements IItemHan
     public ItemStack getStackInSlot(int slot) {
         if (validateSlotIndex(slot)) {
             NBTTagCompound item = getTagAt(slot);
-            return item.isEmpty() ? ItemStack.EMPTY : new ItemStack(item);
+            if (item.isEmpty()) return ItemStack.EMPTY;
+            ItemStack loaded = new ItemStack(item);
+            if (item.hasKey(COUNT, Constants.NBT.TAG_INT)) {
+                loaded.setCount(item.getInteger(COUNT));
+            }
+            return loaded;
         }
         return ItemStack.EMPTY;
     }
@@ -76,11 +82,19 @@ public class SimpleItemFilterReader extends BaseFilterReader implements IItemHan
     @Override
     public void setStackInSlot(int slot, ItemStack stack) {
         if (validateSlotIndex(slot)) {
-            if (!stack.isEmpty()) {
-                stack.setCount(Math.min(stack.getCount(), isBlacklistFilter() ? 1 : getMaxTransferRate()));
-            }
             NBTTagList list = getInventoryNbt();
-            list.set(slot, stack.isEmpty() ? new NBTTagCompound() : stack.serializeNBT());
+            if (stack.isEmpty()) {
+                list.set(slot, new NBTTagCompound());
+            } else {
+                int capped = Math.min(stack.getCount(), isBlacklistFilter() ? 1 : getMaxTransferRate());
+                ItemStack copy = stack.copy();
+                copy.setCount(capped);
+                NBTTagCompound tag = copy.serializeNBT();
+                if (capped > 127) {
+                    tag.setInteger(COUNT, capped);
+                }
+                list.set(slot, tag);
+            }
             markDirty();
         }
     }
@@ -88,7 +102,7 @@ public class SimpleItemFilterReader extends BaseFilterReader implements IItemHan
     @NotNull
     @Override
     public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-        if (stack.isEmpty()) return stack;
+        if (!validateSlotIndex(slot) || stack.isEmpty()) return stack;
         ItemStack existing = getStackInSlot(slot);
 
         int limit = getStackLimit(slot, stack);
@@ -119,7 +133,7 @@ public class SimpleItemFilterReader extends BaseFilterReader implements IItemHan
     @NotNull
     @Override
     public ItemStack extractItem(int slot, int amount, boolean simulate) {
-        if (amount == 0) return ItemStack.EMPTY;
+        if (amount <= 0) return ItemStack.EMPTY;
 
         ItemStack existing = getStackInSlot(slot);
         if (existing.isEmpty()) return ItemStack.EMPTY;
@@ -160,10 +174,10 @@ public class SimpleItemFilterReader extends BaseFilterReader implements IItemHan
         super.deserializeNBT(nbt);
 
         if (nbt.hasKey(RESPECT_DAMAGE))
-            this.setIgnoreDamage(nbt.getBoolean(RESPECT_DAMAGE));
+            this.setIgnoreDamage(!nbt.getBoolean(RESPECT_DAMAGE));
 
         if (nbt.hasKey(RESPECT_NBT))
-            this.setIgnoreNBT(nbt.getBoolean(RESPECT_NBT));
+            this.setIgnoreNBT(!nbt.getBoolean(RESPECT_NBT));
     }
 
     @Override
@@ -185,9 +199,11 @@ public class SimpleItemFilterReader extends BaseFilterReader implements IItemHan
                 if (stackSizes.hasKey(String.valueOf(i)))
                     stack.setCount(stackSizes.getInteger(String.valueOf(i)));
 
-                var stackTag = stack.serializeNBT();
-                stackTag.setInteger(COUNT, stack.getCount());
-                getInventoryNbt().set(i, stackTag);
+                if (validateSlotIndex(i)) {
+                    var stackTag = stack.serializeNBT();
+                    stackTag.setInteger(COUNT, stack.getCount());
+                    getInventoryNbt().set(i, stackTag);
+                }
             }
         }
     }

@@ -2,13 +2,13 @@ package gregtech.common.items.armor;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
+import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorLogicSuite;
 import gregtech.api.items.armor.ArmorUtils;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.input.KeyBind;
 import gregtech.common.items.MetaItems;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
@@ -66,7 +66,8 @@ public class QuarkTechSuite extends ArmorLogicSuite implements IStepAssist {
         if (!player.getItemStackFromSlot(EntityEquipmentSlot.HEAD)
                 .isItemEqual(MetaItems.QUANTUM_HELMET.getStackForm())) {
             disableNightVision(world, player, false);
-        } else if (!player.getItemStackFromSlot(EntityEquipmentSlot.CHEST)
+        }
+        if (!player.getItemStackFromSlot(EntityEquipmentSlot.CHEST)
                 .isItemEqual(MetaItems.QUANTUM_CHESTPLATE.getStackForm()) &&
                 !player.getItemStackFromSlot(EntityEquipmentSlot.CHEST)
                         .isItemEqual(MetaItems.QUANTUM_CHESTPLATE_ADVANCED.getStackForm())) {
@@ -108,10 +109,10 @@ public class QuarkTechSuite extends ArmorLogicSuite implements IStepAssist {
 
             for (PotionEffect effect : new LinkedList<>(player.getActivePotionEffects())) {
                 Potion potion = effect.getPotion();
-                Integer cost = potionRemovalCost.get(potion);
-                if (cost != null) {
-                    cost = cost * (effect.getAmplifier() + 1);
-                    if (item.canUse(cost)) {
+                Integer baseCost = potionRemovalCost.get(potion);
+                if (baseCost != null) {
+                    long cost = ArmorLogicMath.potionRemovalCost(baseCost, effect.getAmplifier());
+                    if (cost > 0L && item.canUse(cost)) {
                         item.discharge(cost, item.getTier(), true, false, false);
                         player.removePotionEffect(potion);
                     }
@@ -136,10 +137,16 @@ public class QuarkTechSuite extends ArmorLogicSuite implements IStepAssist {
                 data.setBoolean("Nightvision", nightvision);
             }
 
-            if (nightvision && !world.isRemote && item.getCharge() >= energyPerUse) {
-                player.removePotionEffect(MobEffects.BLINDNESS);
-                player.addPotionEffect(new PotionEffect(MobEffects.NIGHT_VISION, 999999, 0, true, false));
-                item.discharge(4, this.tier, true, false, false);
+            if (nightvision && !world.isRemote) {
+                if (item.getCharge() >= 4) {
+                    player.removePotionEffect(MobEffects.BLINDNESS);
+                    player.addPotionEffect(new PotionEffect(MobEffects.NIGHT_VISION, 999999, 0, true, false));
+                    item.discharge(4, this.tier, true, false, false);
+                } else {
+                    nightvision = false;
+                    data.setBoolean("Nightvision", false);
+                    disableNightVision(world, player, false);
+                }
             }
 
             if (toggleTimer > 0) {
@@ -169,9 +176,9 @@ public class QuarkTechSuite extends ArmorLogicSuite implements IStepAssist {
                     }
                 }
                 player.moveRelative(0.0F, 0.0F, 1.0F, speed);
-            } else
-            if (item.canUse(energyPerUse / 100) && player.isInWater() && KeyBind.VANILLA_SNEAK.isKeyDown(player) ||
-                    KeyBind.VANILLA_JUMP.isKeyDown(player)) {
+            } else if (ArmorLogicMath.shouldApplyWaterVerticalBoost(
+                    item.canUse(energyPerUse / 100), player.isInWater(),
+                    KeyBind.VANILLA_SNEAK.isKeyDown(player), KeyBind.VANILLA_JUMP.isKeyDown(player))) {
                 byte consumerTicks = data.getByte("consumerTicks");
                 ++consumerTicks;
                 if (consumerTicks >= 10) {
@@ -236,14 +243,11 @@ public class QuarkTechSuite extends ArmorLogicSuite implements IStepAssist {
     @Override
     public ArmorProperties getProperties(EntityLivingBase player, @NotNull ItemStack armor, DamageSource source,
                                          double damage, EntityEquipmentSlot equipmentSlot) {
-        int damageLimit = Integer.MAX_VALUE;
         IElectricItem item = armor.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (item == null) {
-            return new ArmorProperties(0, 0, damageLimit);
+            return new ArmorProperties(0, 0, 0);
         }
-        if (energyPerUse > 0) {
-            damageLimit = (int) Math.min(damageLimit, 25.0D * item.getCharge() / (energyPerUse * 100.0D));
-        }
+        int damageLimit = ArmorLogicMath.damageLimit(item.getCharge(), energyPerUse, 100, true);
 
         if (source == DamageSource.FALL) {
             if (SLOT == EntityEquipmentSlot.FEET) {
@@ -276,8 +280,8 @@ public class QuarkTechSuite extends ArmorLogicSuite implements IStepAssist {
 
     @Override
     public String getArmorTexture(ItemStack stack, Entity entity, EntityEquipmentSlot slot, String type) {
-        ItemStack currentChest = Minecraft.getMinecraft().player.inventory
-                .armorItemInSlot(EntityEquipmentSlot.CHEST.getIndex());
+        ItemStack currentChest = entity instanceof EntityLivingBase ?
+                ((EntityLivingBase) entity).getItemStackFromSlot(EntityEquipmentSlot.CHEST) : ItemStack.EMPTY;
         ItemStack advancedChest = MetaItems.QUANTUM_CHESTPLATE_ADVANCED.getStackForm();
         String armorTexture = "quark_tech_suite";
         if (advancedChest.isItemEqual(currentChest)) armorTexture = "advanced_quark_tech_suite";

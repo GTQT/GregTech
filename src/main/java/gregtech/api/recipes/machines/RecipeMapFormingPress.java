@@ -17,8 +17,6 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
 
 @ApiStatus.Internal
@@ -35,14 +33,21 @@ public class RecipeMapFormingPress extends RecipeMap<SimpleRecipeBuilder> {
     @Override
     @Nullable
     public Recipe findRecipe(long voltage, List<ItemStack> inputs, List<FluidStack> fluidInputs, boolean exactVoltage) {
+        if (NAME_MOLD.isEmpty() && MetaItems.SHAPE_MOLD_NAME != null) {
+            NAME_MOLD = MetaItems.SHAPE_MOLD_NAME.getStackForm();
+        }
+        return findRecipe(voltage, inputs, fluidInputs, exactVoltage, NAME_MOLD);
+    }
+
+    @Nullable
+    Recipe findRecipe(long voltage, List<ItemStack> inputs, List<FluidStack> fluidInputs, boolean exactVoltage,
+                      @NotNull ItemStack nameMold) {
         Recipe recipe = super.findRecipe(voltage, inputs, fluidInputs, exactVoltage);
 
         // Item Mold renaming - min of 2 inputs required
         if (recipe == null && inputs.size() > 1) {
-            // cache name mold target comparison stack so a new one is not made every lookup
-            // cannot statically initialize as RecipeMaps are registered before items, throwing a NullPointer
-            if (NAME_MOLD.isEmpty()) {
-                NAME_MOLD = MetaItems.SHAPE_MOLD_NAME.getStackForm();
+            if (nameMold.isEmpty()) {
+                return null;
             }
 
             // find the mold and the stack to rename
@@ -52,7 +57,7 @@ public class RecipeMapFormingPress extends RecipeMap<SimpleRecipeBuilder> {
                 // early exit
                 if (!moldStack.isEmpty() && !itemStack.isEmpty()) break;
 
-                if (moldStack.isEmpty() && inputStack.isItemEqual(NAME_MOLD)) {
+                if (moldStack.isEmpty() && inputStack.isItemEqual(nameMold)) {
                     // only valid if the name mold has a name, which is stored in the "display" sub-compound
                     if (inputStack.getTagCompound() != null &&
                             inputStack.getTagCompound().hasKey("display", Constants.NBT.TAG_COMPOUND)) {
@@ -64,7 +69,7 @@ public class RecipeMapFormingPress extends RecipeMap<SimpleRecipeBuilder> {
             }
 
             // make the mold recipe if the two required inputs were found
-            if (!moldStack.isEmpty() && moldStack.getTagCompound() != null && !itemStack.isEmpty()) {
+            if (!moldStack.isEmpty() && !itemStack.isEmpty()) {
                 ItemStack output = GTUtility.copy(itemStack.getCount(), itemStack);  // 修改这里，使用原数量
                 output.setStackDisplayName(moldStack.getDisplayName());
                 return this.recipeBuilder()

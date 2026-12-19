@@ -12,8 +12,6 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -65,11 +63,7 @@ public class ClientWirelessComputationHUD {
 
     /** 返回窗口内最新的 count 个采样, 按时间从旧到新排序 */
     public static List<ComputationSample> getLastSamples(int count) {
-        List<ComputationSample> last = new ArrayList<>(samples);
-        Collections.reverse(last);
-        last = last.subList(0, Math.min(count, last.size()));
-        Collections.reverse(last);
-        return last;
+        return WirelessHudMath.tailWindow(samples, count);
     }
 
     /** 历史采样中的最大容量 (用于填充百分比) */
@@ -87,7 +81,7 @@ public class ClientWirelessComputationHUD {
         if (window.size() <= 1) {
             return 0;
         }
-        return window.get(0).allocatedCWUt - window.get(window.size() - 1).allocatedCWUt;
+        return WirelessHudMath.intDelta(window.get(0).allocatedCWUt, window.get(window.size() - 1).allocatedCWUt);
     }
 
     @SubscribeEvent

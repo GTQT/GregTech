@@ -42,9 +42,6 @@ public class OffhandPlacerBehavior implements IItemBehaviour {
                 player, world, frontPos, EnumHand.OFF_HAND, facing, 0.5f, 0.5f, 0.5f);
 
         if (result == EnumActionResult.SUCCESS) {
-            if (!player.capabilities.isCreativeMode) {
-                offhandStack.shrink(1);
-            }
             return ActionResult.newResult(EnumActionResult.SUCCESS, heldItem);
         }
 

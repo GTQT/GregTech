@@ -44,7 +44,7 @@ public final class WorldHeightCompat {
      * @return {@code true} when the world generates blocks outside of Y=0..255 (Farmer's Future Delight height)
      */
     public static boolean isExtended(World world) {
-        if (world == null || world.isRemote) {
+        if (world == null) {
             return false;
         }
         // Farmer's Future Delight only extends the overworld; the nether/end of the same save share the world type
@@ -79,7 +79,7 @@ public final class WorldHeightCompat {
      * @return a handle that restores the previous scope when closed
      */
     public static AutoCloseable enterExtendedWorldgen(World world) {
-        if (!Mods.FarmersFutureDelight.isModLoaded() || !isExtended(world)) {
+        if (world == null || world.isRemote || !Mods.FarmersFutureDelight.isModLoaded() || !isExtended(world)) {
             return NO_OP_SCOPE;
         }
         AutoCloseable scope = FFDHeightAccess.enterExtended();

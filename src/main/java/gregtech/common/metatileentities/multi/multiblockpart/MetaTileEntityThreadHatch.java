@@ -77,7 +77,10 @@ public class MetaTileEntityThreadHatch extends MetaTileEntityMultiblockPart
     public void setCurrentThread(int ThreadAmount) {
         // No callback into the controller: the recipe logic pulls the thread count every tick, exactly like it
         // pulls the parallel count from the parallel hatch.
-        this.currentThread = MathHelper.clamp(ThreadAmount, 1, this.maxThread);
+        int value = MathHelper.clamp(ThreadAmount, 1, this.maxThread);
+        if (this.currentThread == value) return;
+        this.currentThread = value;
+        markDirty();
     }
 
     @Override

@@ -103,7 +103,39 @@ import java.util.stream.Collectors;
 
 import static gregtech.api.items.armor.IArmorLogic.ATTACK_DAMAGE_MODIFIER;
 import static gregtech.api.items.armor.IArmorLogic.ATTACK_SPEED_MODIFIER;
-import static gregtech.api.items.toolitem.ToolHelper.*;
+import static gregtech.api.items.toolitem.ToolHelper.AOE_COLUMN_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.AOE_LAYER_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.AOE_ROW_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.ATTACK_DAMAGE_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.ATTACK_SPEED_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.CHARGE_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.DISALLOW_CONTAINER_ITEM_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.DURABILITY_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.ENCHANTABILITY_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.HARVEST_LEVEL_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.HIDE_FLAGS;
+import static gregtech.api.items.toolitem.ToolHelper.LAST_CRAFTING_USE_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.MATERIAL_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.MAX_AOE_COLUMN_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.MAX_AOE_LAYER_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.MAX_AOE_ROW_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.MAX_CHARGE_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.MAX_DURABILITY_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.RELOCATE_MINED_BLOCKS_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.TOOL_SPEED_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.TREE_FELLING_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.UNBREAKABLE_KEY;
+import static gregtech.api.items.toolitem.ToolHelper.areaOfEffectBlockBreakRoutine;
+import static gregtech.api.items.toolitem.ToolHelper.damageItem;
+import static gregtech.api.items.toolitem.ToolHelper.damageItemWhenCrafting;
+import static gregtech.api.items.toolitem.ToolHelper.getBehaviorsTag;
+import static gregtech.api.items.toolitem.ToolHelper.getDestroySpeed;
+import static gregtech.api.items.toolitem.ToolHelper.getToolTag;
+import static gregtech.api.items.toolitem.ToolHelper.isTool;
+import static gregtech.api.items.toolitem.ToolHelper.isToolEffective;
+import static gregtech.api.items.toolitem.ToolHelper.shearBlockRoutine;
+import static gregtech.api.items.toolitem.ToolHelper.toolbeltPassthrough;
+import static gregtech.api.items.toolitem.ToolHelper.treeFellingRoutine;
 
 /**
  * Backing of every variation of a GT Tool
@@ -197,19 +229,10 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
         // definition durability multiplier) - 1
         // Subtracts 1 internally since Minecraft treats "0" as a valid durability, but we don't want to display this.
 
-        // Tool material modifiers.
-        int durability = finalToolProperty.getToolDurability() * finalToolProperty.getDurabilityMultiplier();
-
-        // Tool type modifiers.
-        // Most Tool Definitions do not set a base durability, which will lead to ignoring the multiplier if present. So
-        // apply the multiplier to the material durability if that would happen
-        if (toolStats.getBaseDurability(stack) == 0) {
-            durability = (int) (durability * toolStats.getDurabilityMultiplier(stack));
-        } else {
-            durability += (int) (toolStats.getBaseDurability(stack) * toolStats.getDurabilityMultiplier(stack));
-        }
-
-        durability -= 1; // Finally adjust for MC
+        int matDurability = ToolStatMath.saturatingMultiply(
+                finalToolProperty.getToolDurability(), finalToolProperty.getDurabilityMultiplier());
+        int durability = ToolStatMath.computeMaxDurability(
+                matDurability, toolStats.getBaseDurability(stack), toolStats.getDurabilityMultiplier(stack));
         toolTag.setInteger(MAX_DURABILITY_KEY, durability);
         toolTag.setInteger(DURABILITY_KEY, 0);
 
@@ -252,9 +275,8 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
     default ItemStack get(Material material, long defaultCharge, long defaultMaxCharge) {
         ItemStack stack = get(material);
         if (isElectric()) {
-            ElectricItem electricItem = (ElectricItem) stack
-                    .getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
-            if (electricItem != null) {
+            Object cap = stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+            if (cap instanceof ElectricItem electricItem) {
                 electricItem.setMaxChargeOverride(defaultMaxCharge);
                 electricItem.setCharge(defaultCharge);
             }
@@ -318,7 +340,8 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
 
     default int getMaterialDurability(ItemStack stack) {
         ToolProperty toolProperty = getToolProperty(stack);
-        return toolProperty == null ? 0 : toolProperty.getToolDurability() * toolProperty.getDurabilityMultiplier();
+        return toolProperty == null ? 0 :
+                ToolStatMath.saturatingMultiply(toolProperty.getToolDurability(), toolProperty.getDurabilityMultiplier());
     }
 
     default int getMaterialEnchantability(ItemStack stack) {
@@ -335,7 +358,7 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
         if (isElectric()) {
             NBTTagCompound tag = stack.getTagCompound();
             if (tag != null && tag.hasKey(MAX_CHARGE_KEY, Constants.NBT.TAG_LONG)) {
-                return tag.getLong(MAX_CHARGE_KEY);
+                return Math.max(0L, tag.getLong(MAX_CHARGE_KEY));
             }
         }
         return -1L;
@@ -344,8 +367,15 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
     default long getCharge(ItemStack stack) {
         if (isElectric()) {
             NBTTagCompound tag = stack.getTagCompound();
-            if (tag != null && tag.hasKey(CHARGE_KEY, Constants.NBT.TAG_LONG)) {
-                return tag.getLong(CHARGE_KEY);
+            if (tag != null) {
+                long maxCharge = getMaxCharge(stack);
+                if (tag.getBoolean("Infinite")) {
+                    return Math.max(0L, maxCharge);
+                }
+                if (tag.hasKey(CHARGE_KEY, Constants.NBT.TAG_LONG)) {
+                    long charge = Math.max(0L, tag.getLong(CHARGE_KEY));
+                    return maxCharge >= 0L ? Math.min(charge, maxCharge) : charge;
+                }
             }
         }
         return -1L;
@@ -394,13 +424,9 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
         }
 
         IGTToolDefinition toolStats = getToolStats();
-        int maxDurability = getMaterialDurability(stack);
-        int builderDurability = (int) (toolStats.getBaseDurability(stack) * toolStats.getDurabilityMultiplier(stack));
-
-        // If there is no durability set in the tool builder, multiply the builder AOE multiplier to the material
-        // durability
-        maxDurability = builderDurability == 0 ? (int) (maxDurability * toolStats.getDurabilityMultiplier(stack)) :
-                maxDurability + builderDurability;
+        int maxDurability = ToolStatMath.computeMaxDurability(
+                getMaterialDurability(stack), toolStats.getBaseDurability(stack),
+                toolStats.getDurabilityMultiplier(stack));
 
         toolTag.setInteger(MAX_DURABILITY_KEY, maxDurability);
         return maxDurability;
@@ -431,7 +457,7 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
     }
 
     default AoESymmetrical getAoEDefinition(ItemStack stack) {
-        return AoESymmetrical.read(getToolTag(stack), getMaxAoEDefinition(stack));
+        return AoESymmetrical.read(getBehaviorsTag(stack), getMaxAoEDefinition(stack));
     }
 
     // Item.class methods
@@ -616,7 +642,7 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
         if (getCharge(oldStack) != getCharge(newStack)) {
             return slotChanged;
         }
-        return !oldStack.equals(newStack);
+        return !ItemStack.areItemStacksEqual(oldStack, newStack);
     }
 
     default boolean definition$onEntitySwing(EntityLivingBase entityLiving, ItemStack stack) {
@@ -660,9 +686,7 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
     }
 
     default double definition$getDurabilityForDisplay(ItemStack stack) {
-        int damage = stack.getItem().getDamage(stack);
-        int maxDamage = stack.getItem().getMaxDamage(stack);
-        return (double) damage / (double) maxDamage;
+        return ToolStatMath.durabilityRatio(stack.getItem().getDamage(stack), stack.getItem().getMaxDamage(stack));
     }
 
     @Nullable
@@ -1028,7 +1052,8 @@ public interface IGTTool extends ItemUIFactory, IToolWrench, IToolHammer, ITool,
     }
 
     default boolean canPlaySound(ItemStack stack) {
-        return Math.abs((int) System.currentTimeMillis() - getToolTag(stack).getInteger(LAST_CRAFTING_USE_KEY)) > 1000;
+        return ToolStatMath.shouldPlayCraftingSound(
+                (int) System.currentTimeMillis(), getToolTag(stack).getInteger(LAST_CRAFTING_USE_KEY), 1000);
     }
 
     default void playSound(EntityPlayer player) {

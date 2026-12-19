@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -77,5 +78,33 @@ class EnergyContainerListTest {
         assertEquals(Long.MAX_VALUE / 2L, aggregate.getOutputVoltage());
         assertEquals(Long.MAX_VALUE, aggregate.getInputPerSec());
         assertEquals(Long.MAX_VALUE, aggregate.getOutputPerSec());
+    }
+
+    @Test
+    void partialAcceptEnergyAndChangeEnergyCoverMinValueAndZeroGuards() {
+        IEnergyContainer first = mock(IEnergyContainer.class);
+        IEnergyContainer second = mock(IEnergyContainer.class);
+        when(first.acceptEnergyFromNetwork(null, 32L, 5L)).thenReturn(2L);
+        when(second.acceptEnergyFromNetwork(null, 32L, 3L)).thenReturn(1L);
+        when(first.changeEnergy(Long.MIN_VALUE)).thenReturn(Long.MIN_VALUE);
+        when(first.changeEnergy(-100L)).thenReturn(-40L);
+        when(second.changeEnergy(-60L)).thenReturn(-20L);
+        AtomicLong v1 = new AtomicLong(32L);
+        AtomicLong v2 = new AtomicLong(16L);
+        when(first.getInputVoltage()).thenAnswer(call -> v1.get());
+        when(second.getInputVoltage()).thenAnswer(call -> v2.get());
+        EnergyContainerList list = new EnergyContainerList(Arrays.asList(first, second));
+
+        assertEquals(0L, list.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 0L));
+        assertEquals(3L, list.acceptEnergyFromNetwork(EnumFacing.NORTH, 32L, 5L));
+        assertEquals(0L, list.changeEnergy(0L));
+        assertEquals(Long.MIN_VALUE, list.changeEnergy(Long.MIN_VALUE));
+        assertEquals(-60L, list.changeEnergy(-100L));
+        assertEquals(32L, list.getHighestInputVoltage());
+        assertEquals(1, list.getNumHighestInputContainers());
+        assertEquals(1, list.getNumHighestInputContainers());
+        v1.set(64L);
+        v2.set(64L);
+        assertEquals(2, list.getNumHighestInputContainers());
     }
 }

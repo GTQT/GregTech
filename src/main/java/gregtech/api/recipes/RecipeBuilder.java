@@ -113,10 +113,13 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         this.inputs = new ArrayList<>(recipe.getInputs());
         this.outputs = new ArrayList<>(recipe.getOutputs());
         this.chancedOutputs = new ArrayList<>(recipe.getChancedOutputs().getChancedEntries());
+        this.chancedOutputLogic = recipe.getChancedOutputs().getChancedOutputLogic();
         this.fluidInputs = new ArrayList<>(recipe.getFluidInputs());
         this.fluidOutputs = GTUtility.copyFluidList(recipe.getFluidOutputs());
         this.chancedFluidOutputs = new ArrayList<>(recipe.getChancedFluidOutputs().getChancedEntries());
-        this.mufflerDustList = new ArrayList<>(recipe.getMufflerDustList());
+        this.chancedFluidOutputLogic = recipe.getChancedFluidOutputs().getChancedOutputLogic();
+        this.mufflerDustList = new ArrayList<>(
+                recipe.isHasSpecialMufflerDust() ? recipe.getMufflerDustList() : Collections.emptyList());
         this.duration = recipe.getDuration();
         this.EUt = recipe.getEUt();
         this.hidden = recipe.isHidden();
@@ -992,6 +995,8 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         this.fluidInputs.clear();
         this.outputs.clear();
         this.fluidOutputs.clear();
+        this.chancedOutputs.clear();
+        this.chancedFluidOutputs.clear();
 
         // Build the new Recipe with multiplied components
         this.inputIngredients(newRecipeInputs);
@@ -1097,12 +1102,13 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
     }
 
     public R ignoreBuildAction(ResourceLocation buildActionName) {
-        if (ignoredBuildActions == null) {
-            ignoredBuildActions = new Object2ObjectOpenHashMap<>();
-        } else if (!recipeMap.getBuildActions().containsKey(buildActionName)) {
+        if (!recipeMap.getBuildActions().containsKey(buildActionName)) {
             GTLog.logger.error("Recipe map {} does not contain build action {}!", recipeMap, buildActionName,
                     new Throwable());
             return (R) this;
+        }
+        if (ignoredBuildActions == null) {
+            ignoredBuildActions = new Object2ObjectOpenHashMap<>();
         } else if (ignoredBuildActions.containsKey(buildActionName)) {
             return (R) this;
         }
@@ -1206,23 +1212,25 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
                 buildAction.getValue().accept((R) this);
             }
         }
-        if (hasItemRecycling()) {
-            RecyclingData data;
-            if (hasFluidRecycling()) {
-                data = RecyclingHandler.getRecyclingIngredients(getOutputs().get(0).getCount(),
-                        getInputs(), getFluidInputs());
-            } else {
-                data = RecyclingHandler.getRecyclingIngredients(getOutputs().get(0).getCount(),
-                        getInputs(), null);
-            }
-            if (data != null) {
-                GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(getOutputs().get(0), data);
-            }
-        } else if (hasFluidRecycling()) {
-            RecyclingData data = RecyclingHandler.getRecyclingIngredients(getOutputs().get(0).getCount(),
-                    null, getFluidInputs());
-            if (data != null) {
-                GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(getOutputs().get(0), data);
+        if (!getOutputs().isEmpty()) {
+            if (hasItemRecycling()) {
+                RecyclingData data;
+                if (hasFluidRecycling()) {
+                    data = RecyclingHandler.getRecyclingIngredients(getOutputs().get(0).getCount(),
+                            getInputs(), getFluidInputs());
+                } else {
+                    data = RecyclingHandler.getRecyclingIngredients(getOutputs().get(0).getCount(),
+                            getInputs(), null);
+                }
+                if (data != null) {
+                    GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(getOutputs().get(0), data);
+                }
+            } else if (hasFluidRecycling()) {
+                RecyclingData data = RecyclingHandler.getRecyclingIngredients(getOutputs().get(0).getCount(),
+                        null, getFluidInputs());
+                if (data != null) {
+                    GregTechAPI.RECYCLING_MANAGER.registerRecyclingData(getOutputs().get(0), data);
+                }
             }
         }
 

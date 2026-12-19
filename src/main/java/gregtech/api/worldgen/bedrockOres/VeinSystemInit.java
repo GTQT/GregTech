@@ -19,6 +19,7 @@ import org.apache.logging.log4j.Logger;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Predicate;
 
 /**
@@ -65,8 +66,10 @@ public class VeinSystemInit {
      * {@code CoreModule.init()} 阶段完成，所有 GT JSON 矿脉定义已解析完毕。
      */
     public static void postInit() {
-        List<OreDepositDefinition> deposits = WorldGenRegistry.getOreDeposits();
+        syncDeposits(WorldGenRegistry.getOreDeposits());
+    }
 
+    static void syncDeposits(List<OreDepositDefinition> deposits) {
         if (deposits.isEmpty()) {
             LOG.warn("[VeinSystemInit] getOreDeposits() 返回空集合！" +
                      "请确认 postInit() 不早于 CoreModule.init() 执行。");
@@ -105,13 +108,13 @@ public class VeinSystemInit {
 
     // ── 核心转换逻辑 ──────────────────────────────────────────────
 
-    private static VeinType convertDeposit(OreDepositDefinition deposit) {
+    static VeinType convertDeposit(OreDepositDefinition deposit) {
         String rawName = deposit.getDepositName()
                 .replace(":", "_")
                 .replace("/", "_")
                 .replace("\\", "_")
                 .replace(" ", "_")
-                .toLowerCase();
+                .toLowerCase(Locale.ROOT);
         String veinId = "gt_" + rawName;
 
         VeinType vein = new VeinType(veinId);
@@ -181,7 +184,7 @@ public class VeinSystemInit {
      * 2. 任意 gregtech 矿石
      * 3. 任意有效方块（非 GT 矿石，如 ore_dict 类型）
      */
-    private static IBlockState pickRepresentative(Collection<IBlockState> states) {
+    static IBlockState pickRepresentative(Collection<IBlockState> states) {
         IBlockState anyGt  = null;
         IBlockState anyOre = null;
 
@@ -202,7 +205,7 @@ public class VeinSystemInit {
         return anyGt != null ? anyGt : anyOre;
     }
 
-    private static String toOreName(IBlockState state) {
+    static String toOreName(IBlockState state) {
         Block block = state.getBlock();
         ResourceLocation rl = block.getRegistryName();
         if (rl == null) return null;
@@ -224,8 +227,8 @@ public class VeinSystemInit {
      * 未命中任何原版维度 → 不设维度限制（allowedDimensions 为空 = 全维度），
      * 防止遗漏纯自定义维度矿脉。
      */
-    private static void parseDimensions(VeinType vein,
-                                         Predicate<WorldProvider> filter) {
+    static void parseDimensions(VeinType vein,
+                                Predicate<WorldProvider> filter) {
         if (filter == null) return; // null = 全维度
 
         boolean any = false;

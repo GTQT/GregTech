@@ -3,6 +3,7 @@ package gregtech.common.covers.filter.oreglob.impl;
 import gregtech.api.util.LocalizationUtils;
 
 import java.util.Locale;
+import java.util.function.BiFunction;
 
 interface OreGlobMessages {
 
@@ -83,44 +84,76 @@ interface OreGlobMessages {
     String PREVIEW_ERROR = PREVIEW_PREFIX + "error";
 
     static String compileEOF() {
+        return compileEOF(LocalizationUtils::format);
+    }
+
+    static String compileEOF(BiFunction<String, Object[], String> localizer) {
         // ** End of line **
-        return LocalizationUtils.format(COMPILE_PREFIX + "eof");
+        return localizer.apply(COMPILE_PREFIX + "eof", new Object[0]);
     }
 
     static String compileErrorUnexpectedEOF() {
+        return compileErrorUnexpectedEOF(LocalizationUtils::format);
+    }
+
+    static String compileErrorUnexpectedEOF(BiFunction<String, Object[], String> localizer) {
         // Unexpected end of expression
-        return LocalizationUtils.format(COMPILE_ERROR_PREFIX + "unexpected_eof");
+        return localizer.apply(COMPILE_ERROR_PREFIX + "unexpected_eof", new Object[0]);
     }
 
     static String compileErrorUnexpectedToken(String token) {
+        return compileErrorUnexpectedToken(token, LocalizationUtils::format);
+    }
+
+    static String compileErrorUnexpectedToken(String token, BiFunction<String, Object[], String> localizer) {
         // Unexpected token '%s'
-        return LocalizationUtils.format(COMPILE_ERROR_PREFIX + "unexpected_token", token);
+        return localizer.apply(COMPILE_ERROR_PREFIX + "unexpected_token", new Object[] { token });
     }
 
     static String compileErrorUnexpectedTokenAfterEOF(String token) {
+        return compileErrorUnexpectedTokenAfterEOF(token, LocalizationUtils::format);
+    }
+
+    static String compileErrorUnexpectedTokenAfterEOF(String token, BiFunction<String, Object[], String> localizer) {
         // Unexpected token '%s' after end of expression
-        return LocalizationUtils.format(COMPILE_ERROR_PREFIX + "unexpected_token_after_eof", token);
+        return localizer.apply(COMPILE_ERROR_PREFIX + "unexpected_token_after_eof", new Object[] { token });
     }
 
     static String compileErrorEOFAfterEscape() {
+        return compileErrorEOFAfterEscape(LocalizationUtils::format);
+    }
+
+    static String compileErrorEOFAfterEscape(BiFunction<String, Object[], String> localizer) {
         // End of file after escape character ('\\')
-        return LocalizationUtils.format(COMPILE_ERROR_PREFIX + "eof_after_escape");
+        return localizer.apply(COMPILE_ERROR_PREFIX + "eof_after_escape", new Object[0]);
     }
 
     static String compileErrorInvalidChar(int codepoint) {
+        return compileErrorInvalidChar(codepoint, LocalizationUtils::format);
+    }
+
+    static String compileErrorInvalidChar(int codepoint, BiFunction<String, Object[], String> localizer) {
         // Invalid character U+%s('%s')
-        return LocalizationUtils.format(COMPILE_ERROR_PREFIX + "invalid_char",
+        return localizer.apply(COMPILE_ERROR_PREFIX + "invalid_char", new Object[] {
                 Integer.toHexString(codepoint).toUpperCase(Locale.ROOT),
-                new StringBuilder().appendCodePoint(codepoint).toString());
+                new StringBuilder().appendCodePoint(codepoint).toString() });
     }
 
     static String compileWarnNestedNegation() {
+        return compileWarnNestedNegation(LocalizationUtils::format);
+    }
+
+    static String compileWarnNestedNegation(BiFunction<String, Object[], String> localizer) {
         // Nested negations can be unintuitive. Consider using groups ( () ) to eliminate ambiguity.
-        return LocalizationUtils.format(COMPILE_WARN_PREFIX + "nested_negation");
+        return localizer.apply(COMPILE_WARN_PREFIX + "nested_negation", new Object[0]);
     }
 
     static String compileWarnConsecutiveNegation() {
+        return compileWarnConsecutiveNegation(LocalizationUtils::format);
+    }
+
+    static String compileWarnConsecutiveNegation(BiFunction<String, Object[], String> localizer) {
         // Consecutive negations can be unintuitive. Please check if the evaluation result is desirable.
-        return LocalizationUtils.format(COMPILE_WARN_PREFIX + "consecutive_negation");
+        return localizer.apply(COMPILE_WARN_PREFIX + "consecutive_negation", new Object[0]);
     }
 }

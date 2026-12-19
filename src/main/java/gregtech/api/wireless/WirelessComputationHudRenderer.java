@@ -14,7 +14,6 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.lwjgl.opengl.GL11;
 
-import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.ToIntFunction;
@@ -32,6 +31,7 @@ public class WirelessComputationHudRenderer {
     // ===== 颜色（ARGB）=====
     private static final int COLOR_WHITE = 0xFFFFFFFF;
     private static final int COLOR_GOOD = 0xFF55FF55;
+    private static final int COLOR_WARN = 0xFFFFFF55;
     private static final int COLOR_BAD = 0xFFFF5555;
     private static final int COLOR_OK = 0xFFAAAAAA;
     private static final int COLOR_BG = 0x66000000;
@@ -138,35 +138,12 @@ public class WirelessComputationHudRenderer {
                 (double) last.allocatedCWUt / last.maxCWUt;
 
         // 利用率低 → 绿，接近容量 → 红（容量紧张警示）
-        int[] gradientColors = getGradient(utilization, GRADIENT_CHANGE_FACTOR * 2, COLOR_BAD, COLOR_GOOD);
+        int[] gradientColors = WirelessHudMath.computeGradient(utilization, GRADIENT_CHANGE_FACTOR * 2, COLOR_BAD,
+                COLOR_GOOD);
         int colorLeft = gradientColors[0];
         int colorRight = gradientColors[1];
 
         drawGradientRect(x, barTop, x + barWidth, barBottom, colorLeft, colorRight);
-    }
-
-    private int[] getGradient(double differenceRatio, double gradientChangeFactor, int gradientLeft, int gradientRight) {
-        int diffRed = red(gradientLeft) - red(gradientRight);
-        int diffGreen = green(gradientLeft) - green(gradientRight);
-        int diffBlue = blue(gradientLeft) - blue(gradientRight);
-
-        int newLeftRed = getGradientPart(gradientChangeFactor, red(gradientRight), diffRed, differenceRatio);
-        int newLeftGreen = getGradientPart(gradientChangeFactor, green(gradientRight), diffGreen, differenceRatio);
-        int newLeftBlue = getGradientPart(gradientChangeFactor, blue(gradientRight), diffBlue, differenceRatio);
-
-        int newRightRed = getGradientPart(gradientChangeFactor, red(gradientRight), diffRed, differenceRatio * 0.75);
-        int newRightGreen = getGradientPart(gradientChangeFactor, green(gradientRight), diffGreen, differenceRatio * 0.75);
-        int newRightBlue = getGradientPart(gradientChangeFactor, blue(gradientRight), diffBlue, differenceRatio * 0.75);
-
-        return new int[] { rgb(newLeftRed, newLeftGreen, newLeftBlue), rgb(newRightRed, newRightGreen, newRightBlue) };
-    }
-
-    private int getGradientPart(double gradientChangeFactor, int baseGradientPart, int partDifference,
-                                double differenceRatio) {
-        double appliedPercentageOfDifference = Math.min(1, differenceRatio * gradientChangeFactor);
-        int newPart = baseGradientPart + (int) (partDifference * appliedPercentageOfDifference);
-        int clampBottom = Math.max(0, newPart);
-        return Math.min(255, clampBottom);
     }
 
     private String formatPercentage() {
@@ -175,21 +152,18 @@ public class WirelessComputationHudRenderer {
             return "0.00%";
         }
         double percentage = (double) ClientWirelessComputationHUD.samples.getLast().allocatedCWUt / maxCapacity;
-        return new DecimalFormat("0.00%").format(Math.max(0, Math.min(1, percentage)));
+        return WirelessHudMath.formatPercentage(percentage);
     }
 
     // ===== 5m/1h 差值 =====
 
     private void renderTimedDifferences(int x, int diff5mY, int diff1hY) {
-        drawScaledString(getTimedDifferenceText("5m: ", ClientWirelessComputationHUD.allocationDifference5m), x,
-                diff5mY, getDifferenceColor(ClientWirelessComputationHUD.allocationDifference5m), SUB_SCALE);
-        drawScaledString(getTimedDifferenceText("1h: ", ClientWirelessComputationHUD.allocationDifference1h), x,
-                diff1hY, getDifferenceColor(ClientWirelessComputationHUD.allocationDifference1h), SUB_SCALE);
-    }
-
-    private String getTimedDifferenceText(String prefix, int difference) {
-        String formatted = difference > 0 ? "+" + difference : Integer.toString(difference);
-        return String.format("%s%s CWU", prefix, formatted);
+        drawScaledString(WirelessHudMath.formatTimedComputationDiff("5m: ",
+                ClientWirelessComputationHUD.allocationDifference5m), x, diff5mY,
+                getDifferenceColor(ClientWirelessComputationHUD.allocationDifference5m), SUB_SCALE);
+        drawScaledString(WirelessHudMath.formatTimedComputationDiff("1h: ",
+                ClientWirelessComputationHUD.allocationDifference1h), x, diff1hY,
+                getDifferenceColor(ClientWirelessComputationHUD.allocationDifference1h), SUB_SCALE);
     }
 
     // ===== 折线图 =====
@@ -244,10 +218,9 @@ public class WirelessComputationHudRenderer {
         if (minReading == Integer.MAX_VALUE || maxReading == Integer.MIN_VALUE) {
             return;
         }
-        if (minReading == maxReading) {
-            // 平线时给一点余量, 避免除零
-            minReading = 0;
-        }
+        int[] bounds = WirelessHudMath.adjustComputationChartBounds(minReading, maxReading);
+        minReading = bounds[0];
+        maxReading = bounds[1];
 
         drawScaledString(Integer.toString(minReading), x,
                 chartBottom - (int) (fontRenderer.FONT_HEIGHT * SUB_SCALE), COLOR_OK, SUB_SCALE);
@@ -279,18 +252,18 @@ public class WirelessComputationHudRenderer {
 
         int lastMeasurement = line.extractor.applyAsInt(window.get(0));
         double lastX = chartLeft;
-        double lastY = getPointY(chartTop, chartBottom, minReading, maxReading, lastMeasurement);
+        double lastY = WirelessHudMath.pointY(chartTop, chartBottom, minReading, maxReading, lastMeasurement);
 
         for (int i = 1; i < window.size(); i++) {
             int measurement = line.extractor.applyAsInt(window.get(i));
             int color = line.directionColor ? getDirectionColor(lastMeasurement, measurement) : line.fixedColor;
             buffer.pos(lastX, lastY, 0)
-                    .color(red(color), green(color), blue(color), 255)
+                    .color(WirelessHudMath.red(color), WirelessHudMath.green(color), WirelessHudMath.blue(color), 255)
                     .endVertex();
             double currentX = lastX + lineStep;
-            double currentY = getPointY(chartTop, chartBottom, minReading, maxReading, measurement);
+            double currentY = WirelessHudMath.pointY(chartTop, chartBottom, minReading, maxReading, measurement);
             buffer.pos(currentX, currentY, 0)
-                    .color(red(color), green(color), blue(color), 255)
+                    .color(WirelessHudMath.red(color), WirelessHudMath.green(color), WirelessHudMath.blue(color), 255)
                     .endVertex();
             lastMeasurement = measurement;
             lastX = currentX;
@@ -303,15 +276,6 @@ public class WirelessComputationHudRenderer {
         GlStateManager.disableBlend();
         GlStateManager.enableTexture2D();
         GL11.glPopAttrib();
-    }
-
-    private double getPointY(int chartTop, int chartBottom, int minReading, int maxReading, int measurement) {
-        if (maxReading <= minReading) {
-            return (chartTop + chartBottom) / 2.0;
-        }
-        int clamped = Math.max(minReading, Math.min(maxReading, measurement));
-        double heightPercentage = (double) (clamped - minReading) / (maxReading - minReading);
-        return chartBottom - heightPercentage * (chartBottom - chartTop);
     }
 
     private int getDirectionColor(int lastMeasurement, int measurement) {
@@ -344,10 +308,14 @@ public class WirelessComputationHudRenderer {
         Tessellator tessellator = Tessellator.getInstance();
         BufferBuilder buffer = tessellator.getBuffer();
         buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        buffer.pos(left, top, 0).color(red(colorLeft), green(colorLeft), blue(colorLeft), alpha(colorLeft)).endVertex();
-        buffer.pos(left, bottom, 0).color(red(colorLeft), green(colorLeft), blue(colorLeft), alpha(colorLeft)).endVertex();
-        buffer.pos(right, bottom, 0).color(red(colorRight), green(colorRight), blue(colorRight), alpha(colorRight)).endVertex();
-        buffer.pos(right, top, 0).color(red(colorRight), green(colorRight), blue(colorRight), alpha(colorRight)).endVertex();
+        buffer.pos(left, top, 0).color(WirelessHudMath.red(colorLeft), WirelessHudMath.green(colorLeft),
+                WirelessHudMath.blue(colorLeft), WirelessHudMath.alpha(colorLeft)).endVertex();
+        buffer.pos(left, bottom, 0).color(WirelessHudMath.red(colorLeft), WirelessHudMath.green(colorLeft),
+                WirelessHudMath.blue(colorLeft), WirelessHudMath.alpha(colorLeft)).endVertex();
+        buffer.pos(right, bottom, 0).color(WirelessHudMath.red(colorRight), WirelessHudMath.green(colorRight),
+                WirelessHudMath.blue(colorRight), WirelessHudMath.alpha(colorRight)).endVertex();
+        buffer.pos(right, top, 0).color(WirelessHudMath.red(colorRight), WirelessHudMath.green(colorRight),
+                WirelessHudMath.blue(colorRight), WirelessHudMath.alpha(colorRight)).endVertex();
         tessellator.draw();
 
         GlStateManager.shadeModel(GL11.GL_FLAT);
@@ -357,34 +325,11 @@ public class WirelessComputationHudRenderer {
     }
 
     private int getUtilizationColor(ClientWirelessComputationHUD.ComputationSample last) {
-        if (last.maxCWUt <= 0) return COLOR_OK;
-        double utilization = (double) last.allocatedCWUt / last.maxCWUt;
-        if (utilization > 0.8) return COLOR_BAD;
-        if (utilization > 0.5) return 0xFFFFFF55;
-        return COLOR_GOOD;
+        return WirelessHudMath.utilizationColor(last.allocatedCWUt, last.maxCWUt,
+                COLOR_GOOD, COLOR_WARN, COLOR_BAD, COLOR_OK);
     }
 
     private int getDifferenceColor(int difference) {
-        return difference < 0 ? COLOR_BAD : difference > 0 ? COLOR_GOOD : COLOR_OK;
-    }
-
-    private static int red(int color) {
-        return (color >> 16) & 0xFF;
-    }
-
-    private static int green(int color) {
-        return (color >> 8) & 0xFF;
-    }
-
-    private static int blue(int color) {
-        return color & 0xFF;
-    }
-
-    private static int alpha(int color) {
-        return (color >> 24) & 0xFF;
-    }
-
-    private static int rgb(int r, int g, int b) {
-        return (r << 16) | (g << 8) | b;
+        return WirelessHudMath.trendColor(difference, COLOR_GOOD, COLOR_BAD, COLOR_OK);
     }
 }

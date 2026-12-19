@@ -28,7 +28,13 @@ public final class PersistentData {
         return INSTANCE;
     }
 
-    private PersistentData() {}
+    private PersistentData() {
+        this(null);
+    }
+
+    PersistentData(@Nullable Path path) {
+        this.path = path;
+    }
 
     @ApiStatus.Internal
     public void init() {
@@ -91,11 +97,14 @@ public final class PersistentData {
         }
 
         if (!Files.exists(path)) {
-            try {
-                Files.createDirectories(path.getParent());
-            } catch (IOException e) {
-                GTLog.logger.error("Could not create persistent data dir", e);
-                return;
+            Path parent = path.getParent();
+            if (parent != null) {
+                try {
+                    Files.createDirectories(parent);
+                } catch (IOException e) {
+                    GTLog.logger.error("Could not create persistent data dir", e);
+                    return;
+                }
             }
         }
 

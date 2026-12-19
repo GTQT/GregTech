@@ -23,6 +23,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Element that matches hatch positions for multiblock abilities.
@@ -79,14 +80,12 @@ public class HatchElement implements ITypedStructureElement<Object> {
 
     @Override
     public BlockInfo[] getCandidates() {
-        List<MetaTileEntity> tiles = MultiblockAbility.REGISTRY.getOrDefault(ability, java.util.Collections.emptyList());
-        if (tiles == null || tiles.isEmpty()) {
-            return new BlockInfo[0];
-        }
-        return tiles.stream()
-                .filter(Objects::nonNull)
-                .map(HatchElement::candidateInfo)
-                .toArray(BlockInfo[]::new);
+        return registeredTiles().map(HatchElement::candidateInfo).toArray(BlockInfo[]::new);
+    }
+
+    private Stream<MetaTileEntity> registeredTiles() {
+        List<MetaTileEntity> tiles = MultiblockAbility.REGISTRY.get(ability);
+        return tiles == null ? Stream.empty() : tiles.stream().filter(Objects::nonNull);
     }
 
     @Override
@@ -116,7 +115,8 @@ public class HatchElement implements ITypedStructureElement<Object> {
     private StructureElementPreview buildPreview() {
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
         StructureElementPreview.CandidateGroup.Builder groupBuilder =
-                StructureElementPreview.CandidateGroup.builder(this::getCandidates);
+                StructureElementPreview.CandidateGroup.builder(this::getCandidates)
+                        .itemCandidates(() -> registeredTiles().map(MetaTileEntity::getStackForm));
         if (hasCountConstraint()) {
             groupBuilder.global(minCount, maxCount);
         }

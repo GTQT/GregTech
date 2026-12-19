@@ -8,6 +8,7 @@ import gregtech.api.items.metaitem.stats.IItemBehaviour;
 import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.api.pipenet.tile.IPipeTile;
 import gregtech.common.ConfigHolder;
+import gregtech.common.items.behaviors.ItemBehaviorMath;
 import gregtech.core.sound.GTSoundEvents;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -166,30 +167,28 @@ public abstract class AbstractSprayBehavior implements IItemBehaviour {
         return switch (sprayColorMode) {
             case DYE -> colorContainer.setColor(world, pos, facing, player, getColor(sprayCan));
             case ARGB -> colorContainer.setColor(world, pos, facing, player, getColorInt(sprayCan));
-            case PREFER_DYE -> {
-                EnumActionResult result = null;
-                if (containerColorMode.supportsMode(ColorMode.DYE)) {
-                    result = colorContainer.setColor(world, pos, facing, player, getColor(sprayCan));
-                } else if (result != EnumActionResult.SUCCESS && containerColorMode.supportsMode(ColorMode.ARGB)) {
-                    result = colorContainer.setColor(world, pos, facing, player, getColorInt(sprayCan));
-                } else if (result == null) {
+            case PREFER_DYE, PREFER_ARGB -> {
+                int first = ItemBehaviorMath.resolvePreferredSprayMode(
+                        sprayColorMode == ColorMode.PREFER_DYE,
+                        containerColorMode.supportsMode(ColorMode.DYE),
+                        containerColorMode.supportsMode(ColorMode.ARGB));
+                if (first < 0) {
                     throw new IllegalStateException(
                             "Container mode didn't support either color mode, this shouldn't be possible!");
                 }
-
-                yield result;
-            }
-            case PREFER_ARGB -> {
-                EnumActionResult result = null;
-                if (containerColorMode.supportsMode(ColorMode.ARGB)) {
-                    result = colorContainer.setColor(world, pos, facing, player, getColorInt(sprayCan));
-                } else if (result != EnumActionResult.SUCCESS && containerColorMode.supportsMode(ColorMode.DYE)) {
-                    result = colorContainer.setColor(world, pos, facing, player, getColor(sprayCan));
-                } else if (result == null) {
-                    throw new IllegalStateException(
-                            "Container mode didn't support either color mode, this shouldn't be possible!");
+                EnumActionResult result = first == 0
+                        ? colorContainer.setColor(world, pos, facing, player, getColor(sprayCan))
+                        : colorContainer.setColor(world, pos, facing, player, getColorInt(sprayCan));
+                if (result != EnumActionResult.SUCCESS) {
+                    int fallback = first == 0
+                            ? (containerColorMode.supportsMode(ColorMode.ARGB) ? 1 : -1)
+                            : (containerColorMode.supportsMode(ColorMode.DYE) ? 0 : -1);
+                    if (fallback == 0) {
+                        result = colorContainer.setColor(world, pos, facing, player, getColor(sprayCan));
+                    } else if (fallback == 1) {
+                        result = colorContainer.setColor(world, pos, facing, player, getColorInt(sprayCan));
+                    }
                 }
-
                 yield result;
             }
         };

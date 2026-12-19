@@ -188,13 +188,14 @@ public final class StructureEvaluationContext<T> {
     @NotNull
     public Checkpoint checkpoint() {
         BlockWorldState state = requireWorldState();
-        return session == null
-                ? new Checkpoint(null, state.checkpoint())
-                : new Checkpoint(session.checkpoint(), state.checkpoint());
+        return new Checkpoint(session == null ? null : session.checkpoint(),
+                state.getSession() == session ? null : state.checkpoint());
     }
 
     public void restore(@NotNull Checkpoint checkpoint) {
-        requireWorldState().restoreTo(checkpoint.worldStateCheckpoint);
+        if (checkpoint.worldStateCheckpoint != null) {
+            requireWorldState().restoreTo(checkpoint.worldStateCheckpoint);
+        }
         if (checkpoint.sessionCheckpoint != null) {
             if (session == null) {
                 throw new IllegalStateException("Cannot restore a session checkpoint without an active session");
@@ -269,11 +270,11 @@ public final class StructureEvaluationContext<T> {
 
         @Nullable
         private final StructureMatchSession.Checkpoint sessionCheckpoint;
-        @NotNull
+        @Nullable
         private final BlockWorldState.Checkpoint worldStateCheckpoint;
 
         private Checkpoint(@Nullable StructureMatchSession.Checkpoint sessionCheckpoint,
-                           @NotNull BlockWorldState.Checkpoint worldStateCheckpoint) {
+                           @Nullable BlockWorldState.Checkpoint worldStateCheckpoint) {
             this.sessionCheckpoint = sessionCheckpoint;
             this.worldStateCheckpoint = worldStateCheckpoint;
         }

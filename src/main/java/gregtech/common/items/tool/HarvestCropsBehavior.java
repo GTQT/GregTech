@@ -89,7 +89,9 @@ public class HarvestCropsBehavior implements IToolBehavior {
     private static boolean harvestBlockRoutine(ItemStack stack, BlockPos pos, EntityPlayer player) {
         IBlockState blockState = player.world.getBlockState(pos);
         Block block = blockState.getBlock();
-        BlockCrops blockCrops = (BlockCrops) block;
+        if (!(block instanceof BlockCrops blockCrops)) {
+            return false;
+        }
         if (blockCrops.isMaxAge(blockState)) {
             NonNullList<ItemStack> drops = NonNullList.create();
             blockCrops.getDrops(drops, player.world, pos, blockState, 0);

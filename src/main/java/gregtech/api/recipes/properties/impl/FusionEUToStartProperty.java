@@ -75,7 +75,17 @@ public final class FusionEUToStartProperty extends RecipeProperty<Long> {
 
     public static void registerFusionTier(int tier, String shortName) {
         Validate.notNull(shortName);
-        long maxEU = 16 * 10000000L * (long) Math.pow(2, tier - 6);
-        registeredFusionTiers.put(maxEU, Pair.of(tier, shortName));
+        registeredFusionTiers.put(maxEUForFusionTier(tier), Pair.of(tier, shortName));
+    }
+
+    /**
+     * Removes a previously registered fusion tier threshold (symmetric with {@link #registerFusionTier}).
+     */
+    static void unregisterFusionTier(int tier) {
+        registeredFusionTiers.remove(maxEUForFusionTier(tier));
+    }
+
+    private static long maxEUForFusionTier(int tier) {
+        return 16 * 10000000L * (long) Math.pow(2, tier - 6);
     }
 }

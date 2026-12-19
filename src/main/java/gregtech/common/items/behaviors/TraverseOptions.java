@@ -11,7 +11,12 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import java.util.ArrayList;
 import java.util.List;
 
-import static gregtech.common.items.behaviors.TraverseOptions.Lambdas.*;
+import static gregtech.common.items.behaviors.TraverseOptions.Lambdas.BLOCKER;
+import static gregtech.common.items.behaviors.TraverseOptions.Lambdas.CONNECTOR;
+import static gregtech.common.items.behaviors.TraverseOptions.Lambdas.DISCONNECTOR;
+import static gregtech.common.items.behaviors.TraverseOptions.Lambdas.FIND_ALL_CONNECTED;
+import static gregtech.common.items.behaviors.TraverseOptions.Lambdas.FIND_CONNECTED;
+import static gregtech.common.items.behaviors.TraverseOptions.Lambdas.FIND_TO_CONNECT;
 
 /**
  * Logic from Susy-Core:
@@ -31,7 +36,7 @@ public enum TraverseOptions implements ITraverseOption {
 
     static {
         /// -1 for default color
-        for (int i = -1; i <= EnumDyeColor.values().length; i++) {
+        for (int i = -1; i < EnumDyeColor.values().length; i++) {
             final int index = i;
 
             COLORING.put(i, new ITraverseOption() {

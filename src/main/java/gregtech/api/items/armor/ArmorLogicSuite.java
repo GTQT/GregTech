@@ -12,7 +12,12 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.EntityEquipmentSlot;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.*;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.DamageSource;
+import net.minecraft.util.EnumActionResult;
+import net.minecraft.util.EnumHand;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.SoundEvent;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ISpecialArmor.ArmorProperties;
 import net.minecraftforge.fml.relauncher.Side;
@@ -46,9 +51,8 @@ public abstract class ArmorLogicSuite implements ISpecialArmorLogic, IItemHUDPro
         if (item == null) {
             return new ArmorProperties(0, 0.0, 0);
         }
-        int damageLimit = Integer.MAX_VALUE;
         if (source.isUnblockable()) return new ArmorProperties(0, 0.0, 0);
-        if (energyPerUse > 0) damageLimit = (int) Math.min(damageLimit, item.getCharge() * 1.0 / energyPerUse * 25.0);
+        int damageLimit = ArmorLogicMath.damageLimit(item.getCharge(), energyPerUse, 1, true);
         return new ArmorProperties(0, getAbsorption(armor) * getDamageAbsorption(), damageLimit);
     }
 
@@ -56,11 +60,8 @@ public abstract class ArmorLogicSuite implements ISpecialArmorLogic, IItemHUDPro
     public int getArmorDisplay(EntityPlayer player, ItemStack armor, int slot) {
         IElectricItem item = armor.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (item == null) return 0;
-        if (item.getCharge() >= energyPerUse) {
-            return (int) Math.round(20.0F * this.getAbsorption(armor) * this.getDamageAbsorption());
-        } else {
-            return (int) Math.round(4.0F * this.getAbsorption(armor) * this.getDamageAbsorption());
-        }
+        return ArmorLogicMath.armorDisplay(item.getCharge(), energyPerUse, this.getAbsorption(armor),
+                this.getDamageAbsorption());
     }
 
     @Override
@@ -118,7 +119,7 @@ public abstract class ArmorLogicSuite implements ISpecialArmorLogic, IItemHUDPro
     protected static void addCapacityHUD(ItemStack stack, ArmorUtils.ModularHUD hud) {
         IElectricItem cont = stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (cont == null) return;
-        if (cont.getCharge() == 0) return;
+        if (cont.getCharge() <= 0 || cont.getMaxCharge() <= 0) return;
         float energyMultiplier = cont.getCharge() * 100.0F / cont.getMaxCharge();
         hud.newString(I18n.format("metaarmor.hud.energy_lvl", String.format("%.1f", energyMultiplier) + "%"));
     }

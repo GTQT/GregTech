@@ -24,7 +24,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.awt.*;
+import java.awt.Color;
 import java.util.List;
 
 /**
@@ -142,7 +142,7 @@ public class WaterproofSprayBehavior extends AbstractUsableBehaviour implements 
 
     @Override
     public double getDurabilityForDisplay(@NotNull ItemStack itemStack) {
-        return (double) getUsesLeft(itemStack) / (double) totalUses;
+        return ItemBehaviorMath.durabilityFromRemaining(getUsesLeft(itemStack), totalUses);
     }
 
     @NotNull

@@ -3,6 +3,7 @@ package gregtech.common.items.behaviors.nuclear;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.metaitem.stats.IItemDurabilityManager;
 import gregtech.api.unification.material.Material;
+import gregtech.common.items.behaviors.ItemBehaviorMath;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
@@ -61,13 +62,14 @@ public class CoolantCellBehavior extends NuclearComponentBehavior {
         return Math.max(0, heatMoved);
     }
 
+    @Override
     public boolean applyDamage(ItemStack itemStack, int damageApplied) {
-        int Durability = getPartMaxDurability(itemStack);
-        int resultDamage = getPartDamage(itemStack) + damageApplied;
-        if (resultDamage >= Durability) {
+        int maxDurability = getPartMaxDurability(itemStack);
+        int currentDamage = getPartDamage(itemStack);
+        if (ItemBehaviorMath.isDamageExhausted(currentDamage, damageApplied, maxDurability)) {
             return false;
         } else {
-            setPartDamage(itemStack, resultDamage);
+            setPartDamage(itemStack, ItemBehaviorMath.applyPartDamage(currentDamage, damageApplied, maxDurability));
             return true;
         }
     }

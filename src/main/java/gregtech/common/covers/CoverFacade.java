@@ -45,6 +45,7 @@ public class CoverFacade extends CoverBase implements IFacadeCover {
 
     public void setFacadeStack(@NotNull ItemStack facadeStack) {
         this.facadeStack = facadeStack.copy();
+        markDirty();
         writeCustomData(GregtechDataCodes.UPDATE_FACADE_STACK, buf -> buf.writeItemStack(this.facadeStack));
         updateFacadeState();
     }
@@ -127,6 +128,7 @@ public class CoverFacade extends CoverBase implements IFacadeCover {
             } catch (IOException e) {
                 GTLog.logger.error("Error reading facade stack from network", e);
                 this.facadeStack = new ItemStack(Objects.requireNonNull(Blocks.STONE));
+                updateFacadeState();
                 return;
             }
             updateFacadeState();
@@ -141,7 +143,7 @@ public class CoverFacade extends CoverBase implements IFacadeCover {
     private void updateFacadeState() {
         this.facadeState = FacadeHelper.lookupBlockForItem(facadeStack);
         // called during world load, where world can be null
-        if (getWorld() != null && !getWorld().isRemote) {
+        if (getWorld() != null && getWorld().isRemote) {
             scheduleRenderUpdate();
         }
     }

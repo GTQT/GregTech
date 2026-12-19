@@ -24,6 +24,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MoverTransformTest {
 
     @Test
+    void worldHeightIncludesTheFloorAndExcludesTheCeiling() {
+        assertFalse(MoverTransform.isWithinWorldHeight(-65, -64, 320));
+        assertTrue(MoverTransform.isWithinWorldHeight(-64, -64, 320));
+        assertTrue(MoverTransform.isWithinWorldHeight(319, -64, 320));
+        assertFalse(MoverTransform.isWithinWorldHeight(320, -64, 320));
+        assertFalse(MoverTransform.isWithinWorldHeight(-1, 0, 256));
+        assertTrue(MoverTransform.isWithinWorldHeight(0, 0, 256));
+        assertTrue(MoverTransform.isWithinWorldHeight(255, 0, 256));
+        assertFalse(MoverTransform.isWithinWorldHeight(256, 0, 256));
+        assertFalse(MoverTransform.isWithinWorldHeight(-1, 128));
+        assertTrue(MoverTransform.isWithinWorldHeight(127, 128));
+        assertFalse(MoverTransform.isWithinWorldHeight(128, 128));
+    }
+
+    @Test
     void rotationStep_cyclesWrapsAndInversesAcrossQuarterTurns() {
         assertEquals(RotationStep.CLOCKWISE_90, RotationStep.NONE.step(1));
         assertEquals(RotationStep.COUNTERCLOCKWISE_90, RotationStep.NONE.step(-1));

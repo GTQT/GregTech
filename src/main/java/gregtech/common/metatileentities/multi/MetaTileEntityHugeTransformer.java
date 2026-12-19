@@ -281,9 +281,4 @@ public class MetaTileEntityHugeTransformer extends MultiblockWithDisplayBase imp
         tooltip.add(I18n.format("gregtech.machine.huge_transformer.tooltip3"));
         tooltip.add(TooltipHelper.BLINKING_RED + I18n.format("gregtech.machine.huge_transformer.tooltip4"));
     }
-
-    public long getAverageIOLastSec() {
-        return this.averageIOLastSec;
-    }
-
 }

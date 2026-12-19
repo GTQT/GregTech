@@ -505,12 +505,7 @@ public final class StructureCheckResult {
                         .progressDepth(failure.getProgressDepth())
                         .missingAbilities(missingAbilities)
                         .abilityCounts(abilityCounts);
-        if (failure.getError() != null) {
-            builder.error(failure.getError());
-        } else {
-            builder.errorPosition(failure.getErrorPos());
-        }
-        builder.expected(failure.getExpected())
+        builder.copyError(failure)
                 .actual(appendDetail(failure.getActual(), traceActualDetail));
         return builder.build();
     }

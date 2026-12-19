@@ -77,6 +77,7 @@ public class CoverShutter extends CoverBase implements IControllable {
     public @NotNull EnumActionResult onSoftMalletClick(@NotNull EntityPlayer playerIn, @NotNull EnumHand hand,
                                                        @NotNull CuboidRayTraceResult hitResult) {
         this.isWorkingAllowed = !this.isWorkingAllowed;
+        markDirty();
         if (!playerIn.world.isRemote) {
             playerIn.sendMessage(new TextComponentTranslation(isWorkingEnabled() ?
                     "cover.shutter.message.enabled" : "cover.shutter.message.disabled"));
@@ -91,7 +92,10 @@ public class CoverShutter extends CoverBase implements IControllable {
 
     @Override
     public void setWorkingEnabled(boolean isActivationAllowed) {
-        isWorkingAllowed = isActivationAllowed;
+        if (this.isWorkingAllowed != isActivationAllowed) {
+            this.isWorkingAllowed = isActivationAllowed;
+            markDirty();
+        }
     }
 
     @Override

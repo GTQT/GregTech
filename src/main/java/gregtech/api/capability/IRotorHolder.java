@@ -26,7 +26,9 @@ public interface IRotorHolder {
         if (holderEfficiency == -1)
             return -1;
 
-        return Math.max(getBaseEfficiency(), rotorEfficiency * holderEfficiency / 100);
+        long combined = (long) rotorEfficiency * holderEfficiency / 100L;
+        int efficiency = (int) Math.min(Integer.MAX_VALUE, Math.max(Integer.MIN_VALUE, combined));
+        return Math.max(getBaseEfficiency(), efficiency);
     }
 
     /**
@@ -34,7 +36,11 @@ public interface IRotorHolder {
      * @return the total power boost to output and consumption the rotor holder and rotor provide in %
      */
     default int getTotalPower() {
-        return getHolderPowerMultiplier() * getRotorPower();
+        long power = (long) getHolderPowerMultiplier() * getRotorPower();
+        if (power > Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return power < Integer.MIN_VALUE ? Integer.MIN_VALUE : (int) power;
     }
 
     /**
