@@ -96,16 +96,16 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
         syncManager.syncValue("heat_capacity", heatCapacityValue);
 
         bars.add(barTest -> barTest
-                .progress(() -> heatCapacityValue.getIntValue() == 0 ? 0 :
-                        heatFilledValue.getIntValue() * 1.0 / heatCapacityValue.getIntValue())
+                .progress(() -> heatCapacityValue.getLongValue() == 0 ? 0 :
+                        heatFilledValue.getLongValue() * 1.0 / heatCapacityValue.getLongValue())
                 .texture(GTGuiTextures.PROGRESS_BAR_HEAT_TEMP)
                 .tooltipBuilder(tooltip -> {
                     if (isStructureFormed()) {
-                        if (heatFilledValue.getIntValue() == 0) {
+                        if (heatFilledValue.getLongValue() == 0) {
                             tooltip.addLine(IKey.lang("gregtech.multiblock.heat_multiblock.no_heat"));
                         } else {
                             tooltip.addLine(IKey.lang("gregtech.multiblock.heat_multiblock.heat_bar_hover",
-                                    heatFilledValue.getIntValue(), heatCapacityValue.getIntValue()));
+                                    heatFilledValue.getLongValue(), heatCapacityValue.getLongValue()));
                         }
                     } else {
                         tooltip.addLine(IKey.lang("gregtech.multiblock.invalid_structure"));
@@ -113,12 +113,36 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
                 }));
     }
 
+    public long getUsableHeat(int requiredTemperature) {
+        List<IHeatable> hatches = getHeatHatch();
+        if (hatches != null && !hatches.isEmpty()) return HeatHatchUtil.getUsableHeat(hatches, requiredTemperature);
+        // Legacy controllers can expose a single internal store instead of hatch abilities.
+        return getTemperature() >= requiredTemperature ? getHeatStored() : 0L;
+    }
+
+    public int getQualifiedOperatingTemperature(int requiredTemperature, long requestedHeat) {
+        List<IHeatable> hatches = getHeatHatch();
+        if (hatches != null && !hatches.isEmpty()) {
+            return HeatHatchUtil.getQualifiedOperatingTemperature(hatches, requiredTemperature, requestedHeat);
+        }
+        return requestedHeat > 0 && getUsableHeat(requiredTemperature) >= requestedHeat ? getTemperature() : 0;
+    }
+
+    public boolean consumeQualifiedHeat(long amount, int requiredTemperature, boolean simulate) {
+        List<IHeatable> hatches = getHeatHatch();
+        if (hatches != null && !hatches.isEmpty()) {
+            return HeatHatchUtil.consumeQualifiedHeat(hatches, amount, requiredTemperature, simulate);
+        }
+        if (amount < 0 || getUsableHeat(requiredTemperature) < amount) return false;
+        if (!simulate && amount > 0) changeHeat(-amount);
+        return true;
+    }
+
     public void changeHeat(long amount) {
         // 总量守恒的公平分摊：已满/已空的热仓会被跳过，剩余量继续平摊给其它热仓，
         // 避免“平均扣但某个热仓只有 0 HU，导致实际扣除量不足”的问题。
         HeatHatchUtil.distribute(getHeatHatch(), amount);
     }
-
 
     public long getHeatStored() {
         if (this.getHeatHatch() == null) return 0;

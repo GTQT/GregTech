@@ -44,6 +44,7 @@ public class MetaTileEntityHeatHatch extends MetaTileEntityMultiblockPart implem
         } else {
             this.heatable = HeatContainerHandler.receiverContainer(this, GTValues.V[tier] * 64L, (tier + 1) * 200 + 273,
                     GTValues.V[tier] * 20);
+            ((HeatContainerHandler) this.heatable).setSideInputCondition(s -> s == getFrontFacing());
         }
     }
 
@@ -86,11 +87,8 @@ public class MetaTileEntityHeatHatch extends MetaTileEntityMultiblockPart implem
 
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
-        // 热仓是多方块部件，只有正面才是对外的那个面。
-        // 早期实现忽略了 side，热导管道可以从结构的任意一面接进来
-        // （BlockHeatConductor.canPipeConnectToBlock 只看 capability 是否存在）。
-        if (capability == CAPABILITY_HEAT_CONTAINER && (side == null || side == getFrontFacing())) {
-            return CAPABILITY_HEAT_CONTAINER.cast(heatable);
+        if (capability == CAPABILITY_HEAT_CONTAINER) {
+            return side == null || side == getFrontFacing() ? CAPABILITY_HEAT_CONTAINER.cast(heatable) : null;
         }
         return super.getCapability(capability, side);
     }

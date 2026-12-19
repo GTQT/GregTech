@@ -1,6 +1,7 @@
 package gregtech.common.metatileentities.electric;
 
 import gregtech.api.GTValues;
+import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IHeatable;
 import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
@@ -10,6 +11,7 @@ import gregtech.client.renderer.texture.Textures;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
@@ -25,13 +27,18 @@ import java.util.List;
 
 import static gregtech.api.GTValues.V;
 import static gregtech.api.capability.GregtechCapabilities.CAPABILITY_HEAT_CONTAINER;
+import static gregtech.api.capability.GregtechTileCapabilities.CAPABILITY_CONTROLLABLE;
+import static gregtech.api.capability.impl.HeatContainerHandler.AMBIENT_TEMPERATURE;
 
-public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithControl {
+public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithControl implements IControllable {
 
     protected final IHeatable heatable;
+    private final long warmupTarget;
+    private long warmupHu;
 
     public MetaTileEntityElectricHeater(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
+        this.warmupTarget = 32L * V[tier];
         this.heatable = HeatContainerHandler.emitterContainer(this, V[tier] * 64L, (tier + 1) * 200 + 273,
                 V[tier] * 20);
         ((HeatContainerHandler) this.heatable).setSideOutputCondition(s -> s == getFrontFacing());
@@ -42,37 +49,57 @@ public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithContro
         return new MetaTileEntityElectricHeater(metaTileEntityId, getTier());
     }
 
+    @Override
     public void update() {
         super.update();
         if (getWorld().isRemote) return;
 
-        if (energyContainer.getEnergyStored() > 0) {
-            if (!isWorkingEnabled()) setWorkingEnabled(true);
+        long tierPower = V[getTier()];
+        boolean powered = energyContainer.getEnergyStored() >= tierPower;
+        if (isWorkingEnabled() && powered) {
+            long warmupSpace = warmupTarget - warmupHu;
+            long heatSpace = heatable.getHeatCapacity() - heatable.getHeatStored();
+            long paid = energyContainer.extractEnergy(Math.min(tierPower, warmupSpace + heatSpace));
+            long warming = Math.min(warmupSpace, paid);
+            warmupHu += warming;
+            updateTemperature();
+            if (paid > warming) heatable.changeHeat(paid - warming);
+            setActive(paid > 0);
         } else {
-            if (isWorkingEnabled()) setWorkingEnabled(false);
-        }
-        if (heatable.getHeatStored() > 0) {
-            if (!isActive()) setActive(true);
-        } else {
-            if (isActive()) setActive(false);
-        }
-
-        if (energyContainer.getEnergyStored() > V[getTier()] && heatable.getHeatStored() < heatable.getHeatCapacity()) {
-            energyContainer.changeEnergy(-V[getTier()]);
-            heatable.changeHeat(V[getTier()]);
-            if (!isWorkingEnabled()) setWorkingEnabled(true);
-        }
-        if (getOffsetTimer() % 20 == 0) {
-            if (heatable.getHeatStored() > 0) {
-                if (heatable.getTemperature() < heatable.getMaxTemperature()) {
-                    heatable.setTemperature(heatable.getTemperature() + 10 * getTier());
-                }
-            } else {
-                if (heatable.getTemperature() > 293) {
-                    heatable.setTemperature(heatable.getTemperature() - 5);
-                }
+            setActive(false);
+            if (!powered && warmupHu > 0 && heatable.getHeatStored() == 0 && getOffsetTimer() % 20 == 0) {
+                warmupHu = Math.max(0L, warmupHu - warmupForDelta(5));
+                updateTemperature();
+                markDirty();
             }
         }
+    }
+
+    private long warmupForDelta(int deltaK) {
+        if (deltaK <= 0) return 0L;
+        return Math.round(deltaK * (double) warmupTarget / (heatable.getMaxTemperature() - AMBIENT_TEMPERATURE));
+    }
+
+    private void updateTemperature() {
+        int range = heatable.getMaxTemperature() - AMBIENT_TEMPERATURE;
+        heatable.setTemperature(AMBIENT_TEMPERATURE + (int) Math.round(range * (double) warmupHu / warmupTarget));
+    }
+
+    @Override
+    public NBTTagCompound writeToNBT(@NotNull NBTTagCompound data) {
+        super.writeToNBT(data);
+        data.setLong("WarmupHu", warmupHu);
+        return data;
+    }
+
+    @Override
+    public void readFromNBT(@NotNull NBTTagCompound data) {
+        super.readFromNBT(data);
+        if (!data.hasKey("WarmupHu") || !data.hasKey("isWorkingEnabled")) setWorkingEnabled(true);
+        long saved = data.hasKey("WarmupHu") ? data.getLong("WarmupHu") :
+                warmupForDelta(heatable.getTemperature() - AMBIENT_TEMPERATURE);
+        warmupHu = Math.max(0L, Math.min(warmupTarget, saved));
+        updateTemperature();
     }
 
     @Override
@@ -84,9 +111,10 @@ public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithContro
 
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
-        if (capability.equals(CAPABILITY_HEAT_CONTAINER)) {
-            return CAPABILITY_HEAT_CONTAINER.cast(heatable);
+        if (capability == CAPABILITY_HEAT_CONTAINER) {
+            return side == null || side == getFrontFacing() ? CAPABILITY_HEAT_CONTAINER.cast(heatable) : null;
         }
+        if (capability == CAPABILITY_CONTROLLABLE) return CAPABILITY_CONTROLLABLE.cast(this);
         return super.getCapability(capability, side);
     }
 

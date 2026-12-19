@@ -40,7 +40,7 @@ import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
-import net.minecraft.world.WorldServer;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -274,41 +274,20 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
         return !hasNoWater;
     }
 
-    private void generateSteam() {
-        if (currentTemperature >= 100) {
-            int fillAmount = getTotalSteamOutput();
-            boolean hasDrainedWater = waterFluidTank.drain(1, true) != null;
-            int filledSteam = 0;
-            if (hasDrainedWater) {
-                filledSteam = steamFluidTank.fill(Materials.Steam.getFluid(fillAmount), true);
+    FluidStack getSteam(int amount) {
+        return Materials.Steam.getFluid(amount);
+    }
+
+    void generateSteam() {
+        int space = steamFluidTank.getCapacity() - steamFluidTank.getFluidAmount();
+        int output = Math.min(space, getTotalSteamOutput());
+        if (output > 0 && waterFluidTank.getFluidAmount() > 0) {
+            FluidStack batch = getSteam(output);
+            if (steamFluidTank.fill(batch, false) > 0 && waterFluidTank.drain(1, true) != null) {
+                steamFluidTank.fill(batch, true);
             }
-            if (this.hasNoWater && hasDrainedWater) {
-                doExplosion(2.0f);
-            } else this.hasNoWater = !hasDrainedWater;
-            if (filledSteam == 0 && hasDrainedWater) {
-                final float x = getPos().getX() + 0.5F;
-                final float y = getPos().getY() + 0.5F;
-                final float z = getPos().getZ() + 0.5F;
-
-                ((WorldServer) getWorld()).spawnParticle(EnumParticleTypes.CLOUD,
-                        x + getFrontFacing().getXOffset() * 0.6,
-                        y + getFrontFacing().getYOffset() * 0.6,
-                        z + getFrontFacing().getZOffset() * 0.6,
-                        7 + GTValues.RNG.nextInt(3),
-                        getFrontFacing().getXOffset() / 2.0,
-                        getFrontFacing().getYOffset() / 2.0,
-                        getFrontFacing().getZOffset() / 2.0, 0.1);
-
-                if (ConfigHolder.machines.machineSounds && !this.isMuffled()) {
-                    getWorld().playSound(null, x, y, z, SoundEvents.BLOCK_LAVA_EXTINGUISH, SoundCategory.BLOCKS, 1.0f,
-                            1.0f);
-                }
-
-                steamFluidTank.drain(4000, true);
-            }
-        } else {
-            this.hasNoWater = waterFluidTank.getFluidAmount() == 0;
         }
+        this.hasNoWater = waterFluidTank.getFluidAmount() == 0;
     }
 
     protected abstract void tryConsumeNewFuel();

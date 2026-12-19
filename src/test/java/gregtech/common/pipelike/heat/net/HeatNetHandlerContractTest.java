@@ -1,23 +1,15 @@
 package gregtech.common.pipelike.heat.net;
 
-import gregtech.api.GregTechAPI;
-import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
-import gregtech.api.unification.material.MarkerMaterials;
-import gregtech.api.unification.material.Material;
-import gregtech.api.unification.material.Materials;
-import gregtech.api.unification.material.properties.HeatConductorProperties;
-import gregtech.api.unification.material.registry.MarkerMaterialRegistry;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 import gregtech.testutil.HeadlessMteTestExtension;
+import gregtech.testutil.HeatConductorTestSupport;
+import gregtech.testutil.HeatConductorTestSupport.TestConductor;
 import gregtech.testutil.QueuedUnloadTestWorld;
 
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
-import net.minecraftforge.common.capabilities.Capability;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -29,44 +21,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(HeadlessMteTestExtension.class)
+@ExtendWith({ HeadlessMteTestExtension.class, HeatConductorTestSupport.class })
 class HeatNetHandlerContractTest {
-
-    private static MarkerMaterialRegistry prevMarker;
-    private static Material prevStone;
-    private static Capability<IHeatable> prevHeatCap;
-
-    @BeforeAll
-    @SuppressWarnings("unchecked")
-    static void setUpClass() {
-        prevMarker = GregTechAPI.markerMaterialRegistry;
-        if (GregTechAPI.markerMaterialRegistry == null) {
-            GregTechAPI.markerMaterialRegistry = MarkerMaterialRegistry.getInstance();
-        }
-        prevStone = Materials.Stone;
-        if (Materials.Stone == null) {
-            Materials.Stone = MarkerMaterials.Empty;
-        }
-        prevHeatCap = GregtechCapabilities.CAPABILITY_HEAT_CONTAINER;
-        if (GregtechCapabilities.CAPABILITY_HEAT_CONTAINER == null) {
-            GregtechCapabilities.CAPABILITY_HEAT_CONTAINER = mock(Capability.class, CALLS_REAL_METHODS);
-        }
-    }
-
-    @AfterAll
-    static void tearDownClass() {
-        Materials.Stone = prevStone;
-        GregTechAPI.markerMaterialRegistry = prevMarker;
-        GregtechCapabilities.CAPABILITY_HEAT_CONTAINER = prevHeatCap;
-    }
 
     @Test
     void exposesStaticPipeSemanticsNetworkUpdatesAndNullNetworkFallback() {
-        StubConductor pipe = new StubConductor(new BlockPos(0, 64, 0), 1600, 100);
+        TestConductor pipe = new TestConductor(new BlockPos(0, 64, 0), 1600, 100);
         StubHeatNet net1 = new StubHeatNet(Collections.emptyList(), 800, 300L, 260L);
         StubHeatNet net2 = new StubHeatNet(Collections.emptyList(), 1000, 400L, 350L);
         HeatNetHandler handler = new HeatNetHandler(net1, pipe, EnumFacing.NORTH);
@@ -97,7 +60,7 @@ class HeatNetHandlerContractTest {
 
     @Test
     void enforcesEntryGuardsAndRejectsNullClientOrEmptyRoutes() {
-        StubConductor pipe = new StubConductor(new BlockPos(0, 64, 0), 1600, 100);
+        TestConductor pipe = new TestConductor(new BlockPos(0, 64, 0), 1600, 100);
         StubHeatNet emptyNet = new StubHeatNet(Collections.emptyList(), 293, 0L, 0L);
 
         assertEquals(0L, new HeatNetHandler(emptyNet, pipe, null).transferHeat(100L, 800));
@@ -111,14 +74,33 @@ class HeatNetHandlerContractTest {
         QueuedUnloadTestWorld server = new QueuedUnloadTestWorld(false);
         server.putTile(pipe.getPos(), pipe);
         assertEquals(0L, new HeatNetHandler(emptyNet, pipe, EnumFacing.WEST).transferHeat(100L, 800));
-        assertEquals(800, emptyNet.lastReportedTemp);
+        assertEquals(0, emptyNet.lastReportedTemp);
+    }
+
+    @Test
+    void aReachableSinkAcceptingZeroDoesNotReportAHeatSource() {
+        QueuedUnloadTestWorld server = new QueuedUnloadTestWorld();
+        TestConductor pipe = new TestConductor(new BlockPos(0, 64, 0), 1600, 100);
+        server.putTile(pipe.getPos(), pipe);
+        IHeatable sink = mock(IHeatable.class);
+        when(sink.canAcceptHeat()).thenReturn(true);
+        when(sink.transferHeat(50L, 800)).thenReturn(0L);
+        HeatRoutePath route = new StubRoute(EnumFacing.EAST, new TileEntityHeatConductor[] { pipe }, 0.5f, 100, sink);
+        StubHeatNet net = new StubHeatNet(Collections.singletonList(route), 293, 0, 0);
+        HeatNetHandler handler = new HeatNetHandler(net, pipe, EnumFacing.WEST);
+
+        assertEquals(0, handler.transferHeat(100, 800));
+        assertEquals(0, net.lastReportedTemp);
+        assertEquals(0, net.inputSum);
+        assertEquals(0, net.outputSum);
+        assertEquals(100, pipe.getRemainingTransferBudget());
     }
 
     @Test
     void skipsLoopbackFaceBlocksReentrantTransferAndGuardsCrossChunkUnload() {
         QueuedUnloadTestWorld server = new QueuedUnloadTestWorld(false);
-        StubConductor pipe = new StubConductor(new BlockPos(15, 64, 0), 1600, 100);
-        StubConductor otherPipe = new StubConductor(new BlockPos(14, 64, 0), 1600, 100);
+        TestConductor pipe = new TestConductor(new BlockPos(15, 64, 0), 1600, 100);
+        TestConductor otherPipe = new TestConductor(new BlockPos(14, 64, 0), 1600, 100);
         server.putTile(pipe.getPos(), pipe);
         server.putTile(otherPipe.getPos(), otherPipe);
 
@@ -138,21 +120,10 @@ class HeatNetHandlerContractTest {
         });
 
         assertEquals(40L, handler.transferHeat(40L, 900));
+        assertEquals(900, net.lastReportedTemp);
         assertFalse(server.serverChunks.chunkExists(1, 0));
         assertEquals(40L, net.inputSum);
         assertEquals(40L, net.outputSum);
-    }
-
-    private static final class StubConductor extends TileEntityHeatConductor {
-
-        private final HeatConductorProperties props;
-
-        private StubConductor(BlockPos pos, int maxTemp, int transfer) {
-            setPos(pos);
-            this.props = new HeatConductorProperties(maxTemp, transfer, 0.05f);
-        }
-
-        @Override public HeatConductorProperties getNodeData() { return props; }
     }
 
     private static final class StubRoute extends HeatRoutePath {
