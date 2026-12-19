@@ -79,6 +79,11 @@ public class MetaTileEntitySpentFuelPool extends RecipeMapMultiblockController {
         super(metaTileEntityId, RecipeMaps.SPENT_FUEL_POOL_RECIPES);
     }
 
+    @Override
+    public boolean supportsRunSettings() {
+        return false;
+    }
+
     /** Preserve the legacy into-structure orientation of this template. */
     @Override
     public EnumFacing getFrontFacingForStructure() {

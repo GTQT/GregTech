@@ -173,7 +173,11 @@ public final class MoverTransform {
     }
 
     public static boolean isWithinWorldHeight(int y, int worldHeight) {
-        return y >= 0 && y < worldHeight;
+        return isWithinWorldHeight(y, 0, worldHeight);
+    }
+
+    public static boolean isWithinWorldHeight(int y, int minY, int maxYExclusive) {
+        return y >= minY && y < maxYExclusive;
     }
 
     public static boolean isFluidSensitivePosition(@NotNull BlockPos pos, @NotNull Set<BlockPos> protectedFluids) {

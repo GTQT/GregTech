@@ -1,14 +1,11 @@
 package gregtech.api.pattern;
 
-import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.pattern.element.IStructureElement;
 import gregtech.api.pattern.element.StructureElementPreview;
-import gregtech.api.util.BlockInfo;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 
 import net.minecraft.block.state.IBlockState;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
@@ -20,8 +17,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class PatternError {
 
@@ -33,6 +31,8 @@ public class PatternError {
     @Nullable
     private StructureElementPreviewEntry snapshotPreviewEntry;
     @Nullable
+    private IStructureElement<?> snapshotElement;
+    @Nullable
     private IBlockState snapshotBlockState;
     @Nullable
     private TileEntity snapshotTileEntity;
@@ -43,13 +43,15 @@ public class PatternError {
             this.snapshotWorld = null;
             this.snapshotPos = null;
             this.snapshotPreviewEntry = null;
+            this.snapshotElement = null;
             this.snapshotBlockState = null;
             this.snapshotTileEntity = null;
             return;
         }
         this.snapshotWorld = worldState.getWorld();
         this.snapshotPos = worldState.pos == null ? null : worldState.pos.toImmutable();
-        this.snapshotPreviewEntry = worldState.getPreviewEntry();
+        this.snapshotPreviewEntry = worldState.previewEntry;
+        this.snapshotElement = worldState.element;
         if (snapshotWorld != null && snapshotPos != null && !snapshotWorld.isBlockLoaded(snapshotPos, false)) {
             this.snapshotBlockState = null;
             this.snapshotTileEntity = null;
@@ -88,6 +90,9 @@ public class PatternError {
 
     @Nullable
     public StructureElementPreviewEntry getPreviewEntry() {
+        if (snapshotPreviewEntry == null && snapshotElement != null) {
+            snapshotPreviewEntry = StructureElementPreviewEntry.fromElement(snapshotElement);
+        }
         return snapshotPreviewEntry;
     }
 
@@ -102,65 +107,40 @@ public class PatternError {
     }
 
     @NotNull
-    public List<List<ItemStack>> getCandidates() {
-        if (snapshotPreviewEntry != null && !snapshotPreviewEntry.getPreview().isEmpty()) {
-            List<List<ItemStack>> previewCandidates = candidatesFromPreview(snapshotPreviewEntry.getPreview());
-            if (!previewCandidates.isEmpty()) {
-                return previewCandidates;
-            }
+    private Stream<StructureElementPreview.CandidateGroup> candidateGroups() {
+        StructureElementPreview preview;
+        if (snapshotPreviewEntry != null) {
+            preview = snapshotPreviewEntry.getPreview();
+        } else if (snapshotElement != null) {
+            preview = snapshotElement.getPreview();
+        } else {
+            return Stream.empty();
         }
-        return Collections.emptyList();
-    }
-
-    private static List<List<ItemStack>> candidatesFromPreview(@NotNull StructureElementPreview preview) {
-        List<List<ItemStack>> candidates = new ArrayList<>();
-        for (StructureElementPreview.CandidateGroup common : preview.getCommon()) {
-            addCandidateGroup(candidates, common);
-        }
-        for (StructureElementPreview.CandidateGroup limited : preview.getLimited()) {
-            addCandidateGroup(candidates, limited);
-        }
-        return candidates;
-    }
-
-    private static void addCandidateGroup(@NotNull List<List<ItemStack>> candidates,
-                                          @NotNull StructureElementPreview.CandidateGroup group) {
-        List<ItemStack> itemCandidates = new ArrayList<>();
-        for (BlockInfo info : group.getCandidates()) {
-            ItemStack stack = itemStackFrom(info);
-            if (!stack.isEmpty()) {
-                itemCandidates.add(stack);
-            }
-        }
-        if (!itemCandidates.isEmpty()) {
-            candidates.add(itemCandidates);
-        }
+        return Stream.concat(preview.getCommon().stream(), preview.getLimited().stream());
     }
 
     @NotNull
-    private static ItemStack itemStackFrom(@Nullable BlockInfo info) {
-        if (info == null || info.getBlockState() == null || info.getBlockState().getBlock() == null) {
-            return ItemStack.EMPTY;
-        }
-        if (info.getTileEntity() instanceof IGregTechTileEntity) {
-            MetaTileEntity metaTileEntity = ((IGregTechTileEntity) info.getTileEntity()).getMetaTileEntity();
-            if (metaTileEntity != null) {
-                return metaTileEntity.getStackForm();
-            }
-        }
-        return new ItemStack(Item.getItemFromBlock(info.getBlockState().getBlock()), 1,
-                info.getBlockState().getBlock().damageDropped(info.getBlockState()));
+    public List<List<ItemStack>> getCandidates() {
+        return candidateGroups()
+                .map(group -> group.getItemCandidates().filter(stack -> !stack.isEmpty()).collect(Collectors.toList()))
+                .filter(group -> !group.isEmpty())
+                .collect(Collectors.toList());
+    }
+
+    @NotNull
+    public List<ItemStack> getRepresentatives() {
+        List<ItemStack> result = new ArrayList<>();
+        candidateGroups().forEach(group -> group.getItemCandidates()
+                .filter(stack -> !stack.isEmpty()).limit(1).forEach(result::add));
+        return result;
     }
 
     @SideOnly(Side.CLIENT)
     public String getErrorInfo() {
-        List<List<ItemStack>> candidates = getCandidates();
         StringBuilder builder = new StringBuilder();
-        for (List<ItemStack> candidate : candidates) {
-            if (!candidate.isEmpty()) {
-                builder.append(candidate.get(0).getDisplayName());
-                builder.append(", ");
-            }
+        for (ItemStack candidate : getRepresentatives()) {
+            builder.append(candidate.getDisplayName());
+            builder.append(", ");
         }
         builder.append("...");
         return IKey.lang("gregtech.multiblock.pattern.error", builder.toString(), getPosString(getPos())).toString();

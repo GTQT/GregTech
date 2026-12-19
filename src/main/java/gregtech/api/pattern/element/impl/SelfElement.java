@@ -17,8 +17,8 @@ import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 /**
  * Element that matches the controller's own MetaTileEntity type (self predicate).
@@ -45,7 +45,11 @@ public class SelfElement implements ITypedStructureElement<Object> {
                        @Nullable ResourceLocation controllerId) {
         this.controllerClass = controllerClass;
         this.controllerId = controllerId;
-        this.preview = StructureElementPreview.of(this::getCandidates);
+        this.preview = StructureElementPreview.builder()
+                .common(StructureElementPreview.CandidateGroup.builder(this::getCandidates)
+                        .itemCandidates(() -> registeredTiles().map(MetaTileEntity::getStackForm))
+                        .build())
+                .build();
     }
 
     @Override
@@ -61,19 +65,17 @@ public class SelfElement implements ITypedStructureElement<Object> {
     @Override
     @NotNull
     public BlockInfo[] getCandidates() {
-        if (GregTechAPI.mteManager == null) {
-            return new BlockInfo[] { BlockInfo.EMPTY };
-        }
+        BlockInfo[] matches = registeredTiles().map(SelfElement::candidateInfo).toArray(BlockInfo[]::new);
+        return matches.length == 0 ? new BlockInfo[] { BlockInfo.EMPTY } : matches;
+    }
 
-        List<BlockInfo> matches = new ArrayList<>();
-        for (var registry : GregTechAPI.mteManager.getRegistries()) {
-            for (MetaTileEntity metaTileEntity : registry) {
-                if (matches(metaTileEntity)) {
-                    matches.add(candidateInfo(metaTileEntity));
-                }
-            }
+    private Stream<MetaTileEntity> registeredTiles() {
+        if (GregTechAPI.mteManager == null) {
+            return Stream.empty();
         }
-        return matches.isEmpty() ? new BlockInfo[] { BlockInfo.EMPTY } : matches.toArray(new BlockInfo[0]);
+        return GregTechAPI.mteManager.getRegistries().stream()
+                .flatMap(registry -> StreamSupport.stream(registry.spliterator(), false))
+                .filter(this::matches);
     }
 
     @Override

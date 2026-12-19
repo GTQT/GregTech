@@ -683,9 +683,9 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
                     return new CycleButtonWidget()
                             .overlay(GTGuiTextures.BUTTON_MULTI_MAP)
                             .background(GTGuiTextures.BUTTON)
+                            .length(WorkingMode.values().length)
                             .disableHoverBackground()
                             .value(modeIndex)
-                            .length(WorkingMode.values().length)
                             .tooltipBuilder(t -> {
                                 WorkingMode current = WorkingMode.values()[modeIndex.getIntValue()];
                                 String key = current == WorkingMode.CHARGE

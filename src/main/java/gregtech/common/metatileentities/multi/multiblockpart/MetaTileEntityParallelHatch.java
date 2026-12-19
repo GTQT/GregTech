@@ -75,7 +75,10 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setCurrentParallel(int parallelAmount) {
-        this.currentParallel = MathHelper.clamp(parallelAmount, 1, this.maxParallel);
+        int value = MathHelper.clamp(parallelAmount, 1, this.maxParallel);
+        if (this.currentParallel == value) return;
+        this.currentParallel = value;
+        markDirty();
     }
 
     @Override
@@ -214,7 +217,8 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.currentParallel = data.getInteger("currentParallel");
+        this.currentParallel = data.hasKey("currentParallel") ?
+                MathHelper.clamp(data.getInteger("currentParallel"), 1, maxParallel) : maxParallel;
     }
 
     @Override

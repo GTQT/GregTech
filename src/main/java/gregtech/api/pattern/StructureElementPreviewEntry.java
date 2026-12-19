@@ -4,6 +4,7 @@ import gregtech.api.pattern.element.IStructureElement;
 import gregtech.api.pattern.element.StructureElementPreview;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,17 +21,21 @@ public final class StructureElementPreviewEntry {
     private final StructureElementPreview preview;
     @NotNull
     private final List<String> tooltip;
+    @Nullable
+    final StructureElementPreview.CandidateGroup selectedGroup;
 
-    private StructureElementPreviewEntry(@NotNull StructureElementPreview preview,
-                                         @NotNull List<String> tooltip) {
+    StructureElementPreviewEntry(@NotNull StructureElementPreview preview,
+                                 @NotNull List<String> tooltip,
+                                 @Nullable StructureElementPreview.CandidateGroup selectedGroup) {
         this.preview = preview;
         this.tooltip = Collections.unmodifiableList(new ArrayList<>(tooltip));
+        this.selectedGroup = selectedGroup;
     }
 
     @NotNull
     public static StructureElementPreviewEntry of(@NotNull StructureElementPreview preview,
                                                   @NotNull List<String> tooltip) {
-        return new StructureElementPreviewEntry(preview, tooltip);
+        return new StructureElementPreviewEntry(preview, tooltip, null);
     }
 
     @NotNull

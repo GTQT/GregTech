@@ -68,6 +68,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -90,8 +91,6 @@ public final class PreviewSceneLoader {
     private MBPattern[] patterns;
     @Nullable
     private StructurePreviewRenderer previewRenderer;
-    @Nullable
-    private MultiblockControllerBase previewController;
     @Nullable
     private PreviewLoadTask loadTask;
     @Nullable
@@ -265,14 +264,18 @@ public final class PreviewSceneLoader {
         renderer.disableClipPlanes();
         if (newLayer == -1 && rendererContainsFullStructure) return;
         renderer.renderedBlocks.clear();
-        int minY = (int) world.getMinPos().getY();
-        Collection<BlockPos> renderBlocks = newLayer == -1
+        Predicate<BlockPos> filter = layerFilter((int) world.getMinPos().getY(), newLayer);
+        world.setRenderFilter(filter);
+        Collection<BlockPos> renderBlocks = filter == null
                 ? world.renderedBlocks
-                : world.renderedBlocks.stream()
-                        .filter(pos -> pos.getY() - minY == newLayer)
-                        .collect(Collectors.toSet());
+                : world.renderedBlocks.stream().filter(filter).collect(Collectors.toSet());
         renderer.addRenderedBlocks(renderBlocks);
         rendererContainsFullStructure = newLayer == -1;
+    }
+
+    @Nullable
+    static Predicate<BlockPos> layerFilter(int minY, int layer) {
+        return layer == -1 ? null : pos -> pos.getY() - minY == layer;
     }
 
     void applyHiddenRenderBlock() {
@@ -427,23 +430,18 @@ public final class PreviewSceneLoader {
             matchedPos = fallbackPos;
         }
         if (matched != null) {
-            this.previewController = matched;
             this.previewControllerFacing = matched.getFrontFacing();
             if (matchedPos != null && !controller.metaTileEntityId.equals(matched.metaTileEntityId)) {
-                MetaTileEntity copy = controller.createMetaTileEntity(null);
                 MetaTileEntityHolder holder = new MetaTileEntityHolder();
-                holder.setMetaTileEntity(copy);
-                holder.getMetaTileEntity().onPlacement();
-                holder.getMetaTileEntity().setFrontFacing(matched.getFrontFacing());
+                MetaTileEntity copy = holder.setMetaTileEntity(controller);
+                copy.onPlacement();
+                copy.setFrontFacing(matched.getFrontFacing());
                 blockMap.put(matchedPos, new BlockInfo(copy.getBlock().getDefaultState(), holder));
-                if (copy instanceof MultiblockControllerBase copyController) {
-                    this.previewController = copyController;
-                }
+                return (MultiblockControllerBase) copy;
             }
         }
         return matched;
     }
-
 
     private static void collectStructureBlock(@NotNull World world, @NotNull BlockPos pos, @NotNull BlockInfo blockInfo,
                                               @NotNull Map<ItemStack, PartInfo> partsMap) {
@@ -543,6 +541,7 @@ public final class PreviewSceneLoader {
                 batch++;
             }
             if (worldBlocks.hasNext()) return;
+            world.updateEntities();
             configureRenderer();
             partBlocks = blockMap.entrySet().iterator();
             stage = PreviewLoadStage.COLLECTING_PARTS;
@@ -574,8 +573,6 @@ public final class PreviewSceneLoader {
                 for (BlockPos pos : model.getPartHighlightGreen()) renderBlockOverlay(pos, 0, 200, 80);
                 for (BlockPos pos : model.getPartHighlightRed()) renderBlockOverlay(pos, 200, 60, 60);
             });
-            world.updateEntities();
-            world.setRenderFilter(renderer.renderedBlocks::contains);
         }
 
         private void advanceParts(long deadlineNanos) {

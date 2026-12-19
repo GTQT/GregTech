@@ -11,6 +11,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pattern.StructureFailureTrace;
 import gregtech.api.pattern.StructureRuntime;
 import gregtech.api.util.GTLog;
+import gregtech.api.worldgen.generator.WorldHeightCompat;
 import gregtech.common.ConfigHolder;
 import gregtech.common.items.behaviors.ItemBehaviorMath;
 import gregtech.common.items.behaviors.MultiblockToolBehavior;
@@ -150,9 +151,11 @@ public final class MultiblockRelocator {
     private static void validateDestinations(@NotNull EntityPlayerMP player, @NotNull WorldServer world,
                                              @NotNull Set<BlockPos> sourcePositions,
                                              @NotNull Map<BlockPos, BlockEntry> destinations) throws MoverFailure {
-        int worldHeight = world.getActualHeight();
+        int minY = WorldHeightCompat.minY(world);
+        int maxYExclusive = minY == WorldHeightCompat.VANILLA_MIN_Y
+                ? world.getActualHeight() : WorldHeightCompat.maxYExclusive(world);
         for (BlockPos pos : destinations.keySet()) {
-            if (!MoverTransform.isWithinWorldHeight(pos.getY(), worldHeight)) {
+            if (!MoverTransform.isWithinWorldHeight(pos.getY(), minY, maxYExclusive)) {
                 throw new MoverFailure("gregtech.multiblock_mover.error.out_of_world");
             }
             if (!world.isBlockLoaded(pos, false)) {

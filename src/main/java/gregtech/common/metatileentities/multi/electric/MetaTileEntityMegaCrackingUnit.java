@@ -111,7 +111,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
         if (isStructureFormed()) {
             // Coil energy discount line
             IKey energyDiscount = KeyUtil.number(TextFormatting.AQUA,
-                    syncer.syncLong(100 - 10L * getCoilTier()), "%");
+                    syncer.syncLong(MetaTileEntityCrackingUnit.getCoilEnergyPercent(getCoilTier())), "%");
 
             IKey base = KeyUtil.lang(TextFormatting.GRAY,
                     "gregtech.multiblock.cracking_unit.energy",
@@ -185,11 +185,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
             super.modifyOverclockPost(ocResult, storage);
 
             int coilTier = ((MetaTileEntityMegaCrackingUnit) metaTileEntity).getCoilTier();
-            if (coilTier <= 0)
-                return;
-
-            // each coil above cupronickel (coilTier = 0) uses 10% less energy
-            ocResult.setEut(Math.max(1, (long) (ocResult.eut() * (1.0 - coilTier * 0.1))));
+            MetaTileEntityCrackingUnit.applyCoilEnergyDiscount(ocResult, coilTier);
         }
     }
 }

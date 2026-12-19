@@ -8,7 +8,6 @@ import gregtech.api.metatileentity.multiblock.ui.MultiblockUIFactory;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.util.GTLog;
-import gregtech.api.util.GTUtility;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
@@ -146,9 +145,9 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
                     return new CycleButtonWidget()
                             .overlay(GTGuiTextures.BUTTON_MULTI_MAP)
                             .background(GTGuiTextures.BUTTON)
+                            .length(recipeMaps.length)
                             .disableHoverBackground()
                             .value(activeMapIndex)
-                            .length(recipeMaps.length)
                             .tooltipBuilder(t -> {
                                 RecipeMap<?> map = recipeMaps[clampRecipeMapIndex(activeMapIndex.getIntValue(),
                                         recipeMaps.length)];
@@ -159,15 +158,8 @@ public abstract class MultiMapMultiblockController extends RecipeMapMultiblockCo
 
     @Override
     protected void configureDisplayText(MultiblockUIBuilder builder) {
-        builder.setWorkingStatus(recipeMapWorkable.isWorkingEnabled(), recipeMapWorkable.isActive())
-                .addRecipeMapLine(getCurrentRecipeMap())
-                .addEnergyUsageLine(this.getEnergyContainer())
-                .addEnergyTierLine(GTUtility.getTierByVoltage(recipeMapWorkable.getMaxVoltage()))
-                .addParallelsLine(recipeMapWorkable.getParallelLimit())
-                .addWorkingStatusLine();
-
-        // Cross-recipe parallel display (synced via builder to prevent client/server buffer desync)
-        builder.addCrossRecipeOrProgressDisplay(recipeMapWorkable);
+        builder.addRecipeMapLine(getCurrentRecipeMap());
+        super.configureDisplayText(builder);
     }
 
     @Override

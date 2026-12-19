@@ -12,7 +12,6 @@ import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.concurrent.atomic.AtomicLong;
@@ -223,7 +222,7 @@ public final class StructureFailureTrace {
 
     @Nullable
     public String getExpected() {
-        return expected;
+        return expected == null ? describeExpected(error) : expected;
     }
 
     @Nullable
@@ -255,7 +254,7 @@ public final class StructureFailureTrace {
                 ", piece=" + (piece == null ? "unknown" : piece) +
                 ", cell=" + (cell == null ? "unknown" : cell) +
                 ", worldPos=" + errorPos +
-                ", expected=" + expected +
+                ", expected=" + getExpected() +
                 ", actual=" + actual +
                 ", missingAbilities=" + missingAbilities +
                 ", abilityCounts=" + abilityCounts +
@@ -280,7 +279,7 @@ public final class StructureFailureTrace {
                 ", cell=" + cell +
                 ", progressDepth=" + progressDepth +
                 ", errorPos=" + errorPos +
-                ", expected=" + expected +
+                ", expected=" + getExpected() +
                 ", actual=" + actual +
                 ", missingAbilities=" + missingAbilities +
                 ", abilityCounts=" + abilityCounts;
@@ -356,19 +355,9 @@ public final class StructureFailureTrace {
         if (error == null) {
             return null;
         }
-        List<List<ItemStack>> candidates = error.getCandidates();
-        if (candidates.isEmpty()) {
-            return null;
-        }
         StringJoiner joiner = new StringJoiner(", ");
-        for (List<ItemStack> group : candidates) {
-            if (group == null || group.isEmpty()) {
-                continue;
-            }
-            ItemStack stack = group.get(0);
-            if (stack != null && !stack.isEmpty()) {
-                joiner.add(stack.getDisplayName());
-            }
+        for (ItemStack stack : error.getRepresentatives()) {
+            joiner.add(stack.getDisplayName());
         }
         String result = joiner.toString();
         return result.isEmpty() ? null : result;
@@ -511,8 +500,17 @@ public final class StructureFailureTrace {
         public Builder error(@Nullable PatternError error) {
             this.error = error;
             this.errorPos = getErrorPos(error);
-            this.expected = describeExpected(error);
+            this.expected = null;
             this.actual = describeActual(error);
+            return this;
+        }
+
+        @NotNull
+        Builder copyError(@NotNull StructureFailureTrace failure) {
+            this.error = failure.error;
+            this.errorPos = failure.errorPos;
+            this.expected = failure.expected;
+            this.actual = failure.actual;
             return this;
         }
 

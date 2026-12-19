@@ -574,6 +574,14 @@ public class CrossRecipeParallelScheduler {
         return total;
     }
 
+    public int getPausedParallelCount() {
+        int total = 0;
+        for (RecipeSlot slot : activeSlots) {
+            if (slot.isRunning() && slot.isPaused()) total += slot.getParallelCount();
+        }
+        return total;
+    }
+
     public boolean isHasNotEnoughEnergy() {
         return hasNotEnoughEnergy;
     }

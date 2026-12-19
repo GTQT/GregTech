@@ -964,9 +964,9 @@ public abstract class AbstractRecipeLogic extends MTETrait
             }
         }
 
-        // Pass in the trimmed recipe to the parallel logic
+        long singleEUt = recipe.getEUt();
         int effectiveParallelLimit = Math.min(
-                getEffectiveParallelLimit(recipe, inputInventory, inputFluidInventory),
+                limitNewParallel(getEffectiveParallelLimit(recipe, inputInventory, inputFluidInventory)),
                 Math.max(1, getMaxRecipeOperations(recipe)));
         setParallelRecipesPerformed(0);
         if (effectiveParallelLimit > 1) {
@@ -991,7 +991,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         }
 
         if (recipe != null) {
-            Recipe consumed = setupAndConsumeRecipeInputs(recipe, inputInventory, inputFluidInventory);
+            Recipe consumed = setupAndConsumeRecipeInputs(recipe, inputInventory, inputFluidInventory, singleEUt);
             if (consumed != null) {
                 runWithScopedInputs(inputInventory, inputFluidInventory, () -> {
                     setupRecipe(consumed);
@@ -1270,7 +1270,13 @@ public abstract class AbstractRecipeLogic extends MTETrait
     protected final @Nullable Recipe setupAndConsumeRecipeInputs(@NotNull Recipe recipe,
                                                                  @NotNull IItemHandlerModifiable importInventory,
                                                                  @NotNull IMultipleTankHandler importFluids) {
-        calculateOverclock(recipe);
+        return setupAndConsumeRecipeInputs(recipe, importInventory, importFluids, recipe.getEUt());
+    }
+
+    private @Nullable Recipe setupAndConsumeRecipeInputs(@NotNull Recipe recipe,
+                                                          @NotNull IItemHandlerModifiable importInventory,
+                                                          @NotNull IMultipleTankHandler importFluids, long singleEUt) {
+        calculateOverclock(recipe, singleEUt);
         modifyOverclockPost(ocResult, recipe.propertyStorage());
 
         int maxOps = Math.max(1, getMaxRecipeOperations(recipe));
@@ -1578,8 +1584,20 @@ public abstract class AbstractRecipeLogic extends MTETrait
      * @param recipe the recipe to run
      */
     protected final void calculateOverclock(@NotNull Recipe recipe) {
-        // perform the actual overclocking
-        ocParams.initialize(recipe.getEUt(), recipe.getDuration(), getNumberOfOCs(recipe.getEUt()));
+        calculateOverclock(recipe, recipe.getEUt());
+    }
+
+    protected int limitNewParallel(int available) {
+        return available;
+    }
+
+    protected int limitOverclocks(int available, long singleEUt) {
+        return available;
+    }
+
+    private void calculateOverclock(@NotNull Recipe recipe, long singleEUt) {
+        int count = limitOverclocks(getNumberOfOCs(recipe.getEUt()), singleEUt);
+        ocParams.initialize(recipe.getEUt(), recipe.getDuration(), count);
         performOverclocking(recipe, this.ocParams, this.ocResult);
         ocParams.reset();
     }
@@ -2154,7 +2172,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
             compound.setInteger("SingleTotalOperations", this.singleTotalOperations);
             NBTTagList itemOutputsList = new NBTTagList();
             for (ItemStack itemOutput : itemOutputs) {
-                itemOutputsList.appendTag(itemOutput.writeToNBT(new NBTTagCompound()));
+                itemOutputsList.appendTag(GTUtility.writeItemStackWithIntCount(itemOutput));
             }
             NBTTagList fluidOutputsList = new NBTTagList();
             for (FluidStack fluidOutput : fluidOutputs) {
@@ -2171,7 +2189,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         compound.setInteger("nonChancedFluidAmt", nonChancedFluidAmt);
 
         addChancedToTag(compound, "chancedItemOutputs", chancedItemOutputs,
-                (entry) -> entry.getKey().writeToNBT(new NBTTagCompound()), Pair::getValue);
+                (entry) -> GTUtility.writeItemStackWithIntCount(entry.getKey()), Pair::getValue);
         addChancedToTag(compound, "chancedFluidOutputs", chancedFluidOutputs,
                 (entry) -> entry.getKey().writeToNBT(new NBTTagCompound()), Pair::getValue);
         return compound;
@@ -2201,7 +2219,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
             NBTTagList itemOutputsList = compound.getTagList("ItemOutputs", Constants.NBT.TAG_COMPOUND);
             this.itemOutputs = new ArrayList<>(itemOutputsList.tagCount());
             for (int i = 0; i < itemOutputsList.tagCount(); i++) {
-                this.itemOutputs.add(new ItemStack(itemOutputsList.getCompoundTagAt(i)));
+                this.itemOutputs.add(GTUtility.readItemStackWithIntCount(itemOutputsList.getCompoundTagAt(i)));
             }
             int rawNonChancedItemAmt = Math.max(0, compound.getInteger("nonChancedItemAmt"));
             int rawNonChancedFluidAmt = Math.max(0, compound.getInteger("nonChancedFluidAmt"));
@@ -2242,7 +2260,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
         chancedItemOutputs = new ArrayList<>();
         for (var item : items) {
             var tag = (NBTTagCompound) item;
-            chancedItemOutputs.add(Pair.of(new ItemStack(tag), tag.getInteger("chance")));
+            chancedItemOutputs.add(Pair.of(GTUtility.readItemStackWithIntCount(tag), tag.getInteger("chance")));
         }
 
         NBTTagList fluids = compound.getTagList("chancedFluidOutputs", Constants.NBT.TAG_COMPOUND);

@@ -75,7 +75,10 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setCurrentPercentage(int percentage) {
-        this.currentPercentage = MathHelper.clamp(percentage, this.minPercentage, 100);
+        int value = MathHelper.clamp(percentage, this.minPercentage, 100);
+        if (this.currentPercentage == value) return;
+        this.currentPercentage = value;
+        markDirty();
     }
 
     @Override
@@ -237,7 +240,8 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.currentPercentage = data.getInteger("currentPercentage");
+        this.currentPercentage = data.hasKey("currentPercentage") ?
+                MathHelper.clamp(data.getInteger("currentPercentage"), minPercentage, 100) : minPercentage;
     }
 
     @Override

@@ -14,6 +14,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.WeightedRandom;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import java.lang.reflect.Field;
@@ -24,6 +25,7 @@ import static gregtech.api.GTValues.*;
 import static gregtech.api.recipes.RecipeMaps.*;
 import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.ore.OrePrefix.*;
+import static gregtech.api.util.Mods.Names.GTQT_CORE;
 import static gregtech.api.util.Mods.Names.GTQT_TEST;
 import static gregtech.api.util.Mods.Names.GT_STEAM;
 import static gregtech.common.items.MetaItems.PLANT_BALL;
@@ -377,12 +379,14 @@ public class SeparationRecipes {
                 .fluidOutputs(Water.getFluid(2000))
                 .duration(784).EUt(VA[LV] * 2L).buildAndRegister();
 
-        ELECTROLYZER_RECIPES.recipeBuilder()
-                .input(dust, Bauxite, 15)
-                .output(dust, Aluminium, 6)
-                .output(dust, Rutile)
-                .fluidOutputs(Oxygen.getFluid(9000))
-                .duration(270).EUt(VA[LV] * 2L).buildAndRegister();
+        if (!Loader.isModLoaded(GTQT_TEST) && !Loader.isModLoaded(GTQT_CORE)) {
+            ELECTROLYZER_RECIPES.recipeBuilder()
+                    .input(dust, Bauxite, 15)
+                    .output(dust, Aluminium, 6)
+                    .output(dust, Rutile)
+                    .fluidOutputs(Oxygen.getFluid(9000))
+                    .duration(270).EUt(VA[LV] * 2L).buildAndRegister();
+        }
 
         ELECTROLYZER_RECIPES.recipeBuilder()
                 .input(dust, Zeolite, 41)

@@ -5,6 +5,7 @@ import gregtech.api.block.VariantActiveBlock;
 import gregtech.api.block.VariantItemBlock;
 import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.client.utils.TooltipHelper;
+import gregtech.common.metatileentities.multi.electric.MetaTileEntityCrackingUnit;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityMultiSmelter;
 
 import net.minecraft.block.SoundType;
@@ -105,7 +106,8 @@ public final class CustomCoilBlock extends VariantActiveBlock<CustomCoilStats> {
             lines.add(
                     I18n.format("tile.wire_coil.tooltip_speed_pyro", coilTier == GTValues.LV ? 75 : 50 * coilTier));
             lines.add(I18n.format("tile.wire_coil.tooltip_cracking"));
-            lines.add(I18n.format("tile.wire_coil.tooltip_energy_cracking", 100 - 10 * (coilTier - 1)));
+            lines.add(I18n.format("tile.wire_coil.tooltip_energy_cracking",
+                    MetaTileEntityCrackingUnit.getCoilEnergyPercent(coilTier)));
         } else {
             lines.add(I18n.format("tile.wire_coil.tooltip_extended_info"));
         }
