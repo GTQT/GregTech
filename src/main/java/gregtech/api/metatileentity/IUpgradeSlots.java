@@ -52,8 +52,7 @@ public interface IUpgradeSlots {
         if (slot < 0) {
             return false;
         }
-        getUpgradeInventory().extractItem(slot, 1, false);
-        return true;
+        return !getUpgradeInventory().extractItem(slot, 1, false).isEmpty();
     }
 
     /** @return 装着指定种类套件的第一个槽位下标；没有则返回 {@code -1} */

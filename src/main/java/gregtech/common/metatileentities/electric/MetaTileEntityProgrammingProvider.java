@@ -320,7 +320,9 @@ public class MetaTileEntityProgrammingProvider extends MetaTileEntity implements
         protected void onContentsChanged(int slot) {
             super.onContentsChanged(slot);
             adjustSlots();
-            provider.onConfigChanged();
+            if (provider != null) {
+                provider.onConfigChanged();
+            }
         }
 
         /**
@@ -384,7 +386,9 @@ public class MetaTileEntityProgrammingProvider extends MetaTileEntity implements
         @Override
         public @NotNull ItemStack getStackInSlot(int slot) {
             if (slot < 0 || slot >= providedCircuits.size()) return ItemStack.EMPTY;
-            ItemStack stack = providedCircuits.get(slot).copy();
+            ItemStack template = providedCircuits.get(slot);
+            if (template.isEmpty()) return ItemStack.EMPTY;
+            ItemStack stack = template.copy();
             stack.setCount(Integer.MAX_VALUE);
             return stack;
         }
@@ -401,13 +405,13 @@ public class MetaTileEntityProgrammingProvider extends MetaTileEntity implements
 
         @Override
         public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
-            if (slot < 0 || slot >= providedCircuits.size()) return ItemStack.EMPTY;
+            if (amount <= 0 || slot < 0 || slot >= providedCircuits.size()) return ItemStack.EMPTY;
             ItemStack template = providedCircuits.get(slot);
             if (template.isEmpty()) return ItemStack.EMPTY;
 
             // 无限供应：返回副本，不修改内部状态
             ItemStack extracted = template.copy();
-            extracted.setCount(Math.min(amount, Integer.MAX_VALUE));
+            extracted.setCount(amount);
             return extracted;
         }
 

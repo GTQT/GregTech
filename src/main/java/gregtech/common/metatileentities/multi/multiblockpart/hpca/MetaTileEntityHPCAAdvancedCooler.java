@@ -12,8 +12,6 @@ import net.minecraft.util.ResourceLocation;
 
 import com.cleanroommc.modularui.drawable.UITexture;
 
-import static gregtech.api.GTValues.*;
-
 public class MetaTileEntityHPCAAdvancedCooler extends MetaTileEntityHPCAComponent implements IHPCACoolantProvider {
 
     private final boolean supers;
@@ -32,45 +30,33 @@ public class MetaTileEntityHPCAAdvancedCooler extends MetaTileEntityHPCAComponen
 
     @Override
     public boolean isAdvanced() {
-        if (isDamaged())
-            return supers;
-        return ultimate;
+        return HPCAComponentMath.coolerIsAdvanced(supers, ultimate);
     }
 
     @Override//正面覆盖 T/F TODO
     public SimpleOverlayRenderer getFrontOverlay() {
-        if (isDamaged())
-            return supers ? Textures.HPCA_ACTIVE_COOLER_OVERLAY : Textures.HPCA_HEAT_SINK_OVERLAY;
-        return ultimate ? Textures.HPCA_ACTIVE_COOLER_OVERLAY : Textures.HPCA_HEAT_SINK_OVERLAY;
+        return isAdvanced() ? Textures.HPCA_ACTIVE_COOLER_OVERLAY : Textures.HPCA_HEAT_SINK_OVERLAY;
     }
 
     @Override//组件图标(UI) T/F TODO
     public UITexture getComponentIcon() {
-        if (isDamaged())
-            return supers ? GTGuiTextures.HPCA_ICON_ACTIVE_COOLER_COMPONENT :
-                    GTGuiTextures.HPCA_ICON_HEAT_SINK_COMPONENT;
-        return ultimate ? GTGuiTextures.HPCA_ICON_ACTIVE_COOLER_COMPONENT : GTGuiTextures.HPCA_ICON_HEAT_SINK_COMPONENT;
+        return isAdvanced() ? GTGuiTextures.HPCA_ICON_ACTIVE_COOLER_COMPONENT :
+                GTGuiTextures.HPCA_ICON_HEAT_SINK_COMPONENT;
     }
 
     @Override//运转中正面覆盖 T/F TODO
     public SimpleOverlayRenderer getFrontActiveOverlay() {
-        if (isDamaged())
-            return supers ? Textures.HPCA_ACTIVE_COOLER_ACTIVE_OVERLAY : getFrontOverlay();
-        return ultimate ? Textures.HPCA_ACTIVE_COOLER_ACTIVE_OVERLAY : getFrontOverlay();
+        return isAdvanced() ? Textures.HPCA_ACTIVE_COOLER_ACTIVE_OVERLAY : getFrontOverlay();
     }
 
     @Override//维持(EU/t) T/F
     public int getUpkeepEUt() {
-        if (isDamaged())
-            return GTValues.VA[supers ? ZPM : LuV];
-        return GTValues.VA[ultimate ? UV : LuV];
+        return GTValues.VA[HPCAComponentMath.coolerUpkeepTier(supers, ultimate)];
     }
 
     @Override//冷却量 T/F
     public int getCoolingAmount() {
-        if (isDamaged())
-            return supers ? 32 : 8;
-        return ultimate ? 128 : 8;
+        return HPCAComponentMath.coolerAmount(supers, ultimate);
     }
 
     @Override
@@ -80,9 +66,7 @@ public class MetaTileEntityHPCAAdvancedCooler extends MetaTileEntityHPCAComponen
 
     @Override//最大冷却液 T/F
     public int getMaxCoolantPerTick() {
-        if (isDamaged())
-            return supers ? 1024 : 256;
-        return ultimate ? 4096 : 256;
+        return HPCAComponentMath.coolerMaxCoolant(supers, ultimate);
     }
 
     @Override

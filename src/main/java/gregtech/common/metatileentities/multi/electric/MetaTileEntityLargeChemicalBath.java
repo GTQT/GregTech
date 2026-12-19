@@ -22,14 +22,20 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import static gregtech.api.pattern.FluidStructureElements.*;
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.pattern.FluidStructureElements.FLUID_BLOCK_POSITIONS;
+import static gregtech.api.pattern.FluidStructureElements.fillFluid;
+import static gregtech.api.pattern.FluidStructureElements.fluidElement;
+import static gregtech.api.util.RelativeDirection.BACK;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 public class MetaTileEntityLargeChemicalBath extends GCYMRecipeMapMultiblockController {
 
@@ -82,7 +88,7 @@ public class MetaTileEntityLargeChemicalBath extends GCYMRecipeMapMultiblockCont
     @Override
     protected void updateFormedValid() {
         super.updateFormedValid();
-        if (!waterFilled && getOffsetTimer() % 5 == 0) {
+        if (!waterFilled && this.waterPositions != null && getOffsetTimer() % 5 == 0) {
             fillFluid(this, this.waterPositions, FluidRegistry.WATER);
             if (this.waterPositions.isEmpty()) {
                 this.waterFilled = true;
@@ -111,11 +117,13 @@ public class MetaTileEntityLargeChemicalBath extends GCYMRecipeMapMultiblockCont
         return STRUCTURE_DEFINITION;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart iMultiblockPart) {
         return Textures.WATERTIGHT_CASING;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     protected @NotNull OrientedOverlayRenderer getFrontOverlay() {
         return Textures.LARGE_CHEMICAL_BATH_OVERLAY;

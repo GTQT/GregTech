@@ -3,7 +3,6 @@ package gregtech.api.metatileentity.multiblock;
 import java.util.ArrayList;
 import java.util.List;
 
-import gregtech.api.metatileentity.multiblock.NoEnergyMultiblockController;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
@@ -12,7 +11,6 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import gregtech.api.capability.GregtechDataCodes;
-import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
 import gregtech.api.recipes.RecipeMap;
 
 /**
@@ -33,11 +31,17 @@ public abstract class CachedPatternRecipeMapMultiblock extends NoEnergyMultibloc
     @Override
     public void receiveCustomData(int dataId, PacketBuffer buf) {
         super.receiveCustomData(dataId, buf);
-        if (dataId == GregtechDataCodes.STRUCTURE_FORMED && this.isStructureFormed()) {
+        if (dataId == GregtechDataCodes.STRUCTURE_FORMED && this.isStructureFormed() &&
+                getWorld() != null && getWorld().isRemote) {
             // Only generate the cachedFluidPattern on the client as it isn't used anywhere on the server
-            this.cachedPattern = generateCachedPattern(getPattern(), getPatternOffset(), this.frontFacing,
-                    this.isFlipped());
+            updateCachedPatternClient();
         }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void updateCachedPatternClient() {
+        this.cachedPattern = generateCachedPattern(getPattern(), getPatternOffset(), this.frontFacing,
+                this.isFlipped());
     }
 
     @SideOnly(Side.CLIENT)

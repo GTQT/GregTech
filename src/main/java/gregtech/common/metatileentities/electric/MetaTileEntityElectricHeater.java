@@ -1,6 +1,8 @@
 package gregtech.common.metatileentities.electric;
 
 import gregtech.api.GTValues;
+import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IHeatable;
 import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
@@ -10,10 +12,13 @@ import gregtech.client.renderer.texture.Textures;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -26,7 +31,7 @@ import java.util.List;
 import static gregtech.api.GTValues.V;
 import static gregtech.api.capability.GregtechCapabilities.CAPABILITY_HEAT_CONTAINER;
 
-public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithControl {
+public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithControl implements IControllable {
 
     protected final IHeatable heatable;
 
@@ -44,23 +49,22 @@ public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithContro
 
     public void update() {
         super.update();
-        if (getWorld().isRemote) return;
+        World world = getWorld();
+        if (world == null || world.isRemote) return;
 
-        if (energyContainer.getEnergyStored() > 0) {
-            if (!isWorkingEnabled()) setWorkingEnabled(true);
-        } else {
-            if (isWorkingEnabled()) setWorkingEnabled(false);
+        long energyStored = energyContainer.getEnergyStored();
+        long heatRoom = heatable.getHeatCapacity() - heatable.getHeatStored();
+        long toConvert = Math.min(V[getTier()], Math.min(energyStored, heatRoom));
+        if (isWorkingEnabled() && toConvert > 0L) {
+            long added = heatable.changeHeat(toConvert);
+            if (added > 0L) {
+                energyContainer.removeEnergy(added);
+            }
         }
         if (heatable.getHeatStored() > 0) {
             if (!isActive()) setActive(true);
         } else {
             if (isActive()) setActive(false);
-        }
-
-        if (energyContainer.getEnergyStored() > V[getTier()] && heatable.getHeatStored() < heatable.getHeatCapacity()) {
-            energyContainer.changeEnergy(-V[getTier()]);
-            heatable.changeHeat(V[getTier()]);
-            if (!isWorkingEnabled()) setWorkingEnabled(true);
         }
         if (getOffsetTimer() % 20 == 0) {
             if (heatable.getHeatStored() > 0) {
@@ -76,6 +80,7 @@ public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithContro
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.HEATER_OVERLAY.renderOrientedState(renderState, translation, pipeline, getFrontFacing(),
@@ -84,13 +89,25 @@ public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithContro
 
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
-        if (capability.equals(CAPABILITY_HEAT_CONTAINER)) {
+        if (capability == CAPABILITY_HEAT_CONTAINER) {
             return CAPABILITY_HEAT_CONTAINER.cast(heatable);
+        }
+        if (capability == GregtechTileCapabilities.CAPABILITY_CONTROLLABLE) {
+            return GregtechTileCapabilities.CAPABILITY_CONTROLLABLE.cast(this);
         }
         return super.getCapability(capability, side);
     }
 
     @Override
+    public void readFromNBT(@NotNull NBTTagCompound data) {
+        super.readFromNBT(data);
+        if (!data.hasKey("isWorkingEnabled")) {
+            setWorkingEnabled(true);
+        }
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);

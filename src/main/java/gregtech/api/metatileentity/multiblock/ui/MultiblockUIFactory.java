@@ -20,6 +20,7 @@ import gregtech.api.util.KeyUtil;
 import gregtech.common.metatileentities.MetaTileEntities;
 import gregtech.common.mui.widget.ScrollableTextWidget;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
@@ -778,6 +779,15 @@ public class MultiblockUIFactory {
         IntSyncValue delayStructureCheckWorkValue = new IntSyncValue(mte::getDelayStructureCheckWork, mte::setDelayStructureCheckWork);
         syncManager.syncValue("delay_standby", delayStructureCheckStandbyValue);
         syncManager.syncValue("delay_work", delayStructureCheckWorkValue);
+        syncManager.registerSyncedAction("structure_check", false, true, buf -> {
+            mte.checkStructurePattern();
+            EntityPlayer player = syncManager.getPlayer();
+            if (player != null) {
+                player.sendMessage(new TextComponentTranslation(
+                        "位于" + mte.getPos() + "的" + mte.getStackForm().getDisplayName() + "结构" +
+                                (mte.isStructureFormed() ? "成型" : "不成型")));
+            }
+        });
 
         // 为待机延迟创建字符串同步值
         StringSyncValue standbyDelayStringValue = new StringSyncValue(
@@ -811,10 +821,7 @@ public class MultiblockUIFactory {
                                 .name("structure_check_button")
                                 .size(18)
                                 .onMousePressed(mouseButton -> {
-                                    mte.checkStructurePattern();
-                                    syncManager.getPlayer().sendMessage(new TextComponentTranslation(
-                                            "位于" + mte.getPos() + "的" + mte.getStackForm().getDisplayName() + "结构" +
-                                                    (mte.isStructureFormed() ? "成型" : "不成型")));
+                                    syncManager.callSyncedAction("structure_check");
                                     return true;
                                 })
                                 .overlay(GTGuiTextures.BUTTON_STRUCTURE)

@@ -60,19 +60,31 @@ public class MetaTileEntityModeratorPort extends MetaTileEntityMultiblockNotifia
 
     @Override
     public boolean checkValidity(int depth) {
+        if (getWorld() == null || this.getPos() == null) {
+            this.moderator = null;
+            return false;
+        }
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(this.getPos());
-        IBlockState defaultState = getWorld().getBlockState(pos.move(this.frontFacing.getOpposite()));
+        if (!getWorld().isBlockLoaded(pos.move(this.frontFacing.getOpposite()), false)) {
+            this.moderator = null;
+            return false;
+        }
+        IBlockState defaultState = getWorld().getBlockState(pos);
         IModeratorStats stats = ModeratorRegistry.getModerator(defaultState);
         this.moderator = stats;
         if (stats == null) {
             return false;
         }
         for (int i = 2; i < depth; i++) {
-            if (getWorld().getBlockState(pos.move(this.frontFacing.getOpposite())).equals(defaultState)) {
+            if (!getWorld().isBlockLoaded(pos.move(this.frontFacing.getOpposite()), false) ||
+                    !getWorld().getBlockState(pos).equals(defaultState)) {
                 return false;
             }
         }
-        return getWorld().getBlockState(pos.move(this.frontFacing.getOpposite())) ==
+        if (!getWorld().isBlockLoaded(pos.move(this.frontFacing.getOpposite()), false)) {
+            return false;
+        }
+        return getWorld().getBlockState(pos) ==
                 MetaBlocks.FISSION_CASING.getState(BlockFissionCasing.FissionCasingType.REACTOR_VESSEL);
     }
 

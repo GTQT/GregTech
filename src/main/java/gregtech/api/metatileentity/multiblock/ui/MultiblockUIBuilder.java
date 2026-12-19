@@ -103,37 +103,6 @@ public class MultiblockUIBuilder {
         this.action = action;
     }
 
-    private static float calculatePerSecond(int recipeLength, long amount) {
-        return ((float) amount / recipeLength) * 20f;
-    }
-
-    private static String formatPerSecond(int recipeLength, long amount) {
-        float perSecond = calculatePerSecond(recipeLength, amount);
-        return formatRateValue(perSecond) + "/s";
-    }
-
-    private static String formatPerMinute(int recipeLength, long amount) {
-        float perSecond = calculatePerSecond(recipeLength, amount);
-        float perMinute = perSecond * 60f;
-        return formatRateValue(perMinute) + "/m";
-    }
-
-    private static String formatPerHour(int recipeLength, long amount) {
-        float perSecond = calculatePerSecond(recipeLength, amount);
-        float perHour = perSecond * 60f * 60f;
-        return formatRateValue(perHour) + "/h";
-    }
-
-    private static String formatPerDay(int recipeLength, long amount) {
-        float perSecond = calculatePerSecond(recipeLength, amount);
-        float perDay = perSecond * 60f * 60f * 24f;
-        return formatRateValue(perDay) + "/d";
-    }
-
-    private static String formatRateValue(float value) {
-        return String.format("%,.2f", value).replaceAll("\\.?0+$", "");
-    }
-
     private static IKey formatRecipeData(IKey name, IKey amount) {
         return IKey.comp(name, KeyUtil.string(TextFormatting.WHITE, " x "), amount);
     }
@@ -1072,13 +1041,13 @@ public class MultiblockUIBuilder {
         IKey name = KeyUtil.string(TextFormatting.AQUA, stack.getDisplayName());
         IKey amount = KeyUtil.number(TextFormatting.GOLD, count);
         IKey rateSecond = KeyUtil.string(TextFormatting.WHITE,
-                formatPerSecond(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerSecond(getSyncer().syncInt(recipeLength), count));
         IKey rateMinute = KeyUtil.string(TextFormatting.WHITE,
-                formatPerMinute(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerMinute(getSyncer().syncInt(recipeLength), count));
         IKey rateHour = KeyUtil.string(TextFormatting.WHITE,
-                formatPerHour(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerHour(getSyncer().syncInt(recipeLength), count));
         IKey rateDay = KeyUtil.string(TextFormatting.WHITE,
-                formatPerDay(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerDay(getSyncer().syncInt(recipeLength), count));
 
 
         addKey(new GTObjectDrawable(stack, count)
@@ -1102,13 +1071,13 @@ public class MultiblockUIBuilder {
         IKey name = KeyUtil.fluid(TextFormatting.AQUA, stack);
         IKey amount = KeyUtil.number(TextFormatting.GOLD, count);
         IKey rateSecond = KeyUtil.string(TextFormatting.WHITE,
-                formatPerSecond(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerSecond(getSyncer().syncInt(recipeLength), count));
         IKey rateMinute = KeyUtil.string(TextFormatting.WHITE,
-                formatPerMinute(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerMinute(getSyncer().syncInt(recipeLength), count));
         IKey rateHour = KeyUtil.string(TextFormatting.WHITE,
-                formatPerHour(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerHour(getSyncer().syncInt(recipeLength), count));
         IKey rateDay = KeyUtil.string(TextFormatting.WHITE,
-                formatPerDay(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerDay(getSyncer().syncInt(recipeLength), count));
 
         addKey(new GTObjectDrawable(stack, count)
                 .asIcon()
@@ -1131,13 +1100,13 @@ public class MultiblockUIBuilder {
         IKey name = KeyUtil.string(TextFormatting.AQUA, output.getIngredient().getDisplayName());
         IKey amount = KeyUtil.number(TextFormatting.GOLD, count);
         IKey rateSecond = KeyUtil.string(TextFormatting.WHITE,
-                formatPerSecond(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerSecond(getSyncer().syncInt(recipeLength), count));
         IKey rateMinute = KeyUtil.string(TextFormatting.WHITE,
-                formatPerMinute(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerMinute(getSyncer().syncInt(recipeLength), count));
         IKey rateHour = KeyUtil.string(TextFormatting.WHITE,
-                formatPerHour(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerHour(getSyncer().syncInt(recipeLength), count));
         IKey rateDay = KeyUtil.string(TextFormatting.WHITE,
-                formatPerDay(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerDay(getSyncer().syncInt(recipeLength), count));
 
         addKey(new GTObjectDrawable(output, count)
                 .setBoostFunction(entry -> chance)
@@ -1161,13 +1130,13 @@ public class MultiblockUIBuilder {
         IKey name = KeyUtil.fluid(TextFormatting.AQUA, output.getIngredient());
         IKey amount = KeyUtil.number(TextFormatting.GOLD, count);
         IKey rateSecond = KeyUtil.string(TextFormatting.WHITE,
-                formatPerSecond(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerSecond(getSyncer().syncInt(recipeLength), count));
         IKey rateMinute = KeyUtil.string(TextFormatting.WHITE,
-                formatPerMinute(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerMinute(getSyncer().syncInt(recipeLength), count));
         IKey rateHour = KeyUtil.string(TextFormatting.WHITE,
-                formatPerHour(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerHour(getSyncer().syncInt(recipeLength), count));
         IKey rateDay = KeyUtil.string(TextFormatting.WHITE,
-                formatPerDay(getSyncer().syncInt(recipeLength), count));
+                MultiblockRateFormat.formatPerDay(getSyncer().syncInt(recipeLength), count));
 
         addKey(new GTObjectDrawable(output, count)
                 .setBoostFunction(entry -> chance)
@@ -1283,7 +1252,7 @@ public class MultiblockUIBuilder {
         private PacketBuffer previous;
         private final boolean isServer;
 
-        private InternalSyncer(boolean isServer) {
+        InternalSyncer(boolean isServer) {
             this.isServer = isServer;
         }
 
@@ -1418,14 +1387,13 @@ public class MultiblockUIBuilder {
         }
 
         public boolean hasChanged() {
-            PacketBuffer old = internal;
-            internal = previous == null ? new PacketBuffer(Unpooled.buffer()) : previous;
-            previous = old;
-            internal.clear();
+            byte[] old = Arrays.copyOf(internal.array(), internal.writerIndex());
+            this.internal.clear();
             clear();
             onRebuild();
             runAction();
-            return !internal.equals(old);
+            byte[] updated = Arrays.copyOf(internal.array(), internal.writerIndex());
+            return !Arrays.equals(old, updated);
         }
     }
 

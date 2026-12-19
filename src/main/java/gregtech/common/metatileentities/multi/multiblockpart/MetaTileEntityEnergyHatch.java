@@ -42,6 +42,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import codechicken.lib.render.CCRenderState;
@@ -110,6 +112,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -131,6 +134,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     }
 
     @NotNull
+    @SideOnly(Side.CLIENT)
     private SimpleOverlayRenderer getOverlay() {
         if (isExportHatch) {
             if (amperage <= 2) {
@@ -188,7 +192,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
      * @param voltage 目标电压
      */
     public void setVoltage(long voltage) {
-        long clamped = Math.max(1L, Math.min(voltage, getMaxVoltage()));
+        long clamped = HatchTierConfigMath.clampVoltage(voltage, getMaxVoltage());
         if (clamped == this.voltage) {
             return;
         }
@@ -207,7 +211,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
      * @param amperage 目标电流
      */
     public void setCurrentAmperage(int amperage) {
-        int clamped = MathHelper.clamp(amperage, 1, getMaxAmperage());
+        int clamped = HatchTierConfigMath.clampAmperage(amperage, getMaxAmperage());
         if (clamped == this.currentAmperage) {
             return;
         }
@@ -227,9 +231,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
      * 能量容器的储能上限：只由等级电压与额定电流决定，与可调的电压/电流无关。
      */
     public long getEnergyCapacity() {
-        return isExportHatch ?
-                GTValues.V[getTier()] * 64L * amperage :
-                GTValues.V[getTier()] * 16L * amperage;
+        return HatchTierConfigMath.energyHatchCapacity(GTValues.V[getTier()], amperage, isExportHatch);
     }
 
     @NotNull
@@ -430,6 +432,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip, boolean advanced) {
         String tierName = GTValues.VNF[getTier()];
         addDescriptorTooltip(stack, world, tooltip, advanced);
@@ -449,6 +452,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
         tooltip.add(I18n.format("gregtech.universal.enabled"));
     }
 
+    @SideOnly(Side.CLIENT)
     protected void addDescriptorTooltip(ItemStack stack, @Nullable World world, List<String> tooltip,
                                         boolean advanced) {
         if (isExportHatch) {
@@ -467,6 +471,7 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
@@ -699,8 +704,8 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
             controllerPos = buf.readBlockPos();
             scheduleRenderUpdate();
         }
-        this.voltage = buf.readLong();
-        this.currentAmperage = buf.readInt();
+        this.voltage = HatchTierConfigMath.clampVoltage(buf.readLong(), getMaxVoltage());
+        this.currentAmperage = HatchTierConfigMath.clampAmperage(buf.readInt(), getMaxAmperage());
     }
 
     @Override
@@ -752,8 +757,10 @@ public class MetaTileEntityEnergyHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void readFromNBT(NBTTagCompound data) {
-        this.voltage = Math.max(1L, Math.min(data.getLong("Voltage"), getMaxVoltage()));
-        this.currentAmperage = MathHelper.clamp(data.getInteger("Amperage"), 1, getMaxAmperage());
+        this.voltage = HatchTierConfigMath.loadVoltage(data.hasKey("Voltage"), data.getLong("Voltage"),
+                getMaxVoltage());
+        this.currentAmperage = HatchTierConfigMath.loadAmperage(data.hasKey("Amperage"), data.getInteger("Amperage"),
+                getMaxAmperage());
         getEnergyContainer();
         super.readFromNBT(data);
         if (data.getBoolean("HasController")) {

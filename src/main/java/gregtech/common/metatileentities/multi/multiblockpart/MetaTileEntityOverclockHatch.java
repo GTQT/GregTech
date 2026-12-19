@@ -22,8 +22,9 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -53,7 +54,7 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
 
     public MetaTileEntityOverclockHatch(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
-        this.maxDivisor = tier - 6; // UV(8)→2, UHV(9)→3, ... MAX(14)→8
+        this.maxDivisor = HatchTierConfigMath.defaultMaxDivisor(tier); // UV(8)→2, UHV(9)→3, ... MAX(14)→8
         this.currentDivisor = this.maxDivisor;
     }
 
@@ -65,7 +66,7 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity metaTileEntityHolder) {
-        return new MetaTileEntityOverclockHatch(this.metaTileEntityId, this.getTier());
+        return new MetaTileEntityOverclockHatch(this.metaTileEntityId, this.getTier(), this.maxDivisor);
     }
 
     @Override
@@ -75,10 +76,7 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setCurrentDivisor(int divisor) {
-        int value = MathHelper.clamp(divisor, 2, this.maxDivisor);
-        if (this.currentDivisor == value) return;
-        this.currentDivisor = value;
-        markDirty();
+        this.currentDivisor = HatchTierConfigMath.clampDivisor(divisor, this.maxDivisor);
     }
 
     @Override
@@ -118,9 +116,9 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("减小耗时除数")))
                                 .onMousePressed(mouseButton -> {
-                                    currentDivisorValue.setValue(MathHelper.clamp(
+                                    currentDivisorValue.setValue(HatchTierConfigMath.clampDivisor(
                                             currentDivisorValue.getValue() -
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 2,
+                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)),
                                             maxDivisorValue.getValue()));
                                     return true;
                                 })
@@ -141,9 +139,9 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("增大耗时除数")))
                                 .onMousePressed(mouseButton -> {
-                                    currentDivisorValue.setValue(MathHelper.clamp(
+                                    currentDivisorValue.setValue(HatchTierConfigMath.clampDivisor(
                                             currentDivisorValue.getValue() +
-                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)), 2,
+                                                    GTUtility.getIncrementValue(MouseData.create(mouseButton)),
                                             maxDivisorValue.getValue()));
                                     return true;
                                 })
@@ -154,6 +152,7 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
@@ -177,6 +176,7 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -221,8 +221,8 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.currentDivisor = data.hasKey("currentDivisor") ?
-                MathHelper.clamp(data.getInteger("currentDivisor"), 2, maxDivisor) : maxDivisor;
+        this.currentDivisor = HatchTierConfigMath.loadDivisor(data.hasKey("currentDivisor"),
+                data.getInteger("currentDivisor"), this.maxDivisor);
     }
 
     @Override
@@ -234,6 +234,6 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
     @Override
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        this.currentDivisor = buf.readInt();
+        this.currentDivisor = HatchTierConfigMath.clampDivisor(buf.readInt(), this.maxDivisor);
     }
 }

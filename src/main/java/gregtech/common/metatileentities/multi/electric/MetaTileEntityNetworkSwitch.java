@@ -88,7 +88,7 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
     protected int calculateEnergyUsage() {
         int receivers = getAbilities(MultiblockAbility.COMPUTATION_DATA_RECEPTION).size();
         int transmitters = getAbilities(MultiblockAbility.COMPUTATION_DATA_TRANSMISSION).size();
-        return GTValues.VA[GTValues.IV] * (receivers + transmitters);
+        return OpticalComputationRoutingHelper.calculateSwitchEUt(receivers, transmitters, EUT_PER_HATCH);
     }
 
     @Override
@@ -170,6 +170,7 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
         return Textures.NETWORK_SWITCH_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -221,7 +222,8 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
             reset();
             this.providers.addAll(providers);
             this.transmitters.addAll(transmitters);
-            this.EUt = (providers.size() + transmitters.size()) * EUT_PER_HATCH;
+            this.EUt = OpticalComputationRoutingHelper.calculateSwitchEUt(
+                    providers.size(), transmitters.size(), EUT_PER_HATCH);
         }
 
         private void reset() {
@@ -237,16 +239,7 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
             if (added) seen.add(this);
             traversingRequest = true;
             try {
-                Collection<IOpticalComputationProvider> bridgeSeen = new ArrayList<>(seen);
-                int allocatedCWUt = 0;
-                for (var provider : providers) {
-                    if (!provider.canBridge(bridgeSeen)) continue;
-                    int allocated = provider.requestCWUt(cwut, simulate, seen);
-                    allocatedCWUt += allocated;
-                    cwut -= allocated;
-                    if (cwut <= 0) break;
-                }
-                return allocatedCWUt;
+                return OpticalComputationRoutingHelper.routeRequestCWUt(cwut, simulate, providers, seen, true);
             } finally {
                 traversingRequest = false;
                 if (added) seen.remove(this);
@@ -257,13 +250,7 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
             Collection<IOpticalComputationProvider> seen = new ArrayList<>();
             // The max CWU/t that this Network Switch can provide, combining all its inputs.
             seen.add(this);
-            Collection<IOpticalComputationProvider> bridgeSeen = new ArrayList<>(seen);
-            int maximumCWUt = 0;
-            for (var provider : providers) {
-                if (!provider.canBridge(bridgeSeen)) continue;
-                maximumCWUt += provider.getMaxCWUt(seen);
-            }
-            return maximumCWUt;
+            return OpticalComputationRoutingHelper.aggregateMaxCWUt(providers, seen, true);
         }
 
         public int getMaxCWUt(@NotNull Collection<IOpticalComputationProvider> seen) {
@@ -272,13 +259,7 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
             if (added) seen.add(this);
             traversingMax = true;
             try {
-                Collection<IOpticalComputationProvider> bridgeSeen = new ArrayList<>(seen);
-                int maximumCWUt = 0;
-                for (var provider : providers) {
-                    if (!provider.canBridge(bridgeSeen)) continue;
-                    maximumCWUt += provider.getMaxCWUt(seen);
-                }
-                return maximumCWUt;
+                return OpticalComputationRoutingHelper.aggregateMaxCWUt(providers, seen, true);
             } finally {
                 traversingMax = false;
                 if (added) seen.remove(this);
@@ -292,12 +273,7 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
             if (added) seen.add(this);
             traversingBridge = true;
             try {
-                for (var provider : providers) {
-                    if (provider.canBridge(seen)) {
-                        return true;
-                    }
-                }
-                return false;
+                return OpticalComputationRoutingHelper.canAnyBridge(providers, seen, false, false);
             } finally {
                 traversingBridge = false;
                 if (added) seen.remove(this);
@@ -311,13 +287,7 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
 
         /** Test if any of the provider hatches do not allow bridging */
         private boolean hasNonBridgingConnections() {
-            Collection<IOpticalComputationProvider> seen = new ArrayList<>();
-            for (var provider : providers) {
-                if (!provider.canBridge(seen)) {
-                    return true;
-                }
-            }
-            return false;
+            return OpticalComputationRoutingHelper.hasNonBridgingProvider(providers);
         }
 
         @Override

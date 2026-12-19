@@ -48,7 +48,8 @@ public class MetaTileEntityHPCACooler extends MetaTileEntityHPCAComponent implem
 
     @Override
     public int getUpkeepEUt() {
-        return advanced ? GTValues.VA[GTValues.IV] : 0;
+        int upkeepTier = HPCAComponentMath.basicCoolerUpkeepTier(advanced);
+        return upkeepTier < 0 ? 0 : GTValues.VA[upkeepTier];
     }
 
     @Override
@@ -58,7 +59,7 @@ public class MetaTileEntityHPCACooler extends MetaTileEntityHPCAComponent implem
 
     @Override
     public int getCoolingAmount() {
-        return advanced ? 2 : 1;
+        return HPCAComponentMath.basicCoolerAmount(advanced);
     }
 
     @Override
@@ -68,6 +69,6 @@ public class MetaTileEntityHPCACooler extends MetaTileEntityHPCAComponent implem
 
     @Override
     public int getMaxCoolantPerTick() {
-        return advanced ? 8 : 0;
+        return HPCAComponentMath.basicCoolerMaxCoolant(advanced);
     }
 }

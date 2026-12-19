@@ -11,7 +11,6 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.ConfigHolder;
-import gregtech.common.metatileentities.MetaTileEntities;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.creativetab.CreativeTabs;
@@ -111,9 +110,7 @@ public class MetaTileEntityISO1CleaningMaintenanceHatch extends MetaTileEntityAu
     @Override
     public void getSubItems(CreativeTabs creativeTab, NonNullList<ItemStack> subItems) {
         if (ConfigHolder.machines.enableMaintenance) {
-            super.getSubItems(creativeTab, subItems);
-            // keeps things in order despite IDs being out of order, due to the Cleaning Hatch being added later
-            subItems.add(MetaTileEntities.ISO1_CLEANING_MAINTENANCE_HATCH.getStackForm());
+            subItems.add(this.getStackForm());
         }
     }
 

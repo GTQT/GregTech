@@ -104,7 +104,7 @@ public class MetaTileEntityFuelRodExportBus extends MetaTileEntityMultiblockNoti
 
     @Override
     public void registerAbilities(@NotNull AbilityInstances abilityInstances) {
-        abilityInstances.add(this);
+        abilityInstances.add(this.exportItems);
     }
 
     @Override

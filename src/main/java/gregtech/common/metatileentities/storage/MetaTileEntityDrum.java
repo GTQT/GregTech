@@ -229,7 +229,7 @@ public class MetaTileEntityDrum extends MetaTileEntity {
     @Override
     public void update() {
         super.update();
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             if (isAutoOutput && getOffsetTimer() % 5 == 0) {
                 pushFluidsIntoNearbyHandlers(EnumFacing.DOWN);
             }
@@ -272,7 +272,7 @@ public class MetaTileEntityDrum extends MetaTileEntity {
     public void setAutoOutput(boolean autoOutput) {
         if (this.isAutoOutput == autoOutput) return;
         this.isAutoOutput = autoOutput;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             notifyBlockUpdate();
             writeCustomData(UPDATE_AUTO_OUTPUT, buf -> buf.writeBoolean(isAutoOutput));
             markDirty();
@@ -292,6 +292,7 @@ public class MetaTileEntityDrum extends MetaTileEntity {
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         if (isWood) {

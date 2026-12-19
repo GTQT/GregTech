@@ -139,15 +139,15 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
     }
 
     protected int getTankSize() {
-        return 1 + Math.min(GTValues.UHV, getTier());
+        return HatchTierConfigMath.squareGridSide(getTier(), GTValues.UHV);
     }
 
     protected int getItemSize() {
-        return getTankSize() * getTankSize();
+        return HatchTierConfigMath.squareInventorySlots(getTier(), GTValues.UHV);
     }
 
     protected int getTankCapacity() {
-        return 8_000 * Math.min(Integer.MAX_VALUE, 1 << getTier());
+        return HatchTierConfigMath.fluidHatchCapacity(8_000, getTier());
     }
 
     @Override
@@ -553,6 +553,7 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         if (this.isExportHatch)
@@ -567,6 +568,7 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.auto_collapse"));

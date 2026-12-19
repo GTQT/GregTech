@@ -22,8 +22,9 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -53,7 +54,7 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
 
     public MetaTileEntityAccelerateHatch(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
-        this.minPercentage = 52 - tier * 2; // LV(1)→50, MV(2)→48, ... MAX(14)→24
+        this.minPercentage = HatchTierConfigMath.defaultMinPercentage(tier); // LV(1)→50, MV(2)→48, ... MAX(14)→24
         this.currentPercentage = this.minPercentage;
     }
 
@@ -65,7 +66,7 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity metaTileEntityHolder) {
-        return new MetaTileEntityAccelerateHatch(this.metaTileEntityId, this.getTier());
+        return new MetaTileEntityAccelerateHatch(this.metaTileEntityId, this.getTier(), this.minPercentage);
     }
 
     @Override
@@ -75,10 +76,7 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setCurrentPercentage(int percentage) {
-        int value = MathHelper.clamp(percentage, this.minPercentage, 100);
-        if (this.currentPercentage == value) return;
-        this.currentPercentage = value;
-        markDirty();
+        this.currentPercentage = HatchTierConfigMath.clampPercentage(percentage, this.minPercentage);
     }
 
     @Override
@@ -123,10 +121,10 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("减小耗时百分比")))
                                 .onMousePressed(mouseButton -> {
-                                    currentPercentageValue.setValue(MathHelper.clamp(
+                                    currentPercentageValue.setValue(HatchTierConfigMath.clampPercentage(
                                             currentPercentageValue.getValue() -
                                                     GTUtility.getIncrementValue(MouseData.create(mouseButton)),
-                                            minPercentageValue.getValue(), 100));
+                                            minPercentageValue.getValue()));
                                     return true;
                                 })
                                 .onUpdateListener(widget -> widget.overlay(GTUtility.createAdjustOverlay(false)))
@@ -146,10 +144,10 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
                                 .tooltip(tooltip -> tooltip
                                         .addLine(IKey.lang("增大耗时百分比")))
                                 .onMousePressed(mouseButton -> {
-                                    currentPercentageValue.setValue(MathHelper.clamp(
+                                    currentPercentageValue.setValue(HatchTierConfigMath.clampPercentage(
                                             currentPercentageValue.getValue() +
                                                     GTUtility.getIncrementValue(MouseData.create(mouseButton)),
-                                            minPercentageValue.getValue(), 100));
+                                            minPercentageValue.getValue()));
                                     return true;
                                 })
                                 .onUpdateListener(widget -> widget.overlay(GTUtility.createAdjustOverlay(true)))
@@ -159,6 +157,7 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
@@ -182,6 +181,7 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -240,8 +240,8 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.currentPercentage = data.hasKey("currentPercentage") ?
-                MathHelper.clamp(data.getInteger("currentPercentage"), minPercentage, 100) : minPercentage;
+        this.currentPercentage = HatchTierConfigMath.loadPercentage(data.hasKey("currentPercentage"),
+                data.getInteger("currentPercentage"), this.minPercentage);
     }
 
     @Override
@@ -253,6 +253,6 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
     @Override
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        this.currentPercentage = buf.readInt();
+        this.currentPercentage = HatchTierConfigMath.clampPercentage(buf.readInt(), this.minPercentage);
     }
 }

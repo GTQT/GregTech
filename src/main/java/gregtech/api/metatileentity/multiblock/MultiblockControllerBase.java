@@ -79,7 +79,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-import static gregtech.api.capability.GregtechDataCodes.*;
+import static gregtech.api.capability.GregtechDataCodes.STRUCTURE_FORMED;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_FLIP;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_FRONT_FACING;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_UPWARDS_FACING;
 
 public abstract class MultiblockControllerBase extends MetaTileEntity implements IMultiblockController {
 
@@ -276,12 +279,12 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
                 notifyBlockUpdate();
                 markDirty();
                 writeCustomData(UPDATE_UPWARDS_FACING, buf -> buf.writeByte(upwardsFacing.getIndex()));
+                // Unregister before clearing cache so positions can be properly cleaned up
+                MultiblockWorldData.get(getWorld()).unregisterMultiblock(this);
                 if (runtimeState != null) {
-                    // Unregister before clearing cache so positions can be properly cleaned up
-                    MultiblockWorldData.get(getWorld()).unregisterMultiblock(this);
                     runtimeState.clearCache();
-                    checkStructurePattern();
                 }
+                checkStructurePattern();
             }
             refreshPreviewOnClient();
         }
@@ -296,9 +299,11 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     protected void setFlipped(boolean isFlipped) {
         if (this.isFlipped != isFlipped) {
             this.isFlipped = isFlipped;
-            notifyBlockUpdate();
-            markDirty();
-            writeCustomData(UPDATE_FLIP, buf -> buf.writeBoolean(isFlipped));
+            if (getWorld() != null && !getWorld().isRemote) {
+                notifyBlockUpdate();
+                markDirty();
+                writeCustomData(UPDATE_FLIP, buf -> buf.writeBoolean(isFlipped));
+            }
         }
     }
 
@@ -365,6 +370,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         return null;
     }
 
+    @SideOnly(Side.CLIENT)
     public IBlockState getCasingBlock(@Nullable IMultiblockPart sourcePart) {
         return getCasingBlock();
     }
@@ -373,6 +379,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     private boolean casingBlockResolved;
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         IBlockState casing = getCasingBlock(null);
         ICubeRenderer baseTexture;
@@ -435,6 +442,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     public void setDelayCheck(boolean delay) {
         if (delayCheck != delay) {
             delayCheck = delay;
+            markDirty();
             notifyStructureConfigChanged();
         }
     }
@@ -501,6 +509,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         int clamped = Math.max(Math.min(1200, delay), 20);
         if (delayStructureCheckStandby != clamped) {
             delayStructureCheckStandby = clamped;
+            markDirty();
             notifyStructureConfigChanged();
         }
     }
@@ -513,6 +522,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         int clamped = Math.max(Math.min(1200, delay), 20);
         if (delayStructureCheckWork != clamped) {
             delayStructureCheckWork = clamped;
+            markDirty();
             notifyStructureConfigChanged();
         }
     }
@@ -935,7 +945,6 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         this.structureCheckScheduler.resetAsyncFallbackTicks();
         this.lastNotifiedChannelValues = null;
         this.setFlipped(false);
-        writeCustomData(STRUCTURE_FORMED, buf -> buf.writeBoolean(false));
     }
 
     @Override
@@ -1006,7 +1015,9 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         this.multiblockAbilities.putAll(lifecycleState.getAbilities());
         if (this.structureFormed != lifecycleState.isFormed()) {
             this.structureFormed = lifecycleState.isFormed();
-            writeCustomData(STRUCTURE_FORMED, buf -> buf.writeBoolean(lifecycleState.isFormed()));
+            if (getWorld() != null && !getWorld().isRemote) {
+                writeCustomData(STRUCTURE_FORMED, buf -> buf.writeBoolean(lifecycleState.isFormed()));
+            }
         }
     }
 
@@ -1015,7 +1026,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         super.readFromNBT(data);
         FormedStructureMetadata loadedMetadata = null;
         if (data.hasKey("UpwardsFacing")) {
-            this.upwardsFacing = EnumFacing.VALUES[data.getByte("UpwardsFacing")];
+            this.upwardsFacing = safeUpwardsFacing(data.getByte("UpwardsFacing"));
         }
         if (data.hasKey("IsFlipped")) {
             this.isFlipped = data.getBoolean("IsFlipped");
@@ -1059,7 +1070,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
         this.structureFormed = buf.readBoolean();
-        this.upwardsFacing = EnumFacing.VALUES[buf.readByte()];
+        this.upwardsFacing = safeUpwardsFacing(buf.readByte());
         this.isFlipped = buf.readBoolean();
     }
 
@@ -1072,7 +1083,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
                 GregTechAPI.soundManager.stopTileSound(getPos());
             }
         } else if (dataId == UPDATE_UPWARDS_FACING) {
-            this.upwardsFacing = EnumFacing.VALUES[buf.readByte()];
+            this.upwardsFacing = safeUpwardsFacing(buf.readByte());
             scheduleRenderUpdate();
         } else if (dataId == UPDATE_FLIP) {
             this.isFlipped = buf.readBoolean();
@@ -1107,12 +1118,14 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
             setUpwardsFacing(newUpwardsFacing);
         }
 
-        if (getWorld() != null && !getWorld().isRemote && runtimeState != null) {
+        if (getWorld() != null && !getWorld().isRemote) {
             // Unregister before clearing cache so positions can be properly cleaned up
             MultiblockWorldData.get(getWorld()).unregisterMultiblock(this);
             // clear cache since the cache has no concept of pre-existing facing
             // for the controller block (or any block) in the structure
-            runtimeState.clearCache();
+            if (runtimeState != null) {
+                runtimeState.clearCache();
+            }
             // recheck structure pattern immediately to avoid a slight "lag"
             // on deforming when rotating a multiblock controller
             checkStructurePattern();
@@ -1137,6 +1150,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         MultiblockControllerClientHooks.addToolUsages(this, tooltip);
         super.addToolUsages(stack, world, tooltip, advanced);
@@ -1148,7 +1162,10 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
         if (super.onRightClick(playerIn, hand, facing, hitResult))
             return true;
 
-        return MultiblockControllerClientHooks.onRightClickPreview(this, playerIn, hand);
+        if (getWorld() != null && getWorld().isRemote) {
+            return MultiblockControllerClientHooks.onRightClickPreview(this, playerIn, hand);
+        }
+        return false;
     }
 
     // todo tooltip on multis saying if this is enabled or disabled?
@@ -1166,7 +1183,15 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     }
 
     private void refreshPreviewOnClient() {
-        MultiblockControllerClientHooks.refreshPreviewOnClient(this);
+        if (getWorld() != null && getWorld().isRemote) {
+            MultiblockControllerClientHooks.refreshPreviewOnClient(this);
+        }
+    }
+
+    private static EnumFacing safeUpwardsFacing(int index) {
+        if (index < 0 || index >= EnumFacing.VALUES.length) return EnumFacing.NORTH;
+        EnumFacing facing = EnumFacing.VALUES[index];
+        return facing == EnumFacing.UP || facing == EnumFacing.DOWN ? EnumFacing.NORTH : facing;
     }
 
     @Override

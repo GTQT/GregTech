@@ -257,6 +257,7 @@ public class MetaTileEntityLargeTurbine extends FuelMultiblockController impleme
         });
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -273,6 +274,7 @@ public class MetaTileEntityLargeTurbine extends FuelMultiblockController impleme
                 () -> buildStructureDefinition(type, metaTileEntityId));
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public String[] getDescription() {
         return new String[] { I18n.format("gregtech.multiblock.large_turbine.description") };
@@ -415,11 +417,12 @@ public class MetaTileEntityLargeTurbine extends FuelMultiblockController impleme
                             t.addLine(IKey.lang("gregtech.multiblock.turbine.no_rotor"));
                         } else {
                             int durability = durabilityValue.getIntValue();
-                            // TODO working dynamic color substitutions into IKey.lang
-                            if (durability > 40) {
+                            int durabilityTier = CombustionEngineMath.classifyRotorDurabilityTier(
+                                    durability, MIN_DURABILITY_TO_WARN);
+                            if (durabilityTier == 2) {
                                 t.addLine(IKey.lang("gregtech.multiblock.turbine.rotor_durability.high",
                                         durability));
-                            } else if (durability > MIN_DURABILITY_TO_WARN) {
+                            } else if (durabilityTier == 1) {
                                 t.addLine(IKey.lang("gregtech.multiblock.turbine.rotor_durability.medium",
                                         durability));
                             } else {
@@ -434,11 +437,10 @@ public class MetaTileEntityLargeTurbine extends FuelMultiblockController impleme
     }
 
     private @NotNull TextFormatting getSpeedFormat(int maxSpeed, int speed) {
-        float percent = maxSpeed == 0 ? 0 : 1.0f * speed / maxSpeed;
-
-        if (percent < 0.4) {
+        int tier = CombustionEngineMath.classifyTurbineSpeedTier(maxSpeed, speed);
+        if (tier == 0) {
             return TextFormatting.RED;
-        } else if (percent < 0.8) {
+        } else if (tier == 1) {
             return TextFormatting.YELLOW;
         } else {
             return TextFormatting.GREEN;

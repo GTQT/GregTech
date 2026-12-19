@@ -90,31 +90,10 @@ public class MetaTileEntityPrimitiveWaterPump extends MultiblockControllerBase i
 
     private int getAmount() {
         WorldProvider provider = getWorld().provider;
-        if (provider.isNether() || provider.doesWaterVaporize()) {
-            return -1; // Disabled
-        }
+        boolean isNetherOrVaporizes = provider.isNether() || provider.doesWaterVaporize();
         Biome biome = getWorld().getBiome(getPos());
         Set<BiomeDictionary.Type> biomeTypes = BiomeDictionary.getTypes(biome);
-        if (biomeTypes.contains(BiomeDictionary.Type.NETHER)) {
-            return -1; // Disabled
-        }
-        if (biomeTypes.contains(BiomeDictionary.Type.WATER)) {
-            return 1000;
-        } else if (biomeTypes.contains(BiomeDictionary.Type.SWAMP) || biomeTypes.contains(BiomeDictionary.Type.WET)) {
-            return 800;
-        } else if (biomeTypes.contains(BiomeDictionary.Type.JUNGLE)) {
-            return 350;
-        } else if (biomeTypes.contains(BiomeDictionary.Type.SNOWY)) {
-            return 300;
-        } else if (biomeTypes.contains(BiomeDictionary.Type.PLAINS) ||
-                biomeTypes.contains(BiomeDictionary.Type.FOREST)) {
-            return 250;
-        } else if (biomeTypes.contains(BiomeDictionary.Type.COLD)) {
-            return 175;
-        } else if (biomeTypes.contains(BiomeDictionary.Type.BEACH)) {
-            return 170;
-        }
-        return 100;
+        return MultiblockAuxiliaryHelper.computeBiomeWaterModifier(isNetherOrVaporizes, biomeTypes);
     }
 
     @Override
@@ -139,18 +118,19 @@ public class MetaTileEntityPrimitiveWaterPump extends MultiblockControllerBase i
 
     private void initializeAbilities() {
         List<IFluidTank> tanks = getAbilities(MultiblockAbility.PUMP_FLUID_HATCH);
-        if (tanks == null || tanks.isEmpty()) {
+        boolean hasPumpHatch = tanks != null && !tanks.isEmpty();
+        if (!hasPumpHatch) {
             tanks = getAbilities(MultiblockAbility.EXPORT_FLUIDS);
-            this.hatchModifier = tanks.get(0).getCapacity() == 8000 ? 2 : 4;
-        } else {
-            this.hatchModifier = 1;
         }
         this.waterTank = tanks.get(0);
+        this.hatchModifier = MultiblockAuxiliaryHelper.computeHatchModifier(hasPumpHatch,
+                this.waterTank.getCapacity());
     }
 
     private void resetTileAbilities() {
         this.waterTank = new FluidTank(0);
         biomeModifier = 0;
+        hatchModifier = 0;
     }
 
     @Override
@@ -171,12 +151,14 @@ public class MetaTileEntityPrimitiveWaterPump extends MultiblockControllerBase i
         return Textures.PRIMITIVE_PUMP_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         this.getFrontOverlay().renderOrientedState(renderState, translation, pipeline, getFrontFacing(), true, true);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public String[] getDescription() {
         List<String> list = new ArrayList<>();
@@ -196,7 +178,7 @@ public class MetaTileEntityPrimitiveWaterPump extends MultiblockControllerBase i
 
     @Override
     public int getFluidProduction() {
-        return (int) (biomeModifier * hatchModifier * (isRainingInBiome() ? 1.5 : 1));
+        return MultiblockAuxiliaryHelper.computeWaterProduction(biomeModifier, hatchModifier, isRainingInBiome());
     }
 
     @Override

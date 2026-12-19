@@ -123,60 +123,7 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
      * 按当前模式检查矩阵对称平衡，返回 error bits（0 = 完全平衡）。
      */
     public byte compute() {
-        int result = 0;
-        switch (mode) {
-            case 1: // ooo oxo ooo —— 全矩阵水平对称
-                result = balanceCheck(matrix) ? 0 : 1;
-                break;
-            case 2: // ooo xox ooo —— 上下两半各自水平对称
-                result += balanceCheck(
-                        matrix[0], matrix[4], matrix[1], matrix[5],
-                        matrix[2], matrix[6], matrix[3], matrix[7]) ? 0 : 1;
-                result += balanceCheck(
-                        matrix[8], matrix[12], matrix[9], matrix[13],
-                        matrix[10], matrix[14], matrix[11], matrix[15]) ? 0 : 2;
-                break;
-            case 3: // oxo xox oxo —— 外环四段
-                result += balanceCheck(
-                        matrix[0], matrix[4], matrix[8], matrix[12],
-                        matrix[1], matrix[5], matrix[9], matrix[13]) ? 0 : 1;
-                result += balanceCheck(
-                        matrix[0], matrix[4], matrix[1], matrix[5],
-                        matrix[2], matrix[6], matrix[3], matrix[7]) ? 0 : 2;
-                result += balanceCheck(
-                        matrix[8], matrix[12], matrix[9], matrix[13],
-                        matrix[10], matrix[14], matrix[11], matrix[15]) ? 0 : 4;
-                result += balanceCheck(
-                        matrix[2], matrix[6], matrix[10], matrix[14],
-                        matrix[3], matrix[7], matrix[11], matrix[15]) ? 0 : 8;
-                break;
-            case 4: // xox ooo xox —— 四角象限
-                result += balanceCheck(matrix[0], matrix[4], matrix[1], matrix[5]) ? 0 : 1;
-                result += balanceCheck(matrix[8], matrix[12], matrix[9], matrix[13]) ? 0 : 2;
-                result += balanceCheck(matrix[2], matrix[6], matrix[3], matrix[7]) ? 0 : 4;
-                result += balanceCheck(matrix[10], matrix[14], matrix[11], matrix[15]) ? 0 : 8;
-                break;
-            case 5: // xox oxo xox —— 全部区域
-                result += balanceCheck(matrix[0], matrix[4], matrix[1], matrix[5]) ? 0 : 1;
-                result += balanceCheck(matrix[8], matrix[12], matrix[9], matrix[13]) ? 0 : 2;
-                result += balanceCheck(matrix) ? 0 : 4;
-                result += balanceCheck(matrix[2], matrix[6], matrix[3], matrix[7]) ? 0 : 8;
-                result += balanceCheck(matrix[10], matrix[14], matrix[11], matrix[15]) ? 0 : 16;
-                break;
-        }
-        return status = (byte) result;
-    }
-
-    /**
-     * 对称位置两两比较，差值总和小则平衡。
-     * 阈值按值域（0~16）等比缩放：GT5U 原版值域 1000 时每对阈值 128，即每对允许差约 1/8 值域。
-     */
-    private static boolean balanceCheck(short... masses) {
-        float inequality = 0;
-        for (int i = 0; i < masses.length >> 1; i++) {
-            inequality += Math.abs(masses[i] - masses[masses.length - i - 1]);
-        }
-        return inequality < masses.length * 2;
+        return status = UncertaintyMatrix.computeStatus(mode, matrix);
     }
 
     /**
@@ -186,10 +133,7 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
         if (newMode == mode) {
             return status;
         }
-        if (newMode < 1 || newMode > 5) {
-            newMode = 0;
-        }
-        mode = (byte) newMode;
+        mode = UncertaintyMatrix.normalizeMode(newMode);
         regenerate();
         compute();
         return status;
@@ -402,11 +346,10 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
 
     /** 点阵颜色：亮度随数值（0 熄灭），选中点黄色高亮（GT5U 选择框）。 */
     private static int cellDotColor(IntSyncValue matrixSyncer, IntSyncValue selectionSyncer, int index) {
-        int value = matrixSyncer.getIntValue();
-        float brightness = Math.min(1f, value / (float) MAX_VALUE);
         if (selectionSyncer.getIntValue() == index) {
             return Color.rgb(255, 220, 60);
         }
+        float brightness = UncertaintyMatrix.cellDotBrightness(matrixSyncer.getIntValue(), MAX_VALUE);
         return Color.rgb((int) (brightness * 51), (int) (brightness * 102), (int) (brightness * 255));
     }
 
@@ -415,37 +358,7 @@ public class MetaTileEntityQCUncertaintyHatch extends MetaTileEntityMultiblockPa
      * 激活且对应 error bit 为 0（配平）→ 绿；激活未配平 → 红；未激活 → 暗灰。
      */
     private static int focalPointColor(int mode, int status, int index) {
-        int bit = 0;
-        switch (mode) {
-            case 1: // 全矩阵水平对称（中心焦点）
-                if (index == 4) bit = 1;
-                break;
-            case 2: // 上下两半（上中/下中）
-                if (index == 3) bit = 1;
-                else if (index == 5) bit = 2;
-                break;
-            case 3: // 外环四段（十字）
-                if (index == 1) bit = 1;
-                else if (index == 3) bit = 2;
-                else if (index == 5) bit = 4;
-                else if (index == 7) bit = 8;
-                break;
-            case 4: // 四角象限
-                if (index == 0) bit = 1;
-                else if (index == 2) bit = 2;
-                else if (index == 6) bit = 4;
-                else if (index == 8) bit = 8;
-                break;
-            case 5: // 四角 + 中心
-                if (index == 0) bit = 1;
-                else if (index == 2) bit = 2;
-                else if (index == 4) bit = 4;
-                else if (index == 6) bit = 8;
-                else if (index == 8) bit = 16;
-                break;
-            default:
-                break;
-        }
+        int bit = UncertaintyMatrix.focalPointBit(mode, index);
         if (bit == 0) {
             return Color.rgb(40, 40, 40); // 未激活焦点
         }

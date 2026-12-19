@@ -33,6 +33,8 @@ import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 
 import codechicken.lib.render.CCRenderState;
@@ -68,7 +70,7 @@ public class MetaTileEntityMufflerHatch extends MetaTileEntityMultiblockPart imp
 
     public MetaTileEntityMufflerHatch(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
-        this.recoveryChance = Math.min((tier - 1) * 10, 100);
+        this.recoveryChance = RotorAndMaintenanceMath.recoveryChance(tier);
         this.inventory = new GTItemStackHandler(this, getInventorySize());
         this.frontFaceFree = false;
     }
@@ -79,8 +81,7 @@ public class MetaTileEntityMufflerHatch extends MetaTileEntityMultiblockPart imp
     }
 
     public int getInventorySize() {
-        int sizeRoot = 1 + Math.min(GTValues.UHV, getTier());
-        return sizeRoot * sizeRoot;
+        return RotorAndMaintenanceMath.mufflerInventorySize(getTier());
     }
 
     public int getRecoveryChance() {
@@ -125,11 +126,7 @@ public class MetaTileEntityMufflerHatch extends MetaTileEntityMultiblockPart imp
 
     @Override
     public double getPollutionReduction() {
-        int tier = getTier();
-        if (tier < 2) {
-            return 1.0D;
-        }
-        return Math.max(0.0D, 1.0D - 0.125D * (tier - 1));
+        return RotorAndMaintenanceMath.pollutionReduction(getTier());
     }
 
     @Override
@@ -141,7 +138,7 @@ public class MetaTileEntityMufflerHatch extends MetaTileEntityMultiblockPart imp
         if (calculateChance()) {
             for (ItemStack recoveryItem : recoveryItems) {
                 ItemStack itemstack = recoveryItem.copy();
-                itemstack.setCount(itemstack.getCount() * parallel);
+                itemstack.setCount(RotorAndMaintenanceMath.scaledRecoveryCount(itemstack.getCount(), parallel));
                 GTTransferUtils.insertItem(inventory, itemstack, false);
             }
         }
@@ -153,7 +150,8 @@ public class MetaTileEntityMufflerHatch extends MetaTileEntityMultiblockPart imp
     }
 
     private boolean calculateChance() {
-        return recoveryChance >= 100 || recoveryChance > GTValues.RNG.nextInt(100);
+        return recoveryChance >= 100 ||
+                RotorAndMaintenanceMath.shouldRecover(recoveryChance, GTValues.RNG.nextInt(100));
     }
 
     /**
@@ -201,6 +199,7 @@ public class MetaTileEntityMufflerHatch extends MetaTileEntityMultiblockPart imp
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay())
@@ -208,6 +207,7 @@ public class MetaTileEntityMufflerHatch extends MetaTileEntityMultiblockPart imp
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.muffler_hatch.tooltip.1"));
         tooltip.add(I18n.format("gregtech.machine.muffler_hatch.tooltip.3"));
@@ -227,6 +227,7 @@ public class MetaTileEntityMufflerHatch extends MetaTileEntityMultiblockPart imp
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));

@@ -33,6 +33,8 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import codechicken.lib.render.CCRenderState;
@@ -67,7 +69,7 @@ public class MetaTileEntityGasHatch extends MetaTileEntityMultiblockPart impleme
 
     public MetaTileEntityGasHatch(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
-        this.recoveryChance = Math.min((tier - 1) * 10, 100);
+        this.recoveryChance = RotorAndMaintenanceMath.recoveryChance(tier);
         this.fluidTank = new FluidTank(getInventorySize());
     }
 
@@ -105,7 +107,8 @@ public class MetaTileEntityGasHatch extends MetaTileEntityMultiblockPart impleme
     }
 
     private boolean calculateChance() {
-        return recoveryChance >= 100 || recoveryChance > GTValues.RNG.nextInt(100);
+        return recoveryChance >= 100 ||
+                RotorAndMaintenanceMath.shouldRecover(recoveryChance, GTValues.RNG.nextInt(100));
     }
 
     @Override
@@ -132,17 +135,13 @@ public class MetaTileEntityGasHatch extends MetaTileEntityMultiblockPart impleme
 
     @Override
     public double getPollutionReduction() {
-        int tier = getTier();
-        if (tier < 2) {
-            return 1.0D;
-        }
-        return Math.max(0.0D, 1.0D - 0.125D * (tier - 1));
+        return RotorAndMaintenanceMath.pollutionReduction(getTier());
     }
 
     @Override
     public void recoverFluidsTable(FluidStack recoveryFluids) {
         if (calculateChance()) {
-            fluidTank.fill(recoveryFluids, false);
+            fluidTank.fill(recoveryFluids, true);
         }
     }
 
@@ -177,6 +176,7 @@ public class MetaTileEntityGasHatch extends MetaTileEntityMultiblockPart impleme
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay())
@@ -184,6 +184,7 @@ public class MetaTileEntityGasHatch extends MetaTileEntityMultiblockPart impleme
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.gas_hatch.tooltip.1"));
         tooltip.add(I18n.format("gregtech.machine.gas_hatch.tooltip.2"));
@@ -201,6 +202,7 @@ public class MetaTileEntityGasHatch extends MetaTileEntityMultiblockPart impleme
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
@@ -273,7 +275,8 @@ public class MetaTileEntityGasHatch extends MetaTileEntityMultiblockPart impleme
                                 .filter(stack -> {
                                     var h = FluidUtil.getFluidHandler(stack);
                                     if (h == null) return false;
-                                    return h.getTankProperties()[0].getContents() == null;
+                                    var props = h.getTankProperties();
+                                    return props.length > 0 && props[0].getContents() == null;
                                 })
                                 .accessibility(true, true)))
                 .bindPlayerInventory();

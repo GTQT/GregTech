@@ -38,7 +38,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import static gregtech.api.pattern.FluidStructureElements.*;
+import static gregtech.api.pattern.FluidStructureElements.FLUID_BLOCK_POSITIONS;
+import static gregtech.api.pattern.FluidStructureElements.fillFluid;
+import static gregtech.api.pattern.FluidStructureElements.fluidElement;
 
 /**
  * @author SUSYCore
@@ -176,7 +178,7 @@ public class MetaTileEntityNaturalDraftCoolingTower extends CachedPatternRecipeM
     @Override
     protected void updateFormedValid() {
         super.updateFormedValid();
-        if (!waterFilled && getOffsetTimer() % 5 == 0) {
+        if (!waterFilled && this.waterPositions != null && getOffsetTimer() % 5 == 0) {
             fillFluid(this, this.waterPositions, FluidRegistry.WATER);
             if (this.waterPositions.isEmpty()) {
                 this.waterFilled = true;
@@ -203,11 +205,13 @@ public class MetaTileEntityNaturalDraftCoolingTower extends CachedPatternRecipeM
         TooltipBuilder.create().addParallel(128).build(this, tooltip);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart iMultiblockPart) {
         return Textures.SOLID_STEEL_CASING;
     }
 
+    @SideOnly(Side.CLIENT)
     @NotNull
     @Override
     protected ICubeRenderer getFrontOverlay() {

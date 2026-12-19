@@ -33,6 +33,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 import org.jetbrains.annotations.NotNull;
@@ -119,7 +121,7 @@ public class MetaTileEntityLargeDesulfurization extends GCYMRecipeMapMultiblockC
                     if (!isStructureFormed()) return;
                     int tier = syncer.syncInt(coilTier);
 
-                    int processingSpeed = tier == 0 ? 75 : 50 * (tier + 1);
+                    int processingSpeed = MultiblockOverclockHelper.computePyrolyseSpeed(tier);
                     IKey speed = KeyUtil.number(() -> getSpeedColor(processingSpeed), processingSpeed, "%");
 
                     IKey body = KeyUtil.lang(TextFormatting.GRAY,
@@ -134,6 +136,7 @@ public class MetaTileEntityLargeDesulfurization extends GCYMRecipeMapMultiblockC
                 .addRecipeOutputLine(recipeMapWorkable);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -167,11 +170,13 @@ public class MetaTileEntityLargeDesulfurization extends GCYMRecipeMapMultiblockC
         return STRUCTURE_DEFINITION;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart iMultiblockPart) {
         return Textures.CORROSION_PROOF_CASING;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     protected @NotNull OrientedOverlayRenderer getFrontOverlay() {
         return Textures.MEGA_CHEMICAL_REACTOR;
@@ -188,16 +193,10 @@ public class MetaTileEntityLargeDesulfurization extends GCYMRecipeMapMultiblockC
             super.modifyOverclockPost(ocResult, storage);
 
             int coilTier = ((MetaTileEntityLargeDesulfurization) metaTileEntity).getCoilTier();
-            if (coilTier == -1)
+            if (coilTier < 0)
                 return;
 
-            if (coilTier == 0) {
-                // 75% speed with cupronickel (coilTier = 0)
-                ocResult.setDuration(Math.max(1, (int) (ocResult.duration() * 4.0 / 3)));
-            } else {
-                // each coil above kanthal (coilTier = 1) is 50% faster
-                ocResult.setDuration(Math.max(1, (int) (ocResult.duration() * 2.0 / (coilTier + 1))));
-            }
+            ocResult.setDuration(MultiblockOverclockHelper.scalePyrolyseDuration(ocResult.duration(), coilTier));
         }
     }
 }

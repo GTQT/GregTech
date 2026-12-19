@@ -215,6 +215,7 @@ public class MetaTileEntityFluidDrill extends MultiblockWithDisplayBase
         super.configureWarningText(builder);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -222,6 +223,7 @@ public class MetaTileEntityFluidDrill extends MultiblockWithDisplayBase
         TooltipBuilder.create().add(new DrillInformation(type.getTier())).build(this, tooltip);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
@@ -247,8 +249,11 @@ public class MetaTileEntityFluidDrill extends MultiblockWithDisplayBase
 
     public int getProductionBoostMultiplier() {
         World world = getWorld();
-        return world != null && world.getTotalWorldTime() < productionBoostExpiresAt ?
-                productionBoostMultiplier : 1;
+        if (world == null) {
+            return 1;
+        }
+        return MultiblockOverclockHelper.computeDrillBoostMultiplier(
+                world.getTotalWorldTime(), productionBoostExpiresAt, productionBoostMultiplier);
     }
 
     public int getRigMultiplier() {
@@ -271,6 +276,7 @@ public class MetaTileEntityFluidDrill extends MultiblockWithDisplayBase
         return type.getCasingState();
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -295,8 +301,8 @@ public class MetaTileEntityFluidDrill extends MultiblockWithDisplayBase
 
     public int getEnergyTier() {
         if (energyContainer == null) return this.type.getTier();
-        return Math.min(this.type.getTier() + 1,
-                Math.max(this.type.getTier(), GTUtility.getFloorTierByVoltage(energyContainer.getInputVoltage())));
+        return MultiblockOverclockHelper.computeOverclockedMinerTier(
+                this.type.getTier(), GTUtility.getFloorTierByVoltage(energyContainer.getInputVoltage()));
     }
 
     public long getEnergyInputPerSecond() {

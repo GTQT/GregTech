@@ -65,7 +65,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.VisibleForTesting;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -77,7 +79,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.BACK;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         implements IControllable, ProgressBarMultiblock {
@@ -565,14 +569,8 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         syncManager.syncValue("energy_stored", energyStoredValue);
         syncManager.syncValue("energy_capacity", energyCapacityValue);
 
-        bars.add(b -> b.progress(() -> {
-                    BigInteger capacity = energyCapacityValue.getValue();
-                    BigInteger stored = energyStoredValue.getValue();
-                    if (stored.equals(BigInteger.ZERO)) return 0;
-                    double factor = capacity.divide(stored).doubleValue();
-                    if (factor == 0) return 0;
-                    return 1 / factor;
-                })
+        bars.add(b -> b.progress(() -> PowerStationEnergyBank.computeFillRatio(
+                        energyStoredValue.getValue(), energyCapacityValue.getValue()))
                 .texture(GTGuiTextures.PROGRESS_BAR_MULTI_ENERGY_YELLOW)
                 .tooltipBuilder(t -> {
                     if (isStructureFormed()) {
@@ -671,6 +669,19 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
             return BigInteger.valueOf(num[0]).shiftLeft(63).add(BigInteger.valueOf(num[1]));
         }
 
+        static double computeFillRatio(@Nullable BigInteger stored, @Nullable BigInteger capacity) {
+            if (stored == null || capacity == null
+                    || stored.signum() <= 0 || capacity.signum() <= 0) {
+                return 0.0;
+            }
+            if (stored.compareTo(capacity) >= 0) {
+                return 1.0;
+            }
+            return new BigDecimal(stored)
+                    .divide(new BigDecimal(capacity), 10, RoundingMode.HALF_UP)
+                    .doubleValue();
+        }
+
         private static void add(long[] num, long val) {
             num[1] += val;
             if (num[1] < 0) {
@@ -710,6 +721,7 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
             }
             Arrays.fill(max, 0);
             drain = 0;
+            drainMod = 0;
             for (IBatteryData i : batteries) {
                 add(max, i.getCapacity());
                 updateDrain(i.getCapacity());
@@ -727,9 +739,12 @@ public class MetaTileEntityPowerSubstation extends MultiblockWithDisplayBase
         /** @return Amount filled into storage */
         public long fill(long amount) {
             if (amount < 0) throw new IllegalArgumentException("Amount cannot be negative!");
+            if (stored[0] > max[0]) {
+                return 0;
+            }
             // can't overflow, just add normally
             if (max[0] == stored[0]) {
-                amount = Math.min(max[1] - stored[1], amount);
+                amount = Math.min(Math.max(0L, max[1] - stored[1]), amount);
                 stored[1] += amount;
                 return amount;
             }

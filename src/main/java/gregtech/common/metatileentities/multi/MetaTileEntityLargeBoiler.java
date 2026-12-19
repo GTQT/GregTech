@@ -43,7 +43,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundEvent;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
-import net.minecraftforge.fluids.IFluidTank;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -248,17 +248,9 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
     }
 
     private ModularPanel makeThrottlePanel(PanelSyncManager syncManager, IPanelHandler syncHandler) {
-        StringSyncValue throttleValue = new StringSyncValue(() -> throttlePercentage + "%", str -> {
-            try {
-                if (str.charAt(str.length() - 1) == '%') {
-                    str = str.substring(0, str.length() - 1);
-                }
-
-                setThrottlePercentage(Integer.parseInt(str));
-            } catch (NumberFormatException ignored) {
-
-            }
-        });
+        StringSyncValue throttleValue = new StringSyncValue(() -> throttlePercentage + "%",
+                str -> setThrottlePercentage(
+                        MultiblockAuxiliaryHelper.parseThrottleInput(str, this.throttlePercentage)));
         DoubleSyncValue sliderValue = new DoubleSyncValue(
                 () -> (double) getThrottlePercentage() / 100,
                 d -> setThrottlePercentage((int) (d * 100)));
@@ -293,20 +285,8 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
                                 .height(20)
                                 // TODO proper color
                                 .setTextColor(Color.WHITE.darker(1))
-                                .setValidator(str -> {
-                                    if (str.charAt(str.length() - 1) == '%') {
-                                        str = str.substring(0, str.length() - 1);
-                                    }
-
-                                    try {
-                                        long l = Long.parseLong(str);
-                                        if (l < 20) l = 20;
-                                        else if (l > 100) l = 100;
-                                        return String.valueOf(l);
-                                    } catch (NumberFormatException ignored) {
-                                        return throttleValue.getValue();
-                                    }
-                                })
+                                .setValidator(str -> MultiblockAuxiliaryHelper.validateThrottleText(str,
+                                        throttleValue.getValue()))
                                 .value(throttleValue)
                                 .background(GTGuiTextures.DISPLAY)));
     }
@@ -316,7 +296,7 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
     }
 
     private void setThrottlePercentage(int amount) {
-        int clamped = Math.max(20, Math.min(amount, 100));
+        int clamped = MultiblockAuxiliaryHelper.clampThrottle(amount);
         if (this.throttlePercentage != clamped) {
             this.throttlePercentage = clamped;
             notifyStructureConfigChanged();
@@ -341,6 +321,7 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
         return new String[] { I18n.format("gregtech.multiblock.large_boiler.description") };
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -348,6 +329,7 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
         TooltipBuilder.create().add(new BoilerInformation()).build(this, tooltip);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -416,7 +398,9 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
 
     @Override
     public void readFromNBT(NBTTagCompound data) {
-        throttlePercentage = data.getInteger("ThrottlePercentage");
+        throttlePercentage = MultiblockAuxiliaryHelper.readThrottleFromNbt(
+                data.hasKey("ThrottlePercentage", Constants.NBT.TAG_ANY_NUMERIC),
+                data.getInteger("ThrottlePercentage"));
         super.readFromNBT(data);
     }
 
@@ -429,7 +413,7 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
     @Override
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        throttlePercentage = buf.readVarInt();
+        throttlePercentage = MultiblockAuxiliaryHelper.clampThrottle(buf.readVarInt());
     }
 
     public int getThrottle() {
@@ -507,15 +491,8 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
      */
     private int getWaterFilled() {
         if (!isStructureFormed()) return 0;
-        List<IFluidTank> tanks = getAbilities(MultiblockAbility.IMPORT_FLUIDS);
-        int filled = 0;
-        for (IFluidTank tank : tanks) {
-            if (tank == null || tank.getFluid() == null) continue;
-            if (CommonFluidFilters.BOILER_FLUID.test(tank.getFluid())) {
-                filled += tank.getFluidAmount();
-            }
-        }
-        return filled;
+        return MultiblockAuxiliaryHelper.sumBoilerWater(getAbilities(MultiblockAbility.IMPORT_FLUIDS),
+                CommonFluidFilters.BOILER_FLUID::test, false);
     }
 
     /**
@@ -523,15 +500,8 @@ public class MetaTileEntityLargeBoiler extends MultiblockWithDisplayBase impleme
      */
     private int getWaterCapacity() {
         if (!isStructureFormed()) return 0;
-        List<IFluidTank> tanks = getAbilities(MultiblockAbility.IMPORT_FLUIDS);
-        int capacity = 0;
-        for (IFluidTank tank : tanks) {
-            if (tank == null || tank.getFluid() == null) continue;
-            if (CommonFluidFilters.BOILER_FLUID.test(tank.getFluid())) {
-                capacity += tank.getCapacity();
-            }
-        }
-        return capacity;
+        return MultiblockAuxiliaryHelper.sumBoilerWater(getAbilities(MultiblockAbility.IMPORT_FLUIDS),
+                CommonFluidFilters.BOILER_FLUID::test, true);
     }
 
     @Override

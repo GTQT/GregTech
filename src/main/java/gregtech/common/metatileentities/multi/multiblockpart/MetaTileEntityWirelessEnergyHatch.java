@@ -358,7 +358,7 @@ public class MetaTileEntityWirelessEnergyHatch extends MetaTileEntityMultiblockP
     }
 
     public void setChannelId(int channelId) {
-        this.channelId = Math.max(0, channelId);
+        this.channelId = WirelessControllerMath.clampChannelId(channelId);
         markDirty();
     }
 
@@ -371,7 +371,7 @@ public class MetaTileEntityWirelessEnergyHatch extends MetaTileEntityMultiblockP
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        channelId = Math.max(0, data.getInteger("wirelessChannel"));
+        channelId = WirelessControllerMath.clampChannelId(data.getInteger("wirelessChannel"));
     }
 
     @Override
@@ -383,6 +383,6 @@ public class MetaTileEntityWirelessEnergyHatch extends MetaTileEntityMultiblockP
     @Override
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        channelId = buf.readVarInt();
+        channelId = WirelessControllerMath.clampChannelId(buf.readVarInt());
     }
 }
