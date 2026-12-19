@@ -139,7 +139,7 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
     @Override
     public void registerProvider(UUID actor, int channelId, String key, int tier, int dimension, long position,
                                  IOpticalComputationProvider provider) {
-        WirelessComputationNetwork network = getNetwork(actor, true);
+        WirelessComputationNetwork network = getNetwork(actor, channelId == WirelessComputationNetwork.DEFAULT_CHANNEL_ID);
         if (network == null) return;
         WirelessComputationChannel channel = network.getChannel(channelId);
         if (channel == null) return;

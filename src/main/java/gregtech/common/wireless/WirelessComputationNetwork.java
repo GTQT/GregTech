@@ -1,8 +1,11 @@
 package gregtech.common.wireless;
 
+import gregtech.api.util.GTLog;
+
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraftforge.common.util.Constants;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -38,6 +41,9 @@ public class WirelessComputationNetwork {
     }
 
     public WirelessComputationChannel createChannel(String name) {
+        if (nextChannelId == Integer.MAX_VALUE) {
+            throw new IllegalStateException("Wireless computation channel IDs exhausted in network " + networkId);
+        }
         int id = nextChannelId++;
         WirelessComputationChannel channel = new WirelessComputationChannel(id, normalizeChannelName(name, id));
         channels.put(id, channel);
@@ -83,11 +89,20 @@ public class WirelessComputationNetwork {
         WirelessComputationNetwork network = new WirelessComputationNetwork(id, tag.getString("name"));
         network.channels.clear();
 
-        NBTTagList channelList = tag.getTagList(NBT_CHANNELS, 10);
+        NBTTagList channelList = tag.getTagList(NBT_CHANNELS, Constants.NBT.TAG_COMPOUND);
         for (NBTBase entry : channelList) {
-            WirelessComputationChannel channel = WirelessComputationChannel.readFromNBT((NBTTagCompound) entry);
-            network.channels.put(channel.getChannelId(), channel);
-            network.nextChannelId = Math.max(network.nextChannelId, channel.getChannelId() + 1);
+            NBTTagCompound channelTag = (NBTTagCompound) entry;
+            int channelId = channelTag.getInteger("id");
+            if (!channelTag.hasKey("id", Constants.NBT.TAG_INT) || channelId < DEFAULT_CHANNEL_ID) {
+                GTLog.logger.error("Skipping invalid wireless computation channel id {} in network {}", channelId, id);
+                continue;
+            }
+            int nextAvailableId = channelId == Integer.MAX_VALUE ? channelId : channelId + 1;
+            network.nextChannelId = Math.max(network.nextChannelId, nextAvailableId);
+            WirelessComputationChannel channel = WirelessComputationChannel.readFromNBT(channelTag);
+            if (network.channels.putIfAbsent(channelId, channel) != null) {
+                GTLog.logger.error("Skipping duplicate wireless computation channel id {} in network {}", channelId, id);
+            }
         }
         network.nextChannelId = Math.max(network.nextChannelId, tag.getInteger("nextChannelId"));
 
