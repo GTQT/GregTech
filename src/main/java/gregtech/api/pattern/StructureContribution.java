@@ -158,7 +158,9 @@ public final class StructureContribution {
             }
             this.countedAbilityParts = Collections.unmodifiableMap(copiedCountedParts);
         }
-        this.variantActiveBlocks = immutableList(builder.variantActiveBlocks);
+        this.variantActiveBlocks = builder.variantActiveBlocks.isEmpty()
+                ? Collections.emptyList()
+                : Collections.unmodifiableList(new ArrayList<>(builder.variantActiveBlocks));
 
         if (builder.typedEmissions.isEmpty()) {
             this.typedEmissions = Collections.emptyMap();
@@ -261,14 +263,17 @@ public final class StructureContribution {
     @NotNull
     public Map<String, Object> aggregateValues() {
         Map<String, Object> values = new LinkedHashMap<>();
+        Map<String, StructureContributionKey<?, ?>> seenKeys = new LinkedHashMap<>();
         for (Map.Entry<StructureContributionKey<?, ?>, List<?>> entry : typedEmissions.entrySet()) {
-            AggregateAccumulator accumulator = new AggregateAccumulator(entry.getKey());
-            try {
-                for (Object emission : entry.getValue()) {
-                    accumulator.reduce(emission);
-                }
-            } catch (StructureContributionKey.ReductionException ignored) {
-                continue;
+            StructureContributionKey<?, ?> key = entry.getKey();
+            StructureContributionKey<?, ?> existing = seenKeys.putIfAbsent(key.getId(), key);
+            if (existing != null && !existing.isCompatibleWith(key)) {
+                throw new IllegalStateException(
+                        "Contribution key id '" + key.getId() + "' has conflicting schemas");
+            }
+            AggregateAccumulator accumulator = new AggregateAccumulator(key);
+            for (Object emission : entry.getValue()) {
+                accumulator.reduce(emission);
             }
             if (accumulator.validate().isSuccess()) {
                 values.put(accumulator.key.getId(), accumulator.copyValue());
@@ -331,7 +336,7 @@ public final class StructureContribution {
         private final Map<MultiblockAbility<?>, Integer> abilityCounts = new LinkedHashMap<>();
         private final Map<MultiblockAbility<?>, Set<IMultiblockPart>> abilityParts = new LinkedHashMap<>();
         private final Map<Object, Set<IMultiblockPart>> countedAbilityParts = new LinkedHashMap<>();
-        private final List<BlockPos> variantActiveBlocks = new ArrayList<>();
+        private final Set<BlockPos> variantActiveBlocks = new LinkedHashSet<>();
         private final Map<StructureContributionKey<?, ?>, List<Object>> typedEmissions =
                 new LinkedHashMap<>();
 
@@ -363,6 +368,9 @@ public final class StructureContribution {
         }
 
         void replaceWith(@NotNull Builder source) {
+            if (this == source) {
+                return;
+            }
             requirements.clear();
             counts.clear();
             parts.clear();
@@ -385,8 +393,7 @@ public final class StructureContribution {
 
         void declare(@NotNull Object key,
                      @NotNull StructureMatchCollector.CountRequirement requirement) {
-            requirements.putIfAbsent(
-                    key, new Requirement(requirement, RequirementScope.STRUCTURE));
+            declare(key, new Requirement(requirement, RequirementScope.STRUCTURE));
         }
 
         public void declare(@NotNull Object key,
@@ -419,9 +426,7 @@ public final class StructureContribution {
         }
 
         public void addVariantActiveBlock(@NotNull BlockPos pos) {
-            if (!variantActiveBlocks.contains(pos)) {
-                variantActiveBlocks.add(pos);
-            }
+            variantActiveBlocks.add(pos.toImmutable());
         }
 
         public <E, A> void emit(@NotNull StructureContributionKey<E, A> key,

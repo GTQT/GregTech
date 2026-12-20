@@ -10,6 +10,8 @@ import gregtech.common.blocks.MetaBlocks;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
@@ -29,12 +31,18 @@ public class FrameElement implements ITypedStructureElement<Object> {
     private final StructureElementPreview preview;
 
     public FrameElement(Material... frameMaterials) {
+        Objects.requireNonNull(frameMaterials, "frameMaterials must not be null");
         this.frameMaterials = Arrays.stream(frameMaterials)
                 .filter(Objects::nonNull)
                 .toArray(Material[]::new);
-        this.frameStates = Arrays.stream(this.frameMaterials)
-                .map(material -> MetaBlocks.FRAMES.get(material).getBlock(material))
-                .toArray(IBlockState[]::new);
+        this.frameStates = new IBlockState[this.frameMaterials.length];
+        for (int i = 0; i < this.frameMaterials.length; i++) {
+            Material material = this.frameMaterials[i];
+            if (!MetaBlocks.FRAMES.containsKey(material)) {
+                throw new IllegalArgumentException("Unregistered frame material: " + material);
+            }
+            this.frameStates[i] = MetaBlocks.FRAMES.get(material).getBlock(material);
+        }
         this.preview = StructureElementPreview.of(this::getCandidates);
     }
 
@@ -61,15 +69,29 @@ public class FrameElement implements ITypedStructureElement<Object> {
     @Override
     public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
                               @NotNull EntityPlayer player) {
+        return placeBlock(context, player, ItemStack.EMPTY);
+    }
+
+    @Override
+    public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
+                              @NotNull EntityPlayer player,
+                              @NotNull ItemStack matchedStack) {
         World world = context.getWorld();
-        if (world == null) {
+        if (world == null || frameStates.length == 0 || !world.isBlockLoaded(context.getPos(), false)) {
             return false;
         }
-        if (frameStates.length == 0) {
-            return false;
+        IBlockState chosen = frameStates[0];
+        if (!matchedStack.isEmpty()) {
+            for (IBlockState state : frameStates) {
+                Item item = Item.getItemFromBlock(state.getBlock());
+                if (item != null && ItemStack.areItemsEqual(
+                        new ItemStack(item, 1, state.getBlock().damageDropped(state)), matchedStack)) {
+                    chosen = state;
+                    break;
+                }
+            }
         }
-        world.setBlockState(context.getPos(), frameStates[0]);
-        return true;
+        return world.setBlockState(context.getPos(), chosen);
     }
 
     private boolean isFramePipe(TileEntity tileEntity) {

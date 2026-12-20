@@ -68,6 +68,10 @@ public final class PieceRuntimes {
         this.runtimeList = new ArrayList<>(pieces.size());
         PieceRuntime primary = null;
         for (StructurePiece piece : pieces) {
+            if (runtimeMap.containsKey(piece)) {
+                throw new IllegalArgumentException(
+                        "Duplicate piece identity in PieceRuntimes: " + piece.getName());
+            }
             PieceRuntime runtime = new PieceRuntime(piece);
             runtimeMap.put(piece, runtime);
             runtimeList.add(runtime);

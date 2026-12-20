@@ -41,6 +41,10 @@ public final class PieceDependencyGraph {
             this.targetOrdinal = targetOrdinal;
             this.sourcePiece = sourcePiece;
             this.targetPiece = targetPiece;
+            if (aspects.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Dependency edge aspects must not be empty: " + sourcePiece + " -> " + targetPiece);
+            }
             this.aspects = Collections.unmodifiableSet(EnumSet.copyOf(aspects));
             this.reason = reason;
         }
@@ -112,6 +116,11 @@ public final class PieceDependencyGraph {
             if (source == null || target == null) {
                 throw new IllegalArgumentException(
                         "Cannot add dependency edge with unknown piece: "
+                                + sourcePiece + " -> " + targetPiece);
+            }
+            if (aspects.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Cannot add dependency edge with empty aspects: "
                                 + sourcePiece + " -> " + targetPiece);
             }
             edges.add(new Edge(source, target, sourcePiece, targetPiece,

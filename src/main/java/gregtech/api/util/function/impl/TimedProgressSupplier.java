@@ -10,6 +10,12 @@ public class TimedProgressSupplier implements DoubleSupplier {
     private long startTime;
 
     public TimedProgressSupplier(int ticksPerCycle, int maxValue, boolean countDown) {
+        if (ticksPerCycle <= 0) {
+            throw new IllegalArgumentException("ticksPerCycle must be positive: " + ticksPerCycle);
+        }
+        if (maxValue <= 0) {
+            throw new IllegalArgumentException("maxValue must be positive: " + maxValue);
+        }
         this.msPerCycle = ticksPerCycle * 50;
         this.maxValue = maxValue;
         this.countDown = countDown;
@@ -22,16 +28,15 @@ public class TimedProgressSupplier implements DoubleSupplier {
 
     @Override
     public double getAsDouble() {
-        return calculateTime();
+        return computeProgress(System.currentTimeMillis() - startTime, msPerCycle, countDown);
     }
 
-    private double calculateTime() {
-        long currentTime = System.currentTimeMillis();
-        long msPassed = (currentTime - startTime) % msPerCycle;
-        double currentValue = 1.0 * msPassed * maxValue / msPerCycle;
-        if (countDown) {
-            return (maxValue - currentValue) / maxValue;
+    public static double computeProgress(long elapsedMs, int msPerCycle, boolean countDown) {
+        if (msPerCycle <= 0) {
+            throw new IllegalArgumentException("msPerCycle must be positive: " + msPerCycle);
         }
-        return currentValue / maxValue;
+        long msPassed = Math.floorMod(elapsedMs, msPerCycle);
+        double progress = (double) msPassed / msPerCycle;
+        return countDown ? 1.0 - progress : progress;
     }
 }

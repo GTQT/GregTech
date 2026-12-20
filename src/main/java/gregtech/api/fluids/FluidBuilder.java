@@ -28,8 +28,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 
-import static gregtech.api.fluids.FluidConstants.*;
-
 public class FluidBuilder {
 
     private static final int INFER_TEMPERATURE = -1;
@@ -158,13 +156,7 @@ public class FluidBuilder {
      * @return the MC integer density
      */
     private static int convertToMCDensity(double density) {
-        // conversion formula from GT6
-        if (density > 0.001225) {
-            return (int) (1000 * density);
-        } else if (density < 0.001225) {
-            return (int) (-0.1 / density);
-        }
-        return 0;
+        return FluidPropertyHelper.convertToMCDensity(density);
     }
 
     /**
@@ -202,7 +194,7 @@ public class FluidBuilder {
      * @return the converted value
      */
     private static int convertViscosity(double viscosity) {
-        return (int) (viscosity * 10000);
+        return FluidPropertyHelper.convertViscosity(viscosity);
     }
 
     /**
@@ -294,13 +286,7 @@ public class FluidBuilder {
             throw new IllegalStateException("Could not determine fluid name");
         }
 
-        if (state == null) {
-            if (key != null && key.getDefaultFluidState() != null) {
-                state = key.getDefaultFluidState();
-            } else {
-                state = FluidState.LIQUID; // default fallback
-            }
-        }
+        state = FluidPropertyHelper.resolveState(state, key != null ? key.getDefaultFluidState() : null);
 
         // try to find an already registered fluid that we can use instead of a new one
         Fluid fluid = FluidRegistry.getFluid(name);
@@ -328,7 +314,8 @@ public class FluidBuilder {
             attributes.forEach(attrFluid::addAttribute);
         } else if (!attributes.isEmpty()) {
             GTLog.logger
-                    .warn("Unable to set Fluid Attributes for Fluid {}, as it is owned by another mod! Skipping...");
+                    .warn("Unable to set Fluid Attributes for Fluid {}, as it is owned by another mod! Skipping...",
+                            fluid.getName());
         }
 
         determineTemperature(material);
@@ -404,96 +391,41 @@ public class FluidBuilder {
     }
 
     private void determineTextures(@Nullable Material material, @Nullable FluidStorageKey key, @NotNull String modid) {
-        if (material != null && key != null) {
-            if (hasCustomStill) {
-                still = new ResourceLocation(modid, "blocks/fluids/fluid." + name);
-            } else {
-                still = key.getIconType().getBlockTexturePath(material.getMaterialIconSet());
-            }
-        } else {
-            still = new ResourceLocation(modid, "blocks/fluids/fluid." + name);
-        }
-
-        if (hasCustomFlowing) {
-            flowing = new ResourceLocation(modid, "blocks/fluids/fluid." + name + "_flow");
-        } else {
-            flowing = still;
-        }
+        ResourceLocation keyIcon = (material != null && key != null) ?
+                key.getIconType().getBlockTexturePath(material.getMaterialIconSet()) : null;
+        still = FluidPropertyHelper.resolveStillTexture(modid, name, hasCustomStill, keyIcon);
+        flowing = FluidPropertyHelper.resolveFlowingTexture(modid, name, still, hasCustomFlowing);
     }
 
     private void determineTemperature(@Nullable Material material) {
-        if (temperature != INFER_TEMPERATURE) return;
-        if (material == null) {
-            temperature = ROOM_TEMPERATURE;
-        } else {
-            BlastProperty property = material.getProperty(PropertyKey.BLAST);
-            if (property == null) {
-                temperature = switch (state) {
-                    case LIQUID -> {
-                        if (material.hasProperty(PropertyKey.DUST)) {
-                            yield SOLID_LIQUID_TEMPERATURE;
-                        }
-                        yield ROOM_TEMPERATURE;
-                    }
-                    case GAS -> ROOM_TEMPERATURE;
-                    case PLASMA -> {
-                        if (material.hasFluid() && material.getFluid() != null) {
-                            yield BASE_PLASMA_TEMPERATURE + material.getFluid().getTemperature();
-                        }
-                        yield BASE_PLASMA_TEMPERATURE;
-                    }
-                };
-            } else {
-                temperature = property.getBlastTemperature() + switch (state) {
-                    case LIQUID -> LIQUID_TEMPERATURE_OFFSET;
-                    case GAS -> GAS_TEMPERATURE_OFFSET;
-                    case PLASMA -> BASE_PLASMA_TEMPERATURE;
-                };
-            }
-        }
+        boolean hasMaterial = material != null;
+        boolean hasDust = hasMaterial && material.hasProperty(PropertyKey.DUST);
+        BlastProperty property = hasMaterial ? material.getProperty(PropertyKey.BLAST) : null;
+        boolean hasBaseFluid = hasMaterial && material.hasFluid() && material.getFluid() != null;
+        int baseFluidTemp = hasBaseFluid ? material.getFluid().getTemperature() : 0;
+        temperature = FluidPropertyHelper.inferTemperature(temperature, INFER_TEMPERATURE, state,
+                hasMaterial, hasDust, property != null, property != null ? property.getBlastTemperature() : 0,
+                hasBaseFluid, baseFluidTemp);
     }
 
     private void determineColor(@Nullable Material material) {
-        if (color != INFER_COLOR) return;
-        if (isColorEnabled && material != null) {
-            color = GTUtility.convertRGBtoARGB(material.getMaterialRGB());
-        }
+        color = FluidPropertyHelper.inferColor(color, INFER_COLOR, isColorEnabled,
+                material != null, material != null ? material.getMaterialRGB() : 0);
     }
 
     private void determineDensity() {
-        if (density != INFER_DENSITY) return;
-        density = switch (state) {
-            case LIQUID -> DEFAULT_LIQUID_DENSITY;
-            case GAS -> DEFAULT_GAS_DENSITY;
-            case PLASMA -> DEFAULT_PLASMA_DENSITY;
-        };
+        density = FluidPropertyHelper.inferDensity(density, INFER_DENSITY, state);
     }
 
     private void determineLuminosity(@Nullable Material material) {
-        if (luminosity != INFER_LUMINOSITY) return;
-        if (state == FluidState.PLASMA) {
-            luminosity = 15;
-        } else if (material != null) {
-            if (material.hasFlag(MaterialFlags.GLOWING)) {
-                luminosity = 15;
-            } else if (state == FluidState.LIQUID && material.hasProperty(PropertyKey.DUST)) {
-                // liquids only glow if not phosphorescent
-                luminosity = 10;
-            }
-        }
+        boolean hasMaterial = material != null;
+        luminosity = FluidPropertyHelper.inferLuminosity(luminosity, INFER_LUMINOSITY, state,
+                hasMaterial, hasMaterial && material.hasFlag(MaterialFlags.GLOWING),
+                hasMaterial && material.hasProperty(PropertyKey.DUST));
     }
 
     private void determineViscosity(@Nullable Material material) {
-        if (viscosity != INFER_VISCOSITY) return;
-        viscosity = switch (state) {
-            case LIQUID -> {
-                if (material != null && material.hasFlag(MaterialFlags.STICKY)) {
-                    yield STICKY_LIQUID_VISCOSITY;
-                }
-                yield DEFAULT_LIQUID_VISCOSITY;
-            }
-            case GAS -> DEFAULT_GAS_VISCOSITY;
-            case PLASMA -> DEFAULT_PLASMA_VISCOSITY;
-        };
+        viscosity = FluidPropertyHelper.inferViscosity(viscosity, INFER_VISCOSITY, state,
+                material != null && material.hasFlag(MaterialFlags.STICKY));
     }
 }

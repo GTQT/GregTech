@@ -7,6 +7,8 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
+
 /**
  * Reports a count limit violation on a structure element. The candidate
  * ItemStack preview is sourced from {@link PatternError#getCandidates()},
@@ -42,7 +44,7 @@ public class CountLimitError extends PatternError {
     private final int limit;
 
     public CountLimitError(@NotNull Kind kind, int limit) {
-        this.kind = kind;
+        this.kind = Objects.requireNonNull(kind, "kind");
         this.limit = limit;
     }
 

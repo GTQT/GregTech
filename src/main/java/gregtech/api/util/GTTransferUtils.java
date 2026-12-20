@@ -131,7 +131,8 @@ public class GTTransferUtils {
                         simDrainAmount, simulatedDrain.getFluid().getName(), sourceHandler, destHandler, e);
                 return abortedResult(transferLimit - fluidLeftToTransfer);
             }
-            int transferAmount = Math.min(canInsertAmount, simDrainAmount);
+            int transferAmount = GTTransferValidation.computeTransferAmount(
+                    simulatedDrain.amount, canInsertAmount, fluidLeftToTransfer);
             if (transferAmount <= 0) {
                 continue;
             }
@@ -173,13 +174,13 @@ public class GTTransferUtils {
                         fillAmount, drained.getFluid().getName(), sourceHandler, destHandler, e);
                 return abortedResult(transferLimit - fluidLeftToTransfer);
             }
-            boolean outOfRange = rawFilled < 0 || rawFilled > fillAmount;
+            boolean outOfRange = GTTransferValidation.isOutOfRangeFill(rawFilled, fillAmount);
             if (outOfRange) {
                 GTLog.logger.error(
                         "Destination fluid handler {} returned out-of-range fill {} for {} mB of {} from {}",
                         destHandler, rawFilled, fillAmount, drained.getFluid().getName(), sourceHandler);
             }
-            int effectiveFilled = Math.max(0, Math.min(rawFilled, fillAmount));
+            int effectiveFilled = GTTransferValidation.clampFilledAmount(rawFilled, fillAmount);
             if (effectiveFilled < drained.amount) {
                 int unfilled = drained.amount - effectiveFilled;
                 int rolledBack = rollbackFluidToSource(sourceHandler, drained, unfilled);
@@ -288,13 +289,13 @@ public class GTTransferUtils {
                     amount, drained.getFluid().getName(), sourceHandler, destHandler, e);
             return TRANSFER_ABORTED_ZERO;
         }
-        boolean outOfRange = rawFilled < 0 || rawFilled > amount;
+        boolean outOfRange = GTTransferValidation.isOutOfRangeFill(rawFilled, amount);
         if (outOfRange) {
             GTLog.logger.error(
                     "Destination fluid handler {} returned out-of-range fill {} for exact {} mB of {} from {}",
                     destHandler, rawFilled, amount, drained.getFluid().getName(), sourceHandler);
         }
-        int effectiveFilled = Math.max(0, Math.min(rawFilled, amount));
+        int effectiveFilled = GTTransferValidation.clampFilledAmount(rawFilled, amount);
         if (effectiveFilled < amount) {
             int unfilled = amount - effectiveFilled;
             int rolledBack = rollbackFluidToSource(sourceHandler, drained, unfilled);
@@ -443,7 +444,8 @@ public class GTTransferUtils {
             if (raw.isEmpty()) {
                 return ItemStack.EMPTY;
             }
-            if (raw.getCount() > requested || !ItemHandlerHelper.canItemStacksStack(leftover, raw)) {
+            if (GTTransferValidation.isRemainderContractViolated(requested,
+                    ItemHandlerHelper.canItemStacksStack(leftover, raw), raw.getCount())) {
                 GTLog.logger.error(
                         "Source item handler {} returned invalid remainder {} for {} requested at preferred slot {}",
                         sourceInventory, raw, requested, preferredSlot);
@@ -614,15 +616,16 @@ public class GTTransferUtils {
                     confirmedInserted += requested;
                     return new ItemInsertResult(ItemStack.EMPTY, confirmedInserted, false);
                 }
-                if (!ItemHandlerHelper.canItemStacksStack(stack, next)) {
-                    GTLog.logger.error(
-                            "Item handler {} returned mismatched remainder {} for {} at slot {}",
-                            handler, next, stack, i);
-                    return new ItemInsertResult(
-                            simulate ? ItemHandlerHelper.copyStackWithSize(stack, requested) : ItemStack.EMPTY,
-                            confirmedInserted, true);
-                }
-                if (next.getCount() > requested) {
+                boolean canStack = ItemHandlerHelper.canItemStacksStack(stack, next);
+                if (GTTransferValidation.isRemainderContractViolated(requested, canStack, next.getCount())) {
+                    if (!canStack) {
+                        GTLog.logger.error(
+                                "Item handler {} returned mismatched remainder {} for {} at slot {}",
+                                handler, next, stack, i);
+                        return new ItemInsertResult(
+                                simulate ? ItemHandlerHelper.copyStackWithSize(stack, requested) : ItemStack.EMPTY,
+                                confirmedInserted, true);
+                    }
                     GTLog.logger.error(
                             "Item handler {} returned inflated remainder {} for {} requested at slot {}",
                             handler, next, requested, i);
@@ -642,15 +645,16 @@ public class GTTransferUtils {
                 confirmedInserted += requested;
                 return new ItemInsertResult(ItemStack.EMPTY, confirmedInserted, false);
             }
-            if (!ItemHandlerHelper.canItemStacksStack(stack, next)) {
-                GTLog.logger.error(
-                        "Item handler {} returned mismatched remainder {} for {} at slot {}",
-                        handler, next, stack, slot);
-                return new ItemInsertResult(
-                        simulate ? ItemHandlerHelper.copyStackWithSize(stack, requested) : ItemStack.EMPTY,
-                        confirmedInserted, true);
-            }
-            if (next.getCount() > requested) {
+            boolean canStack = ItemHandlerHelper.canItemStacksStack(stack, next);
+            if (GTTransferValidation.isRemainderContractViolated(requested, canStack, next.getCount())) {
+                if (!canStack) {
+                    GTLog.logger.error(
+                            "Item handler {} returned mismatched remainder {} for {} at slot {}",
+                            handler, next, stack, slot);
+                    return new ItemInsertResult(
+                            simulate ? ItemHandlerHelper.copyStackWithSize(stack, requested) : ItemStack.EMPTY,
+                            confirmedInserted, true);
+                }
                 GTLog.logger.error(
                         "Item handler {} returned inflated remainder {} for {} requested at slot {}",
                         handler, next, requested, slot);
@@ -1688,12 +1692,12 @@ public class GTTransferUtils {
         }
         try {
             int rawFilled = target.fill(new FluidStack(fluid, amount), true);
-            if (rawFilled < 0 || rawFilled > amount) {
+            if (GTTransferValidation.isOutOfRangeFill(rawFilled, amount)) {
                 GTLog.logger.error(
                         "Rollback fill into {} returned out-of-range {} for {} mB of {}",
                         target, rawFilled, amount, fluid.getFluid().getName());
             }
-            return Math.max(0, Math.min(rawFilled, amount));
+            return GTTransferValidation.clampFilledAmount(rawFilled, amount);
         } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException |
                  IndexOutOfBoundsException | ArithmeticException | NullPointerException e) {
             GTLog.logger.error(
@@ -1801,7 +1805,7 @@ public class GTTransferUtils {
         }
         try {
             int rawFilled = delta.expectedDelegate.fill(new FluidStack(fluid, amount), true);
-            if (rawFilled < 0 || rawFilled > amount) {
+            if (GTTransferValidation.isOutOfRangeFill(rawFilled, amount)) {
                 GTLog.logger.error(
                         "Rollback fill into pure tank {} returned out-of-range {} for {} mB of {}",
                         delta.expectedDelegate, rawFilled, amount, fluid.getFluid().getName());
@@ -1983,7 +1987,8 @@ public class GTTransferUtils {
         if (leftover.isEmpty()) {
             return ItemStack.EMPTY;
         }
-        if (leftover.getCount() > container.getCount() || !ItemHandlerHelper.canItemStacksStack(container, leftover)) {
+        if (GTTransferValidation.isRemainderContractViolated(container.getCount(),
+                ItemHandlerHelper.canItemStacksStack(container, leftover), leftover.getCount())) {
             return container;
         }
         ItemInsertResult fallback = insertItemDetailed(importItems, leftover, false);
@@ -2137,12 +2142,12 @@ public class GTTransferUtils {
                         delegate, resource.amount, resource.getFluid().getName(), e);
                 return 0;
             }
-            if (rawFilled < 0 || rawFilled > resource.amount) {
+            if (GTTransferValidation.isOutOfRangeFill(rawFilled, resource.amount)) {
                 GTLog.logger.error(
                         "Fluid handler {} returned out-of-range fill amount {} for {} mB of {}",
                         delegate, rawFilled, resource.amount, resource.getFluid().getName());
             }
-            int clamped = Math.max(0, Math.min(rawFilled, resource.amount));
+            int clamped = GTTransferValidation.clampFilledAmount(rawFilled, resource.amount);
             this.filledFluid = resource.copy();
             this.requestedFillAmount += resource.amount;
             this.actualFilled += clamped;
@@ -2194,31 +2199,11 @@ public class GTTransferUtils {
             FluidStack after = afterCaptured[0];
             int beforeAmt = before == null ? 0 : before.amount;
             int afterAmt = after == null ? 0 : after.amount;
-            int delta;
-            if (beforeAmt > 0) {
-                if (after == null || !before.isFluidEqual(after) || afterAmt < beforeAmt) {
-                    this.singleTankRollbackValid = false;
-                    this.recordedSingleDelta = 0;
-                    return;
-                }
-                if (afterAmt > beforeAmt && !filledResource.isFluidEqual(after)) {
-                    this.singleTankRollbackValid = false;
-                    this.recordedSingleDelta = 0;
-                    return;
-                }
-                delta = afterAmt - beforeAmt;
-            } else if (afterAmt > 0) {
-                if (after == null || !filledResource.isFluidEqual(after)) {
-                    this.singleTankRollbackValid = false;
-                    this.recordedSingleDelta = 0;
-                    return;
-                }
-                delta = afterAmt;
-            } else {
-                delta = 0;
-            }
-            if (delta == clampedFilled && delta > 0) {
-                this.recordedSingleDelta = delta;
+            boolean beforeMatchesAfter = before != null && after != null && before.isFluidEqual(after);
+            boolean filledMatchesAfter = after != null && filledResource.isFluidEqual(after);
+            if (GTTransferValidation.validateSingleTankDelta(
+                    beforeAmt, afterAmt, beforeMatchesAfter, filledMatchesAfter, clampedFilled)) {
+                this.recordedSingleDelta = clampedFilled;
             } else {
                 this.singleTankRollbackValid = false;
                 this.recordedSingleDelta = 0;

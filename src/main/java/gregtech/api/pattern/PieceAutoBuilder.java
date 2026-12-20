@@ -5,11 +5,16 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
+import gregtech.api.pattern.element.FormedStructureMetadata;
 import gregtech.api.pattern.element.IStructureElement;
 import gregtech.api.pattern.element.StructureElementPreview;
 import gregtech.api.util.BlockInfo;
 import gregtech.api.util.ExplicitFrontFacingBlockInfo;
+import gregtech.api.util.GTLog;
+import gregtech.api.util.ItemStackHashStrategy;
 import gregtech.api.util.RelativeDirection;
+
+import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
@@ -49,9 +54,26 @@ final class PieceAutoBuilder {
                                           @NotNull ItemStack triggerStack,
                                           @Nullable Map<BlockPos, ItemStack> cellOverrides,
                                           boolean useNetworkStock) {
+        return autoBuild(state, player, controllerBase, traversal, channelValues, abilityTracker,
+                operation, triggerStack, cellOverrides, useNetworkStock, null);
+    }
+
+    @NotNull
+    static StructureBuildResult autoBuild(@NotNull PieceRuntimeState state,
+                                          @NotNull EntityPlayer player,
+                                          @NotNull MultiblockControllerBase controllerBase,
+                                          @NotNull StructureCellTraversal traversal,
+                                          @Nullable Map<String, Integer> channelValues,
+                                          @Nullable AbilityPlacementTracker abilityTracker,
+                                          @NotNull StructureEvaluationContext.Operation operation,
+                                          @NotNull ItemStack triggerStack,
+                                          @Nullable Map<BlockPos, ItemStack> cellOverrides,
+                                          boolean useNetworkStock,
+                                          @Nullable Object2IntOpenCustomHashMap<ItemStack> sharedDryRunConsumed) {
         World world = player.world;
         BuildTraversalState buildState = new BuildTraversalState(
-                cellOverrides == null ? Collections.emptyMap() : cellOverrides, useNetworkStock);
+                cellOverrides == null ? Collections.emptyMap() : cellOverrides,
+                useNetworkStock, sharedDryRunConsumed);
         buildState.result.recordAttemptedTraversal();
         buildState.blocks.put(controllerBase.getPos(), controllerBase);
         int[] repetitions = state.calculateRepetitionsFromChannels(channelValues);
@@ -70,6 +92,71 @@ final class PieceAutoBuilder {
 
         orientPlacedMetaTileEntities(world, controllerBase, buildState);
         return buildState.result.build();
+    }
+
+    static void preScanExistingAbilities(@NotNull MultiPiecePattern pattern,
+                                         @NotNull int[] compiledPieceIndices,
+                                         @NotNull World world,
+                                         @NotNull MultiblockControllerBase controller,
+                                         @NotNull StructureOrientation orientation,
+                                         @Nullable Map<String, Integer> channelValues,
+                                         @NotNull PieceRuntimes runtimes,
+                                         @NotNull AbilityPlacementTracker abilityTracker) {
+        Map<String, int[]> priorRepeats = new HashMap<>();
+        Map<String, BlockPos> priorCenters = new HashMap<>();
+        for (int compiledIndex : compiledPieceIndices) {
+            if (compiledIndex < 1 || compiledIndex > pattern.getPieceCount()) {
+                continue;
+            }
+            StructurePiece piece = pattern.getPieceList().get(compiledIndex - 1);
+            PieceRuntime runtime = runtimes.get(piece);
+            if (runtime == null) {
+                continue;
+            }
+            FormedStructureMetadata prior = FormedStructureMetadata.fromCheckResult(
+                    new HashMap<>(priorRepeats), Collections.emptyMap(), new HashMap<>(priorCenters));
+            StructureActivationContext<MultiblockControllerBase> activation =
+                    new StructureActivationContext<>(controller, world, controller.getPos(), prior, null);
+            if (!piece.isActive(activation)) {
+                continue;
+            }
+            BlockPos pieceCenter = piece.getCenterPos(controller.getPos(), orientation, prior);
+            int[] extReps = piece instanceof RepeatGroupPiece rp
+                    ? RepeatGroupMathHelper.resolveRepetitions(
+                            rp.getRepeatRanges(), rp.getRepeatChannelNames(), channelValues)
+                    : new int[0];
+            if (piece instanceof RepeatGroupPiece rp) {
+                rp.visitRepeatOffsets(extReps, local -> {
+                    scanSliceAbilities(runtime.getState(), world, pieceCenter, orientation,
+                            local[0], local[1], local[2], channelValues, abilityTracker);
+                    return true;
+                });
+                priorRepeats.put(piece.getName(), extReps);
+            } else {
+                scanSliceAbilities(runtime.getState(), world, pieceCenter, orientation,
+                        0, 0, 0, channelValues, abilityTracker);
+            }
+            priorCenters.put(piece.getName(), pieceCenter);
+        }
+    }
+
+    private static void scanSliceAbilities(@NotNull PieceRuntimeState state,
+                                           @NotNull World world,
+                                           @NotNull BlockPos center,
+                                           @NotNull StructureOrientation orientation,
+                                           int ox, int oy, int oz,
+                                           @Nullable Map<String, Integer> channelValues,
+                                           @NotNull AbilityPlacementTracker abilityTracker) {
+        int[] repetitions = state.calculateRepetitionsFromChannels(channelValues);
+        state.visitFixedStructureCells(repetitions, center, orientation, ox, oy, oz, (cell, layerCounts) -> {
+            if (!world.isBlockLoaded(cell.worldPos, false)) {
+                return;
+            }
+            TileEntity te = world.getTileEntity(cell.worldPos);
+            if (te != null) {
+                abilityTracker.recordWorldTile(cell.worldPos, te);
+            }
+        });
     }
 
     /**
@@ -173,8 +260,15 @@ final class PieceAutoBuilder {
                     IStructureElement<Object> typedElement = (IStructureElement<Object>) cell.element;
                     StructureHintRenderResult triggerResult =
                             typedElement.spawnHintWithResult(evaluationContext, triggerStack);
-                    if (!triggerResult.skipped()) {
+                    int action = PieceAutoBuilderHelper.resolveHintAction(
+                            triggerResult.skipped(),
+                            triggerResult.getSource() == StructureHintRenderResult.Source.CONTEXT);
+                    if (action == PieceAutoBuilderHelper.HINT_TRIGGER_HANDLED) {
                         result.recordTriggerHandledCell();
+                        result.recordRenderOutcome(triggerResult);
+                        return;
+                    }
+                    if (action == PieceAutoBuilderHelper.HINT_DONE) {
                         result.recordRenderOutcome(triggerResult);
                         return;
                     }
@@ -241,7 +335,8 @@ final class PieceAutoBuilder {
         buildState.result.recordPlacementBudget();
         ItemStack representativeRequired = operation.isSurvivalBuild() || operation.isDryRun()
                 ? StructurePlacementDecision.representativeRequiredStack(
-                        resolved.infos, resolved.candidates, resolved.matchedGroup, channelValues, abilityTracker)
+                        resolved.infos, resolved.candidates, resolved.matchedGroup, channelValues, abilityTracker,
+                        resolved.preferredIndexOverride)
                 : ItemStack.EMPTY;
         if (representativeRequired == null) {
             representativeRequired = ItemStack.EMPTY;
@@ -249,7 +344,8 @@ final class PieceAutoBuilder {
 
         StructurePlacementDecision.Selection selection = StructurePlacementDecision.select(
                 player, resolved.infos, resolved.candidates, resolved.matchedGroup, channelValues,
-                abilityTracker, operation, buildState.useNetworkStock);
+                abilityTracker, operation, buildState.useNetworkStock, buildState.dryRunConsumed,
+                resolved.preferredIndexOverride);
         if (selection == null) {
             buildState.result.recordUnavailableItemCell();
             if (!representativeRequired.isEmpty()) {
@@ -260,7 +356,7 @@ final class PieceAutoBuilder {
         }
 
         commitBuildPlacement(world, pos, existingState, existingTile, player, controllerBase,
-                abilityTracker, buildState, operation, selection);
+                abilityTracker, buildState, operation, selection, cacheLayer, resolved.matchedGroup);
     }
 
     @NotNull
@@ -273,6 +369,15 @@ final class PieceAutoBuilder {
             @Nullable Map<String, Integer> channelValues,
             @Nullable MultiblockControllerBase controllerBase,
             @NotNull BlockPos pos) {
+        BlockPos overridePos = controllerBase == null ? pos : pos.subtract(controllerBase.getPos());
+        ItemStack cellOverride = StructureCellOverrides.find(buildState.cellOverrides, overridePos);
+        if (cellOverride != null) {
+            CandidateResolution overridden = findOverrideInPreview(preview, cellOverride, abilityTracker, buildState);
+            if (overridden != null) {
+                return overridden;
+            }
+        }
+
         GroupSelection groupSelection = selectCandidateGroup(preview, cacheLayer, abilityTracker, buildState);
         BlockInfo[] infos = groupSelection.infos;
         StructureElementPreview.CandidateGroup matchedGroup = groupSelection.matchedGroup;
@@ -293,25 +398,56 @@ final class PieceAutoBuilder {
 
         if (StructureOperationRequest.isNoHatch(channelValues)) {
             CandidateResolution filtered = filterNoHatchCandidates(
-                    infos, candidates, matchedGroup, preview, buildState, availableCandidateCount);
+                    infos, candidates, matchedGroup, preview, buildState, availableCandidateCount, channelValues);
             infos = filtered.infos;
             candidates = filtered.candidates;
             matchedGroup = filtered.matchedGroup;
         }
+        return new CandidateResolution(infos, candidates, matchedGroup, availableCandidateCount);
+    }
 
-        BlockPos overridePos = controllerBase == null ? pos : pos.subtract(controllerBase.getPos());
-        ItemStack cellOverride = StructureCellOverrides.find(buildState.cellOverrides, overridePos);
-        if (cellOverride != null) {
-            for (BlockInfo info : infos) {
-                if (StructureCellOverrides.matches(
-                        StructurePlacementDecision.getStackForBlockInfo(info), cellOverride)) {
-                    infos = new BlockInfo[]{info};
-                    candidates = Collections.singletonList(cellOverride.copy());
-                    break;
-                }
+    @Nullable
+    private static CandidateResolution findOverrideInPreview(
+            @NotNull StructureElementPreview preview,
+            @NotNull ItemStack override,
+            @Nullable AbilityPlacementTracker abilityTracker,
+            @NotNull BuildTraversalState buildState) {
+        for (StructureElementPreview.CandidateGroup group : preview.getLimited()) {
+            CandidateResolution hit = matchOverrideInGroup(group, override, abilityTracker, buildState);
+            if (hit != null) return hit;
+        }
+        for (StructureElementPreview.CandidateGroup group : preview.getCommon()) {
+            CandidateResolution hit = matchOverrideInGroup(group, override, abilityTracker, buildState);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    @Nullable
+    private static CandidateResolution matchOverrideInGroup(
+            @NotNull StructureElementPreview.CandidateGroup group,
+            @NotNull ItemStack override,
+            @Nullable AbilityPlacementTracker abilityTracker,
+            @NotNull BuildTraversalState buildState) {
+        BlockInfo[] groupInfos = buildState.candidatesOf(group);
+        for (BlockInfo info : groupInfos) {
+            if (info == null || info.getBlockState() == null
+                    || info.getBlockState().getBlock() == Blocks.AIR) {
+                continue;
+            }
+            if (abilityTracker != null && !abilityTracker.canPlace(info)) {
+                continue;
+            }
+            if (StructureCellOverrides.matches(
+                    StructurePlacementDecision.getStackForBlockInfo(info), override)) {
+                return new CandidateResolution(
+                        new BlockInfo[]{info},
+                        Collections.singletonList(override.copy()),
+                        group,
+                        StructurePlacementDecision.countPlaceable(groupInfos));
             }
         }
-        return new CandidateResolution(infos, candidates, matchedGroup, availableCandidateCount);
+        return null;
     }
 
     @NotNull
@@ -320,62 +456,47 @@ final class PieceAutoBuilder {
             @NotNull Map<StructureElementPreview.CandidateGroup, Integer> cacheLayer,
             @Nullable AbilityPlacementTracker abilityTracker,
             @NotNull BuildTraversalState buildState) {
-        // Pass 1: satisfy per-layer minimums
-        for (StructureElementPreview.CandidateGroup limit : preview.getLimited()) {
-            if (limit.getMinLayerCount() <= 0) continue;
-            int current = cacheLayer.getOrDefault(limit, 0);
-            if (current >= limit.getMinLayerCount() ||
-                    (limit.getMaxLayerCount() != -1 && current >= limit.getMaxLayerCount())) {
-                continue;
-            }
-            BlockInfo[] infos = buildState.candidatesOf(limit);
-            if (!hasPlaceableCandidate(infos, abilityTracker)) continue;
-            cacheLayer.put(limit, current + 1);
-            return new GroupSelection(infos, limit, true);
+        List<StructureElementPreview.CandidateGroup> limited = preview.getLimited();
+        int count = limited.size();
+        int[] minLayer = new int[count];
+        int[] maxLayer = new int[count];
+        int[] minGlobal = new int[count];
+        int[] maxGlobal = new int[count];
+        int[] previewCount = new int[count];
+        int[] layerUsed = new int[count];
+        int[] globalUsed = new int[count];
+        for (int i = 0; i < count; i++) {
+            StructureElementPreview.CandidateGroup g = limited.get(i);
+            minLayer[i] = g.getMinLayerCount();
+            maxLayer[i] = g.getMaxLayerCount();
+            minGlobal[i] = g.getMinGlobalCount();
+            maxGlobal[i] = g.getMaxGlobalCount();
+            previewCount[i] = g.getPreviewCount();
+            layerUsed[i] = cacheLayer.getOrDefault(g, 0);
+            globalUsed[i] = buildState.cacheGlobal.getOrDefault(g, 0);
         }
-        // Pass 2: satisfy global minimums
-        for (StructureElementPreview.CandidateGroup limit : preview.getLimited()) {
-            if (limit.getMinGlobalCount() <= 0) continue;
-            int current = buildState.cacheGlobal.getOrDefault(limit, 0);
-            if (current >= limit.getMinGlobalCount() ||
-                    (limit.getMaxGlobalCount() != -1 && current >= limit.getMaxGlobalCount())) {
-                continue;
-            }
-            BlockInfo[] infos = buildState.candidatesOf(limit);
-            if (!hasPlaceableCandidate(infos, abilityTracker)) continue;
-            buildState.cacheGlobal.put(limit, current + 1);
-            return new GroupSelection(infos, limit, true);
+        int chosen = PieceAutoBuilderHelper.selectExplicitLimitedGroup(
+                count, minLayer, maxLayer, minGlobal, maxGlobal, previewCount, layerUsed, globalUsed,
+                i -> hasPlaceableCandidate(buildState.candidatesOf(limited.get(i)), abilityTracker));
+        if (chosen >= 0) {
+            StructureElementPreview.CandidateGroup group = limited.get(chosen);
+            return new GroupSelection(buildState.candidatesOf(group), group, true);
         }
-        // Pass 3: satisfy explicit preview counts
-        for (StructureElementPreview.CandidateGroup limit : preview.getLimited()) {
-            int previewCount = limit.getPreviewCount();
-            if (previewCount <= 0) continue;
-            int global = buildState.cacheGlobal.getOrDefault(limit, 0);
-            int layer = cacheLayer.getOrDefault(limit, 0);
-            if (global >= previewCount ||
-                    (limit.getMaxGlobalCount() != -1 && global >= limit.getMaxGlobalCount()) ||
-                    (limit.getMaxLayerCount() != -1 && layer >= limit.getMaxLayerCount())) {
-                continue;
-            }
-            BlockInfo[] infos = buildState.candidatesOf(limit);
-            if (!hasPlaceableCandidate(infos, abilityTracker)) continue;
-            buildState.cacheGlobal.put(limit, global + 1);
-            cacheLayer.put(limit, layer + 1);
-            return new GroupSelection(infos, limit, true);
-        }
-        // Pass 4: remaining allowed limited groups + common groups
+        // Pass 4: remaining allowed limited groups + common groups (no premature quota mutation)
         BlockInfo[] infos = new BlockInfo[0];
         StructureElementPreview.CandidateGroup matchedGroup = null;
-        for (StructureElementPreview.CandidateGroup limit : preview.getLimited()) {
-            if (limit.getMaxLayerCount() != -1 &&
-                    cacheLayer.getOrDefault(limit, Integer.MAX_VALUE) == limit.getMaxLayerCount()) continue;
-            if (limit.getMaxGlobalCount() != -1 &&
-                    buildState.cacheGlobal.getOrDefault(limit, Integer.MAX_VALUE) == limit.getMaxGlobalCount()) continue;
+        for (int i = 0; i < count; i++) {
+            StructureElementPreview.CandidateGroup limit = limited.get(i);
+            if (!PieceAutoBuilderHelper.isEligibleInPass4(
+                    layerUsed[i], maxLayer[i], globalUsed[i], maxGlobal[i])) {
+                continue;
+            }
             BlockInfo[] groupInfos = buildState.candidatesOf(limit);
             if (!hasPlaceableCandidate(groupInfos, abilityTracker)) continue;
-            cacheLayer.put(limit, cacheLayer.getOrDefault(limit, 0) + 1);
-            buildState.cacheGlobal.put(limit, buildState.cacheGlobal.getOrDefault(limit, 0) + 1);
             infos = ArrayUtils.addAll(infos, groupInfos);
+            if (matchedGroup == null) {
+                matchedGroup = limit;
+            }
         }
         for (StructureElementPreview.CandidateGroup common : preview.getCommon()) {
             infos = ArrayUtils.addAll(infos, buildState.candidatesOf(common));
@@ -395,26 +516,35 @@ final class PieceAutoBuilder {
             @Nullable StructureElementPreview.CandidateGroup matchedGroup,
             @NotNull StructureElementPreview preview,
             @NotNull BuildTraversalState buildState,
-            int availableCandidateCount) {
+            int availableCandidateCount,
+            @Nullable Map<String, Integer> channelValues) {
+        boolean[] isAir = new boolean[infos.length];
+        boolean[] isHatch = new boolean[infos.length];
+        boolean hadHatchCandidates = false;
+        for (int i = 0; i < infos.length; i++) {
+            BlockInfo info = infos[i];
+            if (info == null || info.getBlockState() == null
+                    || info.getBlockState().getBlock() == Blocks.AIR) {
+                isAir[i] = true;
+            } else if (info.getTileEntity() instanceof IGregTechTileEntity) {
+                isHatch[i] = true;
+                hadHatchCandidates = true;
+            }
+        }
+        int preferredBefore = StructurePlacementDecision.getPreferredCandidateIndex(
+                matchedGroup, infos, channelValues);
+        int[] kept = PieceAutoBuilderHelper.partitionNonHatch(isAir, isHatch);
         List<BlockInfo> nonHatchInfos = new ArrayList<>();
         List<ItemStack> nonHatchCandidates = new ArrayList<>();
-        boolean hadHatchCandidates = false;
-        int candidateIdx = 0;
-        for (BlockInfo info : infos) {
-            if (info.getBlockState().getBlock() == Blocks.AIR) continue;
-            if (info.getTileEntity() instanceof IGregTechTileEntity) {
-                hadHatchCandidates = true;
-            } else {
-                nonHatchInfos.add(info);
-                nonHatchCandidates.add(candidates.get(candidateIdx));
-            }
-            candidateIdx++;
+        for (int originalIndex : kept) {
+            nonHatchInfos.add(infos[originalIndex]);
+            nonHatchCandidates.add(candidates.get(originalIndex));
         }
-        boolean keepMatchedGroup = !nonHatchInfos.isEmpty();
+        StructureElementPreview.CandidateGroup resolvedGroup = matchedGroup;
         if (nonHatchInfos.isEmpty()) {
-            collectFallbackNonHatches(preview.getLimited(), buildState, true, nonHatchInfos);
+            resolvedGroup = collectFallbackNonHatches(preview.getLimited(), buildState, true, nonHatchInfos);
             if (nonHatchInfos.isEmpty()) {
-                collectFallbackNonHatches(preview.getCommon(), buildState, false, nonHatchInfos);
+                resolvedGroup = collectFallbackNonHatches(preview.getCommon(), buildState, false, nonHatchInfos);
             }
             for (BlockInfo info : nonHatchInfos) {
                 nonHatchCandidates.add(StructurePlacementDecision.getStackForBlockInfo(info));
@@ -426,33 +556,46 @@ final class PieceAutoBuilder {
         if (hadHatchCandidates) {
             buildState.result.recordSkippedHatchCell();
         }
+        int remapped = PieceAutoBuilderHelper.remapPreferredIndex(preferredBefore, kept);
+        int preferredIndexOverride = -1;
+        if (remapped >= 0 && remapped < nonHatchInfos.size()) {
+            BlockInfo chosenInfo = nonHatchInfos.remove(remapped);
+            ItemStack chosenStack = nonHatchCandidates.remove(remapped);
+            nonHatchInfos.add(0, chosenInfo);
+            nonHatchCandidates.add(0, chosenStack);
+            preferredIndexOverride = 0;
+        }
         return new CandidateResolution(
                 nonHatchInfos.toArray(new BlockInfo[0]),
                 nonHatchCandidates,
-                keepMatchedGroup ? matchedGroup : null,
-                availableCandidateCount);
+                resolvedGroup,
+                availableCandidateCount,
+                preferredIndexOverride);
     }
 
-    private static void collectFallbackNonHatches(
+    @Nullable
+    private static StructureElementPreview.CandidateGroup collectFallbackNonHatches(
             @NotNull List<StructureElementPreview.CandidateGroup> groups,
             @NotNull BuildTraversalState buildState,
             boolean checkMaxGlobal,
             @NotNull List<BlockInfo> target) {
         for (StructureElementPreview.CandidateGroup group : groups) {
-            if (checkMaxGlobal && group.getMaxGlobalCount() != -1 &&
-                    buildState.cacheGlobal.getOrDefault(group, 0) >= group.getMaxGlobalCount()) {
+            if (checkMaxGlobal && PieceAutoBuilderHelper.isQuotaReached(
+                    buildState.cacheGlobal.getOrDefault(group, 0), group.getMaxGlobalCount())) {
                 continue;
             }
             for (BlockInfo info : buildState.candidatesOf(group)) {
-                if (info.getBlockState().getBlock() != Blocks.AIR &&
-                        !(info.getTileEntity() instanceof IGregTechTileEntity)) {
+                if (info != null && info.getBlockState() != null
+                        && info.getBlockState().getBlock() != Blocks.AIR
+                        && !(info.getTileEntity() instanceof IGregTechTileEntity)) {
                     target.add(info);
                 }
             }
             if (!target.isEmpty()) {
-                return;
+                return group;
             }
         }
+        return null;
     }
 
     private static void commitBuildPlacement(@NotNull World world,
@@ -464,7 +607,9 @@ final class PieceAutoBuilder {
                                              @Nullable AbilityPlacementTracker abilityTracker,
                                              @NotNull BuildTraversalState buildState,
                                              @NotNull StructureEvaluationContext.Operation operation,
-                                             @NotNull StructurePlacementDecision.Selection selection) {
+                                             @NotNull StructurePlacementDecision.Selection selection,
+                                             @NotNull Map<StructureElementPreview.CandidateGroup, Integer> cacheLayer,
+                                             @Nullable StructureElementPreview.CandidateGroup matchedGroup) {
         ItemStack found = selection.getRequiredStack();
         BlockInfo matchedInfo = selection.getMatchedInfo();
         if (!canReplaceBuildTarget(existingState, existingTile, matchedInfo, operation)) {
@@ -477,6 +622,17 @@ final class PieceAutoBuilder {
         }
         if (operation.isDryRun()) {
             buildState.result.recordPlacedCell();
+            if (abilityTracker != null) {
+                abilityTracker.record(matchedInfo);
+            }
+            if (matchedGroup != null) {
+                cacheLayer.put(matchedGroup, cacheLayer.getOrDefault(matchedGroup, 0) + 1);
+                buildState.cacheGlobal.put(matchedGroup,
+                        buildState.cacheGlobal.getOrDefault(matchedGroup, 0) + 1);
+            }
+            if (!player.isCreative() && selection.consumesFromInventory() && !found.isEmpty()) {
+                buildState.dryRunConsumed.addTo(found.copy(), 1);
+            }
             return;
         }
         IBlockState previousState = world.getBlockState(pos);
@@ -484,7 +640,20 @@ final class PieceAutoBuilder {
             buildState.result.recordPlacementFailureCell();
             return;
         }
-        if (!selection.consume(player)) {
+        boolean consumed;
+        try {
+            consumed = selection.consume(player);
+        } catch (RuntimeException e) {
+            world.setBlockState(pos, previousState);
+            GTLog.logger.error("Failed to consume build item {} at {} for controller {}",
+                    found, pos, controllerBase.metaTileEntityId, e);
+            buildState.result.recordUnavailableItemCell();
+            if (operation.isSurvivalBuild()) {
+                buildState.result.recordMissingItem(found);
+            }
+            return;
+        }
+        if (!consumed) {
             world.setBlockState(pos, previousState);
             buildState.result.recordUnavailableItemCell();
             if (operation.isSurvivalBuild()) {
@@ -499,6 +668,11 @@ final class PieceAutoBuilder {
         if (abilityTracker != null) {
             abilityTracker.record(matchedInfo);
         }
+        if (matchedGroup != null) {
+            cacheLayer.put(matchedGroup, cacheLayer.getOrDefault(matchedGroup, 0) + 1);
+            buildState.cacheGlobal.put(matchedGroup,
+                    buildState.cacheGlobal.getOrDefault(matchedGroup, 0) + 1);
+        }
         if (matchedInfo instanceof ExplicitFrontFacingBlockInfo explicitInfo) {
             buildState.explicitFrontFacings.put(pos, explicitInfo.getFrontFacing(controllerBase));
         }
@@ -509,8 +683,10 @@ final class PieceAutoBuilder {
                 MetaTileEntity sample = igtteInfo.getMetaTileEntity();
                 if (sample != null) {
                     MetaTileEntity placed = igtte.setMetaTileEntity(sample, null, found.getTagCompound());
-                    placed.onPlacement(player);
-                    buildState.blocks.put(pos, placed);
+                    if (placed != null) {
+                        placed.onPlacement(player);
+                        buildState.blocks.put(pos, placed);
+                    }
                 }
             }
         }
@@ -530,18 +706,18 @@ final class PieceAutoBuilder {
                 metaTileEntity.setFrontFacing(explicitFacing);
                 return;
             }
-            for (EnumFacing facing : facings) {
-                if (metaTileEntity.isValidFrontFacing(facing)
-                        && !buildState.blocks.containsKey(pos.offset(facing))) {
-                    metaTileEntity.setFrontFacing(facing);
-                    return;
-                }
-            }
-            for (EnumFacing facing : RelativeDirection.ALL_FACINGS) {
-                if (world.isAirBlock(pos.offset(facing)) && metaTileEntity.isValidFrontFacing(facing)) {
-                    metaTileEntity.setFrontFacing(facing);
-                    return;
-                }
+            int chosen = PieceAutoBuilderHelper.selectOrientationFacing(
+                    facings.length,
+                    i -> metaTileEntity.isValidFrontFacing(facings[i])
+                            && !buildState.blocks.containsKey(pos.offset(facings[i])),
+                    i -> {
+                        BlockPos neighbor = pos.offset(facings[i]);
+                        return world.isBlockLoaded(neighbor, false)
+                                && world.isAirBlock(neighbor)
+                                && metaTileEntity.isValidFrontFacing(facings[i]);
+                    });
+            if (chosen >= 0) {
+                metaTileEntity.setFrontFacing(facings[chosen]);
             }
         });
     }
@@ -567,21 +743,22 @@ final class PieceAutoBuilder {
                                                  @Nullable TileEntity existingTile,
                                                  @NotNull BlockInfo targetInfo,
                                                  @NotNull StructureEvaluationContext.Operation operation) {
-        if (existingState.getMaterial().isReplaceable()) {
-            return true;
-        }
-        if (!operation.isCreativeBuild() || existingTile != null || targetInfo.getTileEntity() != null) {
-            return false;
-        }
         IBlockState targetState = targetInfo.getBlockState();
-        return targetState.getBlock() != Blocks.AIR && existingState.getBlock() == targetState.getBlock();
+        return PieceAutoBuilderHelper.canReplaceBuildTarget(
+                existingState.getMaterial().isReplaceable(),
+                operation.isCreativeBuild(),
+                existingTile != null,
+                targetInfo.getTileEntity() != null,
+                targetState == null || targetState.getBlock() == Blocks.AIR,
+                targetState != null && existingState.getBlock() == targetState.getBlock());
     }
 
     static boolean canEditBuildCell(@NotNull StructureEvaluationContext.Operation operation,
                                     boolean spectator,
                                     boolean allowEdit,
                                     @NotNull BooleanSupplier blockModifiable) {
-        return operation.isDryRun() || (!spectator && allowEdit && blockModifiable.getAsBoolean());
+        return PieceAutoBuilderHelper.canEditBuildCell(
+                operation.isDryRun(), spectator, allowEdit, blockModifiable);
     }
 
     private static boolean canEditBuildCell(@NotNull StructureEvaluationContext.Operation operation,
@@ -641,10 +818,16 @@ final class PieceAutoBuilder {
         final StructureBuildResult.Builder result = StructureBuildResult.builder();
         final Map<BlockPos, ItemStack> cellOverrides;
         final boolean useNetworkStock;
+        final Object2IntOpenCustomHashMap<ItemStack> dryRunConsumed;
 
-        private BuildTraversalState(@NotNull Map<BlockPos, ItemStack> cellOverrides, boolean useNetworkStock) {
+        private BuildTraversalState(@NotNull Map<BlockPos, ItemStack> cellOverrides,
+                                    boolean useNetworkStock,
+                                    @Nullable Object2IntOpenCustomHashMap<ItemStack> sharedDryRunConsumed) {
             this.cellOverrides = cellOverrides;
             this.useNetworkStock = useNetworkStock;
+            this.dryRunConsumed = sharedDryRunConsumed != null
+                    ? sharedDryRunConsumed
+                    : new Object2IntOpenCustomHashMap<>(ItemStackHashStrategy.comparingAllButCount());
         }
 
         @NotNull
@@ -676,15 +859,25 @@ final class PieceAutoBuilder {
         @Nullable
         final StructureElementPreview.CandidateGroup matchedGroup;
         final int availableCandidateCount;
+        final int preferredIndexOverride;
 
         private CandidateResolution(@NotNull BlockInfo[] infos,
                                     @NotNull List<ItemStack> candidates,
                                     @Nullable StructureElementPreview.CandidateGroup matchedGroup,
                                     int availableCandidateCount) {
+            this(infos, candidates, matchedGroup, availableCandidateCount, -1);
+        }
+
+        private CandidateResolution(@NotNull BlockInfo[] infos,
+                                    @NotNull List<ItemStack> candidates,
+                                    @Nullable StructureElementPreview.CandidateGroup matchedGroup,
+                                    int availableCandidateCount,
+                                    int preferredIndexOverride) {
             this.infos = infos;
             this.candidates = candidates;
             this.matchedGroup = matchedGroup;
             this.availableCandidateCount = availableCandidateCount;
+            this.preferredIndexOverride = preferredIndexOverride;
         }
     }
 }

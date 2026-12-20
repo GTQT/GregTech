@@ -18,6 +18,9 @@ public class PerTickIntCounter {
     }
 
     private void checkValueState(World world) {
+        if (world == null) {
+            return;
+        }
         long currentWorldTime = world.getTotalWorldTime();
         if (currentWorldTime != lastUpdatedWorldTime) {
             if (currentWorldTime == lastUpdatedWorldTime + 1) {

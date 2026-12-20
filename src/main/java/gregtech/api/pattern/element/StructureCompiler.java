@@ -13,6 +13,10 @@ import gregtech.api.pattern.StructurePiece;
 import gregtech.api.pattern.element.impl.AbilityElement;
 import gregtech.api.pattern.element.impl.ChainElement;
 import gregtech.api.pattern.element.impl.CountedElement;
+import gregtech.api.pattern.element.impl.HatchElement;
+import gregtech.api.pattern.element.impl.MetaTileEntityElement;
+import gregtech.api.pattern.element.impl.WrapperElement;
+import gregtech.api.util.BlockInfo;
 import gregtech.api.util.RelativeDirection;
 
 import net.minecraft.util.math.BlockPos;
@@ -23,6 +27,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -84,6 +89,14 @@ public final class StructureCompiler {
         // layouts may place the controller in a later named piece.
         for (StructureDefinition.PieceEntry entry : def.getPieceEntries()) {
             IStructurePiece candidate = entry.piece;
+            if (candidate instanceof StructureDefinition.MutablePiece mp && mp.template != null) {
+                if (referenceCenterOffset == null && hasCenterElement(mp.template)) {
+                    PieceTemplate.CenterOffset center = mp.template.getCenterOffset();
+                    referenceCenterOffset = new int[]{center.x(), center.y(), center.z()};
+                    break;
+                }
+                continue;
+            }
             boolean hasCenter = false;
             for (IStructureElement element : candidate.getSymbolMap().values()) {
                 if (element.isCenter()) {
@@ -107,12 +120,17 @@ public final class StructureCompiler {
             if (p instanceof StructureDefinition.MutablePiece) {
                 StructureDefinition.MutablePiece mp = (StructureDefinition.MutablePiece) p;
                 if (mp.template != null) {
-                    StructurePiece piece = new StructurePiece(p.getName(), mp.template,
-                             entry.baseOffset, entry.offsetMode, entry.condition,
-                             (snap, origin, orientation, prior, runtime, session) ->
-                                     runtime.getState().checkPatternAtSnapshotExact(
-                                             snap, origin, orientation, 0, 0, 0, session),
-                             p.isToolingVisible(), p.isOptional());
+                    StructurePiece piece = entry.anchorPieceName != null
+                            ? new DynamicOffsetPiece(
+                                    p.getName(), mp.template, entry.baseOffset, entry.offsetMode,
+                                    entry.condition, entry.anchorPieceName, entry.anchorStep,
+                                    p.isToolingVisible(), p.isOptional())
+                            : new StructurePiece(p.getName(), mp.template,
+                                    entry.baseOffset, entry.offsetMode, entry.condition,
+                                    (snap, origin, orientation, prior, runtime, session) ->
+                                            runtime.getState().checkPatternAtSnapshotExact(
+                                                    snap, origin, orientation, 0, 0, 0, session),
+                                    p.isToolingVisible(), p.isOptional());
                     pieces.add(piece);
                     if (referenceCenterOffset == null) {
                         PieceTemplate.CenterOffset co = mp.template.getCenterOffset();
@@ -141,11 +159,8 @@ public final class StructureCompiler {
             }
 
             // Resolve the effective centerOffset for RepeatGroupPiece constructor
-            int[] pieceCenterOffset = p.getCenterOffset();
-            if (!hasCenter && referenceCenterOffset != null
-                    && pieceCenterOffset[0] == 0 && pieceCenterOffset[1] == 0 && pieceCenterOffset[2] == 0) {
-                pieceCenterOffset = referenceCenterOffset;
-            }
+            int[] pieceCenterOffset = StructureCompilerGeometryHelper.resolveEffectiveCenterOffset(
+                    hasCenter, p.getCenterOffset(), referenceCenterOffset);
 
             if (p.isRepeatable()) {
                 boolean axisSeparable = isAxisSeparable(p);
@@ -171,7 +186,8 @@ public final class StructureCompiler {
                 // known at runtime (e.g. a "top" piece after a "body" piece).
                 DynamicOffsetPiece piece = new DynamicOffsetPiece(
                         p.getName(), tpl, entry.baseOffset, entry.offsetMode,
-                        entry.condition, entry.anchorPieceName, entry.anchorStep, p.isToolingVisible());
+                        entry.condition, entry.anchorPieceName, entry.anchorStep,
+                        p.isToolingVisible(), p.isOptional());
                 pieces.add(piece);
             } else {
                 // Fixed piece: single StructurePiece holding the canonical PieceTemplate directly
@@ -192,6 +208,16 @@ public final class StructureCompiler {
         // Hatch limits declared by structure elements are invisible here by default, which hides the
         // minimum counts from JEI and makes the auto-builder place no hatches.
         for (StructureDefinition.PieceEntry entry : def.getPieceEntries()) {
+            if (entry.piece instanceof StructureDefinition.MutablePiece mp && mp.template != null) {
+                for (IStructureElement<?>[][] layer : mp.template.getElements()) {
+                    for (IStructureElement<?>[] row : layer) {
+                        for (IStructureElement<?> element : row) {
+                            collectInheritedAbilityLimits(element, abilityLimits);
+                        }
+                    }
+                }
+                continue;
+            }
             for (IStructureElement element : entry.piece.getSymbolMap().values()) {
                 collectInheritedAbilityLimits(element, abilityLimits);
             }
@@ -200,41 +226,109 @@ public final class StructureCompiler {
         return new MultiPiecePattern(pieces, abilityLimits, abilityGroupLimits);
     }
 
+    private static boolean hasCenterElement(@NotNull PieceTemplate template) {
+        for (IStructureElement<?>[][] layer : template.getElements()) {
+            for (IStructureElement<?>[] row : layer) {
+                for (IStructureElement<?> element : row) {
+                    if (element != null && element.isCenter()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private static void collectInheritedAbilityLimits(@Nullable IStructureElement element,
                                                       @NotNull Map<MultiblockAbility<?>, int[]> limits) {
-        if (element instanceof AbilityElement) {
-            AbilityElement abilityElement = (AbilityElement) element;
+        if (element instanceof CompiledStructureElement<?> compiled) {
+            IStructureElement<?> unwrapped = compiled.getSource();
+            if (unwrapped != element) {
+                collectInheritedAbilityLimits(unwrapped, limits);
+            }
+            return;
+        }
+        if (element instanceof WrapperElement wrapper) {
+            collectInheritedAbilityLimits(wrapper.peekDelegate(), limits);
+            return;
+        }
+        if (element instanceof AbilityElement abilityElement) {
             MultiblockAbility<?>[] abilities = abilityElement.getAbilities();
             int min = abilityElement.getMinGlobalCount();
             int max = abilityElement.getMaxGlobalCount();
-            // Alternatives (energy OR laser ...): only single-ability declarations carry a minimum.
             if (abilities.length == 1 && (min > 0 || max >= 0)) {
                 mergeAbilityLimit(limits, abilities[0], min, max);
             }
             return;
         }
-        if (element instanceof CountedElement) {
-            collectInheritedAbilityLimits(((CountedElement) element).getDelegate(), limits);
+        if (element instanceof HatchElement hatchElement) {
+            int min = hatchElement.getMinGlobalCount();
+            int max = hatchElement.getMaxGlobalCount();
+            if (min > 0 || max >= 0) {
+                mergeAbilityLimit(limits, hatchElement.getAbility(), min, max);
+            }
             return;
         }
-        if (element instanceof ChainElement) {
-            // Alternatives again: max semantics keeps the widest accepted range.
-            for (IStructureElement child : ((ChainElement) element).getElements()) {
+        if (element instanceof MetaTileEntityElement mteElement) {
+            MultiblockAbility<?> ability = mteElement.getAbility();
+            int min = mteElement.getMinGlobalCount();
+            int max = mteElement.getMaxGlobalCount();
+            if (ability != null && (min > 0 || max >= 0)) {
+                mergeAbilityLimit(limits, ability, min, max);
+            }
+            return;
+        }
+        if (element instanceof CountedElement counted) {
+            int cMin = counted.getMinGlobalCount();
+            int cMax = counted.getMaxGlobalCount();
+            Map<MultiblockAbility<?>, int[]> delegateLimits = new LinkedHashMap<>();
+            collectInheritedAbilityLimits(counted.getDelegate(), delegateLimits);
+            if (!delegateLimits.isEmpty()) {
+                for (Map.Entry<MultiblockAbility<?>, int[]> entry : delegateLimits.entrySet()) {
+                    int[] dl = entry.getValue();
+                    int effMin = Math.max(dl[0], Math.max(0, cMin));
+                    int effMax = cMax < 0 ? dl[1] : (dl[1] < 0 ? cMax : Math.min(dl[1], cMax));
+                    mergeAbilityLimit(limits, entry.getKey(), effMin, effMax);
+                }
+            } else if (cMin > 0 || cMax >= 0) {
+                MultiblockAbility<?> singleAbility = unwrapSingleAbility(counted.getDelegate());
+                if (singleAbility != null) {
+                    mergeAbilityLimit(limits, singleAbility, cMin, cMax);
+                }
+            }
+            return;
+        }
+        if (element instanceof ChainElement chain) {
+            for (IStructureElement child : chain.getElements()) {
                 collectInheritedAbilityLimits(child, limits);
             }
         }
     }
 
+    @Nullable
+    private static MultiblockAbility<?> unwrapSingleAbility(@NotNull IStructureElement element) {
+        if (element instanceof WrapperElement wrapper) {
+            return unwrapSingleAbility(wrapper.peekDelegate());
+        }
+        if (element instanceof CountedElement counted) {
+            return unwrapSingleAbility(counted.getDelegate());
+        }
+        if (element instanceof AbilityElement abilityElement) {
+            MultiblockAbility<?>[] abilities = abilityElement.getAbilities();
+            return abilities.length == 1 ? abilities[0] : null;
+        }
+        if (element instanceof HatchElement hatchElement) {
+            return hatchElement.getAbility();
+        }
+        if (element instanceof MetaTileEntityElement mteElement) {
+            return mteElement.getAbility();
+        }
+        return null;
+    }
+
     private static void mergeAbilityLimit(@NotNull Map<MultiblockAbility<?>, int[]> limits,
                                           @NotNull MultiblockAbility<?> ability, int min, int max) {
-        int[] existing = limits.get(ability);
-        if (existing == null) {
-            limits.put(ability, new int[]{min, max});
-            return;
-        }
-        int mergedMin = Math.max(existing[0], min);
-        int mergedMax = existing[1] < 0 || max < 0 ? -1 : Math.max(existing[1], max);
-        limits.put(ability, new int[]{mergedMin, mergedMax});
+        limits.put(ability, StructureCompilerGeometryHelper.mergeAbilityLimit(limits.get(ability), min, max));
     }
 
     // --- AABB computation ---
@@ -265,47 +359,21 @@ public final class StructureCompiler {
             int palm = tpl.getXLength();
             PieceTemplate.CenterOffset center = tpl.getCenterOffset();
 
-            // Compute max expanded dimensions for repeatable pieces
-            int maxPalm = palm;
-            int maxThumb = thumb;
-            int maxFinger = finger;
-            if (p.isRepeatable()) {
-                int[][] ranges = p.getRepeatRanges();
-                int[] axes = p.getRepeatAxes();
-                int[] steps = p.getStepSizes();
-                for (int i = 0; i < axes.length; i++) {
-                    int expansion = steps[i] * (ranges[i][1] - 1);
-                    switch (axes[i]) {
-                        case 0:
-                            maxPalm += expansion;
-                            break;
-                        case 1:
-                            maxThumb += expansion;
-                            break;
-                        case 2:
-                            maxFinger += expansion;
-                            break;
-                        default:
-                            break;
-                    }
-                }
-            }
+            int[] axes = p.isRepeatable() ? p.getRepeatAxes() : new int[0];
+            int[][] ranges = p.isRepeatable() ? p.getRepeatRanges() : new int[0][0];
+            int[] steps = p.isRepeatable() ? p.getStepSizes() : new int[0];
+            int[] bounds = StructureCompilerGeometryHelper.expandLocalPieceBounds(
+                    offset.getX(), offset.getY(), offset.getZ(),
+                    palm, thumb, finger,
+                    center.x(), center.y(), center.minZ(), center.maxZ(),
+                    axes, ranges, steps);
 
-            // Compute piece AABB relative to controller (structure-local coords)
-            int ox = offset.getX(), oy = offset.getY(), oz = offset.getZ();
-            int pieceMinX = ox - center.x();
-            int pieceMinY = oy - center.y();
-            int pieceMinZ = oz - center.maxZ(); // backward extent uses maxZ
-            int pieceMaxX = ox + maxPalm - 1 - center.x();
-            int pieceMaxY = oy + maxThumb - 1 - center.y();
-            int pieceMaxZ = oz + maxFinger - 1 - center.minZ(); // forward extent uses minZ
-
-            minX = Math.min(minX, pieceMinX);
-            minY = Math.min(minY, pieceMinY);
-            minZ = Math.min(minZ, pieceMinZ);
-            maxX = Math.max(maxX, pieceMaxX);
-            maxY = Math.max(maxY, pieceMaxY);
-            maxZ = Math.max(maxZ, pieceMaxZ);
+            minX = Math.min(minX, bounds[0]);
+            minY = Math.min(minY, bounds[1]);
+            minZ = Math.min(minZ, bounds[2]);
+            maxX = Math.max(maxX, bounds[3]);
+            maxY = Math.max(maxY, bounds[4]);
+            maxZ = Math.max(maxZ, bounds[5]);
         }
 
         return new BlockPos[]{new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ)};
@@ -324,84 +392,19 @@ public final class StructureCompiler {
      * @return true if the pattern is a tensor product
      */
     static boolean isTensorProduct(@NotNull IStructurePiece piece) {
-        return analyzeShape(piece).tensorProduct;
+        return StructureCompilerGeometryHelper.isTensorProductFlag(analyzeShapeFlags(piece));
     }
 
-    /**
-     * Detect whether each repeat axis can be probed independently.
-     *
-     * <p>This deliberately accepts more than full tensor products: hollow shells,
-     * rectangular frames, and layered shapes are safe when every repeat axis has
-     * the same non-empty mask on every slice perpendicular to that axis. Runtime
-     * still performs one final full verification after choosing axis sizes.
-     */
     static boolean isAxisSeparable(@NotNull IStructurePiece piece) {
-        return analyzeShape(piece).axisSeparable;
+        return StructureCompilerGeometryHelper.isAxisSeparableFlag(analyzeShapeFlags(piece));
     }
 
-    @NotNull
-    private static ShapeAnalysis analyzeShape(@NotNull IStructurePiece piece) {
-        String[][] pattern = piece.getPattern();
-        if (pattern == null || pattern.length == 0) {
-            return new ShapeAnalysis(true, true);
-        }
-
-        // Find the first non-empty cell as the reference marker
-        char marker = 0;
-        boolean foundMarker = false;
-        for (String[] aisle : pattern) {
-            for (String row : aisle) {
-                for (int i = 0; i < row.length(); i++) {
-                    char c = row.charAt(i);
-                    if (c != ' ') {
-                        marker = c;
-                        foundMarker = true;
-                        break;
-                    }
-                }
-                if (foundMarker) break;
-            }
-            if (foundMarker) break;
-        }
-
-        if (!foundMarker) {
-            return new ShapeAnalysis(false, false);
-        }
-
+    private static int analyzeShapeFlags(@NotNull IStructurePiece piece) {
         Map<Character, IStructureElement> symbolMap = piece.getSymbolMap();
-        boolean tensor = isUniformSolid(pattern, marker) && isAxisProbeElement(symbolMap.get(marker));
-        boolean axisSeparable = allNonSpaceCellsProbeable(pattern, symbolMap)
-                && repeatAxesHaveBoundaryCells(pattern, piece.getRepeatAxes())
-                && isAxisSeparableMask(pattern, piece.getRepeatAxes());
-        return new ShapeAnalysis(tensor, axisSeparable);
-    }
-
-    private static boolean isUniformSolid(@NotNull String[][] pattern, char marker) {
-        for (String[] aisle : pattern) {
-            for (String row : aisle) {
-                for (int i = 0; i < row.length(); i++) {
-                    if (row.charAt(i) != marker) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
-    }
-
-    private static boolean allNonSpaceCellsProbeable(@NotNull String[][] pattern,
-                                                     @NotNull Map<Character, IStructureElement> symbolMap) {
-        for (String[] aisle : pattern) {
-            for (String row : aisle) {
-                for (int i = 0; i < row.length(); i++) {
-                    char marker = row.charAt(i);
-                    if (marker != ' ' && !isAxisProbeElement(symbolMap.get(marker))) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
+        return StructureCompilerGeometryHelper.analyzeShapeFlags(
+                piece.getPattern(),
+                piece.getRepeatAxes(),
+                c -> isAxisProbeElement(symbolMap.get((char) c)));
     }
 
     private static boolean isAxisProbeElement(@Nullable IStructureElement element) {
@@ -417,255 +420,23 @@ public final class StructureCompiler {
         if (!element.getDependencies().isEmpty()) {
             return false;
         }
-        return element.getCandidates().length <= 1
+        BlockInfo[] candidates = element.getCandidates();
+        int candidateCount = candidates == null ? 0 : candidates.length;
+        return candidateCount <= 1
                 && element.getMinGlobalCount() == 0
                 && element.getMaxGlobalCount() == -1
                 && element.getMinLayerCount() == 0
                 && element.getMaxLayerCount() == -1;
     }
 
-    private static boolean repeatAxesHaveBoundaryCells(@NotNull String[][] pattern, @NotNull int[] repeatAxes) {
-        for (int axis : repeatAxes) {
-            int[] dims = dimensions(pattern);
-            if (axis < 0 || axis >= dims.length || dims[axis] <= 0
-                    || !sliceHasNonSpace(pattern, axis, dims[axis] - 1)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean isAxisSeparableMask(@NotNull String[][] pattern, @NotNull int[] repeatAxes) {
-        return isUniformFilledMask(pattern)
-                || isBoundaryShellMask(pattern)
-                || isLayeredMask(pattern)
-                || repeatAxesShareSliceMasks(pattern, repeatAxes);
-    }
-
-    private static boolean isUniformFilledMask(@NotNull String[][] pattern) {
-        int[] dims = dimensions(pattern);
-        for (int z = 0; z < dims[2]; z++) {
-            for (int y = 0; y < dims[1]; y++) {
-                for (int x = 0; x < dims[0]; x++) {
-                    if (pattern[z][y].charAt(x) == ' ') {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
-    }
-
-    private static boolean isBoundaryShellMask(@NotNull String[][] pattern) {
-        int[] dims = dimensions(pattern);
-        int activeDimensions = 0;
-        for (int dim : dims) {
-            if (dim > 1) {
-                activeDimensions++;
-            }
-        }
-        if (activeDimensions == 0) {
-            return false;
-        }
-
-        for (int z = 0; z < dims[2]; z++) {
-            for (int y = 0; y < dims[1]; y++) {
-                for (int x = 0; x < dims[0]; x++) {
-                    boolean expectedFilled = isBoundaryCoordinate(x, dims[0])
-                            || isBoundaryCoordinate(y, dims[1])
-                            || isBoundaryCoordinate(z, dims[2]);
-                    boolean actualFilled = pattern[z][y].charAt(x) != ' ';
-                    if (expectedFilled != actualFilled) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
-    }
-
-    private static boolean isBoundaryCoordinate(int coordinate, int length) {
-        return length > 1 && (coordinate == 0 || coordinate == length - 1);
-    }
-
-    private static boolean isLayeredMask(@NotNull String[][] pattern) {
-        for (int axis = 0; axis < 3; axis++) {
-            if (hasOnlyFullOrEmptySlices(pattern, axis)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean hasOnlyFullOrEmptySlices(@NotNull String[][] pattern, int axis) {
-        int[] dims = dimensions(pattern);
-        int length = dims[axis];
-        if (length <= 1) {
-            return false;
-        }
-
-        boolean hasFilledSlice = false;
-        boolean hasEmptySlice = false;
-        for (int slice = 0; slice < length; slice++) {
-            int filled = countFilledInSlice(pattern, axis, slice);
-            int area = sliceArea(dims, axis);
-            if (filled == 0) {
-                hasEmptySlice = true;
-            } else if (filled == area) {
-                hasFilledSlice = true;
-            } else {
-                return false;
-            }
-        }
-        return hasFilledSlice && hasEmptySlice;
-    }
-
-    private static int countFilledInSlice(@NotNull String[][] pattern, int axis, int slice) {
-        int[] dims = dimensions(pattern);
-        int filled = 0;
-        for (int z = 0; z < dims[2]; z++) {
-            for (int y = 0; y < dims[1]; y++) {
-                for (int x = 0; x < dims[0]; x++) {
-                    if (coordinateForAxis(axis, x, y, z) == slice
-                            && pattern[z][y].charAt(x) != ' ') {
-                        filled++;
-                    }
-                }
-            }
-        }
-        return filled;
-    }
-
-    private static int sliceArea(@NotNull int[] dims, int axis) {
-        int area = 1;
-        for (int i = 0; i < dims.length; i++) {
-            if (i != axis) {
-                area *= dims[i];
-            }
-        }
-        return area;
-    }
-
-    private static boolean repeatAxesShareSliceMasks(@NotNull String[][] pattern, @NotNull int[] repeatAxes) {
-        for (int axis : repeatAxes) {
-            if (!axisSharesSliceMask(pattern, axis)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean axisSharesSliceMask(@NotNull String[][] pattern, int axis) {
-        int[] dims = dimensions(pattern);
-        int length = dims[axis];
-        if (length <= 0) {
-            return false;
-        }
-        int referenceSlice = firstNonEmptySlice(pattern, axis, length);
-        if (referenceSlice < 0) {
-            return false;
-        }
-        for (int slice = 0; slice < length; slice++) {
-            if (sliceHasNonSpace(pattern, axis, slice)
-                    && !sameSliceMask(pattern, axis, referenceSlice, slice)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    @NotNull
-    private static int[] dimensions(@NotNull String[][] pattern) {
-        int z = pattern.length;
-        int y = z == 0 ? 0 : pattern[0].length;
-        int x = y == 0 ? 0 : pattern[0][0].length();
-        return new int[] { x, y, z };
-    }
-
-    private static int firstNonEmptySlice(@NotNull String[][] pattern, int axis, int length) {
-        for (int slice = 0; slice < length; slice++) {
-            if (sliceHasNonSpace(pattern, axis, slice)) {
-                return slice;
-            }
-        }
-        return -1;
-    }
-
-    private static boolean sliceHasNonSpace(@NotNull String[][] pattern, int axis, int slice) {
-        int[] dims = dimensions(pattern);
-        for (int z = 0; z < dims[2]; z++) {
-            for (int y = 0; y < dims[1]; y++) {
-                for (int x = 0; x < dims[0]; x++) {
-                    if (coordinateForAxis(axis, x, y, z) == slice
-                            && pattern[z][y].charAt(x) != ' ') {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean sameSliceMask(@NotNull String[][] pattern, int axis,
-                                         int referenceSlice, int candidateSlice) {
-        int[] dims = dimensions(pattern);
-        for (int z = 0; z < dims[2]; z++) {
-            for (int y = 0; y < dims[1]; y++) {
-                for (int x = 0; x < dims[0]; x++) {
-                    int coordinate = coordinateForAxis(axis, x, y, z);
-                    if (coordinate != referenceSlice) {
-                        continue;
-                    }
-                    int candidateX = axis == 0 ? candidateSlice : x;
-                    int candidateY = axis == 1 ? candidateSlice : y;
-                    int candidateZ = axis == 2 ? candidateSlice : z;
-                    boolean referenceFilled = pattern[z][y].charAt(x) != ' ';
-                    boolean candidateFilled = pattern[candidateZ][candidateY].charAt(candidateX) != ' ';
-                    if (referenceFilled != candidateFilled) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
-    }
-
-    private static int coordinateForAxis(int axis, int x, int y, int z) {
-        switch (axis) {
-            case 0:
-                return x;
-            case 1:
-                return y;
-            case 2:
-                return z;
-            default:
-                return -1;
-        }
-    }
-
-    private static final class ShapeAnalysis {
-
-        private final boolean tensorProduct;
-        private final boolean axisSeparable;
-
-        private ShapeAnalysis(boolean tensorProduct, boolean axisSeparable) {
-            this.tensorProduct = tensorProduct;
-            this.axisSeparable = axisSeparable;
-        }
-    }
-
-    // --- Strategy selection ---
-
-    /**
-     * Select the search strategy based on axis count and tensor detection.
-     *
-     * @param p       the structure piece
-     * @param isTensor whether the piece is a tensor product
-     * @return the selected search strategy
-     */
     static SearchStrategy pickStrategy(@NotNull IStructurePiece p, boolean isTensor) {
-        if (p.getRepeatAxes().length == 1) return SearchStrategy.SLIDING_1D;
-        return isTensor ? SearchStrategy.INDEPENDENT_1D : SearchStrategy.NESTED_BACKTRACKING;
+        int code = StructureCompilerGeometryHelper.pickStrategyCode(p.getRepeatAxes().length, isTensor);
+        if (code == StructureCompilerGeometryHelper.STRATEGY_SLIDING_1D) {
+            return SearchStrategy.SLIDING_1D;
+        }
+        return code == StructureCompilerGeometryHelper.STRATEGY_INDEPENDENT_1D
+                ? SearchStrategy.INDEPENDENT_1D
+                : SearchStrategy.NESTED_BACKTRACKING;
     }
 
     // --- Piece template compilation ---
@@ -765,20 +536,10 @@ public final class StructureCompiler {
         }
 
         if (hasCenter) {
-            // Auto-discover center from isCenter predicate
-            return compiler.buildPieceTemplate();
+            return compiler.buildPieceTemplate(structureDescription);
         } else {
-            // Use the piece's explicit center offset, falling back to the
-            // reference centerOffset when the piece's own offset is the
-            // default {0,0,0} and a reference is available. This ensures
-            // alignment with the first (isCenter) piece in the structure.
-            int[] co = piece.getCenterOffset();
-            if (referenceCenterOffset != null
-                    && co[0] == 0 && co[1] == 0 && co[2] == 0) {
-                co = referenceCenterOffset;
-            }
-            // Convert {x, y, z} to {x, y, z, minZ, maxZ}
-            // For a non-repeatable base piece, minZ = maxZ = z
+            int[] co = StructureCompilerGeometryHelper.resolveEffectiveCenterOffset(
+                    false, piece.getCenterOffset(), referenceCenterOffset);
             int[] templateCenterOffset = new int[]{co[0], co[1], co[2], co[2], co[2]};
             return compiler.buildPieceTemplate(templateCenterOffset, structureDescription);
         }

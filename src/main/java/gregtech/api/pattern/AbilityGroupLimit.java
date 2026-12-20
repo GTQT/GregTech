@@ -89,4 +89,30 @@ public final class AbilityGroupLimit {
         }
         return false;
     }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof AbilityGroupLimit)) {
+            return false;
+        }
+        AbilityGroupLimit other = (AbilityGroupLimit) obj;
+        return min == other.min
+                && max == other.max
+                && displayAbility.equals(other.displayAbility)
+                && abilities.equals(other.abilities)
+                && excludedCombination.equals(other.excludedCombination);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = displayAbility.hashCode();
+        result = 31 * result + abilities.hashCode();
+        result = 31 * result + excludedCombination.hashCode();
+        result = 31 * result + min;
+        result = 31 * result + max;
+        return result;
+    }
 }

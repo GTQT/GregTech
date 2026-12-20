@@ -6,6 +6,8 @@ import net.minecraft.util.EnumFacing;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
+
 /**
  * Complete orientation state used by structure operations.
  */
@@ -25,9 +27,9 @@ public final class StructureOrientation {
                                  @NotNull EnumFacing up,
                                  boolean flipped,
                                  boolean allowsFlip) {
-        this.front = front;
-        this.structureFront = structureFront;
-        this.up = up;
+        this.front = Objects.requireNonNull(front, "front");
+        this.structureFront = Objects.requireNonNull(structureFront, "structureFront");
+        this.up = Objects.requireNonNull(up, "up");
         this.flipped = flipped;
         this.allowsFlip = allowsFlip;
     }

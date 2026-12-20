@@ -7,6 +7,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pattern.element.FormedStructureMetadata;
 import gregtech.api.pattern.element.StructureElementPreview;
 import gregtech.api.util.BlockInfo;
+import gregtech.api.util.ExplicitFrontFacingBlockInfo;
 import gregtech.api.util.RelativeDirection;
 
 import net.minecraft.init.Blocks;
@@ -124,22 +125,17 @@ public final class MultiPiecePreviewAssembler {
             if (toolingVisible) {
                 toolingPieceIndex++;
             }
-            boolean defaultToolingSelection = forcedToolingPieceIndex == DEFAULT_TOOLING_PIECES;
-            boolean hasExplicitToolingSelection = forcedToolingPieceIndex > ALL_TOOLING_PIECES;
             boolean excludedToolingPiece = toolingVisible &&
                     StructureExclusions.isExcluded(channelValues, toolingPieceIndex);
-            if (excludedToolingPiece ||
-                    (defaultToolingSelection && toolingVisible && toolingPieceIndex > 2) ||
-                    (cumulativeToolingPieceSelection && hasExplicitToolingSelection && toolingVisible &&
-                            toolingPieceIndex > forcedToolingPieceIndex)) {
+            if (StructurePreviewHelper.shouldSkipToolingPiece(
+                    toolingVisible, toolingPieceIndex, forcedToolingPieceIndex,
+                    cumulativeToolingPieceSelection, excludedToolingPiece)) {
                 pieceResults.add(PieceResult.empty());
                 continue;
             }
-            boolean forcedActive = toolingVisible &&
-                    ((cumulativeToolingPieceSelection && hasExplicitToolingSelection &&
-                            toolingPieceIndex <= forcedToolingPieceIndex) ||
-                            (!cumulativeToolingPieceSelection && toolingPieceIndex == forcedToolingPieceIndex) ||
-                            (defaultToolingSelection && toolingPieceIndex <= 2));
+            boolean forcedActive = StructurePreviewHelper.isForcedActiveToolingPiece(
+                    toolingVisible, toolingPieceIndex, forcedToolingPieceIndex,
+                    cumulativeToolingPieceSelection);
             if (!forcedActive && !piece.isActive(activation)) {
                 if (toolingVisible) {
                     pieceResults.add(PieceResult.empty());
@@ -368,7 +364,7 @@ public final class MultiPiecePreviewAssembler {
             if (cellOverrides != null) {
                 for (Map.Entry<BlockPos, ItemStack> entry : cellOverrides.entrySet()) {
                     if (entry.getKey() != null && StructureCellOverrides.isUsable(entry.getValue())) {
-                        this.cellOverrides.put(entry.getKey(),
+                        this.cellOverrides.put(entry.getKey().toImmutable(),
                                 StructureCellOverrides.normalize(entry.getValue()));
                     }
                 }
@@ -405,10 +401,10 @@ public final class MultiPiecePreviewAssembler {
                     finishActivePiece();
                     continue;
                 }
-                int sourceBudget = Math.max(1, remaining / repeats);
+                int sourceBudget = StructurePreviewHelper.computeSourceBudget(remaining, repeats);
                 int sourceProcessed = activePiece.cellTask.advance(sourceBudget, activePiece::accept);
-                int workProcessed = sourceProcessed * repeats;
-                processed += workProcessed;
+                int workProcessed = StructurePreviewHelper.saturateWorkUnits(sourceProcessed, repeats);
+                processed = (int) Math.min(Integer.MAX_VALUE, (long) processed + workProcessed);
                 processedWork += workProcessed;
                 remaining -= workProcessed;
 
@@ -426,15 +422,12 @@ public final class MultiPiecePreviewAssembler {
         }
 
         public float getProgress() {
-            int pieceCount = pattern.getPieceList().size();
-            if (complete || pieceCount == 0) {
-                return 1.0F;
-            }
-            float completedPieces = nextPieceIndex;
-            if (activePiece != null) {
-                completedPieces = nextPieceIndex - 1 + activePiece.cellTask.getProgress();
-            }
-            return Math.min(1.0F, Math.max(0.0F, completedPieces / pieceCount));
+            return StructurePreviewHelper.computeIncrementalProgress(
+                    complete,
+                    pattern.getPieceList().size(),
+                    nextPieceIndex,
+                    activePiece != null,
+                    activePiece == null ? 0.0F : activePiece.cellTask.getProgress());
         }
 
         public long getProcessedWork() {
@@ -508,18 +501,16 @@ public final class MultiPiecePreviewAssembler {
                 if (toolingVisible) {
                     toolingPieceIndex++;
                 }
-                boolean defaultToolingSelection = forcedToolingPieceIndex == DEFAULT_TOOLING_PIECES;
-                boolean hasExplicitToolingSelection = forcedToolingPieceIndex > ALL_TOOLING_PIECES;
-                if ((defaultToolingSelection && toolingVisible && toolingPieceIndex > 2) ||
-                        (cumulativeToolingPieceSelection && hasExplicitToolingSelection && toolingVisible &&
-                                toolingPieceIndex > forcedToolingPieceIndex)) {
+                boolean excludedToolingPiece = toolingVisible &&
+                        StructureExclusions.isExcluded(channelValues, toolingPieceIndex);
+                if (StructurePreviewHelper.shouldSkipToolingPiece(
+                        toolingVisible, toolingPieceIndex, forcedToolingPieceIndex,
+                        cumulativeToolingPieceSelection, excludedToolingPiece)) {
                     continue;
                 }
-                boolean forcedActive = toolingVisible &&
-                        ((cumulativeToolingPieceSelection && hasExplicitToolingSelection &&
-                                toolingPieceIndex <= forcedToolingPieceIndex) ||
-                                (!cumulativeToolingPieceSelection && toolingPieceIndex == forcedToolingPieceIndex) ||
-                                (defaultToolingSelection && toolingPieceIndex <= 2));
+                boolean forcedActive = StructurePreviewHelper.isForcedActiveToolingPiece(
+                        toolingVisible, toolingPieceIndex, forcedToolingPieceIndex,
+                        cumulativeToolingPieceSelection);
                 if (!forcedActive && !piece.isActive(activation)) {
                     continue;
                 }
@@ -645,15 +636,16 @@ public final class MultiPiecePreviewAssembler {
                 ItemStack override = StructureCellOverrides.find(cellOverrides, global);
                 if (override != null) {
                     BlockInfo pinned = findOverrideCandidate(previewEntry, override);
-                    if (pinned == null) {
-                        continue;
+                    if (pinned != null) {
+                        selected = pinned;
                     }
-                    selected = pinned;
                 }
-                selected = selectPlacement(selected, blocks.get(global), previewEntry, abilityTracker, override != null);
+                selected = selectPlacement(selected, blocks.get(global), previewEntry, abilityTracker,
+                        override != null && selected != info);
                 if (!isOccupied(selected)) {
                     continue;
                 }
+                selected = PiecePreviewBuilder.copyPreviewTileEntity(selected);
                 blocks.put(global, selected);
                 previewEntries.put(global, previewEntry);
                 abilityTracker.record(selected);
@@ -753,18 +745,15 @@ public final class MultiPiecePreviewAssembler {
     private static int[] resolveInternalRepetitions(@NotNull PieceTemplate template,
                                                     @Nullable Map<String, Integer> channelValues) {
         PieceTemplate.AisleDef[] aisles = template.getAisles();
-        int[] repetitions = new int[aisles.length];
+        int[] mins = new int[aisles.length];
+        int[] maxs = new int[aisles.length];
+        String[] names = new String[aisles.length];
         for (int i = 0; i < aisles.length; i++) {
-            PieceTemplate.AisleDef aisle = aisles[i];
-            Integer value = aisle.channelName() == null || channelValues == null
-                    ? null
-                    : channelValues.get(aisle.channelName());
-            repetitions[i] = value == null
-                    ? aisle.minRepeat()
-                    : PieceRuntimeState.resolveRepetitionValue(
-                            value, aisle.minRepeat(), aisle.maxRepeat());
+            mins[i] = aisles[i].minRepeat();
+            maxs[i] = aisles[i].maxRepeat();
+            names[i] = aisles[i].channelName();
         }
-        return repetitions;
+        return StructurePreviewHelper.resolveInternalRepetitions(mins, maxs, names, channelValues);
     }
 
     @NotNull
@@ -772,10 +761,8 @@ public final class MultiPiecePreviewAssembler {
                                                    @NotNull int[] repetitions,
                                                    @NotNull StructureOrientation orientation) {
         PieceTemplate.CenterOffset centerOffset = template.getCenterOffset();
-        int finger = -centerOffset.maxZ();
-        for (int i = 0; i < centerOffset.z() && i < repetitions.length; i++) {
-            finger += repetitions[i];
-        }
+        int finger = StructurePreviewHelper.calculatePreviewCenterFinger(
+                centerOffset.z(), centerOffset.maxZ(), repetitions);
         return RelativeDirection.setActualRelativeOffset(
                 0, 0, finger,
                 orientation.getStructureFront(),
@@ -789,21 +776,31 @@ public final class MultiPiecePreviewAssembler {
                                                       boolean useControllerPreviewFacing) {
         PreviewFacingResolver.orientExteriorFacingMetaTileEntities(blocks);
 
-        // Controller facings come from their explicit declaration. Do not infer
-        // a controller direction from neighboring air blocks.
         blocks.forEach((ignored, info) -> {
             if (!(info.getTileEntity() instanceof MetaTileEntityHolder holder)) {
                 return;
             }
             MetaTileEntity metaTileEntity = holder.getMetaTileEntity();
-            if (metaTileEntity == null || controller == null ||
+            if (metaTileEntity == null) {
+                return;
+            }
+            if (info instanceof ExplicitFrontFacingBlockInfo explicitInfo && controller != null) {
+                EnumFacing explicit = explicitInfo.getFrontFacing(controller);
+                if (explicit != null && metaTileEntity.isValidFrontFacing(explicit)) {
+                    metaTileEntity.setFrontFacing(explicit);
+                }
+                return;
+            }
+            if (controller == null ||
                     !(metaTileEntity instanceof MultiblockControllerBase) ||
                     !metaTileEntity.metaTileEntityId.equals(controller.metaTileEntityId)) {
                 return;
             }
-            EnumFacing previewFacing = useControllerPreviewFacing
-                    ? (controller.getWorld() == null ? controller.getPreviewFrontFacing() : controller.getFrontFacing())
-                    : orientation.getFront();
+            EnumFacing previewFacing = EnumFacing.values()[
+                    StructurePreviewHelper.resolveControllerPreviewFacing(
+                            useControllerPreviewFacing,
+                            controller.getPreviewFrontFacing().ordinal(),
+                            orientation.getFront().ordinal())];
             if (metaTileEntity.isValidFrontFacing(previewFacing)) {
                 metaTileEntity.setFrontFacing(previewFacing);
             }
@@ -821,18 +818,8 @@ public final class MultiPiecePreviewAssembler {
         if (!(piece instanceof RepeatGroupPiece repeatPiece)) {
             return new int[0];
         }
-        int[][] ranges = repeatPiece.getRepeatRanges();
-        String[] names = repeatPiece.getRepeatChannelNames();
-        int[] repetitions = new int[ranges.length];
-        for (int i = 0; i < ranges.length; i++) {
-            Integer value = names == null || i >= names.length || names[i] == null || channelValues == null
-                    ? null
-                    : channelValues.get(names[i]);
-            repetitions[i] = value == null
-                    ? ranges[i][0]
-                    : PieceRuntimeState.resolveRepetitionValue(value, ranges[i][0], ranges[i][1]);
-        }
-        return repetitions;
+        return StructurePreviewHelper.resolveExternalRepetitions(
+                repeatPiece.getRepeatRanges(), repeatPiece.getRepeatChannelNames(), channelValues);
     }
 
     private static void forEachExternalRepeat(@NotNull StructurePiece piece,
@@ -842,31 +829,11 @@ public final class MultiPiecePreviewAssembler {
             consumer.accept(BlockPos.ORIGIN);
             return;
         }
-        for (int repetition : repetitions) {
-            if (repetition <= 0) return;
-        }
-
-        int[] axes = repeatPiece.getRepeatAxes();
-        int[] steps = repeatPiece.getStepSizes();
-        int[] indices = new int[repetitions.length];
-        boolean more = true;
-        while (more) {
-            int[] local = {0, 0, 0};
-            for (int i = 0; i < indices.length; i++) {
-                local[axes[i]] += steps[i] * indices[i];
-            }
-            consumer.accept(new BlockPos(local[0], local[1], local[2]));
-
-            more = false;
-            for (int i = 0; i < indices.length; i++) {
-                indices[i]++;
-                if (indices[i] < repetitions[i]) {
-                    more = true;
-                    break;
-                }
-                indices[i] = 0;
-            }
-        }
+        StructurePreviewHelper.forEachExternalRepeatOffsets(
+                repeatPiece.getRepeatAxes(),
+                repeatPiece.getStepSizes(),
+                repetitions,
+                local -> consumer.accept(new BlockPos(local[0], local[1], local[2])));
     }
 
     @Nullable
@@ -913,7 +880,7 @@ public final class MultiPiecePreviewAssembler {
                                              boolean pinned) {
         if (!isOccupied(preferred)) return preferred;
         if (existing != null) tracker.release(existing);
-        if (tracker.canPlace(preferred)) return preferred;
+        if (tracker.canPlace(preferred)) return PiecePreviewBuilder.copyPreviewTileEntity(preferred);
         StructureElementPreview.CandidateGroup group = previewEntry.selectedGroup;
         if (!pinned && group != null) {
             BlockInfo alternative = tracker.selectHatch(group.getCandidates(),
@@ -921,7 +888,7 @@ public final class MultiPiecePreviewAssembler {
             if (alternative != null) return PiecePreviewBuilder.copyPreviewTileEntity(alternative);
         }
         BlockInfo fallback = findFallback(previewEntry, tracker);
-        if (fallback != null) return fallback;
+        if (fallback != null) return PiecePreviewBuilder.copyPreviewTileEntity(fallback);
         if (existing != null) tracker.record(existing);
         return BlockInfo.EMPTY;
     }
@@ -956,6 +923,7 @@ public final class MultiPiecePreviewAssembler {
             @NotNull AbilityPlacementTracker abilityTracker) {
         for (BlockInfo candidate : group.getCandidates()) {
             if (candidate != null
+                    && candidate.getBlockState() != null
                     && candidate.getBlockState().getBlock() != Blocks.AIR
                     && abilityTracker.canPlace(candidate)) {
                 return candidate;
@@ -1047,7 +1015,7 @@ public final class MultiPiecePreviewAssembler {
 
         @NotNull
         public Map<BlockPos, StructureElementPreviewEntry> getPreviewEntries() {
-            return previewEntries;
+            return Collections.unmodifiableMap(previewEntries);
         }
 
         @NotNull
@@ -1123,12 +1091,14 @@ public final class MultiPiecePreviewAssembler {
         private int maxZ = Integer.MIN_VALUE;
 
         private void include(@NotNull BlockPos pos) {
-            minX = Math.min(minX, pos.getX());
-            minY = Math.min(minY, pos.getY());
-            minZ = Math.min(minZ, pos.getZ());
-            maxX = Math.max(maxX, pos.getX());
-            maxY = Math.max(maxY, pos.getY());
-            maxZ = Math.max(maxZ, pos.getZ());
+            int[] bounds = new int[]{minX, minY, minZ, maxX, maxY, maxZ};
+            StructurePreviewHelper.expandBounds(bounds, pos.getX(), pos.getY(), pos.getZ());
+            minX = bounds[0];
+            minY = bounds[1];
+            minZ = bounds[2];
+            maxX = bounds[3];
+            maxY = bounds[4];
+            maxZ = bounds[5];
         }
     }
 }

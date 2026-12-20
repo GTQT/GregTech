@@ -124,13 +124,13 @@ public final class StructureFailureTrace {
                                                        @NotNull String operation,
                                                        @Nullable PatternError error,
                                                        @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities) {
-        Builder builder = new Builder(controller.getMetaName(), controller.getPos())
+        Builder builder = new Builder(controller.getMetaName(), controller.getPos().toImmutable())
                 .formed(controller.isStructureFormed())
                 .orientation(StructureOrientation.fromController(controller))
                 .path(path)
                 .operation(operation)
                 .result("failed")
-                .kind(missingAbilities.isEmpty() ? Kind.BLOCK_MISMATCH : Kind.MISSING_ABILITY)
+                .kind(classifyError(error, missingAbilities))
                 .missingAbilities(missingAbilities);
         return builder.error(error).build();
     }
@@ -303,12 +303,12 @@ public final class StructureFailureTrace {
         }
         StringJoiner joiner = new StringJoiner(", ", "{", "}");
         for (Map.Entry<MultiblockAbility<?>, Integer> entry : missingAbilities.entrySet()) {
-            if (includeZero || entry.getValue() > 0) {
-                joiner.add(entry.getKey() + "=" + entry.getValue());
+            Integer value = entry.getValue();
+            if (entry.getKey() != null && value != null && (includeZero || value > 0)) {
+                joiner.add(entry.getKey() + "=" + value);
             }
         }
-        String result = joiner.toString();
-        return "{}".equals(result) ? "{}" : result;
+        return joiner.toString();
     }
 
     @NotNull
@@ -420,7 +420,7 @@ public final class StructureFailureTrace {
 
         public Builder(@NotNull String controllerId, @NotNull BlockPos controllerPos) {
             this.controllerId = controllerId;
-            this.controllerPos = controllerPos;
+            this.controllerPos = controllerPos.toImmutable();
         }
 
         @NotNull
@@ -516,7 +516,7 @@ public final class StructureFailureTrace {
 
         @NotNull
         public Builder errorPosition(@Nullable BlockPos errorPos) {
-            this.errorPos = errorPos;
+            this.errorPos = errorPos == null ? null : errorPos.toImmutable();
             return this;
         }
 

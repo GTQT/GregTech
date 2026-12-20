@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -60,12 +61,12 @@ public final class CasingDefinition {
      * @param translationKey the translation key for the name
      * @return a new ICasing instance
      */
-    public static ICasing simple(@NotNull IBlockState state, @NotNull String translationKey) {
-        return new SimpleCasing(state, translationKey);
+    public static ICasing simple(@NotNull IBlockState state, @Nullable String translationKey) {
+        return new SimpleCasing(state, resolveTranslationKey(state, translationKey));
     }
 
     public static ICasing simple(@NotNull IBlockState state) {
-        return new SimpleCasing(state, state.getBlock().getTranslationKey());
+        return new SimpleCasing(state, resolveTranslationKey(state, null));
     }
 
     /**
@@ -205,9 +206,10 @@ public final class CasingDefinition {
         List<ICasing> casings = new ArrayList<>();
         for (Map.Entry<IBlockState, V> entry : map.entrySet()) {
             V value = entry.getValue();
+            IBlockState state = entry.getKey();
             casings.add(new TieredCasing(
-                    entry.getKey(),
-                    nameExtractor.apply(value),
+                    state,
+                    resolveTranslationKey(state, nameExtractor.apply(value)),
                     tierExtractor.apply(value),
                     value));
         }
@@ -269,9 +271,10 @@ public final class CasingDefinition {
         List<ICasing> casings = new ArrayList<>();
         for (V item : items) {
             Object payload = payloadExtractor.apply(item);
+            IBlockState state = stateExtractor.apply(item);
             casings.add(new TieredCasing(
-                    stateExtractor.apply(item),
-                    nameExtractor.apply(item),
+                    state,
+                    resolveTranslationKey(state, nameExtractor.apply(item)),
                     tierExtractor.apply(item),
                     payload));
         }
@@ -416,6 +419,13 @@ public final class CasingDefinition {
         return group;
     }
 
+    private static String resolveTranslationKey(@NotNull IBlockState state, @Nullable String key) {
+        if (key != null && !key.isEmpty()) {
+            return key;
+        }
+        return state.getBlock() != null ? state.getBlock().getTranslationKey() : "";
+    }
+
     // --- Internal implementations ---
 
     private static class SimpleCasing implements ICasing {
@@ -446,6 +456,20 @@ public final class CasingDefinition {
         @Override
         public int getTier() {
             return 0;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof SimpleCasing)) return false;
+            SimpleCasing other = (SimpleCasing) o;
+            return Objects.equals(state, other.state)
+                    && Objects.equals(translationKey, other.translationKey);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(state, translationKey);
         }
     }
 
@@ -488,6 +512,22 @@ public final class CasingDefinition {
         @Override
         public Object getPayload() {
             return payload;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof TieredCasing)) return false;
+            TieredCasing other = (TieredCasing) o;
+            return tier == other.tier
+                    && Objects.equals(state, other.state)
+                    && Objects.equals(translationKey, other.translationKey)
+                    && Objects.equals(payload, other.payload);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(state, translationKey, tier, payload);
         }
     }
 

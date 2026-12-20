@@ -41,12 +41,10 @@ public class EntityDamageUtil {
     public static void applyTemperatureDamage(@NotNull EntityLivingBase entity, int temperature, float multiplier,
                                               int maximum) {
         if (temperature > 320) {
-            int damage = (int) ((multiplier * (temperature - 300)) / 50.0F);
-            if (maximum > 0) damage = Math.min(maximum, damage);
+            int damage = HazardMath.computeHeatPipeDamage(temperature, multiplier, maximum);
             Hazard.HEAT.applyTo(entity, damage);
         } else if (temperature < 260) {
-            int damage = (int) ((multiplier * (273 - temperature)) / 25.0F);
-            if (maximum > 0) damage = Math.min(maximum, damage);
+            int damage = HazardMath.computeFrostPipeDamage(temperature, multiplier, maximum);
             Hazard.FROST.applyTo(entity, damage);
         }
     }
@@ -97,7 +95,7 @@ public class EntityDamageUtil {
 
     /** Damage chest armor durability after hazard damage. */
     public static void damageArmorForHazard(@NotNull EntityLivingBase entity, DamageSource source, float damage) {
-        int durabilityDamage = Math.max(1, (int) damage);
+        int durabilityDamage = HazardMath.computeArmorDurabilityDamage(damage);
         ItemStack chest = entity.getItemStackFromSlot(EntityEquipmentSlot.CHEST);
         if (!chest.isEmpty() && chest.getItem() instanceof ArmorMetaItem) {
             ArmorMetaItem<?>.ArmorMetaValueItem meta = ((ArmorMetaItem<?>) chest.getItem()).getItem(chest);

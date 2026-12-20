@@ -5,6 +5,9 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.pattern.StructureEvaluationContext.Operation;
 import gregtech.api.pattern.element.StructureElementPreview;
 import gregtech.api.util.BlockInfo;
+import gregtech.api.util.GTLog;
+
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
@@ -40,35 +43,70 @@ final class StructurePlacementDecision {
                             @Nullable AbilityPlacementTracker abilityTracker,
                             @NotNull Operation operation,
                             boolean allowExternalStock) {
-        int preferredCandidateIndex = getPreferredCandidateIndex(matchedGroup, infos, channelValues);
+        return select(player, infos, candidates, matchedGroup, channelValues, abilityTracker,
+                operation, allowExternalStock, null);
+    }
+
+    @Nullable
+    static Selection select(@NotNull EntityPlayer player,
+                            @NotNull BlockInfo[] infos,
+                            @NotNull List<ItemStack> candidates,
+                            @Nullable StructureElementPreview.CandidateGroup matchedGroup,
+                            @Nullable Map<String, Integer> channelValues,
+                            @Nullable AbilityPlacementTracker abilityTracker,
+                            @NotNull Operation operation,
+                            boolean allowExternalStock,
+                            @Nullable Object2IntMap<ItemStack> dryRunConsumed) {
+        return select(player, infos, candidates, matchedGroup, channelValues, abilityTracker,
+                operation, allowExternalStock, dryRunConsumed, -1);
+    }
+
+    @Nullable
+    static Selection select(@NotNull EntityPlayer player,
+                            @NotNull BlockInfo[] infos,
+                            @NotNull List<ItemStack> candidates,
+                            @Nullable StructureElementPreview.CandidateGroup matchedGroup,
+                            @Nullable Map<String, Integer> channelValues,
+                            @Nullable AbilityPlacementTracker abilityTracker,
+                            @NotNull Operation operation,
+                            boolean allowExternalStock,
+                            @Nullable Object2IntMap<ItemStack> dryRunConsumed,
+                            int preferredIndexOverride) {
+        int preferredCandidateIndex = preferredIndexOverride >= 0
+                ? preferredIndexOverride
+                : getPreferredCandidateIndex(matchedGroup, infos, channelValues);
         int requiredAbilityIndex = findRequiredAbilityCandidate(infos, abilityTracker, preferredCandidateIndex);
-        if ((operation.isSurvivalBuild() || operation.isDryRun()) && !player.isCreative()) {
-            Selection required = selectSurvivalCandidate(player, infos, candidates, requiredAbilityIndex,
-                    allowExternalStock);
-            if (required != null) {
-                return required;
+        if (StructurePlacementDecisionHelper.shouldUseSurvivalSelection(
+                operation.isSurvivalBuild(), operation.isDryRun(), player.isCreative())) {
+            int encoded = StructurePlacementDecisionHelper.selectSurvivalChoiceEncoded(
+                    candidates.size(),
+                    requiredAbilityIndex,
+                    preferredCandidateIndex,
+                    allowExternalStock,
+                    i -> !candidates.get(i).isEmpty(),
+                    i -> hasInInventory(player, candidates.get(i), dryRunConsumed),
+                    i -> findExternalSource(player, candidates.get(i)) != null);
+            if (encoded > 0) {
+                int idx = encoded - StructurePlacementDecisionHelper.CHOICE_INVENTORY_BASE;
+                return Selection.inventory(candidates.get(idx), infos[idx]);
             }
-            Selection preferred = selectSurvivalCandidate(player, infos, candidates, preferredCandidateIndex,
-                    allowExternalStock);
-            if (preferred != null) {
-                return preferred;
+            if (encoded < 0) {
+                int idx = (-encoded) - StructurePlacementDecisionHelper.CHOICE_EXTERNAL_BASE;
+                StructureItemSource source = findExternalSource(player, candidates.get(idx));
+                if (source != null) {
+                    return Selection.external(candidates.get(idx), infos[idx], source);
+                }
             }
-            Selection inventory = selectInventoryCandidate(player, infos, candidates);
-            if (inventory != null) {
-                return inventory;
-            }
-            return allowExternalStock ? selectExternalCandidate(player, infos, candidates) : null;
+            return null;
         }
 
-        int preferredIndex = requiredAbilityIndex >= 0 ? requiredAbilityIndex : preferredCandidateIndex;
-        if (preferredIndex >= 0 && preferredIndex < candidates.size()) {
-            return Selection.creative(candidates.get(preferredIndex), infos[preferredIndex]);
-        }
-        for (int i = 0; i < candidates.size(); i++) {
-            ItemStack found = candidates.get(i);
-            if (!found.isEmpty()) {
-                return Selection.creative(found, infos[i]);
-            }
+        int chosenIndex = StructurePlacementDecisionHelper.selectCreativeOrRepresentativeIndex(
+                candidates.size(),
+                preferredCandidateIndex,
+                requiredAbilityIndex,
+                i -> !candidates.get(i).isEmpty());
+        if (chosenIndex >= 0) {
+            return Selection.creative(candidates.get(chosenIndex), infos[chosenIndex]);
         }
         return null;
     }
@@ -79,20 +117,26 @@ final class StructurePlacementDecision {
                                                  @Nullable StructureElementPreview.CandidateGroup matchedGroup,
                                                  @Nullable Map<String, Integer> channelValues,
                                                  @Nullable AbilityPlacementTracker abilityTracker) {
-        int preferredCandidateIndex = getPreferredCandidateIndex(matchedGroup, infos, channelValues);
+        return representativeRequiredStack(infos, candidates, matchedGroup, channelValues, abilityTracker, -1);
+    }
+
+    @Nullable
+    static ItemStack representativeRequiredStack(@NotNull BlockInfo[] infos,
+                                                 @NotNull List<ItemStack> candidates,
+                                                 @Nullable StructureElementPreview.CandidateGroup matchedGroup,
+                                                 @Nullable Map<String, Integer> channelValues,
+                                                 @Nullable AbilityPlacementTracker abilityTracker,
+                                                 int preferredIndexOverride) {
+        int preferredCandidateIndex = preferredIndexOverride >= 0
+                ? preferredIndexOverride
+                : getPreferredCandidateIndex(matchedGroup, infos, channelValues);
         int requiredAbilityIndex = findRequiredAbilityCandidate(infos, abilityTracker, preferredCandidateIndex);
-        if (requiredAbilityIndex >= 0 && requiredAbilityIndex < candidates.size()) {
-            return one(candidates.get(requiredAbilityIndex));
-        }
-        if (preferredCandidateIndex >= 0 && preferredCandidateIndex < candidates.size()) {
-            return one(candidates.get(preferredCandidateIndex));
-        }
-        for (ItemStack candidate : candidates) {
-            if (!candidate.isEmpty()) {
-                return one(candidate);
-            }
-        }
-        return null;
+        int chosenIndex = StructurePlacementDecisionHelper.selectCreativeOrRepresentativeIndex(
+                candidates.size(),
+                preferredCandidateIndex,
+                requiredAbilityIndex,
+                i -> !candidates.get(i).isEmpty());
+        return chosenIndex >= 0 ? one(candidates.get(chosenIndex)) : null;
     }
 
     @NotNull
@@ -128,7 +172,10 @@ final class StructurePlacementDecision {
     }
 
     @NotNull
-    static ItemStack getStackForBlockInfo(@NotNull BlockInfo info) {
+    static ItemStack getStackForBlockInfo(@Nullable BlockInfo info) {
+        if (info == null || info.getBlockState() == null || info.getBlockState().getBlock() == null) {
+            return ItemStack.EMPTY;
+        }
         IBlockState blockState = info.getBlockState();
         MetaTileEntity metaTileEntity = info.getTileEntity() instanceof IGregTechTileEntity ?
                 ((IGregTechTileEntity) info.getTileEntity()).getMetaTileEntity() : null;
@@ -160,92 +207,64 @@ final class StructurePlacementDecision {
         int preferredIndex = getPreferredCandidateIndex(group, infos, channelValues);
         int requiredAbilityIndex = findRequiredPlaceableAbilityCandidate(
                 infos, abilityTracker, preferredIndex);
-        if (requiredAbilityIndex >= 0) {
-            return requiredAbilityIndex;
-        }
-        if (preferredIndex >= 0
-                && preferredIndex < infos.length
-                && canPlaceCandidate(infos[preferredIndex], abilityTracker)) {
-            return preferredIndex;
-        }
-        for (int i = 0; i < infos.length; i++) {
-            if (canPlaceCandidate(infos[i], abilityTracker)) {
-                return i;
-            }
-        }
-        return -1;
+        return StructurePlacementDecisionHelper.selectPlaceableIndex(
+                infos.length, preferredIndex, requiredAbilityIndex,
+                i -> canPlaceCandidate(infos[i], abilityTracker));
     }
 
     static int getPreferredCandidateIndex(@Nullable StructureElementPreview.CandidateGroup group,
                                           @Nullable BlockInfo[] infos,
                                           @Nullable Map<String, Integer> channelValues) {
         int channelIndex = getPreferredChannelCandidateIndex(group, infos, channelValues);
-        if (channelIndex >= 0) {
-            return channelIndex;
-        }
-        if (group == null || infos == null || group.getDefaultCandidate() == null) {
-            return -1;
-        }
-        MetaTileEntity preferred = group.getDefaultCandidate().get();
-        if (preferred == null) {
-            return -1;
-        }
-        for (int i = 0; i < infos.length; i++) {
-            TileEntity tileEntity = infos[i].getTileEntity();
-            if (tileEntity instanceof IGregTechTileEntity gregTechTile) {
-                MetaTileEntity candidate = gregTechTile.getMetaTileEntity();
-                if (candidate != null && preferred.metaTileEntityId.equals(candidate.metaTileEntityId)) {
-                    return i;
+        int defaultIndex = -1;
+        if (channelIndex < 0 && group != null && infos != null && group.getDefaultCandidate() != null) {
+            MetaTileEntity preferred = group.getDefaultCandidate().get();
+            if (preferred != null) {
+                for (int i = 0; i < infos.length; i++) {
+                    BlockInfo info = infos[i];
+                    if (info == null) continue;
+                    TileEntity tileEntity = info.getTileEntity();
+                    if (tileEntity instanceof IGregTechTileEntity gregTechTile) {
+                        MetaTileEntity candidate = gregTechTile.getMetaTileEntity();
+                        if (candidate != null && preferred.metaTileEntityId.equals(candidate.metaTileEntityId)) {
+                            defaultIndex = i;
+                            break;
+                        }
+                    }
                 }
             }
         }
-        return -1;
+        return StructurePlacementDecisionHelper.selectPreferredIndex(channelIndex, defaultIndex);
     }
 
-    private static int getPreferredChannelCandidateIndex(@Nullable StructureElementPreview.CandidateGroup group,
-                                                         @Nullable BlockInfo[] infos,
-                                                         @Nullable Map<String, Integer> channelValues) {
-        if (group == null || infos == null || infos.length == 0) return -1;
-        if (channelValues == null || group.getChannelName() == null) return -1;
-        Integer cv = channelValues.get(group.getChannelName());
-        if (cv == null || cv <= 0) return -1;
-        int idx = cv - 1;
-        return idx < infos.length ? idx : -1;
+    static int getPreferredChannelCandidateIndex(@Nullable StructureElementPreview.CandidateGroup group,
+                                                 @Nullable BlockInfo[] infos,
+                                                 @Nullable Map<String, Integer> channelValues) {
+        if (group == null || infos == null) {
+            return -1;
+        }
+        return StructurePlacementDecisionHelper.resolveChannelCandidateIndex(
+                infos.length, group.getChannelName(), channelValues);
     }
 
     private static int findRequiredAbilityCandidate(@NotNull BlockInfo[] infos,
                                                     @Nullable AbilityPlacementTracker abilityTracker,
                                                     int preferredCandidateIndex) {
         if (abilityTracker == null) return -1;
-        if (preferredCandidateIndex >= 0
-                && preferredCandidateIndex < infos.length
-                && abilityTracker.isStillRequired(infos[preferredCandidateIndex])) {
-            return preferredCandidateIndex;
-        }
-        for (int i = 0; i < infos.length; i++) {
-            if (abilityTracker.isStillRequired(infos[i])) {
-                return i;
-            }
-        }
-        return -1;
+        return StructurePlacementDecisionHelper.findRequiredIndex(
+                infos.length, preferredCandidateIndex,
+                i -> infos[i] != null && abilityTracker.isStillRequired(infos[i]),
+                i -> true);
     }
 
     private static int findRequiredPlaceableAbilityCandidate(@NotNull BlockInfo[] infos,
                                                              @Nullable AbilityPlacementTracker abilityTracker,
                                                              int preferredCandidateIndex) {
         if (abilityTracker == null) return -1;
-        if (preferredCandidateIndex >= 0
-                && preferredCandidateIndex < infos.length
-                && abilityTracker.isStillRequired(infos[preferredCandidateIndex])
-                && abilityTracker.canPlace(infos[preferredCandidateIndex])) {
-            return preferredCandidateIndex;
-        }
-        for (int i = 0; i < infos.length; i++) {
-            if (abilityTracker.isStillRequired(infos[i]) && abilityTracker.canPlace(infos[i])) {
-                return i;
-            }
-        }
-        return -1;
+        return StructurePlacementDecisionHelper.findRequiredIndex(
+                infos.length, preferredCandidateIndex,
+                i -> infos[i] != null && abilityTracker.isStillRequired(infos[i]),
+                i -> infos[i] != null && abilityTracker.canPlace(infos[i]));
     }
 
     private static boolean canPlaceCandidate(@Nullable BlockInfo info,
@@ -260,75 +279,32 @@ final class StructurePlacementDecision {
     }
 
     @Nullable
-    private static Selection selectSurvivalCandidate(@NotNull EntityPlayer player,
-                                                     @NotNull BlockInfo[] infos,
-                                                     @NotNull List<ItemStack> candidates,
-                                                     int candidateIndex,
-                                                     boolean allowExternalStock) {
-        if (candidateIndex < 0 || candidateIndex >= candidates.size()) {
-            return null;
-        }
-        ItemStack candidate = candidates.get(candidateIndex);
-        if (candidate.isEmpty()) {
-            return null;
-        }
-        if (hasInInventory(player, candidate)) {
-            return Selection.inventory(candidate, infos[candidateIndex]);
-        }
-        if (allowExternalStock) {
-            StructureItemSource source = findExternalSource(player, candidate);
-            if (source != null) {
-                return Selection.external(candidate, infos[candidateIndex], source);
-            }
-        }
-        return null;
-    }
-
-    @Nullable
-    private static Selection selectInventoryCandidate(@NotNull EntityPlayer player,
-                                                      @NotNull BlockInfo[] infos,
-                                                      @NotNull List<ItemStack> candidates) {
-        for (int i = 0; i < candidates.size(); i++) {
-            ItemStack candidate = candidates.get(i);
-            if (!candidate.isEmpty() && hasInInventory(player, candidate)) {
-                return Selection.inventory(candidate, infos[i]);
-            }
-        }
-        return null;
-    }
-
-    @Nullable
-    private static Selection selectExternalCandidate(@NotNull EntityPlayer player,
-                                                      @NotNull BlockInfo[] infos,
-                                                      @NotNull List<ItemStack> candidates) {
-        for (int i = 0; i < candidates.size(); i++) {
-            ItemStack candidate = candidates.get(i);
-            if (!candidate.isEmpty()) {
-                StructureItemSource source = findExternalSource(player, candidate);
-                if (source != null) {
-                    return Selection.external(candidate, infos[i], source);
-                }
-            }
-        }
-        return null;
-    }
-
-    @Nullable
     private static StructureItemSource findExternalSource(@NotNull EntityPlayer player,
                                                           @NotNull ItemStack candidate) {
         for (StructureItemSource source : StructureItemSourceRegistry.getSources()) {
-            if (source.extract(player, candidate, true)) {
-                return source;
+            try {
+                if (source.extract(player, candidate, true)) {
+                    return source;
+                }
+            } catch (RuntimeException e) {
+                GTLog.logger.error("External StructureItemSource {} threw during simulated extract of {} for {}",
+                        source.getClass().getName(), candidate, player.getName(), e);
             }
         }
         return null;
     }
 
     private static boolean hasInInventory(@NotNull EntityPlayer player,
-                                          @NotNull ItemStack candidate) {
+                                          @NotNull ItemStack candidate,
+                                          @Nullable Object2IntMap<ItemStack> dryRunConsumed) {
+        int alreadyReserved = dryRunConsumed == null ? 0 : dryRunConsumed.getInt(candidate);
+        int available = 0;
         for (ItemStack itemStack : player.inventory.mainInventory) {
             if (itemMatches(candidate, itemStack)) {
-                return true;
+                available += itemStack.getCount();
+                if (available > alreadyReserved) {
+                    return true;
+                }
             }
         }
         return false;
@@ -343,6 +319,7 @@ final class StructurePlacementDecision {
                 if (itemStack.isEmpty()) {
                     player.inventory.mainInventory.set(i, ItemStack.EMPTY);
                 }
+                player.inventory.markDirty();
                 return true;
             }
         }
@@ -351,7 +328,11 @@ final class StructurePlacementDecision {
 
     private static boolean itemMatches(@NotNull ItemStack expected,
                                        @Nullable ItemStack actual) {
-        return !expected.isEmpty() && actual != null && !actual.isEmpty() && expected.isItemEqual(actual);
+        return !expected.isEmpty()
+                && actual != null
+                && !actual.isEmpty()
+                && expected.isItemEqual(actual)
+                && ItemStack.areItemStackTagsEqual(expected, actual);
     }
 
     @NotNull
@@ -424,17 +405,27 @@ final class StructurePlacementDecision {
             return source != Source.CREATIVE;
         }
 
+        boolean consumesFromInventory() {
+            return source == Source.INVENTORY;
+        }
+
         boolean consume(@NotNull EntityPlayer player) {
-            switch (source) {
-                case CREATIVE:
-                    return true;
-                case INVENTORY:
-                    return takeFromInventory(player, requiredStack);
-                case EXTERNAL:
-                    return externalSource != null && externalSource.extract(player, requiredStack, false);
-                default:
-                    return false;
+            if (source == Source.CREATIVE) {
+                return true;
             }
+            if (source == Source.INVENTORY) {
+                return takeFromInventory(player, requiredStack);
+            }
+            if (source == Source.EXTERNAL && externalSource != null) {
+                try {
+                    return externalSource.extract(player, requiredStack, false);
+                } catch (RuntimeException e) {
+                    GTLog.logger.error("External StructureItemSource {} threw during extract of {} for {}",
+                            externalSource.getClass().getName(), requiredStack, player.getName(), e);
+                    return false;
+                }
+            }
+            return false;
         }
     }
 

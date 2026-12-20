@@ -25,7 +25,14 @@ public interface IItemSource {
     @NotNull
     default ItemStack takeOne(@NotNull Predicate<ItemStack> predicate, boolean simulate) {
         Map<ItemStack, Integer> taken = take(predicate, simulate, 1);
-        return taken.isEmpty() ? ItemStack.EMPTY : taken.keySet().iterator().next();
+        for (Map.Entry<ItemStack, Integer> entry : taken.entrySet()) {
+            ItemStack stack = entry.getKey();
+            Integer amount = entry.getValue();
+            if (stack != null && !stack.isEmpty() && amount != null && amount > 0) {
+                return stack;
+            }
+        }
+        return ItemStack.EMPTY;
     }
 
     default boolean takeAll(@NotNull Predicate<ItemStack> predicate, boolean simulate, int count) {
@@ -35,26 +42,37 @@ public interface IItemSource {
         if (count == 1) {
             return !takeOne(predicate, simulate).isEmpty();
         }
-        Map<ItemStack, Integer> available = take(predicate, true, count);
-        int total = 0;
-        if (available instanceof Object2IntMap<?> fastMap) {
-            for (int amount : fastMap.values()) {
-                total += amount;
-            }
-        } else {
-            for (Integer amount : available.values()) {
-                if (amount != null) {
-                    total += amount;
-                }
-            }
-        }
+        long total = sumPositiveAmounts(take(predicate, true, count));
         if (total < count) {
             return false;
         }
         if (!simulate) {
-            take(predicate, false, count);
+            long drained = sumPositiveAmounts(take(predicate, false, count));
+            if (drained < count) {
+                throw new IllegalStateException(
+                        "ItemSource simulation promised " + total + " items but real drain only returned "
+                                + drained + " of " + count);
+            }
         }
         return true;
+    }
+
+    static long sumPositiveAmounts(@NotNull Map<ItemStack, Integer> map) {
+        long total = 0L;
+        if (map instanceof Object2IntMap<?> fastMap) {
+            for (int amount : fastMap.values()) {
+                if (amount > 0) {
+                    total += amount;
+                }
+            }
+        } else {
+            for (Integer amount : map.values()) {
+                if (amount != null && amount > 0) {
+                    total += amount;
+                }
+            }
+        }
+        return total;
     }
 
     default boolean takeOne(@NotNull ItemStack stack, boolean simulate) {
@@ -70,7 +88,8 @@ public interface IItemSource {
         if (stack.isEmpty()) {
             throw new IllegalArgumentException("Cannot take an empty item stack");
         }
-        return takeAll(candidate -> itemStacksEqual(stack, candidate), simulate, stack.getCount());
+        ItemStack target = stack.copy();
+        return takeAll(candidate -> itemStacksEqual(target, candidate), simulate, target.getCount());
     }
 
     @NotNull
@@ -80,8 +99,13 @@ public interface IItemSource {
 
     @NotNull
     static IItemSource fromPlayer(@NotNull EntityPlayer player) {
-        return (predicate, simulate, count) ->
-                takeFromSlots(player.inventory.mainInventory, predicate, simulate, count);
+        return (predicate, simulate, count) -> {
+            Map<ItemStack, Integer> taken = takeFromSlots(player.inventory.mainInventory, predicate, simulate, count);
+            if (!simulate && !taken.isEmpty()) {
+                player.inventory.markDirty();
+            }
+            return taken;
+        };
     }
 
     @NotNull
@@ -97,7 +121,7 @@ public interface IItemSource {
         int remaining = count;
         for (int i = 0; i < slots.size() && remaining > 0; i++) {
             ItemStack slot = slots.get(i);
-            if (slot.isEmpty() || !predicate.test(slot)) {
+            if (slot == null || slot.isEmpty() || !predicate.test(slot)) {
                 continue;
             }
             int taken = Math.min(remaining, slot.getCount());

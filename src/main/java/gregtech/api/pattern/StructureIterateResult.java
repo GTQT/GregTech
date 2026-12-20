@@ -50,7 +50,13 @@ public final class StructureIterateResult {
                                    @NotNull StructureOperationDiagnostics diagnostics) {
         this.outcome = outcome;
         this.source = source;
-        this.blocks = Collections.unmodifiableMap(new HashMap<>(blocks));
+        Map<BlockPos, BlockInfo> frozen = new HashMap<>(blocks.size());
+        for (Map.Entry<BlockPos, BlockInfo> entry : blocks.entrySet()) {
+            if (entry.getKey() != null) {
+                frozen.put(entry.getKey().toImmutable(), entry.getValue());
+            }
+        }
+        this.blocks = Collections.unmodifiableMap(frozen);
         this.positions = new LongOpenHashSet(positions);
         this.activePieces = activePieces;
         this.inactivePieces = inactivePieces;

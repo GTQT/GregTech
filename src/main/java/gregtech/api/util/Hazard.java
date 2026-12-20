@@ -195,7 +195,7 @@ public enum Hazard {
      */
     public final void applyTo(@NotNull EntityLivingBase entity, float intensity) {
         if (intensity <= 0f || !entity.isEntityAlive()) return;
-        float resisted = intensity * armorResistanceOf(entity);
+        float resisted = HazardMath.computeResistedHazardDamage(intensity, armorResistanceOf(entity));
         if (resisted <= 0f) return;
 
         DamageSource source = damageSource.setDamageBypassesArmor();
@@ -268,6 +268,7 @@ public enum Hazard {
     }
 
     private static void poisonEffect(@NotNull EntityLivingBase entity, float intensity, float resisted) {
-        entity.addPotionEffect(new PotionEffect(MobEffects.POISON, (int) (resisted * 100), 1));
+        entity.addPotionEffect(new PotionEffect(MobEffects.POISON,
+                HazardMath.computePoisonDurationTicks(resisted), 1));
     }
 }

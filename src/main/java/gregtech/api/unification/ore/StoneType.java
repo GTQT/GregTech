@@ -69,7 +69,8 @@ public class StoneType implements Comparable<StoneType> {
         this.stoneMaterial = stoneMaterial;
         this.stone = stone;
         this.predicate = predicate::test;
-        this.shouldBeDroppedAsItem = shouldBeDroppedAsItem || ConfigHolder.worldgen.allUniqueStoneTypes;
+        this.shouldBeDroppedAsItem = StoneTypeResolver.shouldDropAsItem(
+                shouldBeDroppedAsItem, ConfigHolder.worldgen.allUniqueStoneTypes);
         STONE_TYPE_REGISTRY.register(id, name, this);
         claimedIds.add(id);
         if (Mods.JustEnoughItems.isModLoaded() && this.shouldBeDroppedAsItem) {
@@ -83,43 +84,19 @@ public class StoneType implements Comparable<StoneType> {
     }
 
     public static int getStoneTypeID() {
-        for (int id = 0; id < 128; id++) {
-            if (STONE_TYPE_REGISTRY.getObjectById(id) == null && !claimedIds.contains(id)) {
-                claimedIds.add(id);
-                return id;
-            }
-        }
-        throw new IllegalStateException("No free StoneType id left; the stone type registry is full (128 ids)");
+        return StoneTypeResolver.claimNextFreeId(128, id -> STONE_TYPE_REGISTRY.getObjectById(id) != null, claimedIds);
     }
 
     public static StoneType computeStoneType(IBlockState state, IBlockAccess world, BlockPos pos) {
-        // Fast path: for blocks with the vanilla isReplaceableOreGen the result only depends on the state
-        // (isReplaceableOreGen(state, world, pos, predicate) == predicate.test(state)), so the registry
-        // scan is memoized per blockstate. Blocks overriding isReplaceableOreGen may consult world/pos,
-        // so they keep the uncached probe path below.
-        if (StoneTypeCache.isStateOnly(state.getBlock())) {
-            return StoneTypeCache.getOrCompute(state, StoneType::computeByPredicate);
-        }
-        // First: check if this Block's isReplaceableOreGen even considers the predicate passed through
-        boolean dummy$isReplaceableOreGen = state.getBlock().isReplaceableOreGen(state, world, pos, dummyPredicate);
-        if (hasDummyPredicateRan.get()) {
-            // Current Block's isReplaceableOreGen does indeed consider the predicate
-            // Reset hasDummyPredicateRan for the next test
-            hasDummyPredicateRan.set(false);
-            // Pass through actual predicates and test for real
-            for (StoneType stoneType : STONE_TYPE_REGISTRY) {
-                if (state.getBlock().isReplaceableOreGen(state, world, pos, stoneType.predicate)) {
-                    // Found suitable match
-                    return stoneType;
-                }
-            }
-        } else if (dummy$isReplaceableOreGen) {
-            // It is not considered, but the test still returned true (this means the impl was probably very lazily
-            // done)
-            // We have to test against the IBlockState ourselves to see if there's a suitable StoneType
-            return computeByPredicate(state);
-        }
-        return null;
+        return StoneTypeResolver.resolveStoneType(
+                StoneTypeCache.isStateOnly(state.getBlock()),
+                () -> StoneTypeCache.getOrCompute(state, StoneType::computeByPredicate),
+                () -> state.getBlock().isReplaceableOreGen(state, world, pos, dummyPredicate),
+                hasDummyPredicateRan::get,
+                () -> hasDummyPredicateRan.set(false),
+                STONE_TYPE_REGISTRY,
+                stoneType -> state.getBlock().isReplaceableOreGen(state, world, pos, stoneType.predicate),
+                stoneType -> stoneType.predicate.test(state));
     }
 
     /**

@@ -9,6 +9,8 @@ import net.minecraft.util.math.Vec3i;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Objects;
+
 /**
  * Repeatable piece positioned relative to a previously resolved piece center.
  */
@@ -38,7 +40,11 @@ public final class DynamicRepeatGroupPiece extends RepeatGroupPiece {
                                    boolean toolingVisible) {
         super(name, template, staticOffset, offsetMode, condition,
                 axes, ranges, steps, channelNames, centerOffset, strategy, toolingVisible);
-        this.anchorPieceName = anchorPieceName;
+        this.anchorPieceName = Objects.requireNonNull(anchorPieceName, "anchorPieceName must not be null");
+        Objects.requireNonNull(anchorStep, "anchorStep must not be null");
+        if (anchorStep.length != 3) {
+            throw new IllegalArgumentException("anchorStep must be a 3-element array (right, up, back)");
+        }
         this.anchorStep = anchorStep.clone();
     }
 

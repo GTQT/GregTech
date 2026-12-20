@@ -76,9 +76,9 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
     // since they have no value without the SD that produced them. This
     // removes the need to thread a separate cache keyHint through the API
     // just to register a redundant TemplatePool entry.
-    private MultiPiecePattern compiledPattern;
-    private StructureSizeDescriptor sizeDescriptor;
-    private StructureEligibilityPlan eligibilityPlan;
+    private volatile MultiPiecePattern compiledPattern;
+    private volatile StructureSizeDescriptor sizeDescriptor;
+    private volatile StructureEligibilityPlan eligibilityPlan;
     @Nullable
     private volatile Set<StructureElementCapability> supportedElementCapabilities;
 
@@ -231,13 +231,8 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
                 int[] axes = repeatPiece.getRepeatAxes();
                 int[][] ranges = repeatPiece.getRepeatRanges();
                 int[] steps = repeatPiece.getStepSizes();
-                int cornerCount = 1 << axes.length;
-                for (int mask = 0; mask < cornerCount; mask++) {
-                    int[] local = {0, 0, 0};
-                    for (int i = 0; i < axes.length; i++) {
-                        int repeatIndex = ((mask & (1 << i)) == 0) ? 0 : ranges[i][1] - 1;
-                        local[axes[i]] += steps[i] * repeatIndex;
-                    }
+                int[][] corners = StructureDefinitionMathHelper.enumerateRepeatCornerOffsets(axes, ranges, steps);
+                for (int[] local : corners) {
                     BlockPos shift = RelativeDirection.setActualRelativeOffset(
                             local[0], local[1], local[2],
                             orientation.getStructureFront(), orientation.getUp(),
@@ -311,7 +306,7 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
         if (delegate != null) {
             return delegate.get().getStructureDir();
         }
-        return structureDir;
+        return structureDir.clone();
     }
 
     /**
@@ -424,43 +419,22 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
             List<PieceSize> sizes = new ArrayList<>(mpp.getPieceList().size());
             for (StructurePiece piece : mpp.getPieceList()) {
                 PieceTemplate tpl = piece.getTemplate();
-                int palmMin = tpl.getXLength();
-                int palmMax = palmMin;
-                int thumbMin = tpl.getYLength();
-                int thumbMax = thumbMin;
-                int fingerMin = 0;
-                int fingerMax = 0;
-                for (PieceTemplate.AisleDef aisle : tpl.getAisles()) {
-                    fingerMin += aisle.minRepeat();
-                    fingerMax += aisle.maxRepeat();
+                PieceTemplate.AisleDef[] aisles = tpl.getAisles();
+                int[] aisleMins = new int[aisles.length];
+                int[] aisleMaxs = new int[aisles.length];
+                for (int i = 0; i < aisles.length; i++) {
+                    aisleMins[i] = aisles[i].minRepeat();
+                    aisleMaxs[i] = aisles[i].maxRepeat();
                 }
-                if (piece instanceof RepeatGroupPiece repeatPiece) {
-                    int[] axes = repeatPiece.getRepeatAxes();
-                    int[][] ranges = repeatPiece.getRepeatRanges();
-                    int[] steps = repeatPiece.getStepSizes();
-                    for (int i = 0; i < axes.length; i++) {
-                        int minGrowth = Math.abs(steps[i]) * (ranges[i][0] - 1);
-                        int maxGrowth = Math.abs(steps[i]) * (ranges[i][1] - 1);
-                        switch (axes[i]) {
-                            case 0 -> {
-                                palmMin += minGrowth;
-                                palmMax += maxGrowth;
-                            }
-                            case 1 -> {
-                                thumbMin += minGrowth;
-                                thumbMax += maxGrowth;
-                            }
-                            case 2 -> {
-                                fingerMin += minGrowth;
-                                fingerMax += maxGrowth;
-                            }
-                            default -> throw new IllegalStateException(
-                                    "Invalid repeat axis " + axes[i] + " in piece '" + piece.getName() + "'");
-                        }
-                    }
-                }
+                int[] axes = piece instanceof RepeatGroupPiece rp ? rp.getRepeatAxes() : null;
+                int[][] ranges = piece instanceof RepeatGroupPiece rp ? rp.getRepeatRanges() : null;
+                int[] steps = piece instanceof RepeatGroupPiece rp ? rp.getStepSizes() : null;
+                int[] extents = StructureDefinitionMathHelper.computePieceSizeExtents(
+                        piece.getName(), tpl.getXLength(), tpl.getYLength(),
+                        aisleMins, aisleMaxs, axes, ranges, steps);
                 sizes.add(new PieceSize(
-                        piece.getName(), palmMin, palmMax, thumbMin, thumbMax, fingerMin, fingerMax));
+                        piece.getName(),
+                        extents[0], extents[1], extents[2], extents[3], extents[4], extents[5]));
             }
             local = StructureSizeDescriptor.of(sizes);
             sizeDescriptor = local;
@@ -727,13 +701,13 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
 
         @NotNull
         public Builder<T> globalAbilityLimit(@NotNull MultiblockAbility<?> ability, int min, int max) {
-            if (min < 0 || (max >= 0 && max < min)) {
-                throw new IllegalArgumentException("Invalid ability range [" + min + ", " + max + "]");
-            }
+            StructureDefinitionMathHelper.validateAbilityRange(min, max);
             abilityLimits.merge(ability, new AbilityLimit(min, max),
-                    (left, right) -> new AbilityLimit(
-                            left.min + right.min,
-                            left.max < 0 || right.max < 0 ? -1 : left.max + right.max));
+                    (left, right) -> {
+                        int[] merged = StructureDefinitionMathHelper.addAbilityLimits(
+                                new int[]{left.min, left.max}, new int[]{right.min, right.max});
+                        return new AbilityLimit(merged[0], merged[1]);
+                    });
             return this;
         }
 
@@ -784,41 +758,15 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
             for (PieceEntry entry : pieceEntries) {
                 IStructurePiece piece = entry.piece;
                 String name = piece.getName();
-                if (name.isEmpty() || seenNames.contains(name)) {
-                    throw new IllegalStateException("Piece names must be non-empty and unique: '" + name + "'");
-                }
-                if (entry.anchorPieceName != null && !seenNames.contains(entry.anchorPieceName)) {
-                    throw new IllegalStateException("Piece '" + name + "' references unresolved anchor '"
-                            + entry.anchorPieceName + "'");
-                }
-                if (piece.isOptional() && (piece.isRepeatable()
-                        || entry.anchorPieceName != null
-                        || hasVariableTemplateRepetitions(piece))) {
-                    throw new IllegalStateException("Optional piece '" + name
-                            + "' must be fixed and use a static placement");
-                }
+                StructureDefinitionMathHelper.validatePieceRegistration(
+                        name, seenNames.contains(name),
+                        entry.anchorPieceName,
+                        entry.anchorPieceName != null && seenNames.contains(entry.anchorPieceName),
+                        piece.isOptional(), piece.isRepeatable(),
+                        hasVariableTemplateRepetitions(piece));
                 seenNames.add(name);
-
-                int[] axes = piece.getRepeatAxes();
-                int[][] ranges = piece.getRepeatRanges();
-                int[] steps = piece.getStepSizes();
-                if (axes.length != ranges.length || axes.length != steps.length) {
-                    throw new IllegalStateException("Piece '" + name
-                            + "' repeat axes, ranges and steps must have equal lengths");
-                }
-                Set<Integer> seenAxes = new HashSet<>();
-                for (int i = 0; i < axes.length; i++) {
-                    if (axes[i] < 0 || axes[i] > 2 || !seenAxes.add(axes[i])) {
-                        throw new IllegalStateException("Piece '" + name + "' has invalid repeat axis " + axes[i]);
-                    }
-                    if (ranges[i] == null || ranges[i].length != 2
-                            || ranges[i][0] < 0 || ranges[i][1] < ranges[i][0]) {
-                        throw new IllegalStateException("Piece '" + name + "' has invalid repeat range at index " + i);
-                    }
-                    if (steps[i] == 0 && ranges[i][1] > 1) {
-                        throw new IllegalStateException("Piece '" + name + "' repeats with a zero step at index " + i);
-                    }
-                }
+                StructureDefinitionMathHelper.validateRepeatSpec(
+                        name, piece.getRepeatAxes(), piece.getRepeatRanges(), piece.getStepSizes());
             }
         }
 
@@ -902,7 +850,7 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
         public PieceBuilder<T> positionedAfterRepeatable(@NotNull String anchorName,
                                                          @NotNull int[] anchorStep) {
             piece.anchorPieceName = anchorName;
-            piece.anchorStep = anchorStep.clone();
+            piece.anchorStep = StructureDefinitionMathHelper.validateAnchorStep(anchorStep);
             return this;
         }
 
@@ -979,12 +927,7 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
         /** Set the repeat ranges (flat: min0, max0, min1, max1, ...). */
         @NotNull
         public RepeatablePieceBuilder<T> repeatRange(int... flatRanges) {
-            int count = flatRanges.length / 2;
-            piece.repeatRanges = new int[count][2];
-            for (int i = 0; i < count; i++) {
-                piece.repeatRanges[i][0] = flatRanges[i * 2];
-                piece.repeatRanges[i][1] = flatRanges[i * 2 + 1];
-            }
+            piece.repeatRanges = StructureDefinitionMathHelper.unpackFlatRanges(flatRanges);
             return this;
         }
 
@@ -1022,11 +965,8 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
         @NotNull
         public RepeatablePieceBuilder<T> positionedAfter(@NotNull String anchorName,
                                                          @NotNull int[] anchorStep) {
-            if (anchorStep.length != 3) {
-                throw new IllegalArgumentException("anchorStep must contain right, up and back components");
-            }
             piece.anchorPieceName = anchorName;
-            piece.anchorStep = anchorStep.clone();
+            piece.anchorStep = StructureDefinitionMathHelper.validateAnchorStep(anchorStep);
             return this;
         }
 

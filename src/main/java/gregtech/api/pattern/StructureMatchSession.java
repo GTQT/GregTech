@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -90,7 +91,7 @@ public final class StructureMatchSession {
     }
 
     public boolean transaction(@NotNull Supplier<Boolean> action) {
-        return transactionValue(ignored -> action.get(), Boolean.TRUE::equals);
+        return Boolean.TRUE.equals(transactionValue(ignored -> action.get(), Boolean.TRUE::equals));
     }
 
     public boolean transaction(@NotNull Predicate<StructureMatchSession> action) {
@@ -120,7 +121,7 @@ public final class StructureMatchSession {
     }
 
     public boolean probe(@NotNull Supplier<Boolean> action) {
-        return probeValue(ignored -> action.get());
+        return Boolean.TRUE.equals(probeValue(ignored -> action.get()));
     }
 
     public boolean probe(@NotNull Predicate<StructureMatchSession> action) {
@@ -251,14 +252,14 @@ public final class StructureMatchSession {
                              @NotNull Supplier<? extends T> factory) {
         T value = get(key);
         if (value == null) {
-            value = factory.get();
+            value = Objects.requireNonNull(factory.get(), "factory returned null for key " + key);
             set(key, value);
         }
         return value;
     }
 
     public <T> void set(@NotNull StructureSessionKey<T> key, @NotNull T value) {
-        typedData.put(key, value);
+        typedData.put(Objects.requireNonNull(key, "key"), Objects.requireNonNull(value, "value"));
     }
 
     public void remove(@NotNull StructureSessionKey<?> key) {
@@ -298,7 +299,7 @@ public final class StructureMatchSession {
         }
 
         if (includeAbilityLimits) {
-            Set<IMultiblockPart> parts = copyOperationState().getParts();
+            Set<IMultiblockPart> parts = operationState.getParts();
             Map<MultiblockAbility<?>, Integer> explicitAbilityCounts = operationState.getAbilityCounts();
             for (Map.Entry<MultiblockAbility<?>, int[]> entry : abilityLimits.entrySet()) {
                 int explicitCount = explicitAbilityCounts.getOrDefault(entry.getKey(), 0);
@@ -406,25 +407,29 @@ public final class StructureMatchSession {
             @NotNull AbilityGroupLimit groupLimit) {
         Map<MultiblockAbility<?>, Integer> explicitAbilityCounts = operationState.getAbilityCounts();
         Set<IMultiblockPart> explicitParts = new HashSet<>();
+        Set<IMultiblockPart> countedExplicitParts = new HashSet<>();
         boolean hasExplicitCount = false;
-        int count = 0;
+        int syntheticExtra = 0;
         for (MultiblockAbility<?> ability : groupLimit.getAbilities()) {
             Integer abilityCount = explicitAbilityCounts.get(ability);
             if (abilityCount != null) {
                 hasExplicitCount = true;
-                count += abilityCount;
-                Set<IMultiblockPart> recorded = operationState.getExplicitAbilityParts(ability);
-                if (groupLimit.hasExclusion()) {
-                    for (IMultiblockPart part : recorded) {
-                        if (part instanceof IMultiblockAbilityPart<?> abilityPart
-                                && groupLimit.excludes(abilityPart.getAbilities())) {
-                            count--;
-                        }
+                Set<IMultiblockPart> abilityExplicitParts = operationState.getExplicitAbilityParts(ability);
+                explicitParts.addAll(abilityExplicitParts);
+                for (IMultiblockPart part : abilityExplicitParts) {
+                    if (!groupLimit.hasExclusion()
+                            || !(part instanceof IMultiblockAbilityPart<?> abilityPart)
+                            || !groupLimit.excludes(abilityPart.getAbilities())) {
+                        countedExplicitParts.add(part);
                     }
                 }
-                explicitParts.addAll(recorded);
+                int unmatched = abilityCount - abilityExplicitParts.size();
+                if (unmatched > 0) {
+                    syntheticExtra += unmatched;
+                }
             }
         }
+        int count = countedExplicitParts.size() + syntheticExtra;
 
         for (IMultiblockPart part : parts) {
             if (!(part instanceof IMultiblockAbilityPart<?> abilityPart)) {

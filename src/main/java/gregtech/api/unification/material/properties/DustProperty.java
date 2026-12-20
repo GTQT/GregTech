@@ -30,7 +30,7 @@ public class DustProperty implements IMaterialProperty {
     }
 
     public DustProperty setHarvestLevel(int harvestLevel) {
-        if (harvestLevel <= 0) throw new IllegalArgumentException("Harvest Level must be greater than zero!");
+        if (harvestLevel < 0) throw new IllegalArgumentException("Harvest Level cannot be negative!");
         this.harvestLevel = harvestLevel;
         return this;
     }

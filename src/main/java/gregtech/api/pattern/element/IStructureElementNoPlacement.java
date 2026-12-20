@@ -37,7 +37,7 @@ public interface IStructureElementNoPlacement<T> extends IStructureElement<T> {
     default PlaceResult survivalPlaceBlock(@NotNull StructureEvaluationContext<T> context,
                                            @NotNull ItemStack trigger,
                                            @NotNull AutoPlaceEnvironment env) {
-        return PlaceResult.REJECT;
+        return context.probe(this::check) ? PlaceResult.SKIP : PlaceResult.REJECT_CONTINUE;
     }
 
     @Override

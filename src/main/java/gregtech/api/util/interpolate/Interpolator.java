@@ -21,6 +21,9 @@ public class Interpolator implements ITickable {
 
     public Interpolator(float from, float to, int duration, IEase ease, Consumer<Number> interpolate,
                         Consumer<Number> callback) {
+        if (duration <= 0) {
+            throw new IllegalArgumentException("duration must be positive: " + duration);
+        }
         this.from = from;
         this.to = to;
         this.duration = duration;
@@ -39,16 +42,19 @@ public class Interpolator implements ITickable {
     }
 
     public boolean isFinish() {
-        return tick == duration;
+        return tick > duration;
     }
 
     @Override
     public void update() {
         if (tick < 1 || tick > duration) return;
-        if (tick == duration) {
-            callback.accept(ease.getInterpolation(tick * 1.0f / duration) * (to - from) + from);
+        float value = ease.getInterpolation(tick * 1.0f / duration) * (to - from) + from;
+        if (tick == duration && callback != null) {
+            callback.accept(value);
         }
-        interpolate.accept(ease.getInterpolation(tick * 1.0f / duration) * (to - from) + from);
+        if (interpolate != null) {
+            interpolate.accept(value);
+        }
         tick++;
     }
 }

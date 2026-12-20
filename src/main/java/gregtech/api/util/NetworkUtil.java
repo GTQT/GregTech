@@ -21,14 +21,14 @@ public class NetworkUtil {
      * @param stack the stack to write
      */
     public static void writeFluidStack(@NotNull PacketBuffer to, @Nullable FluidStack stack) {
-        NBTTagCompound tag = new NBTTagCompound();
         if (stack == null) {
             to.writeBoolean(false);
         } else {
+            NBTTagCompound tag = new NBTTagCompound();
             to.writeBoolean(true);
             stack.writeToNBT(tag);
+            to.writeCompoundTag(tag);
         }
-        to.writeCompoundTag(tag);
     }
 
     /**

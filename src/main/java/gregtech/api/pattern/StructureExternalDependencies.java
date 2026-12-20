@@ -1,5 +1,7 @@
 package gregtech.api.pattern;
 
+import net.minecraft.util.math.BlockPos;
+
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -7,8 +9,9 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.LinkedHashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -155,36 +158,60 @@ public final class StructureExternalDependencies {
 
         @Nullable
         static Object normalize(@Nullable Object value) {
-            if (value instanceof Map<?, ?>) {
-                Map<Object, Object> copy = new LinkedHashMap<>();
-                for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
-                    copy.put(normalize(entry.getKey()), normalize(entry.getValue()));
-                }
-                return Collections.unmodifiableMap(copy);
+            return normalize(value, new IdentityHashMap<>());
+        }
+
+        @Nullable
+        private static Object normalize(@Nullable Object value,
+                                        @NotNull IdentityHashMap<Object, Boolean> active) {
+            if (value == null) {
+                return null;
             }
-            if (value instanceof Set<?>) {
-                Set<Object> copy = new LinkedHashSet<>();
-                for (Object element : (Set<?>) value) {
-                    copy.add(normalize(element));
-                }
-                return Collections.unmodifiableSet(copy);
+            if (value instanceof BlockPos) {
+                return ((BlockPos) value).toImmutable();
             }
-            if (value instanceof Collection<?>) {
-                List<Object> copy = new ArrayList<>();
-                for (Object element : (Collection<?>) value) {
-                    copy.add(normalize(element));
-                }
-                return Collections.unmodifiableList(copy);
+            boolean container = value instanceof Map<?, ?>
+                    || value instanceof Set<?>
+                    || value instanceof Collection<?>
+                    || value.getClass().isArray();
+            if (!container) {
+                return value;
             }
-            if (value != null && value.getClass().isArray()) {
+            if (active.put(value, Boolean.TRUE) != null) {
+                throw new IllegalArgumentException(
+                        "Cyclic container detected in external dependency snapshot: " + value.getClass().getName());
+            }
+            try {
+                if (value instanceof Map<?, ?>) {
+                    Map<Object, Object> copy = new LinkedHashMap<>();
+                    for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                        copy.put(normalize(entry.getKey(), active), normalize(entry.getValue(), active));
+                    }
+                    return Collections.unmodifiableMap(copy);
+                }
+                if (value instanceof Set<?>) {
+                    Set<Object> copy = new LinkedHashSet<>();
+                    for (Object element : (Set<?>) value) {
+                        copy.add(normalize(element, active));
+                    }
+                    return Collections.unmodifiableSet(copy);
+                }
+                if (value instanceof Collection<?>) {
+                    List<Object> copy = new ArrayList<>();
+                    for (Object element : (Collection<?>) value) {
+                        copy.add(normalize(element, active));
+                    }
+                    return Collections.unmodifiableList(copy);
+                }
                 int length = Array.getLength(value);
                 List<Object> copy = new ArrayList<>(length);
                 for (int i = 0; i < length; i++) {
-                    copy.add(normalize(Array.get(value, i)));
+                    copy.add(normalize(Array.get(value, i), active));
                 }
                 return Collections.unmodifiableList(copy);
+            } finally {
+                active.remove(value);
             }
-            return value;
         }
 
         @Override

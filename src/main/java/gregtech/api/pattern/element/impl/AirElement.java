@@ -3,6 +3,7 @@ package gregtech.api.pattern.element.impl;
 import gregtech.api.pattern.StructureEvaluationContext;
 import gregtech.api.pattern.element.ITypedStructureElement;
 import gregtech.api.pattern.element.StructureElementCapability;
+import gregtech.api.pattern.element.StructureElementPreview;
 import gregtech.api.util.BlockInfo;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -17,6 +18,8 @@ import java.util.Set;
 public class AirElement implements ITypedStructureElement<Object> {
 
     public static final AirElement INSTANCE = new AirElement();
+
+    private final StructureElementPreview preview = StructureElementPreview.of(this::getCandidates);
 
     private AirElement() {}
 
@@ -37,13 +40,17 @@ public class AirElement implements ITypedStructureElement<Object> {
     }
 
     @Override
+    public StructureElementPreview getPreview() {
+        return preview;
+    }
+
+    @Override
     public boolean placeBlock(StructureEvaluationContext<Object> context,
                               EntityPlayer player) {
         World world = context.getWorld();
-        if (world == null) {
+        if (world == null || !world.isBlockLoaded(context.getPos(), false)) {
             return false;
         }
-        world.setBlockToAir(context.getPos());
-        return true;
+        return world.setBlockToAir(context.getPos());
     }
 }

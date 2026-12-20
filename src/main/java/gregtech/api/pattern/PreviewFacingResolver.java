@@ -43,12 +43,12 @@ final class PreviewFacingResolver {
         if (metaTileEntity == null) {
             return null;
         }
-        for (EnumFacing facing : RelativeDirection.ALL_FACINGS) {
-            if (metaTileEntity.isValidFrontFacing(facing) && !isOccupied(blocks.get(pos.offset(facing)))) {
-                return facing;
-            }
-        }
-        return null;
+        EnumFacing[] facings = RelativeDirection.ALL_FACINGS;
+        int idx = StructureShapeGeometryHelper.findExposedFacing(
+                facings.length,
+                i -> metaTileEntity.isValidFrontFacing(facings[i]),
+                i -> isOccupied(blocks.get(pos.offset(facings[i]))));
+        return idx < 0 ? null : facings[idx];
     }
 
     private static boolean isOccupied(@Nullable BlockInfo info) {

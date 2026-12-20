@@ -6,7 +6,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,6 +33,7 @@ public final class StructureDependencyCompiler {
 
         PieceDependencyGraph.Builder graph = PieceDependencyGraph.builder(pieceNames);
         LinkedHashSet<StructureExternalDependencyKey<?>> externalDependencies = new LinkedHashSet<>();
+        LinkedHashMap<String, StructureExternalDependencyKey<?>> externalKeysById = new LinkedHashMap<>();
         LinkedHashMap<StructureExternalDependencyKey<?>, Set<String>> externalDependencyRoots =
                 new LinkedHashMap<>();
         ArrayList<String> diagnostics = new ArrayList<>();
@@ -38,10 +41,10 @@ public final class StructureDependencyCompiler {
 
         for (StructurePiece piece : pieces) {
             compileDynamicAnchor(piece, graph, fallback, diagnostics);
-            compileCondition(piece, graph, externalDependencies, externalDependencyRoots,
-                    fallback, diagnostics);
-            compileElements(piece, graph, externalDependencies, externalDependencyRoots,
-                    fallback, diagnostics);
+            compileCondition(piece, graph, externalDependencies, externalKeysById,
+                    externalDependencyRoots, fallback, diagnostics);
+            compileElements(piece, graph, externalDependencies, externalKeysById,
+                    externalDependencyRoots, fallback, diagnostics);
         }
 
         PieceDependencyGraph completedGraph = graph.build();
@@ -83,6 +86,7 @@ public final class StructureDependencyCompiler {
             @NotNull StructurePiece piece,
             @NotNull PieceDependencyGraph.Builder graph,
             @NotNull Set<StructureExternalDependencyKey<?>> externalDependencies,
+            @NotNull Map<String, StructureExternalDependencyKey<?>> externalKeysById,
             @NotNull Map<StructureExternalDependencyKey<?>, Set<String>> externalDependencyRoots,
             @NotNull MutableFallback fallback,
             @NotNull List<String> diagnostics) {
@@ -104,7 +108,7 @@ public final class StructureDependencyCompiler {
         }
 
         compileDependencies(piece.getName(), dependencies, graph, externalDependencies,
-                externalDependencyRoots, fallback, diagnostics, "condition");
+                externalKeysById, externalDependencyRoots, fallback, diagnostics, "condition");
     }
 
     private static void compileDependencies(
@@ -112,6 +116,7 @@ public final class StructureDependencyCompiler {
             @NotNull Set<StructureDependency> dependencies,
             @NotNull PieceDependencyGraph.Builder graph,
             @NotNull Set<StructureExternalDependencyKey<?>> externalDependencies,
+            @NotNull Map<String, StructureExternalDependencyKey<?>> externalKeysById,
             @NotNull Map<StructureExternalDependencyKey<?>, Set<String>> externalDependencyRoots,
             @NotNull MutableFallback fallback,
             @NotNull List<String> diagnostics,
@@ -139,6 +144,14 @@ public final class StructureDependencyCompiler {
                             "Piece '" + targetPiece + "' declares a null external dependency");
                     continue;
                 }
+                StructureExternalDependencyKey<?> existing = externalKeysById.putIfAbsent(key.getId(), key);
+                if (existing != null && existing != key) {
+                    fail(fallback, diagnostics,
+                            StructureIncrementalFallbackReason.UNKNOWN_EXTERNAL_DEPENDENCY,
+                            "External dependency key id collision for '" + key.getId()
+                                    + "' in piece '" + targetPiece + "'");
+                    continue;
+                }
                 externalDependencies.add(key);
                 externalDependencyRoots
                         .computeIfAbsent(key, ignored -> new LinkedHashSet<>())
@@ -153,10 +166,12 @@ public final class StructureDependencyCompiler {
             @NotNull StructurePiece piece,
             @NotNull PieceDependencyGraph.Builder graph,
             @NotNull Set<StructureExternalDependencyKey<?>> externalDependencies,
+            @NotNull Map<String, StructureExternalDependencyKey<?>> externalKeysById,
             @NotNull Map<StructureExternalDependencyKey<?>, Set<String>> externalDependencyRoots,
             @NotNull MutableFallback fallback,
             @NotNull List<String> diagnostics) {
         IStructureElement<?>[][][] elements = piece.getTemplate().getElements();
+        Set<IStructureElement<?>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         for (int z = 0; z < elements.length; z++) {
             IStructureElement<?>[][] layer = elements[z];
             for (int y = 0; y < layer.length; y++) {
@@ -167,6 +182,9 @@ public final class StructureDependencyCompiler {
                         fail(fallback, diagnostics, StructureIncrementalFallbackReason.OPAQUE_ELEMENT,
                                 "Piece '" + piece.getName() + "' has a null element at "
                                         + x + "," + y + "," + z);
+                        continue;
+                    }
+                    if (!visited.add(element)) {
                         continue;
                     }
                     if (!element.hasExplicitIncrementalContract()) {
@@ -204,7 +222,8 @@ public final class StructureDependencyCompiler {
                     }
                     if (!dependencies.isEmpty()) {
                         compileDependencies(piece.getName(), dependencies, graph,
-                                externalDependencies, externalDependencyRoots, fallback, diagnostics,
+                                externalDependencies, externalKeysById, externalDependencyRoots,
+                                fallback, diagnostics,
                                 "element:" + element.getClass().getName()
                                         + "@" + x + "," + y + "," + z);
                     }

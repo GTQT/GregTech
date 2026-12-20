@@ -77,7 +77,7 @@ public class GTFluidRegistration {
         }
 
         String defaultName = DEFAULT_FLUID_NAME.get(fluid.getName());
-        if (defaultName.startsWith(GTValues.MODID + ":")) {
+        if (defaultName != null && defaultName.startsWith(GTValues.MODID + ":")) {
             DEFAULT_FLUID_NAME.put(fluid.getName(), modid + ':' + fluid.getName());
         }
     }

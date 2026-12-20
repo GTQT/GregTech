@@ -6,6 +6,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.util.BlockInfo;
 
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
@@ -48,12 +49,15 @@ public final class StructureElementPreview {
 
     @NotNull
     public static StructureElementPreview of(@Nullable BlockInfo[] candidates) {
-        return of(() -> candidates);
+        BlockInfo[] copy = candidates == null ? null : Arrays.copyOf(candidates, candidates.length);
+        return of(() -> copy);
     }
+
+    private static final StructureElementPreview EMPTY = builder().build();
 
     @NotNull
     public static StructureElementPreview empty() {
-        return builder().build();
+        return EMPTY;
     }
 
     @NotNull
@@ -92,12 +96,13 @@ public final class StructureElementPreview {
 
         @NotNull
         public Builder common(@Nullable BlockInfo[] candidates) {
-            return common(() -> candidates);
+            BlockInfo[] copy = candidates == null ? null : Arrays.copyOf(candidates, candidates.length);
+            return common(() -> copy);
         }
 
         @NotNull
         public Builder common(@NotNull CandidateGroup group) {
-            common.add(group);
+            common.add(Objects.requireNonNull(group, "group must not be null"));
             return this;
         }
 
@@ -118,7 +123,7 @@ public final class StructureElementPreview {
 
         @NotNull
         public Builder limited(@NotNull CandidateGroup group) {
-            limited.add(group);
+            limited.add(Objects.requireNonNull(group, "group must not be null"));
             return this;
         }
 
@@ -193,7 +198,8 @@ public final class StructureElementPreview {
 
         @NotNull
         public static CandidateGroup.Builder builder(@Nullable BlockInfo[] candidates) {
-            return builder(() -> candidates);
+            BlockInfo[] copy = candidates == null ? null : Arrays.copyOf(candidates, candidates.length);
+            return builder(() -> copy);
         }
 
         @NotNull
@@ -211,7 +217,8 @@ public final class StructureElementPreview {
         @NotNull
         public Stream<ItemStack> getItemCandidates() {
             if (itemCandidates != null) {
-                return itemCandidates.get();
+                Stream<ItemStack> stream = itemCandidates.get();
+                return stream == null ? Stream.empty() : stream;
             }
             BlockInfo[] infos = candidates.get();
             return infos == null ? Stream.empty() : Arrays.stream(infos).map(CandidateGroup::itemStackFrom);
@@ -228,7 +235,11 @@ public final class StructureElementPreview {
                     return metaTileEntity.getStackForm();
                 }
             }
-            return new ItemStack(Item.getItemFromBlock(info.getBlockState().getBlock()), 1,
+            Item item = Item.getItemFromBlock(info.getBlockState().getBlock());
+            if (item == null || item == Items.AIR) {
+                return ItemStack.EMPTY;
+            }
+            return new ItemStack(item, 1,
                     info.getBlockState().getBlock().damageDropped(info.getBlockState()));
         }
 
@@ -289,16 +300,13 @@ public final class StructureElementPreview {
 
         @NotNull
         public CandidateGroup withAdditionalTooltip(@NotNull List<String> additionalTooltip) {
+            Objects.requireNonNull(additionalTooltip, "additionalTooltip must not be null");
             if (additionalTooltip.isEmpty()) {
                 return this;
             }
             return new CandidateGroup(candidates, itemCandidates, candidateStates, abilities, minGlobalCount, maxGlobalCount,
                     minLayerCount, maxLayerCount, previewCount, channelName,
-                    defaultCandidate, () -> {
-                        List<String> merged = new ArrayList<>(getTooltip());
-                        merged.addAll(additionalTooltip);
-                        return merged;
-                    });
+                    defaultCandidate, new AppendedTooltipSupplier(tooltip, additionalTooltip));
         }
 
         @Override
@@ -317,7 +325,7 @@ public final class StructureElementPreview {
                     && previewCount == other.previewCount
                     && Objects.equals(channelName, other.channelName)
                     && defaultCandidate == other.defaultCandidate
-                    && tooltip == other.tooltip;
+                    && Objects.equals(tooltip, other.tooltip);
         }
 
         @Override
@@ -333,8 +341,41 @@ public final class StructureElementPreview {
             result = 31 * result + previewCount;
             result = 31 * result + Objects.hashCode(channelName);
             result = 31 * result + System.identityHashCode(defaultCandidate);
-            result = 31 * result + System.identityHashCode(tooltip);
+            result = 31 * result + Objects.hashCode(tooltip);
             return result;
+        }
+
+        private static final class AppendedTooltipSupplier implements Supplier<List<String>> {
+
+            private final Supplier<List<String>> base;
+            private final List<String> additional;
+
+            private AppendedTooltipSupplier(@NotNull Supplier<List<String>> base,
+                                            @NotNull List<String> additional) {
+                this.base = base;
+                this.additional = Collections.unmodifiableList(new ArrayList<>(additional));
+            }
+
+            @Override
+            public List<String> get() {
+                List<String> baseLines = base.get();
+                List<String> merged = baseLines == null ? new ArrayList<>() : new ArrayList<>(baseLines);
+                merged.addAll(additional);
+                return merged;
+            }
+
+            @Override
+            public boolean equals(Object o) {
+                if (this == o) return true;
+                if (!(o instanceof AppendedTooltipSupplier)) return false;
+                AppendedTooltipSupplier other = (AppendedTooltipSupplier) o;
+                return Objects.equals(base, other.base) && additional.equals(other.additional);
+            }
+
+            @Override
+            public int hashCode() {
+                return Objects.hash(base, additional);
+            }
         }
 
         public static final class Builder {
@@ -428,7 +469,7 @@ public final class StructureElementPreview {
 
             @NotNull
             public Builder tooltip(@NotNull Supplier<List<String>> tooltip) {
-                this.tooltip = tooltip;
+                this.tooltip = Objects.requireNonNull(tooltip, "tooltip must not be null");
                 return this;
             }
 

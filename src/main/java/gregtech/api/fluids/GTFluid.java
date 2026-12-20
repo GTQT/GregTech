@@ -65,14 +65,11 @@ public class GTFluid extends Fluid implements AttributedFluid {
 
         @Deprecated
         public @NotNull TextComponentTranslation toTextComponentTranslation() {
-            TextComponentTranslation localizedName;
             String customMaterialTranslation = "fluid." + material.getUnlocalizedName();
-
-            if (net.minecraft.util.text.translation.I18n.canTranslate(customMaterialTranslation)) {
-                localizedName = new TextComponentTranslation(customMaterialTranslation);
-            } else {
-                localizedName = new TextComponentTranslation(material.getUnlocalizedName());
-            }
+            String resolvedKey = FluidPropertyHelper.resolveMaterialFluidTranslationKey(
+                    material.getUnlocalizedName(),
+                    net.minecraft.util.text.translation.I18n.canTranslate(customMaterialTranslation));
+            TextComponentTranslation localizedName = new TextComponentTranslation(resolvedKey);
 
             if (translationKey != null) {
                 return new TextComponentTranslation(translationKey, localizedName);
@@ -82,14 +79,10 @@ public class GTFluid extends Fluid implements AttributedFluid {
         @Override
         @SideOnly(Side.CLIENT)
         public String getLocalizedName(FluidStack stack) {
-            String localizedName;
             String customMaterialTranslation = "fluid." + material.getUnlocalizedName();
-
-            if (I18n.hasKey(customMaterialTranslation)) {
-                localizedName = I18n.format(customMaterialTranslation);
-            } else {
-                localizedName = I18n.format(material.getUnlocalizedName());
-            }
+            String resolvedKey = FluidPropertyHelper.resolveMaterialFluidTranslationKey(
+                    material.getUnlocalizedName(), I18n.hasKey(customMaterialTranslation));
+            String localizedName = I18n.format(resolvedKey);
 
             if (translationKey != null) {
                 return I18n.format(translationKey, localizedName);
@@ -98,14 +91,11 @@ public class GTFluid extends Fluid implements AttributedFluid {
         }
 
         public @NotNull IKey getLocalizedKey() {
-            IKey localizedName;
             String customMaterialTranslation = "fluid." + material.getUnlocalizedName();
-
-            if (net.minecraft.util.text.translation.I18n.canTranslate(customMaterialTranslation)) {
-                localizedName = IKey.lang(customMaterialTranslation);
-            } else {
-                localizedName = IKey.lang(material.getUnlocalizedName());
-            }
+            String resolvedKey = FluidPropertyHelper.resolveMaterialFluidTranslationKey(
+                    material.getUnlocalizedName(),
+                    net.minecraft.util.text.translation.I18n.canTranslate(customMaterialTranslation));
+            IKey localizedName = IKey.lang(resolvedKey);
 
             if (translationKey != null) {
                 return IKey.lang(translationKey, localizedName);

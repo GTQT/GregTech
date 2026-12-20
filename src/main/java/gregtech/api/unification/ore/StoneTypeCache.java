@@ -70,4 +70,9 @@ final class StoneTypeCache {
         }
         return type;
     }
+
+    static void evict(IBlockState state) {
+        MATCHES.remove(state);
+        MISSES.remove(state);
+    }
 }

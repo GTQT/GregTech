@@ -104,7 +104,6 @@ public class OverlayedFluidHandler {
 
     public String toString(boolean lineBreak) {
         StringBuilder stb = new StringBuilder("OverlayedFluidHandler[").append(this.overlayedTanks.size()).append(";");
-        if (lineBreak) stb.append("\n  ");
         for (int i = 0; i < this.overlayedTanks.size(); i++) {
             if (i != 0) stb.append(',');
             if (lineBreak) stb.append("\n  ");

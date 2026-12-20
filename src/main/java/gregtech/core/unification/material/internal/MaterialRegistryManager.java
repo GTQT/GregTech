@@ -17,9 +17,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 public final class MaterialRegistryManager implements IMaterialRegistryManager {
 
@@ -35,7 +33,7 @@ public final class MaterialRegistryManager implements IMaterialRegistryManager {
 
     private Phase registrationPhase = Phase.PRE;
 
-    private MaterialRegistryManager() {}
+    MaterialRegistryManager() {}
 
     public static MaterialRegistryManager getInstance() {
         if (INSTANCE == null) {
@@ -94,21 +92,12 @@ public final class MaterialRegistryManager implements IMaterialRegistryManager {
 
     @Nullable
     @Override
-    public Material getMaterial(@NotNull String name) {
-        if (!name.isEmpty()) {
-            String modid;
-            String materialName;
-            int index = name.indexOf(':');
-            if (index >= 0) {
-                modid = name.substring(0, index);
-                materialName = name.substring(index + 1);
-            } else {
-                modid = GTValues.MODID;
-                materialName = name;
-            }
-            return getRegistry(modid).getObject(materialName);
+    public Material getMaterial(@Nullable String name) {
+        String[] parts = MaterialRegistryHelper.splitMaterialKey(name, GTValues.MODID);
+        if (parts == null) {
+            return null;
         }
-        return null;
+        return getRegistry(parts[0]).getObject(parts[1]);
     }
 
     @NotNull
@@ -134,22 +123,11 @@ public final class MaterialRegistryManager implements IMaterialRegistryManager {
     }
 
     private static void logDuplicateMaterialNames(Collection<Material> materials) {
-        Map<String, List<Material>> materialsByName = new LinkedHashMap<>();
-        for (Material material : materials) {
-            materialsByName.computeIfAbsent(material.toCamelCaseString(), ignored -> new ArrayList<>()).add(material);
-        }
-
-        List<String> duplicates = new ArrayList<>();
-        for (Map.Entry<String, List<Material>> entry : materialsByName.entrySet()) {
-            if (entry.getValue().size() > 1) {
-                duplicates.add(entry.getKey() + "=" + entry.getValue());
-            }
-        }
-
+        List<String> duplicates = MaterialRegistryHelper.findDuplicateMaterialNames(materials);
         if (!duplicates.isEmpty()) {
             int sampleCount = Math.min(12, duplicates.size());
             GTLog.logger.warn("Found {} duplicate material names across registries; first {}: {}",
-                    duplicates.size(), sampleCount, String.join(", ", duplicates.subList(0, sampleCount)));
+                    duplicates.size(), sampleCount, MaterialRegistryHelper.formatDuplicateSample(duplicates, 12));
         }
     }
 
@@ -162,6 +140,7 @@ public final class MaterialRegistryManager implements IMaterialRegistryManager {
     private MaterialRegistryImpl createInternalRegistry() {
         MaterialRegistryImpl registry = new MaterialRegistryImpl(GTValues.MODID);
         this.registries.put(GTValues.MODID, registry);
+        this.networkIds.put(registry.getNetworkId(), registry);
         return registry;
     }
 

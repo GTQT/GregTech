@@ -14,7 +14,7 @@ public class LargeStackSizeItemStackHandler extends ItemStackHandler {
     private static final String ITEM_LIST_TAG_KEY = "Items";
     private static final String ITEM_COUNT_TAG_KEY = "Count";
     private static final String BIG_STACK_SIZE_TAG_KEY = "BigStackSize";
-    private static final Byte FAKE_STACK_SIZE = new Byte("1");
+    private static final byte FAKE_STACK_SIZE = 1;
 
     public LargeStackSizeItemStackHandler(int maxMatchSlots) {
         super(maxMatchSlots);
@@ -32,7 +32,7 @@ public class LargeStackSizeItemStackHandler extends ItemStackHandler {
             for (int i = 0; i < stacks.size(); i++) {
                 ItemStack itemStack = stacks.get(i);
 
-                if (itemStack != ItemStack.EMPTY && itemStack.getCount() > Byte.MAX_VALUE) {
+                if (!itemStack.isEmpty() && itemStack.getCount() > Byte.MAX_VALUE) {
                     stackSizes.setInteger(String.valueOf(i), itemStack.getCount());
                 }
             }
@@ -43,7 +43,7 @@ public class LargeStackSizeItemStackHandler extends ItemStackHandler {
                 NBTTagCompound item = (NBTTagCompound) itemBase;
 
                 byte size = item.getByte(ITEM_COUNT_TAG_KEY);
-                if (size < 0)
+                if (size <= 0)
                     item.setByte(ITEM_COUNT_TAG_KEY, FAKE_STACK_SIZE);
             }
         }
@@ -61,7 +61,9 @@ public class LargeStackSizeItemStackHandler extends ItemStackHandler {
             for (String tagKey : stackSizes.getKeySet()) {
                 int size = stackSizes.getInteger(tagKey);
                 int slot = Integer.parseInt(tagKey);
-                stacks.get(slot).setCount(size);
+                if (slot >= 0 && slot < stacks.size() && size > 0 && !stacks.get(slot).isEmpty()) {
+                    stacks.get(slot).setCount(size);
+                }
             }
         }
     }

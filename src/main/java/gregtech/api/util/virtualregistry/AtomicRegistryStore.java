@@ -33,7 +33,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.zip.CRC32;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -273,20 +272,13 @@ final class AtomicRegistryStore {
     }
 
     private static int computeCrc32(int formatVersion, long generation, byte[] gzipBytes) {
-        CRC32 crc = new CRC32();
-        ByteBuffer meta = ByteBuffer.allocate(16);
-        meta.putInt(formatVersion);
-        meta.putLong(generation);
-        meta.putInt(gzipBytes.length);
-        crc.update(meta.array());
-        crc.update(gzipBytes);
-        return (int) crc.getValue();
+        return VirtualRegistryPolicy.computeEnvelopeCrc32(formatVersion, generation, gzipBytes);
     }
 
     private static Candidate readCandidate(Path path, long maxNbtTrackerBytes) {
         try {
             long fileSize = Files.size(path);
-            if (fileSize < HEADER_BYTES || fileSize > HEADER_BYTES + (long) MAX_COMPRESSED_BYTES) {
+            if (!VirtualRegistryPolicy.isValidFileSize(fileSize)) {
                 return Candidate.invalid("Invalid file size: " + fileSize);
             }
             byte[] raw = Files.readAllBytes(path);
@@ -295,21 +287,14 @@ final class AtomicRegistryStore {
             }
             ByteBuffer buf = ByteBuffer.wrap(raw);
             int magic = buf.getInt();
-            if (magic != MAGIC) {
-                return Candidate.invalid("Invalid magic header: 0x" + Integer.toHexString(magic));
-            }
             int version = buf.getInt();
-            if (version != FORMAT_VERSION) {
-                return Candidate.invalid("Unsupported format version: " + version);
-            }
             long generation = buf.getLong();
-            if (generation < 1L) {
-                return Candidate.invalid("Invalid generation: " + generation);
-            }
             int expectedCrc = buf.getInt();
             int gzipLength = buf.getInt();
-            if (gzipLength <= 0 || gzipLength > MAX_COMPRESSED_BYTES || HEADER_BYTES + gzipLength != raw.length) {
-                return Candidate.invalid("Length mismatch: gzipLength=" + gzipLength + " fileSize=" + raw.length);
+            String headerError = VirtualRegistryPolicy.validateEnvelopeHeader(
+                    magic, version, generation, gzipLength, raw.length);
+            if (headerError != null) {
+                return Candidate.invalid(headerError);
             }
 
             byte[] gzipBytes = new byte[gzipLength];

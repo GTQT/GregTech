@@ -1,16 +1,21 @@
 package gregtech.api.pattern.casing;
 
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.pattern.element.CompiledStructureElement;
 import gregtech.api.pattern.element.IStructureElement;
+import gregtech.api.pattern.element.StructureDefinition;
 
+import net.minecraft.init.Blocks;
 import net.minecraft.util.math.Vec3i;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.when;
 
 class DeclarativePatternBuilderTest {
 
@@ -62,5 +67,41 @@ class DeclarativePatternBuilderTest {
         DeclarativePatternBuilder builder = DeclarativePatternBuilder.start();
 
         assertThrows(IllegalStateException.class, builder::buildStructureDefinition);
+    }
+
+    @Test
+    void pieceBuilderWithAisleChannelRejectsMissingOrBlankName() {
+        DeclarativePatternBuilder builder = DeclarativePatternBuilder.start();
+        assertThrows(IllegalStateException.class,
+                () -> builder.piece("empty").withAisleChannel("height"));
+        assertThrows(IllegalArgumentException.class,
+                () -> builder.piece("bad").aisle("S").withAisleChannel("  "));
+    }
+
+    @Test
+    void reentrantBuildStructureDefinitionProducesConsistentCounts() {
+        IStructureElement<?> center = Mockito.mock(IStructureElement.class);
+        when(center.isCenter()).thenReturn(true);
+        when(center.compile()).thenAnswer(inv -> CompiledStructureElement.compile(center));
+        DeclarativePatternBuilder builder = DeclarativePatternBuilder.start()
+                .aisleRepeated(2, "S")
+                .where('S', center);
+        StructureDefinition<?> first = builder.buildStructureDefinition();
+        StructureDefinition<?> second = builder.buildStructureDefinition();
+        assertEquals(first.getCompiledPattern().getPieceCount(), second.getCompiledPattern().getPieceCount());
+    }
+
+    @Test
+    void unboundedEnergyIoDoesNotThrowOrOverflow() {
+        IStructureElement<?> center = Mockito.mock(IStructureElement.class);
+        when(center.isCenter()).thenReturn(true);
+        when(center.compile()).thenAnswer(inv -> CompiledStructureElement.compile(center));
+        ICasing casing = Mockito.mock(ICasing.class);
+        when(casing.getBlockState()).thenReturn(Blocks.IRON_BLOCK.getDefaultState());
+        DeclarativePatternBuilder builder = DeclarativePatternBuilder.start()
+                .aisle("SCS")
+                .where('S', center)
+                .casing('C', casing).energyIO(1, -1).done();
+        assertNotNull(builder.buildStructureDefinition());
     }
 }

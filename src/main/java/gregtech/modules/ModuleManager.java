@@ -38,10 +38,6 @@ import org.jetbrains.annotations.Unmodifiable;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -54,7 +50,7 @@ public final class ModuleManager implements IModuleManager {
     private static final ModuleManager INSTANCE = new ModuleManager();
     private static final String MODULE_CFG_FILE_NAME = "modules.cfg";
     private static final String MODULE_CFG_CATEGORY_NAME = "modules";
-    private static File configFolder;
+    private File configFolder;
 
     private Map<String, IModuleContainer> containers = new Object2ReferenceLinkedOpenHashMap<>();
     private final Map<ResourceLocation, IGregTechModule> sortedModules = new Object2ReferenceLinkedOpenHashMap<>();
@@ -66,7 +62,7 @@ public final class ModuleManager implements IModuleManager {
     private static final Logger logger = LogManager.getLogger("GregTech Module Loader");
     private Configuration config;
 
-    private ModuleManager() {}
+    ModuleManager() {}
 
     public static ModuleManager getInstance() {
         return INSTANCE;
@@ -102,14 +98,17 @@ public final class ModuleManager implements IModuleManager {
 
     @Override
     public void registerContainer(@NotNull IModuleContainer container) {
+        Preconditions.checkNotNull(container, "Module container cannot be null");
+        String containerId = container.getID();
+        Preconditions.checkArgument(containerId != null && !containerId.isEmpty(),
+                "Module container ID cannot be null or empty");
         if (currentStage != ModuleStage.C_SETUP) {
             logger.error("Failed to register module container {}, as module loading has already begun", container);
             return;
         }
-        Preconditions.checkNotNull(container);
-        IModuleContainer registered = containers.putIfAbsent(container.getID(), container);
+        IModuleContainer registered = containers.putIfAbsent(containerId, container);
         if (registered != null && registered.getClass() != container.getClass()) {
-            throw new IllegalStateException("Conflicting module containers for " + container.getID() + ": " +
+            throw new IllegalStateException("Conflicting module containers for " + containerId + ": " +
                     registered.getClass().getName() + " and " + container.getClass().getName());
         }
     }
@@ -135,130 +134,163 @@ public final class ModuleManager implements IModuleManager {
         Map<String, List<IGregTechModule>> modules = getModules(asmDataTable);
         configureModules(modules);
 
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Registering event handlers");
-            for (Class<?> clazz : module.getEventBusSubscribers()) {
-                MinecraftForge.EVENT_BUS.register(clazz);
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Registering event handlers");
+                for (Class<?> clazz : module.getEventBusSubscribers()) {
+                    MinecraftForge.EVENT_BUS.register(clazz);
+                }
+                for (Class<?> clazz : module.getTerrainGenBusSubscribers()) {
+                    MinecraftForge.TERRAIN_GEN_BUS.register(clazz);
+                }
+                for (Class<?> clazz : module.getOreGenBusSubscribers()) {
+                    MinecraftForge.ORE_GEN_BUS.register(clazz);
+                }
             }
-            for (Class<?> clazz : module.getTerrainGenBusSubscribers()) {
-                MinecraftForge.TERRAIN_GEN_BUS.register(clazz);
-            }
-            for (Class<?> clazz : module.getOreGenBusSubscribers()) {
-                MinecraftForge.ORE_GEN_BUS.register(clazz);
-            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     public void onConstruction(@NotNull FMLConstructionEvent event) {
         currentStage = ModuleStage.CONSTRUCTION;
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Construction start");
-            module.construction(event);
-            module.getLogger().debug("Construction complete");
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Construction start");
+                module.construction(event);
+                module.getLogger().debug("Construction complete");
+            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     public void onPreInit(@NotNull FMLPreInitializationEvent event) {
         currentStage = ModuleStage.PRE_INIT;
-        // Separate loops for strict ordering
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Registering packets");
-            module.registerPackets();
+        try {
+            // Separate loops for strict ordering
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Registering packets");
+                module.registerPackets();
+            }
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Pre-init start");
+                module.preInit(event);
+                module.getLogger().debug("Pre-init complete");
+            }
+        } finally {
+            currentContainer = null;
         }
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Pre-init start");
-            module.preInit(event);
-            module.getLogger().debug("Pre-init complete");
-        }
-        currentContainer = null;
     }
 
     public void onInit(@NotNull FMLInitializationEvent event) {
         currentStage = ModuleStage.INIT;
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Init start");
-            module.init(event);
-            module.getLogger().debug("Init complete");
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Init start");
+                module.init(event);
+                module.getLogger().debug("Init complete");
+            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     public void onPostInit(@NotNull FMLPostInitializationEvent event) {
         currentStage = ModuleStage.POST_INIT;
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Post-init start");
-            module.postInit(event);
-            module.getLogger().debug("Post-init complete");
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Post-init start");
+                module.postInit(event);
+                module.getLogger().debug("Post-init complete");
+            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     public void onLoadComplete(@NotNull FMLLoadCompleteEvent event) {
         currentStage = ModuleStage.FINISHED;
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Load-complete start");
-            module.loadComplete(event);
-            module.getLogger().debug("Load-complete complete");
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Load-complete start");
+                module.loadComplete(event);
+                module.getLogger().debug("Load-complete complete");
+            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     public void onServerAboutToStart(@NotNull FMLServerAboutToStartEvent event) {
         currentStage = ModuleStage.SERVER_ABOUT_TO_START;
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Server-about-to-start start");
-            module.serverAboutToStart(event);
-            module.getLogger().debug("Server-about-to-start complete");
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Server-about-to-start start");
+                module.serverAboutToStart(event);
+                module.getLogger().debug("Server-about-to-start complete");
+            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     public void onServerStarting(@NotNull FMLServerStartingEvent event) {
         currentStage = ModuleStage.SERVER_STARTING;
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Server-starting start");
-            module.serverStarting(event);
-            module.getLogger().debug("Server-starting complete");
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Server-starting start");
+                module.serverStarting(event);
+                module.getLogger().debug("Server-starting complete");
+            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     public void onServerStarted(@NotNull FMLServerStartedEvent event) {
         currentStage = ModuleStage.SERVER_STARTED;
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.getLogger().debug("Server-started start");
-            module.serverStarted(event);
-            module.getLogger().debug("Server-started complete");
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.getLogger().debug("Server-started start");
+                module.serverStarted(event);
+                module.getLogger().debug("Server-started complete");
+            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     public void onServerStopping(@NotNull FMLServerStoppingEvent event) {
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.serverStopping(event);
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.serverStopping(event);
+            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     public void onServerStopped(@NotNull FMLServerStoppedEvent event) {
-        for (IGregTechModule module : loadedModules) {
-            currentContainer = containers.get(getContainerID(module));
-            module.serverStopped(event);
+        try {
+            for (IGregTechModule module : loadedModules) {
+                currentContainer = containers.get(getContainerID(module));
+                module.serverStopped(event);
+            }
+        } finally {
+            currentContainer = null;
         }
-        currentContainer = null;
     }
 
     /**
@@ -292,67 +324,31 @@ public final class ModuleManager implements IModuleManager {
     }
 
     private void configureEnabledModules(Map<String, List<IGregTechModule>> modules) {
-        Map<ResourceLocation, IGregTechModule> enabled = new LinkedHashMap<>();
         Map<ResourceLocation, Set<ResourceLocation>> dependencies = new LinkedHashMap<>();
+        List<ResourceLocation> skipped = new ArrayList<>();
         Configuration config = getConfiguration();
         config.load();
         config.addCustomCategoryComment(MODULE_CFG_CATEGORY_NAME,
                 "Module configuration file. Can individually enable/disable modules from GregTech and its addons");
 
-        for (IModuleContainer container : containers.values()) {
-            String containerID = container.getID();
-            List<IGregTechModule> containerModules = modules.getOrDefault(containerID, Collections.emptyList());
-            IGregTechModule coreModule = getCoreModule(containerModules);
-            if (coreModule == null) {
-                throw new IllegalStateException("Could not find core module for module container " + containerID);
-            } else {
-                containerModules.remove(coreModule);
-                containerModules.add(0, coreModule);
-            }
+        Map<ResourceLocation, IGregTechModule> ordered = ModuleConfigHelper.resolveEnabledModules(
+                containers.values(), modules, module -> {
+                    boolean enabledFlag = isModuleEnabled(module);
+                    if (!enabledFlag) {
+                        logger.debug("Module disabled: {}", module);
+                    }
+                    return enabledFlag;
+                }, skipped, dependencies);
 
-            // Remove disabled modules and gather potential modules to load
-            Iterator<IGregTechModule> iterator = containerModules.iterator();
-            while (iterator.hasNext()) {
-                IGregTechModule module = iterator.next();
-                if (!isModuleEnabled(module)) {
-                    iterator.remove();
-                    logger.debug("Module disabled: {}", module);
-                    continue;
-                }
-                GregTechModule annotation = module.getClass().getAnnotation(GregTechModule.class);
-                ResourceLocation id = new ResourceLocation(containerID, annotation.moduleID());
-                if (enabled.put(id, module) != null) throw new IllegalStateException("Duplicate module " + id);
-                dependencies.put(id, module.getDependencyUids());
-            }
-        }
-
-        for (ResourceLocation id : ModuleDependencies.order(dependencies)) {
-            sortedModules.put(id, enabled.get(id));
-        }
-        for (ResourceLocation id : enabled.keySet()) {
-            if (!sortedModules.containsKey(id)) {
-                logger.info("Skipping module {} because dependencies are unavailable: {}", id, dependencies.get(id));
-            }
+        sortedModules.putAll(ordered);
+        for (ResourceLocation id : skipped) {
+            logger.info("Skipping module {} because dependencies are unavailable: {}", id, dependencies.get(id));
         }
         loadedModules.addAll(sortedModules.values());
 
         if (config.hasChanged()) {
             config.save();
         }
-    }
-
-    /**
-     * @param modules the list of modules possibly containing a Core Module
-     * @return the first found Core Module found
-     */
-    private static @Nullable IGregTechModule getCoreModule(@NotNull Iterable<IGregTechModule> modules) {
-        for (IGregTechModule module : modules) {
-            GregTechModule annotation = module.getClass().getAnnotation(GregTechModule.class);
-            if (annotation.coreModule()) {
-                return module;
-            }
-        }
-        return null;
     }
 
     /**
@@ -407,12 +403,7 @@ public final class ModuleManager implements IModuleManager {
                         modDependencies);
             }
         }
-        return instances.stream()
-                .sorted(Comparator.comparing((m) -> m.getClass()
-                        .getAnnotation(GregTechModule.class),
-                        Comparator.comparing(GregTechModule::containerID)
-                                .thenComparing(GregTechModule::moduleID)))
-                .collect(Collectors.toList());
+        return ModuleConfigHelper.sortModulesByAnnotation(instances);
     }
 
     /**
@@ -443,35 +434,8 @@ public final class ModuleManager implements IModuleManager {
      */
     private static String getComment(@NotNull IGregTechModule module) {
         GregTechModule annotation = module.getClass().getAnnotation(GregTechModule.class);
-
-        String comment = annotation.description();
-        Set<ResourceLocation> dependencies = module.getDependencyUids();
-        if (!dependencies.isEmpty()) {
-            Iterator<ResourceLocation> iterator = dependencies.iterator();
-            StringBuilder builder = new StringBuilder(comment);
-            builder.append("\n");
-            builder.append("Module Dependencies: [ ");
-            builder.append(iterator.next());
-            while (iterator.hasNext()) {
-                builder.append(", ").append(iterator.next());
-            }
-            builder.append(" ]");
-            comment = builder.toString();
-        }
-        String[] modDependencies = annotation.modDependencies();
-        if (modDependencies != null && modDependencies.length > 0) {
-            Iterator<String> iterator = Arrays.stream(modDependencies).iterator();
-            StringBuilder builder = new StringBuilder(comment);
-            builder.append("\n");
-            builder.append("Mod Dependencies: [ ");
-            builder.append(iterator.next());
-            while (iterator.hasNext()) {
-                builder.append(", ").append(iterator.next());
-            }
-            builder.append(" ]");
-            comment = builder.toString();
-        }
-        return comment;
+        return ModuleConfigHelper.formatModuleComment(
+                annotation.description(), module.getDependencyUids(), annotation.modDependencies());
     }
 
     /**

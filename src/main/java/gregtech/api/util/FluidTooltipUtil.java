@@ -24,7 +24,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Supplier;
 
 import static gregtech.api.fluids.FluidConstants.CRYOGENIC_FLUID_THRESHOLD;
@@ -131,8 +130,7 @@ public class FluidTooltipUtil {
                 tooltip.add(I18n.format("gregtech.fluid.temperature.cryogenic"));
             }
 
-            if(!Objects.equals(tooltips, "null"))
-            {
+            if (TooltipFormattingHelper.hasCustomFluidTooltip(tooltips)) {
                 tooltip.add(I18n.format(tooltips));
             }
 
@@ -164,12 +162,7 @@ public class FluidTooltipUtil {
     public static void addIngotMolFluidTooltip(@NotNull RichTooltip tooltip, @NotNull FluidStack fluidStack) {
         // Add tooltip showing how many "ingot moles" (increments of 144) this fluid is if shift is held
         if (TooltipHelper.isShiftDown() && fluidStack.amount > GTValues.L) {
-            int numIngots = fluidStack.amount / GTValues.L;
-            int extra = fluidStack.amount % GTValues.L;
-            String fluidAmount = String.format(" %,d L = %,d * %d L", fluidStack.amount, numIngots, GTValues.L);
-            if (extra != 0) {
-                fluidAmount += String.format(" + %d L", extra);
-            }
+            String fluidAmount = TooltipFormattingHelper.formatIngotMolBreakdown(fluidStack.amount, GTValues.L);
             tooltip.addLine(KeyUtil.lang(TextFormatting.GRAY, "gregtech.gui.amount_raw", fluidAmount));
         }
     }
@@ -190,7 +183,6 @@ public class FluidTooltipUtil {
     }
 
     public static @NotNull String getFluidModID(@NotNull Fluid fluid) {
-        String fluidModName = FluidRegistry.getDefaultFluidName(fluid);
-        return fluidModName.substring(0, fluidModName.indexOf(":"));
+        return TooltipFormattingHelper.extractModIdFromFluidName(FluidRegistry.getDefaultFluidName(fluid));
     }
 }

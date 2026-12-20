@@ -108,21 +108,26 @@ public final class StructureContributionKey<E, A> {
                                      @NotNull Function<A, Validation> validator,
                                      @NotNull UnaryOperator<E> emissionCopier,
                                      @NotNull UnaryOperator<A> aggregateCopier) {
+        Objects.requireNonNull(id, "id");
         if (id.isEmpty() || id.indexOf(':') <= 0 || id.endsWith(":")) {
             throw new IllegalArgumentException("Contribution key id must be namespaced: " + id);
         }
         this.id = id;
-        this.schemaToken = schemaToken;
-        this.identity = identity;
-        this.reducer = reducer;
-        this.validator = validator;
-        this.emissionCopier = emissionCopier;
-        this.aggregateCopier = aggregateCopier;
+        this.schemaToken = Objects.requireNonNull(schemaToken, "schemaToken");
+        this.identity = Objects.requireNonNull(identity, "identity");
+        this.reducer = Objects.requireNonNull(reducer, "reducer");
+        this.validator = Objects.requireNonNull(validator, "validator");
+        this.emissionCopier = Objects.requireNonNull(emissionCopier, "emissionCopier");
+        this.aggregateCopier = Objects.requireNonNull(aggregateCopier, "aggregateCopier");
     }
 
     @NotNull
     public static StructureContributionKey<Integer, Integer> sum(@NotNull String id) {
-        return create(id, "sum", () -> 0, Integer::sum,
+        return create(id, "sum", () -> 0,
+                (current, emitted) -> {
+                    int acc = current == null ? 0 : current;
+                    return emitted == null ? acc : acc + emitted;
+                },
                 ignored -> Validation.success(),
                 UnaryOperator.identity(), UnaryOperator.identity());
     }
@@ -130,7 +135,12 @@ public final class StructureContributionKey<E, A> {
     @NotNull
     public static <T extends Comparable<T>> StructureContributionKey<T, T> min(@NotNull String id) {
         return create(id, "min", () -> null,
-                (current, emitted) -> current == null || emitted.compareTo(current) < 0 ? emitted : current,
+                (current, emitted) -> {
+                    if (emitted == null) {
+                        return current;
+                    }
+                    return current == null || emitted.compareTo(current) < 0 ? emitted : current;
+                },
                 ignored -> Validation.success(),
                 UnaryOperator.identity(), UnaryOperator.identity());
     }
@@ -138,7 +148,12 @@ public final class StructureContributionKey<E, A> {
     @NotNull
     public static <T extends Comparable<T>> StructureContributionKey<T, T> max(@NotNull String id) {
         return create(id, "max", () -> null,
-                (current, emitted) -> current == null || emitted.compareTo(current) > 0 ? emitted : current,
+                (current, emitted) -> {
+                    if (emitted == null) {
+                        return current;
+                    }
+                    return current == null || emitted.compareTo(current) > 0 ? emitted : current;
+                },
                 ignored -> Validation.success(),
                 UnaryOperator.identity(), UnaryOperator.identity());
     }
@@ -146,6 +161,9 @@ public final class StructureContributionKey<E, A> {
     @NotNull
     public static <T> StructureContributionKey<T, T> uniform(@NotNull String id) {
         return create(id, "uniform", () -> null, (current, emitted) -> {
+            if (emitted == null) {
+                return current;
+            }
             if (current == null || Objects.equals(current, emitted)) {
                 return emitted;
             }
@@ -158,7 +176,7 @@ public final class StructureContributionKey<E, A> {
     @NotNull
     public static <T> StructureContributionKey<T, Set<T>> setUnion(@NotNull String id) {
         return create(id, "set-union", LinkedHashSet::new, (current, emitted) -> {
-            Set<T> result = new LinkedHashSet<>(current);
+            Set<T> result = current == null ? new LinkedHashSet<>() : current;
             result.add(emitted);
             return result;
         }, ignored -> Validation.success(),
@@ -168,7 +186,7 @@ public final class StructureContributionKey<E, A> {
     @NotNull
     public static <T> StructureContributionKey<T, List<T>> orderedList(@NotNull String id) {
         return create(id, "ordered-list", ArrayList::new, (current, emitted) -> {
-            List<T> result = new ArrayList<>(current);
+            List<T> result = current == null ? new ArrayList<>() : current;
             result.add(emitted);
             return result;
         }, ignored -> Validation.success(),
@@ -219,8 +237,7 @@ public final class StructureContributionKey<E, A> {
 
     @Nullable
     A identity() {
-        A value = identity.get();
-        return value == null ? null : aggregateCopier.apply(value);
+        return identity.get();
     }
 
     @Nullable

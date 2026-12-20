@@ -14,12 +14,15 @@ import gregtech.api.util.BlockInfo;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -43,12 +46,15 @@ public final class TieredCasingElement implements ITypedStructureElement<Object>
 
     public TieredCasingElement(@NotNull ICasingGroup group, @NotNull String channelName,
                                int minGlobalCount, int maxGlobalCount) {
+        Objects.requireNonNull(group, "group must not be null");
+        Objects.requireNonNull(channelName, "channelName must not be null");
+        ElementCountPolicyHelper.validateCountBounds(minGlobalCount, maxGlobalCount, "TieredCasingElement");
         for (ICasing casing : group.getCasings()) {
             casings.put(casing.getBlockState(), casing);
         }
         this.channelName = channelName;
         this.requiresUniformTier = group.requiresUniformTier();
-        this.minGlobalCount = Math.max(0, minGlobalCount);
+        this.minGlobalCount = ElementCountPolicyHelper.normalizeMinCount(minGlobalCount);
         this.maxGlobalCount = maxGlobalCount;
         StructureElementPreview.CandidateGroup.Builder groupBuilder =
                 StructureElementPreview.CandidateGroup.builder(this::getCandidates)
@@ -114,16 +120,33 @@ public final class TieredCasingElement implements ITypedStructureElement<Object>
     @Override
     public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
                               @NotNull EntityPlayer player) {
+        return placeBlock(context, player, ItemStack.EMPTY);
+    }
+
+    @Override
+    public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
+                              @NotNull EntityPlayer player,
+                              @NotNull ItemStack matchedStack) {
         World world = context.getWorld();
-        if (world == null) {
+        if (world == null || !world.isBlockLoaded(context.getPos(), false)) {
             return false;
         }
         BlockInfo[] candidates = getCandidates();
-        if (candidates.length == 0) {
+        if (candidates.length == 0 || candidates[0] == null || candidates[0].getBlockState() == null) {
             return false;
         }
-        world.setBlockState(context.getPos(), candidates[0].getBlockState());
-        return true;
+        IBlockState chosen = candidates[0].getBlockState();
+        if (!matchedStack.isEmpty()) {
+            for (IBlockState state : casings.keySet()) {
+                Item item = Item.getItemFromBlock(state.getBlock());
+                if (item != null && ItemStack.areItemsEqual(
+                        new ItemStack(item, 1, state.getBlock().damageDropped(state)), matchedStack)) {
+                    chosen = state;
+                    break;
+                }
+            }
+        }
+        return world.setBlockState(context.getPos(), chosen);
     }
 
     @Override

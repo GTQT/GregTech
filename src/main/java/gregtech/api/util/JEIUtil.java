@@ -36,7 +36,7 @@ public class JEIUtil {
         for (var index : originalMap.keySet()) {
             if (inputIndexes.contains(index)) {
                 ItemStack displayStack = originalMap.get(index).getDisplayedIngredient();
-                if (displayStack == null && getEmptySlots) {
+                if ((displayStack == null || displayStack.isEmpty()) && getEmptySlots) {
                     stackMap.put(index, ItemStack.EMPTY);
                 } else if (displayStack != null && !displayStack.isEmpty()) {
                     stackMap.put(index, copyStacks ? displayStack.copy() : displayStack);
@@ -66,7 +66,7 @@ public class JEIUtil {
         for (var index : originalMap.keySet()) {
             if (!inputIndexes.contains(index)) {
                 ItemStack displayStack = originalMap.get(index).getDisplayedIngredient();
-                if (displayStack == null && getEmptySlots) {
+                if ((displayStack == null || displayStack.isEmpty()) && getEmptySlots) {
                     stackMap.put(index, ItemStack.EMPTY);
                 } else if (displayStack != null && !displayStack.isEmpty()) {
                     stackMap.put(index, copyStacks ? displayStack.copy() : displayStack);

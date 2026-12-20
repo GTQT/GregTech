@@ -17,7 +17,6 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 
-import org.apache.commons.lang3.ArrayUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -53,6 +52,8 @@ public class MetaTileEntityElement implements ITypedStructureElement<Object> {
 
     public MetaTileEntityElement(@Nullable MultiblockAbility<?> ability, int minCount, int maxCount, int previewCount,
                                  MetaTileEntity... metaTileEntities) {
+        Objects.requireNonNull(metaTileEntities, "MetaTileEntityElement candidates must not be null");
+        ElementCountPolicyHelper.validateCountBounds(minCount, maxCount, "MetaTileEntityElement");
         this.candidates = Arrays.stream(metaTileEntities)
                 .filter(Objects::nonNull)
                 .toArray(MetaTileEntity[]::new);
@@ -60,10 +61,15 @@ public class MetaTileEntityElement implements ITypedStructureElement<Object> {
                 .map(tile -> tile.metaTileEntityId)
                 .toArray(ResourceLocation[]::new);
         this.ability = ability;
-        this.minCount = minCount;
+        this.minCount = ElementCountPolicyHelper.normalizeMinCount(minCount);
         this.maxCount = maxCount;
         this.previewCount = previewCount;
         this.preview = buildPreview();
+    }
+
+    @Nullable
+    public MultiblockAbility<?> getAbility() {
+        return ability;
     }
 
     @Override
@@ -117,28 +123,30 @@ public class MetaTileEntityElement implements ITypedStructureElement<Object> {
 
     @Override
     public void collectRequirements(@NotNull StructureEvaluationContext<Object> context) {
-        if (!hasCountConstraint()) {
-            return;
-        }
-        if (ability == null) {
-            context.getCollector().declareCount(
-                    this, minCount, maxCount,
-                    () -> new CountLimitError(CountLimitError.Kind.MIN_GLOBAL, minCount),
-                    () -> new CountLimitError(CountLimitError.Kind.MAX_GLOBAL, maxCount));
-        } else {
+        boolean limited = hasCountConstraint();
+        if (ElementCountPolicyHelper.shouldDeclareSingleAbility(ability != null, limited)) {
             context.getCollector().declareAbility(
                     this, ability, minCount, maxCount,
                     () -> new CountLimitError(CountLimitError.Kind.MIN_GLOBAL, minCount),
                     () -> new CountLimitError(CountLimitError.Kind.MAX_GLOBAL, maxCount));
+            return;
         }
+        if (!limited) {
+            return;
+        }
+        context.getCollector().declareCount(
+                this, minCount, maxCount,
+                () -> new CountLimitError(CountLimitError.Kind.MIN_GLOBAL, minCount),
+                () -> new CountLimitError(CountLimitError.Kind.MAX_GLOBAL, maxCount));
     }
 
     private boolean matches(MetaTileEntity metaTileEntity) {
-        return metaTileEntity != null && ArrayUtils.contains(ids, metaTileEntity.metaTileEntityId);
+        return metaTileEntity != null
+                && ElementCountPolicyHelper.containsEquals(ids, metaTileEntity.metaTileEntityId);
     }
 
     private boolean hasCountConstraint() {
-        return minCount > 0 || maxCount >= 0;
+        return ElementCountPolicyHelper.hasLimit(minCount, maxCount);
     }
 
     @NotNull

@@ -2,6 +2,8 @@ package gregtech.api.pattern;
 
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 
+import net.minecraft.util.math.BlockPos;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -93,5 +95,9 @@ class PreviewAbilityPlacementTest {
         tracker.adjustAbilities(Hatch.COMBINED.abilities, -1);
         assertTrue(tracker.getGroupCounts().isEmpty());
         assertSame(Hatch.FLUID, tracker.selectHatch(new Hatch[] { Hatch.FLUID }, hatch -> hatch.abilities));
+        tracker.adjustAbilities(Collections.singletonList(MultiblockAbility.MAINTENANCE_HATCH), 1);
+        assertTrue(tracker.getGroupCounts().isEmpty());
+        assertFalse(tracker.getAbilityCounts().containsKey(MultiblockAbility.MAINTENANCE_HATCH));
+        tracker.recordWorldTile(new BlockPos(1, 2, 3), null);
     }
 }

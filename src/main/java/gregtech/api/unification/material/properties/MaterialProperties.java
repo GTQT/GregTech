@@ -23,6 +23,10 @@ public class MaterialProperties {
         baseTypes.add(baseTypeKey);
     }
 
+    static void removeBaseType(PropertyKey<?> baseTypeKey) {
+        baseTypes.remove(baseTypeKey);
+    }
+
     private final Map<PropertyKey<? extends IMaterialProperty>, IMaterialProperty> propertyMap;
     private Material material;
 

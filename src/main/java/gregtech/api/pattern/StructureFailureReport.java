@@ -94,10 +94,11 @@ public final class StructureFailureReport {
         PatternError error = failure == null ? controller.getLastStructureError() : failure.getError();
         BlockPos errorPos = resolveErrorPos(failure, error);
 
+        BlockPos controllerPos = controller.getPos() == null ? null : controller.getPos().toImmutable();
         List<ITextComponent> lines = new ArrayList<>();
         lines.add(translation(TextFormatting.RED, "gregtech.multiblock.pattern.failure.header",
                 new TextComponentTranslation(controller.getMetaFullName()),
-                new TextComponentString(formatPos(controller.getPos()))));
+                new TextComponentString(controllerPos == null ? "unknown" : formatPos(controllerPos))));
         if (failure != null) {
             lines.add(translation(TextFormatting.RED, "gregtech.multiblock.pattern.failure.kind_label",
                     new TextComponentTranslation(kindLangKey(failure.getKind()))));
@@ -105,14 +106,17 @@ public final class StructureFailureReport {
         if (errorPos != null) {
             lines.add(translation(TextFormatting.GRAY, "gregtech.multiblock.pattern.failure.location",
                     new TextComponentString(formatPos(errorPos)),
-                    new TextComponentString(formatOffset(controller.getPos(), errorPos))));
+                    new TextComponentString(controllerPos == null ? "unknown" : formatOffset(controllerPos, errorPos))));
         }
         String actualBlock = errorPos == null || world == null ? null : describeBlockAt(world, errorPos);
         if (actualBlock != null) {
             lines.add(translation(TextFormatting.GRAY, "gregtech.multiblock.pattern.failure.actual",
                     actualBlock));
-        } else if (failure != null && failure.getActual() != null && !failure.getActual().isEmpty()) {
-            // Lifecycle failures record a diagnostic sentence instead of a block at a position.
+        }
+        if (StructureFailureReportHelper.shouldIncludeTraceDetail(
+                actualBlock != null,
+                failure == null ? null : failure.getKind(),
+                failure == null ? null : failure.getActual())) {
             lines.add(translation(TextFormatting.GRAY, "gregtech.multiblock.pattern.failure.detail",
                     failure.getActual()));
         }
@@ -145,10 +149,11 @@ public final class StructureFailureReport {
                         "gregtech.multiblock.pattern.failure.expected_group",
                         joinCandidateNames(groups.get(i))));
             }
-            if (groups.size() > listed) {
+            int overflow = StructureFailureReportHelper.computeOverflowCount(groups.size(), listed);
+            if (overflow > 0) {
                 lines.add(translation(TextFormatting.YELLOW,
                         "gregtech.multiblock.pattern.failure.expected_more",
-                        Integer.toString(groups.size() - listed)));
+                        Integer.toString(overflow)));
             }
             return;
         }
@@ -166,15 +171,22 @@ public final class StructureFailureReport {
         if (missing.isEmpty()) return;
         int listed = 0;
         for (Map.Entry<String, Integer> entry : missing.entrySet()) {
+            Integer count = entry.getValue();
+            if (entry.getKey() == null || count == null || count <= 0) {
+                continue;
+            }
             if (listed >= MAX_MISSING_ABILITY_ROWS) {
-                lines.add(translation(TextFormatting.RED,
-                        "gregtech.multiblock.pattern.failure.missing_more",
-                        Integer.toString(missing.size() - listed)));
+                int overflow = StructureFailureReportHelper.computeOverflowCount(missing.size(), listed);
+                if (overflow > 0) {
+                    lines.add(translation(TextFormatting.RED,
+                            "gregtech.multiblock.pattern.failure.missing_more",
+                            Integer.toString(overflow)));
+                }
                 break;
             }
             lines.add(translation(TextFormatting.RED,
                     "gregtech.multiblock.pattern.failure.missing_ability",
-                    Integer.toString(entry.getValue()),
+                    Integer.toString(count),
                     new TextComponentTranslation("gregtech.multiblock.ability." + entry.getKey())));
             listed++;
         }
@@ -189,8 +201,7 @@ public final class StructureFailureReport {
         if (error == null) {
             return Collections.emptyList();
         }
-        BlockPos capturedPos = error.getPos();
-        if (errorPos != null && capturedPos != null && !errorPos.equals(capturedPos)) {
+        if (!StructureFailureReportHelper.areCandidatesMatchingPosition(errorPos, error.getPos())) {
             return Collections.emptyList();
         }
         return error.getCandidates();
@@ -233,12 +244,7 @@ public final class StructureFailureReport {
 
     /** True when the text looks like a translation key instead of a raw diagnostic sentence. */
     private static boolean isTranslationKey(@NotNull String text) {
-        if (text.indexOf('.') < 0) return false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == ' ' || c == '%' || c == '\'' || c == '"') return false;
-        }
-        return true;
+        return StructureFailureReportHelper.isTranslationKey(text);
     }
 
     /**
@@ -248,7 +254,7 @@ public final class StructureFailureReport {
      */
     @Nullable
     private static String describeBlockAt(@NotNull World world, @NotNull BlockPos pos) {
-        if (!world.isBlockLoaded(pos)) {
+        if (!world.isBlockLoaded(pos, false)) {
             return null;
         }
         IBlockState state = world.getBlockState(pos);
@@ -271,8 +277,9 @@ public final class StructureFailureReport {
     @NotNull
     private static String describeStack(@NotNull ItemStack stack, @NotNull IBlockState state) {
         ResourceLocation id = state.getBlock().getRegistryName();
-        String registryName = id == null ? "unknown" : id.toString();
-        return stack.isEmpty() ? registryName : stack.getDisplayName() + " (" + registryName + ")";
+        String registryName = id == null ? null : id.toString();
+        return StructureFailureReportHelper.formatStackDescription(
+                stack.isEmpty() ? null : stack.getDisplayName(), registryName);
     }
 
     @Nullable
@@ -288,23 +295,14 @@ public final class StructureFailureReport {
     @Nullable
     private static BlockPos resolveErrorPos(@Nullable StructureFailureTrace failure,
                                             @Nullable PatternError error) {
-        if (failure != null && failure.getErrorPos() != null) {
-            return failure.getErrorPos();
-        }
-        return error == null ? null : error.getPos();
+        return StructureFailureReportHelper.resolveErrorPos(
+                failure == null ? null : failure.getErrorPos(),
+                error == null ? null : error.getPos());
     }
 
     @NotNull
     private static String kindLangKey(@NotNull StructureFailureTrace.Kind kind) {
-        return switch (kind) {
-            case BLOCK_MISMATCH -> "gregtech.multiblock.pattern.failure.kind.block_mismatch";
-            case MISSING_ABILITY -> "gregtech.multiblock.pattern.failure.kind.missing_ability";
-            case COUNT_LIMIT -> "gregtech.multiblock.pattern.failure.kind.count_limit";
-            case CAPABILITY_UNSUPPORTED -> "gregtech.multiblock.pattern.failure.kind.capability_unsupported";
-            case ASSEMBLY_REJECTION -> "gregtech.multiblock.pattern.failure.kind.assembly_rejection";
-            case COMMIT_REJECTION -> "gregtech.multiblock.pattern.failure.kind.commit_rejection";
-            default -> "gregtech.multiblock.pattern.failure.kind.unknown";
-        };
+        return StructureFailureReportHelper.kindLangKey(kind);
     }
 
     @NotNull
@@ -315,24 +313,17 @@ public final class StructureFailureReport {
 
     @NotNull
     private static ITextComponent separator() {
-        return new TextComponentString(TextFormatting.DARK_GRAY + SEPARATOR);
+        return new TextComponentString(SEPARATOR).setStyle(new Style().setColor(TextFormatting.DARK_GRAY));
     }
 
     @NotNull
     private static String formatPos(@NotNull BlockPos pos) {
-        return "[X:" + pos.getX() + " Y:" + pos.getY() + " Z:" + pos.getZ() + "]";
+        return StructureFailureReportHelper.formatPos(pos);
     }
 
     /** Format the offset from the controller as the language-neutral {@code X+n Y-n Z+n}. */
     @NotNull
     private static String formatOffset(@NotNull BlockPos origin, @NotNull BlockPos target) {
-        return "X" + formatSigned(target.getX() - origin.getX()) +
-                " Y" + formatSigned(target.getY() - origin.getY()) +
-                " Z" + formatSigned(target.getZ() - origin.getZ());
-    }
-
-    @NotNull
-    private static String formatSigned(int value) {
-        return value >= 0 ? "+" + value : Integer.toString(value);
+        return StructureFailureReportHelper.formatOffset(origin, target);
     }
 }

@@ -16,6 +16,7 @@ import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -28,7 +29,8 @@ public final class CasingElement implements ITypedStructureElement<Object> {
     private final StructureElementPreview preview;
 
     public CasingElement(@NotNull ICasing casing, int minGlobalCount) {
-        this.blockState = casing.getBlockState();
+        Objects.requireNonNull(casing, "casing must not be null");
+        this.blockState = Objects.requireNonNull(casing.getBlockState(), "casing blockState must not be null");
         this.minGlobalCount = Math.max(0, minGlobalCount);
         this.preview = StructureElementPreview.builder()
                 .limited(this::getCandidates, this.minGlobalCount, -1, -1, -1, -1)
@@ -69,11 +71,10 @@ public final class CasingElement implements ITypedStructureElement<Object> {
     public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
                               @NotNull EntityPlayer player) {
         World world = context.getWorld();
-        if (world == null) {
+        if (world == null || !world.isBlockLoaded(context.getPos(), false)) {
             return false;
         }
-        world.setBlockState(context.getPos(), blockState);
-        return true;
+        return world.setBlockState(context.getPos(), blockState);
     }
 
     @Override

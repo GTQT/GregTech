@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -32,10 +33,14 @@ public class ChainElement implements IStructureElement<Object> {
     private final IStructureElement[] elements;
 
     public ChainElement(IStructureElement... elements) {
+        Objects.requireNonNull(elements, "ChainElement elements must not be null");
         if (elements.length == 0) {
             throw new IllegalArgumentException("ChainElement requires at least one element");
         }
-        this.elements = elements;
+        this.elements = elements.clone();
+        for (IStructureElement element : this.elements) {
+            Objects.requireNonNull(element, "ChainElement element must not be null");
+        }
     }
 
     /** @return the alternatives chained by this element (never null) */
@@ -123,12 +128,40 @@ public class ChainElement implements IStructureElement<Object> {
         return all.toArray(new BlockInfo[0]);
     }
 
+    @Override
+    public BlockInfo[] getCandidates(@NotNull StructureEvaluationContext<Object> context) {
+        List<BlockInfo> all = new ArrayList<>();
+        for (IStructureElement e : elements) {
+            BlockInfo[] c = context.probeValue(e::getCandidates);
+            if (c != null) {
+                all.addAll(Arrays.asList(c));
+            }
+        }
+        return all.toArray(new BlockInfo[0]);
+    }
+
     @NotNull
     @Override
     public StructureElementPreview getPreview() {
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
         for (IStructureElement e : elements) {
             StructureElementPreview preview = e.getPreview();
+            for (StructureElementPreview.CandidateGroup group : preview.getLimited()) {
+                builder.limited(group);
+            }
+            for (StructureElementPreview.CandidateGroup group : preview.getCommon()) {
+                builder.common(group);
+            }
+        }
+        return builder.build();
+    }
+
+    @NotNull
+    @Override
+    public StructureElementPreview getPreview(@NotNull StructureEvaluationContext<Object> context) {
+        StructureElementPreview.Builder builder = StructureElementPreview.builder();
+        for (IStructureElement e : elements) {
+            StructureElementPreview preview = context.probeValue(e::getPreview);
             for (StructureElementPreview.CandidateGroup group : preview.getLimited()) {
                 builder.limited(group);
             }
@@ -151,36 +184,60 @@ public class ChainElement implements IStructureElement<Object> {
         return false;
     }
 
+    @Override
+    public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
+                              @NotNull EntityPlayer player,
+                              @NotNull ItemStack matchedStack) {
+        for (IStructureElement e : elements) {
+            if (context.transaction(childContext ->
+                    e.placeBlock(childContext, player, matchedStack))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @NotNull
     @Override
     public PlaceResult survivalPlaceBlock(@NotNull StructureEvaluationContext<Object> context,
                                           @NotNull ItemStack trigger,
                                           @NotNull AutoPlaceEnvironment env) {
+        for (IStructureElement e : elements) {
+            if (context.probe(e::check)) {
+                return PlaceResult.SKIP;
+            }
+        }
         boolean allContinue = true;
         for (IStructureElement e : elements) {
             PlaceResult result = context.transactionValue(
                     childContext -> e.survivalPlaceBlock(childContext, trigger, env),
                     ChainElement::isCommittedSurvivalResult);
-            switch (result) {
-                case REJECT_CONTINUE:
-                    break;
-                case REJECT:
-                    allContinue = false;
-                    break;
-                case SKIP:
-                case STOP:
-                case ACCEPT:
-                case ACCEPT_STOP:
-                    return result;
-                default:
-                    break;
+            if (result == PlaceResult.REJECT_CONTINUE) {
+                continue;
             }
+            if (result == PlaceResult.REJECT) {
+                allContinue = false;
+                continue;
+            }
+            return result;
         }
         return allContinue ? PlaceResult.REJECT_CONTINUE : PlaceResult.REJECT;
     }
 
     private static boolean isCommittedSurvivalResult(@NotNull PlaceResult result) {
         return result != PlaceResult.REJECT_CONTINUE && result != PlaceResult.REJECT;
+    }
+
+    @NotNull
+    @Override
+    public StructureHintRenderResult spawnHintWithResult(@NotNull StructureEvaluationContext<Object> context) {
+        for (IStructureElement e : elements) {
+            StructureHintRenderResult result = context.probeValue(e::spawnHintWithResult);
+            if (result.rendered() || result.failed()) {
+                return result;
+            }
+        }
+        return StructureHintRenderResult.skipped(StructureHintRenderResult.Source.CONTEXT);
     }
 
     @NotNull
@@ -216,6 +273,29 @@ public class ChainElement implements IStructureElement<Object> {
         int max = 0;
         for (IStructureElement e : elements) {
             max = Math.max(max, e.getMaxGlobalCount());
+        }
+        return max;
+    }
+
+    @Override
+    public int getMinLayerCount() {
+        int max = 0;
+        for (IStructureElement e : elements) {
+            max = Math.max(max, e.getMinLayerCount());
+        }
+        return max;
+    }
+
+    @Override
+    public int getMaxLayerCount() {
+        for (IStructureElement e : elements) {
+            if (e.getMaxLayerCount() == -1) {
+                return -1;
+            }
+        }
+        int max = 0;
+        for (IStructureElement e : elements) {
+            max = Math.max(max, e.getMaxLayerCount());
         }
         return max;
     }

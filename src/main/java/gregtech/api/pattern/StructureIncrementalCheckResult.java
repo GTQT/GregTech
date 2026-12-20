@@ -64,8 +64,8 @@ public final class StructureIncrementalCheckResult {
         this.dirtyRoots = Collections.unmodifiableSet(new LinkedHashSet<>(dirtyRoots));
         this.dependencyClosure = Collections.unmodifiableSet(new LinkedHashSet<>(dependencyClosure));
         this.prunedPieces = Collections.unmodifiableSet(new LinkedHashSet<>(prunedPieces));
-        this.recheckedPieces = recheckedPieces;
-        this.reusedPieces = reusedPieces;
+        this.recheckedPieces = Math.max(0, recheckedPieces);
+        this.reusedPieces = Math.max(0, reusedPieces);
         this.cacheProbeAttempts = Math.max(0, cacheProbeAttempts);
         this.cacheProbeHits = Math.max(0, cacheProbeHits);
         this.cacheProbeMisses = Math.max(0, cacheProbeMisses);

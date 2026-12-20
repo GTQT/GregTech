@@ -91,7 +91,7 @@ public final class StructureMatchCollector {
             }
         }
         boolean recorded = recordCount(key);
-        if (recorded && operationState != null) {
+        if (recorded) {
             addPart(part);
             if (requirement != null && requirement.ability != null) {
                 operationState.countedAbilityParts.get(key).add(part);
@@ -103,8 +103,6 @@ public final class StructureMatchCollector {
                     contributionBuilder.addAbility(key, requirement.ability, part);
                 }
             }
-        } else if (recorded) {
-            addPart(part);
         }
         return recorded;
     }
@@ -144,11 +142,12 @@ public final class StructureMatchCollector {
     public void recordVariantActiveBlock(@NotNull BlockPos pos) {
         if (!collectsFormationState) return;
 
-        if (!operationState.variantActiveBlocks.contains(pos)) {
-            operationState.variantActiveBlocks.add(pos);
+        BlockPos immutablePos = pos.toImmutable();
+        if (!operationState.variantActiveBlocks.contains(immutablePos)) {
+            operationState.variantActiveBlocks.add(immutablePos);
         }
         if (contributionBuilder != null) {
-            contributionBuilder.addVariantActiveBlock(pos);
+            contributionBuilder.addVariantActiveBlock(immutablePos);
         }
     }
 
@@ -157,6 +156,12 @@ public final class StructureMatchCollector {
                                           boolean requiresUniformValue) {
         if (!collectsFormationState) return true;
 
+        if (requiresUniformValue) {
+            Object existing = operationState.uniformChannelAggregates.putIfAbsent(channelName, value);
+            if (existing != null && !existing.equals(value)) {
+                return false;
+            }
+        }
         StructureContributionKey<Object, Object> key = requiresUniformValue
                 ? StructureContributionKey.uniform(
                         channelAggregateId(channelName))
@@ -177,6 +182,12 @@ public final class StructureMatchCollector {
                                       boolean requiresUniformValue) {
         if (!collectsFormationState) return true;
 
+        if (requiresUniformValue) {
+            Integer existing = operationState.uniformChannelValues.putIfAbsent(channelName, value);
+            if (existing != null && existing.intValue() != value) {
+                return false;
+            }
+        }
         StructureContributionKey<Integer, Integer> key = requiresUniformValue
                 ? channelValueKey(channelName)
                 : StructureContributionKey.create(
@@ -230,12 +241,14 @@ public final class StructureMatchCollector {
 
         for (Map.Entry<Object, CountRequirement> entry : requirements.entrySet()) {
             CountRequirement requirement = entry.getValue();
-            // Count by ability across all parts: a combined hatch must satisfy every ability it provides.
-            int count = requirement.ability != null && !parts.isEmpty()
-                    ? abilityCounts.computeIfAbsent(requirement.ability,
-                            ability -> countPartsWithAbility(parts, ability))
-                    : countValue(counts.get(entry.getKey()));
-            if (count < requirement.min) {
+            int recordedCount = countValue(counts.get(entry.getKey()));
+            int minCount = recordedCount;
+            if (requirement.ability != null && !parts.isEmpty()) {
+                int globalCount = abilityCounts.computeIfAbsent(requirement.ability,
+                        ability -> countPartsWithAbility(parts, ability));
+                minCount = Math.max(recordedCount, globalCount);
+            }
+            if (minCount < requirement.min) {
                 if (firstMissing == null) {
                     firstMissing = requirement;
                 }
@@ -243,12 +256,12 @@ public final class StructureMatchCollector {
                     if (firstMissingAbility == null) {
                         firstMissingAbility = requirement;
                     }
-                    missingAbilities.merge(requirement.ability, requirement.min - count, Math::max);
+                    missingAbilities.merge(requirement.ability, requirement.min - minCount, Math::max);
                 }
-            } else if (requirement.max >= 0 && count > requirement.max) {
+            } else if (requirement.max >= 0 && recordedCount > requirement.max) {
                 if (firstExceeded == null) {
                     firstExceeded = requirement;
-                    exceededCount = count;
+                    exceededCount = recordedCount;
                 }
             }
         }

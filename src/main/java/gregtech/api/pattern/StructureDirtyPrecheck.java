@@ -44,11 +44,8 @@ public final class StructureDirtyPrecheck {
 
         for (String root : dirtyRoots) {
             PieceEvaluationResult result = graph.getResultTable().get(root);
-            if (result == null) {
+            if (result == null || !result.isActive()) {
                 return null;
-            }
-            if (!result.isActive()) {
-                continue;
             }
 
             PieceRuntime.Publication piecePublication =
@@ -57,16 +54,15 @@ public final class StructureDirtyPrecheck {
                 return null;
             }
             Map<Long, BlockInfo> cachedBlocks = piecePublication.copyCachedBlocks();
-            for (long posLong : result.getWatchedPositions()) {
-                BlockInfo cached = cachedBlocks.get(posLong);
-                if (cached == null || cached.getBlockState() == null) {
-                    return null;
+            Map<Long, IBlockState> cachedStates = new LinkedHashMap<>();
+            for (Map.Entry<Long, BlockInfo> entry : cachedBlocks.entrySet()) {
+                if (entry.getValue() != null && entry.getValue().getBlockState() != null) {
+                    cachedStates.put(entry.getKey(), entry.getValue().getBlockState());
                 }
-                IBlockState previous = expectedStates.putIfAbsent(
-                        posLong, cached.getBlockState());
-                if (previous != null && !previous.equals(cached.getBlockState())) {
-                    return null;
-                }
+            }
+            if (!StructureCheckOperationHelper.mergeWatchedStates(
+                    expectedStates, result.getWatchedPositions(), cachedStates)) {
+                return null;
             }
         }
 
@@ -84,24 +80,11 @@ public final class StructureDirtyPrecheck {
         this.graphGeneration = graphGeneration;
         this.dirtyRoots = Collections.unmodifiableSet(
                 new LinkedHashSet<>(dirtyRoots));
-        this.expectedStates = Collections.unmodifiableMap(
-                new LinkedHashMap<>(expectedStates));
+        this.expectedStates = StructureCheckOperationHelper.copyOrdered(expectedStates);
 
-        BlockPos min = null;
-        BlockPos max = null;
-        for (long posLong : expectedStates.keySet()) {
-            BlockPos pos = BlockPos.fromLong(posLong);
-            min = min == null ? pos : new BlockPos(
-                    Math.min(min.getX(), pos.getX()),
-                    Math.min(min.getY(), pos.getY()),
-                    Math.min(min.getZ(), pos.getZ()));
-            max = max == null ? pos : new BlockPos(
-                    Math.max(max.getX(), pos.getX()),
-                    Math.max(max.getY(), pos.getY()),
-                    Math.max(max.getZ(), pos.getZ()));
-        }
-        this.minCorner = min;
-        this.maxCorner = max;
+        BlockPos[] bounds = StructureCheckOperationHelper.computePackedBounds(expectedStates.keySet());
+        this.minCorner = bounds == null ? null : bounds[0];
+        this.maxCorner = bounds == null ? null : bounds[1];
     }
 
     public long getGraphGeneration() {
@@ -137,7 +120,7 @@ public final class StructureDirtyPrecheck {
         Map<Long, IBlockState> states = new LinkedHashMap<>();
         for (long posLong : expectedStates.keySet()) {
             BlockPos pos = BlockPos.fromLong(posLong);
-            if (!world.isBlockLoaded(pos)) {
+            if (!world.isBlockLoaded(pos, false)) {
                 return null;
             }
             states.put(posLong, world.getBlockState(pos));
@@ -147,15 +130,8 @@ public final class StructureDirtyPrecheck {
 
     @NotNull
     public Result evaluate(@NotNull Snapshot snapshot) {
-        if (snapshot.states.size() != expectedStates.size()) {
-            return new Result(graphGeneration, dirtyRoots, expectedStates.size(), false);
-        }
-        for (Map.Entry<Long, IBlockState> entry : expectedStates.entrySet()) {
-            if (!entry.getValue().equals(snapshot.states.get(entry.getKey()))) {
-                return new Result(graphGeneration, dirtyRoots, expectedStates.size(), false);
-            }
-        }
-        return new Result(graphGeneration, dirtyRoots, expectedStates.size(), true);
+        boolean matched = StructureCheckOperationHelper.matchesBaseline(expectedStates, snapshot.states);
+        return new Result(graphGeneration, dirtyRoots, expectedStates.size(), matched);
     }
 
     /**

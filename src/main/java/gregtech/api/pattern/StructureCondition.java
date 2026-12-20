@@ -37,8 +37,9 @@ public interface StructureCondition<T> {
     static <T> StructureCondition<T> withDependencies(
             @NotNull StructureCondition<T> condition,
             @NotNull Set<StructureDependency> dependencies) {
-        Set<StructureDependency> copied =
-                Collections.unmodifiableSet(new LinkedHashSet<>(dependencies));
+        Set<StructureDependency> merged = new LinkedHashSet<>(condition.dependencies());
+        merged.addAll(dependencies);
+        Set<StructureDependency> copied = Collections.unmodifiableSet(merged);
         return new StructureCondition<T>() {
             @Override
             public boolean test(@NotNull StructureActivationContext<T> context) {

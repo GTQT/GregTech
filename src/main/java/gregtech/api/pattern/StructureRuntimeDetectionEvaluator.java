@@ -41,12 +41,17 @@ final class StructureRuntimeDetectionEvaluator {
                 request.requireWorld(), request.requireControllerPos(),
                 request.requireOrientation(), rawController, piece, session);
         StructureRuntimeDetector detector = definition.getRuntimeDetector();
+        if (detector == null) {
+            return detectorFailure(
+                    request, null, request.requireControllerPos(),
+                    "runtime detector", "runtime detector is not registered");
+        }
 
         if (!detector.detect(context)) {
             return detectorFailure(
                     request, context.getError(), context.getFailurePos(),
-                    context.getExpected() == null ? "runtime detector matched" : context.getExpected(),
-                    context.getActual() == null ? "runtime detector rejected the structure" : context.getActual());
+                    StructureRuntimeHelper.resolveDetectorExpected(context.getExpected()),
+                    StructureRuntimeHelper.resolveDetectorActual(context.getActual()));
         }
 
         StructureContribution contribution = context.finishContribution();
@@ -79,17 +84,12 @@ final class StructureRuntimeDetectionEvaluator {
             @NotNull StructureOperationRequest request,
             @NotNull StructureResultTable table,
             @NotNull StructureAggregateFolder.Result aggregate) {
-        StructureFailureTrace.Kind kind = aggregate.getMissingAbilities().isEmpty()
-                ? StructureFailureTrace.Kind.COUNT_LIMIT
-                : StructureFailureTrace.Kind.MISSING_ABILITY;
-        String message = aggregate.getErrorMessage() == null
-                ? "Runtime detector contribution validation failed"
-                : aggregate.getErrorMessage();
+        StructureFailureTrace.Kind kind = StructureRuntimeHelper.resolveAggregateFailureKind(
+                aggregate.getMissingAbilities().isEmpty());
+        String message = StructureRuntimeHelper.resolveAggregateMessage(aggregate.getErrorMessage());
         StructureFailureTrace failure = failureTrace(
                 request, kind, request.requireControllerPos(),
-                kind == StructureFailureTrace.Kind.MISSING_ABILITY
-                        ? "required abilities present"
-                        : "typed contributions satisfied",
+                StructureRuntimeHelper.resolveAggregateExpected(kind),
                 message, aggregate.getMissingAbilities(), aggregate.getAbilityCounts());
         StructureCheckState.Result stateResult = aggregate.getMissingAbilities().isEmpty()
                 ? StructureCheckState.Result.failure(
@@ -110,28 +110,35 @@ final class StructureRuntimeDetectionEvaluator {
             @Nullable BlockPos failurePos,
             @NotNull String expected,
             @NotNull String actual) {
-        BlockPos pos = failurePos == null ? request.requireControllerPos() : failurePos;
+        BlockPos pos = StructureRuntimeHelper.resolveFailurePos(failurePos, request.requireControllerPos());
+        StructureFailureTrace.Kind kind = StructureRuntimeHelper.resolveDetectorFailureKind(
+                error instanceof CountLimitError);
         StructureFailureTrace failure = failureTrace(
-                request, StructureFailureTrace.Kind.BLOCK_MISMATCH,
+                request, kind,
                 pos, expected, actual, Collections.emptyMap(), Collections.emptyMap());
         if (error != null) {
-            failure = new StructureFailureTrace.Builder(
-                    request.getController() == null
-                            ? "unknown"
-                            : request.getController().getMetaName(),
-                    request.requireControllerPos())
-                    .formed(request.getController() != null
-                            && request.getController().isStructureFormed())
+            MultiblockControllerBase controller = request.getController();
+            StructureFailureTrace.Builder builder = new StructureFailureTrace.Builder(
+                    StructureRuntimeHelper.resolveControllerId(
+                            controller == null ? null : controller.getMetaName()),
+                    request.requireControllerPos().toImmutable())
+                    .formed(controller != null && controller.isStructureFormed())
                     .orientation(request.requireOrientation())
                     .path("runtime-detector")
                     .operation("CHECK")
-                    .result(StructureFailureTrace.Kind.BLOCK_MISMATCH.getTraceName())
-                    .kind(StructureFailureTrace.Kind.BLOCK_MISMATCH)
+                    .result(kind.getTraceName())
+                    .kind(kind)
                     .piece("runtime")
                     .cell(pos.toString())
                     .error(error)
-                    .progressDepth(0)
-                    .build();
+                    .progressDepth(0);
+            if (!"runtime detector matched".equals(expected)) {
+                builder.expected(expected);
+            }
+            if (!"runtime detector rejected the structure".equals(actual)) {
+                builder.actual(actual);
+            }
+            failure = builder.build();
         }
         return StructureCheckResult.fromDefinition(StructureCheckState.Result.failure(
                 actual, failure, Collections.emptyMap(), Collections.emptyMap(),
@@ -150,8 +157,9 @@ final class StructureRuntimeDetectionEvaluator {
             @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts) {
         MultiblockControllerBase controller = request.getController();
         return new StructureFailureTrace.Builder(
-                controller == null ? "unknown" : controller.getMetaName(),
-                request.requireControllerPos())
+                StructureRuntimeHelper.resolveControllerId(
+                        controller == null ? null : controller.getMetaName()),
+                request.requireControllerPos().toImmutable())
                 .formed(controller != null && controller.isStructureFormed())
                 .orientation(request.requireOrientation())
                 .path("runtime-detector")

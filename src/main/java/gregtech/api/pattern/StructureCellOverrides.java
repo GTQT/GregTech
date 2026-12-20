@@ -81,11 +81,11 @@ public final class StructureCellOverrides {
         while (iterator.hasNext()) {
             Map.Entry<BlockPos, ItemStack> entry = iterator.next();
             BlockPos pos = entry.getKey();
-            if (pos == null || !isUsable(entry.getValue()) ||
-                    Math.abs(pos.getX()) > MAX_OFFSET ||
-                    Math.abs(pos.getY()) > MAX_OFFSET ||
-                    Math.abs(pos.getZ()) > MAX_OFFSET ||
-                    kept++ >= MAX_OVERRIDES) {
+            if (pos == null || !isUsable(entry.getValue())
+                    || pos.getX() < -MAX_OFFSET || pos.getX() > MAX_OFFSET
+                    || pos.getY() < -MAX_OFFSET || pos.getY() > MAX_OFFSET
+                    || pos.getZ() < -MAX_OFFSET || pos.getZ() > MAX_OFFSET
+                    || kept++ >= MAX_OVERRIDES) {
                 iterator.remove();
                 continue;
             }

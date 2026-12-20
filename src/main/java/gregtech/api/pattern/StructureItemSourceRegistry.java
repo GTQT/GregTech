@@ -5,10 +5,10 @@ import gregtech.api.util.GTLog;
 import net.minecraft.entity.player.EntityPlayer;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Global registry of external item sources consulted by survival placement.
@@ -19,7 +19,7 @@ import java.util.Objects;
  */
 public final class StructureItemSourceRegistry {
 
-    private static final List<StructureItemSource> SOURCES = new ArrayList<>();
+    private static final CopyOnWriteArrayList<StructureItemSource> SOURCES = new CopyOnWriteArrayList<>();
 
     private StructureItemSourceRegistry() {}
 
@@ -29,18 +29,12 @@ public final class StructureItemSourceRegistry {
      * @param source source consulted for every survival placement
      */
     public static void register(@NotNull StructureItemSource source) {
-        SOURCES.add(Objects.requireNonNull(source));
+        SOURCES.addIfAbsent(Objects.requireNonNull(source, "StructureItemSource must not be null"));
     }
 
     public static boolean unregister(@NotNull StructureItemSource source) {
-        Objects.requireNonNull(source);
-        for (int i = 0; i < SOURCES.size(); i++) {
-            if (SOURCES.get(i) == source) {
-                SOURCES.remove(i);
-                return true;
-            }
-        }
-        return false;
+        Objects.requireNonNull(source, "StructureItemSource must not be null");
+        return SOURCES.removeIf(existing -> existing == source);
     }
 
     static List<StructureItemSource> getSources() {
@@ -60,7 +54,8 @@ public final class StructureItemSourceRegistry {
             } catch (RuntimeException e) {
                 GTLog.logger.error(
                         "External StructureItemSource {} threw in isLinked for player {}",
-                        source.getClass().getName(), player.getName(), e);
+                        source.getClass().getName(),
+                        player == null ? "null" : player.getName(), e);
             }
         }
         return false;

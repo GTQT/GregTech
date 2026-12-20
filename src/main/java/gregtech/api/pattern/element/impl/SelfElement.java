@@ -17,6 +17,7 @@ import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -43,7 +44,7 @@ public class SelfElement implements ITypedStructureElement<Object> {
      */
     public SelfElement(Class<? extends MultiblockControllerBase> controllerClass,
                        @Nullable ResourceLocation controllerId) {
-        this.controllerClass = controllerClass;
+        this.controllerClass = Objects.requireNonNull(controllerClass, "controllerClass must not be null");
         this.controllerId = controllerId;
         this.preview = StructureElementPreview.builder()
                 .common(StructureElementPreview.CandidateGroup.builder(this::getCandidates)
@@ -98,8 +99,11 @@ public class SelfElement implements ITypedStructureElement<Object> {
     private static BlockInfo candidateInfo(@NotNull MetaTileEntity metaTileEntity) {
         MetaTileEntityHolder holder = new MetaTileEntityHolder();
         holder.setMetaTileEntity(metaTileEntity);
-        holder.getMetaTileEntity().onPlacement();
-        holder.getMetaTileEntity().setFrontFacing(EnumFacing.SOUTH);
+        MetaTileEntity stored = holder.getMetaTileEntity();
+        if (stored != null) {
+            stored.onPlacement();
+            stored.setFrontFacing(EnumFacing.SOUTH);
+        }
         return new BlockInfo(metaTileEntity.getBlock().getDefaultState(), holder);
     }
 }

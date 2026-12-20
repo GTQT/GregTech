@@ -5,7 +5,6 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.block.machines.MachineItemBlock;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.impl.FluidTankList;
-import gregtech.api.capability.impl.LargeSlotItemStackHandler;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.fluids.GTFluid;
 import gregtech.api.gui.widgets.ProgressWidget;
@@ -36,7 +35,6 @@ import net.minecraft.inventory.Slot;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.NonNullList;
@@ -48,11 +46,8 @@ import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraft.world.biome.Biome;
 import net.minecraftforge.common.BiomeDictionary;
-import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.fluids.FluidTank;
-import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
@@ -67,8 +62,6 @@ import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.utils.Color;
 import com.cleanroommc.modularui.utils.MouseData;
 import com.google.common.util.concurrent.AtomicDouble;
-import it.unimi.dsi.fastutil.Hash;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenCustomHashSet;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
@@ -80,9 +73,6 @@ import org.jetbrains.annotations.Range;
 import java.awt.geom.Rectangle2D;
 import java.time.MonthDay;
 import java.time.ZoneId;
-import java.util.AbstractList;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -97,44 +87,39 @@ import java.util.function.Predicate;
 public class GTUtility {
 
     public static <T> String[] mapToString(T[] array, Function<T, String> mapper) {
-        String[] result = new String[array.length];
-        for (int i = 0; i < array.length; i++) {
-            result[i] = mapper.apply(array[i]);
-        }
-        return result;
+        return GTUtilityMath.mapToString(array, mapper);
     }
 
     // just because CCL uses a different color format
     // 0xRRGGBBAA
     public static int convertRGBtoOpaqueRGBA_CL(int colorValue) {
-        return convertRGBtoRGBA_CL(colorValue, 255);
+        return GTUtilityMath.convertRGBtoOpaqueRGBA_CL(colorValue);
     }
 
     public static int convertRGBtoRGBA_CL(int colorValue, int opacity) {
-        return colorValue << 8 | (opacity & 0xFF);
+        return GTUtilityMath.convertRGBtoRGBA_CL(colorValue, opacity);
     }
 
     public static int convertOpaqueRGBA_CLtoRGB(int colorAlpha) {
-        return colorAlpha >>> 8;
+        return GTUtilityMath.convertOpaqueRGBA_CLtoRGB(colorAlpha);
     }
 
     // 0xAARRGGBB
     public static int convertRGBtoOpaqueRGBA_MC(int colorValue) {
-        return convertRGBtoOpaqueRGBA_MC(colorValue, 255);
+        return GTUtilityMath.convertRGBtoOpaqueRGBA_MC(colorValue);
     }
 
     public static int convertRGBtoOpaqueRGBA_MC(int colorValue, int opacity) {
-        return opacity << 24 | colorValue;
+        return GTUtilityMath.convertRGBtoOpaqueRGBA_MC(colorValue, opacity);
     }
 
     public static int convertRGBtoARGB(int colorValue) {
-        return convertRGBtoARGB(colorValue, 0xFF);
+        return GTUtilityMath.convertRGBtoARGB(colorValue);
     }
 
     public static int convertRGBtoARGB(int colorValue, int opacity) {
         // preserve existing opacity if present
-        if (((colorValue >> 24) & 0xFF) != 0) return colorValue;
-        return opacity << 24 | colorValue;
+        return GTUtilityMath.convertRGBtoARGB(colorValue, opacity);
     }
 
     /**
@@ -198,70 +183,30 @@ public class GTUtility {
         return merged;
     }
 
-    public static final String NBT_EXACT_ITEM_COUNT = "ExactCount";
+    public static final String NBT_EXACT_ITEM_COUNT = GTStackUtils.NBT_EXACT_ITEM_COUNT;
 
     @NotNull
     public static NBTTagCompound writeItemStackWithIntCount(@NotNull ItemStack stack) {
-        return writeItemStackWithIntCount(stack, new NBTTagCompound());
+        return GTStackUtils.writeItemStackWithIntCount(stack);
     }
 
     @NotNull
     public static NBTTagCompound writeItemStackWithIntCount(@NotNull ItemStack stack,
                                                             @NotNull NBTTagCompound tag) {
-        stack.writeToNBT(tag);
-        if (stack.isEmpty()) {
-            tag.setByte("Count", (byte) 0);
-            tag.removeTag(NBT_EXACT_ITEM_COUNT);
-            return tag;
-        }
-        int count = stack.getCount();
-        tag.setInteger(NBT_EXACT_ITEM_COUNT, count);
-        if (count > Byte.MAX_VALUE) {
-            tag.setByte("Count", (byte) 1);
-        }
-        return tag;
+        return GTStackUtils.writeItemStackWithIntCount(stack, tag);
     }
 
     @NotNull
     public static ItemStack readItemStackWithIntCount(@NotNull NBTTagCompound tag) {
-        ItemStack stack = new ItemStack(tag);
-        if (tag.hasKey(NBT_EXACT_ITEM_COUNT, Constants.NBT.TAG_INT)) {
-            int exactCount = tag.getInteger(NBT_EXACT_ITEM_COUNT);
-            if (exactCount <= 0) {
-                return ItemStack.EMPTY;
-            }
-            stack.setCount(exactCount);
-        }
-        return stack.isEmpty() ? ItemStack.EMPTY : stack;
+        return GTStackUtils.readItemStackWithIntCount(tag);
     }
 
     public static void writeItems(IItemHandler handler, String tagName, NBTTagCompound tag) {
-        NBTTagList tagList = new NBTTagList();
-
-        for (int i = 0; i < handler.getSlots(); i++) {
-            if (!handler.getStackInSlot(i).isEmpty()) {
-                NBTTagCompound stackTag = new NBTTagCompound();
-                stackTag.setInteger("Slot", i);
-                handler.getStackInSlot(i).writeToNBT(stackTag);
-                tagList.appendTag(stackTag);
-            }
-        }
-
-        tag.setTag(tagName, tagList);
+        GTStackUtils.writeItems(handler, tagName, tag);
     }
 
     public static void readItems(IItemHandlerModifiable handler, String tagName, NBTTagCompound tag) {
-        if (tag.hasKey(tagName)) {
-            NBTTagList tagList = tag.getTagList(tagName, Constants.NBT.TAG_COMPOUND);
-
-            for (int i = 0; i < tagList.tagCount(); i++) {
-                int slot = tagList.getCompoundTagAt(i).getInteger("Slot");
-
-                if (slot >= 0 && slot < handler.getSlots()) {
-                    handler.setStackInSlot(slot, new ItemStack(tagList.getCompoundTagAt(i)));
-                }
-            }
-        }
+        GTStackUtils.readItems(handler, tagName, tag);
     }
 
     /**
@@ -271,13 +216,7 @@ public class GTUtility {
      *         or {@code -1} if there's no entry matching the condition
      */
     public static int nearestLesserOrEqual(@NotNull long[] array, long value) {
-        int low = 0, high = array.length;
-        while (low < high) {
-            int middle = low + ((high - low) >>> 1);
-            if (array[middle] <= value) low = middle + 1;
-            else high = middle;
-        }
-        return low - 1;
+        return GTUtilityMath.nearestLesserOrEqual(array, value);
     }
 
     /**
@@ -287,13 +226,7 @@ public class GTUtility {
      *         or {@code -1} if there's no entry matching the condition
      */
     public static int nearestLesser(@NotNull long[] array, long value) {
-        int low = 0, high = array.length;
-        while (low < high) {
-            int middle = low + ((high - low) >>> 1);
-            if (array[middle] < value) low = middle + 1;
-            else high = middle;
-        }
-        return low - 1;
+        return GTUtilityMath.nearestLesser(array, value);
     }
 
     /**
@@ -302,10 +235,7 @@ public class GTUtility {
      *         tier that can handle it, {@code MAX} is returned.
      */
     public static byte getTierByVoltage(long voltage) {
-        if (voltage >= GTValues.V[GTValues.MAX]) {
-            return GTValues.MAX;
-        }
-        return getOCTierByVoltage(voltage);
+        return GTUtilityMath.getTierByVoltage(voltage);
     }
 
     /**
@@ -314,10 +244,7 @@ public class GTUtility {
      *         tier that can handle it, {@code MAX_TRUE} is returned.
      */
     public static byte getOCTierByVoltage(long voltage) {
-        if (voltage <= GTValues.V[GTValues.ULV]) {
-            return GTValues.ULV;
-        }
-        return (byte) ((62 - Long.numberOfLeadingZeros(voltage - 1)) >> 1);
+        return GTUtilityMath.getOCTierByVoltage(voltage);
     }
 
     /**
@@ -327,14 +254,7 @@ public class GTUtility {
      *         {@code ULV} if there's no tier below
      */
     public static byte getFloorTierByVoltage(long voltage) {
-        if (voltage < GTValues.V[GTValues.LV]) {
-            return GTValues.ULV;
-        }
-        if (voltage == GTValues.VOC[GTValues.MAX_TRUE]) {
-            return GTValues.MAX_TRUE;
-        }
-
-        return (byte) ((60 - Long.numberOfLeadingZeros(voltage)) >> 1);
+        return GTUtilityMath.getFloorTierByVoltage(voltage);
     }
 
     @SuppressWarnings("deprecation")
@@ -345,31 +265,7 @@ public class GTUtility {
     }
 
     public static <T> int getRandomItem(Random random, List<? extends Entry<Integer, T>> randomList, int size) {
-        if (size < 0 || size > randomList.size()) throw new IllegalArgumentException("Invalid pool size: " + size);
-        if (size == 0) return -1;
-        long total = 0;
-        for (int i = 0; i < size; i++) {
-            int weight = randomList.get(i).getKey();
-            if (weight <= 0) throw new IllegalArgumentException("Invalid weight: " + weight);
-            total += weight;
-        }
-        // Keep the seeded sequence unchanged for existing world-generation tables.
-        long ticket = total <= Integer.MAX_VALUE ? random.nextInt((int) total) : nextWeight(random, total);
-        for (int i = 0; i < size; i++) {
-            ticket -= randomList.get(i).getKey();
-            if (ticket < 0) return i;
-        }
-        throw new IllegalStateException("Weight table changed during selection");
-    }
-
-    private static long nextWeight(Random random, long bound) {
-        long bits;
-        long result;
-        do {
-            bits = random.nextLong() >>> 1;
-            result = bits % bound;
-        } while (bits - result + (bound - 1) < 0);
-        return result;
+        return GTUtilityMath.getRandomItem(random, randomList, size);
     }
 
     public static <T> int getRandomItem(List<? extends Entry<Integer, T>> randomList, int size) {
@@ -378,55 +274,7 @@ public class GTUtility {
 
     @Nullable
     public static EnumFacing determineWrenchingSide(EnumFacing facing, float x, float y, float z) {
-        EnumFacing opposite = facing.getOpposite();
-        switch (facing) {
-            case DOWN:
-            case UP:
-                if (x < 0.25) {
-                    if (z < 0.25) return opposite;
-                    if (z > 0.75) return opposite;
-                    return EnumFacing.WEST;
-                }
-                if (x > 0.75) {
-                    if (z < 0.25) return opposite;
-                    if (z > 0.75) return opposite;
-                    return EnumFacing.EAST;
-                }
-                if (z < 0.25) return EnumFacing.NORTH;
-                if (z > 0.75) return EnumFacing.SOUTH;
-                return facing;
-            case NORTH:
-            case SOUTH:
-                if (x < 0.25) {
-                    if (y < 0.25) return opposite;
-                    if (y > 0.75) return opposite;
-                    return EnumFacing.WEST;
-                }
-                if (x > 0.75) {
-                    if (y < 0.25) return opposite;
-                    if (y > 0.75) return opposite;
-                    return EnumFacing.EAST;
-                }
-                if (y < 0.25) return EnumFacing.DOWN;
-                if (y > 0.75) return EnumFacing.UP;
-                return facing;
-            case WEST:
-            case EAST:
-                if (z < 0.25) {
-                    if (y < 0.25) return opposite;
-                    if (y > 0.75) return opposite;
-                    return EnumFacing.NORTH;
-                }
-                if (z > 0.75) {
-                    if (y < 0.25) return opposite;
-                    if (y > 0.75) return opposite;
-                    return EnumFacing.SOUTH;
-                }
-                if (y < 0.25) return EnumFacing.DOWN;
-                if (y > 0.75) return EnumFacing.UP;
-                return facing;
-        }
-        return null;
+        return GTUtilityMath.determineWrenchingSide(facing, x, y, z);
     }
 
     /**
@@ -438,22 +286,7 @@ public class GTUtility {
      */
     @Nullable
     public static EnumFacing getFacingToNeighbor(@NotNull BlockPos main, @NotNull BlockPos neighbor) {
-        int difX = neighbor.getX() - main.getX();
-        int difY = neighbor.getY() - main.getY();
-        int difZ = neighbor.getZ() - main.getZ();
-        if (difX != 0) {
-            if (difY != 0 || difZ != 0 || (difX != 1 && difX != -1)) return null;
-            return difX > 0 ? EnumFacing.EAST : EnumFacing.WEST;
-        }
-        if (difY != 0) {
-            if (difZ != 0 || (difY != 1 && difY != -1)) return null;
-            return difY > 0 ? EnumFacing.UP : EnumFacing.DOWN;
-        }
-        if (difZ != 0) {
-            if (difZ != 1 && difZ != -1) return null;
-            return difZ > 0 ? EnumFacing.SOUTH : EnumFacing.NORTH;
-        }
-        return null;
+        return GTUtilityMath.getFacingToNeighbor(main, neighbor);
     }
 
     /**
@@ -461,25 +294,7 @@ public class GTUtility {
      *         modifications in list will reflect on item handler and wise-versa
      */
     public static List<ItemStack> itemHandlerToList(IItemHandlerModifiable inputs) {
-        return new AbstractList<ItemStack>() {
-
-            @Override
-            public ItemStack set(int index, ItemStack element) {
-                ItemStack oldStack = inputs.getStackInSlot(index);
-                inputs.setStackInSlot(index, element == null ? ItemStack.EMPTY : element);
-                return oldStack;
-            }
-
-            @Override
-            public ItemStack get(int index) {
-                return inputs.getStackInSlot(index);
-            }
-
-            @Override
-            public int size() {
-                return inputs.getSlots();
-            }
-        };
+        return GTStackUtils.itemHandlerToList(inputs);
     }
 
     /**
@@ -487,54 +302,19 @@ public class GTUtility {
      *         modifications in list will reflect on fluid handler and wise-versa
      */
     public static List<FluidStack> fluidHandlerToList(IMultipleTankHandler fluidInputs) {
-        List<IMultipleTankHandler.ITankEntry> backedList = fluidInputs.getFluidTanks();
-        return new AbstractList<FluidStack>() {
-
-            @Override
-            public FluidStack set(int index, FluidStack element) {
-                IFluidTank fluidTank = backedList.get(index).getDelegate();
-                FluidStack oldStack = fluidTank.getFluid();
-                if (fluidTank instanceof FluidTank) {
-                    ((FluidTank) fluidTank).setFluid(element);
-                }
-                return oldStack;
-            }
-
-            @Override
-            public FluidStack get(int index) {
-                return backedList.get(index).getFluid();
-            }
-
-            @Override
-            public int size() {
-                return backedList.size();
-            }
-        };
+        return GTStackUtils.fluidHandlerToList(fluidInputs);
     }
 
     public static @NotNull NBTTagCompound getOrCreateNbtCompound(@NotNull ItemStack stack) {
-        NBTTagCompound compound = stack.getTagCompound();
-        if (compound == null) {
-            compound = new NBTTagCompound();
-            stack.setTagCompound(compound);
-        }
-        return compound;
+        return GTStackUtils.getOrCreateNbtCompound(stack);
     }
 
     public static @NotNull List<@NotNull ItemStack> copyStackList(@NotNull List<@NotNull ItemStack> itemStacks) {
-        List<ItemStack> list = new ArrayList<>(itemStacks.size());
-        for (ItemStack itemStack : itemStacks) {
-            list.add(copy(itemStack));
-        }
-        return list;
+        return GTStackUtils.copyStackList(itemStacks);
     }
 
     public static @NotNull List<@NotNull FluidStack> copyFluidList(@NotNull List<@NotNull FluidStack> fluidStacks) {
-        List<FluidStack> list = new ArrayList<>(fluidStacks.size());
-        for (FluidStack stack : fluidStacks) {
-            list.add(stack.copy());
-        }
-        return list;
+        return GTStackUtils.copyFluidList(fluidStacks);
     }
 
     /**
@@ -544,7 +324,7 @@ public class GTUtility {
      * @return a copy of ItemStack, or {@link ItemStack#EMPTY} if the stack is empty
      */
     public static @NotNull ItemStack copy(@NotNull ItemStack stack) {
-        return stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
+        return GTStackUtils.copy(stack);
     }
 
     /**
@@ -555,10 +335,7 @@ public class GTUtility {
      */
     @NotNull
     public static ItemStack copy(int newCount, @NotNull ItemStack stack) {
-        if (stack.isEmpty()) return ItemStack.EMPTY;
-        ItemStack copy = stack.copy();
-        copy.setCount(newCount);
-        return copy;
+        return GTStackUtils.copy(newCount, stack);
     }
 
     /**
@@ -570,15 +347,7 @@ public class GTUtility {
      */
     @NotNull
     public static ItemStack copyFirst(@NotNull ItemStack... stacks) {
-        if (stacks.length == 0) {
-            throw new IllegalArgumentException("Empty ItemStack candidates");
-        }
-        for (ItemStack stack : stacks) {
-            if (!stack.isEmpty()) {
-                return stack.copy();
-            }
-        }
-        return ItemStack.EMPTY;
+        return GTStackUtils.copyFirst(stacks);
     }
 
     /**
@@ -590,21 +359,11 @@ public class GTUtility {
      */
     @NotNull
     public static ItemStack copyFirst(int newCount, @NotNull ItemStack... stacks) {
-        if (stacks.length == 0) {
-            throw new IllegalArgumentException("Empty ItemStack candidates");
-        }
-        for (ItemStack stack : stacks) {
-            if (!stack.isEmpty()) {
-                ItemStack copy = stack.copy();
-                copy.setCount(newCount);
-                return copy;
-            }
-        }
-        return ItemStack.EMPTY;
+        return GTStackUtils.copyFirst(newCount, stacks);
     }
 
     public static int getExplosionPower(long voltage) {
-        return getTierByVoltage(voltage) + 1;
+        return GTUtilityMath.getExplosionPower(voltage);
     }
 
     public static int getRedstonePower(World world, BlockPos blockPos, EnumFacing side) {
@@ -627,7 +386,7 @@ public class GTUtility {
     }
 
     public static boolean arePosEqual(BlockPos pos1, BlockPos pos2) {
-        return pos1.getX() == pos2.getX() & pos1.getY() == pos2.getY() & pos1.getZ() == pos2.getZ();
+        return GTUtilityMath.arePosEqual(pos1, pos2);
     }
 
     public static boolean isCoverBehaviorItem(ItemStack itemStack, @Nullable BooleanSupplier hasCoverSupplier,
@@ -654,57 +413,30 @@ public class GTUtility {
     /**
      * Default function for tank sizes, takes a tier input and returns the corresponding size
      */
-    public static final Function<Integer, Integer> defaultTankSizeFunction = tier -> {
-        if (tier <= GTValues.LV)
-            return 8000;
-        if (tier == GTValues.MV)
-            return 12000;
-        if (tier == GTValues.HV)
-            return 16000;
-        if (tier == GTValues.EV)
-            return 32000;
-        // IV+
-        return 64000;
-    };
+    public static final Function<Integer, Integer> defaultTankSizeFunction = GTUtilityMath::defaultTankSize;
 
     /**
      * Alternative function for tank sizes, takes a tier input and returns the corresponding size
      * <p>
      * This function scales the same as the default function except it stops scaling past HV
      */
-    public static final Function<Integer, Integer> hvCappedTankSizeFunction = tier -> {
-        if (tier <= GTValues.LV)
-            return 8000;
-        if (tier == GTValues.MV)
-            return 12000;
-        // HV+
-        return 16000;
-    };
+    public static final Function<Integer, Integer> hvCappedTankSizeFunction = GTUtilityMath::hvCappedTankSize;
 
     /**
      * Alternative function for tank sizes, takes a tier input and returns the corresponding size
      * <p>
      * This function is meant for use with machines that need very large tanks, it stops scaling past HV
      */
-    public static final Function<Integer, Integer> largeTankSizeFunction = tier -> {
-        if (tier <= GTValues.LV)
-            return 32000;
-        if (tier == GTValues.MV)
-            return 48000;
-        // HV+
-        return 64000;
-    };
+    public static final Function<Integer, Integer> largeTankSizeFunction = GTUtilityMath::largeTankSize;
 
     /**
      * Alternative function for tank sizes, takes a tier input and returns the corresponding size
      * <p>
      * This function is meant for use with generators
      */
-    public static final Function<Integer, Integer> steamGeneratorTankSizeFunction = tier -> Math
-            .min(16000 * (1 << (tier - 1)), 64000);
+    public static final Function<Integer, Integer> steamGeneratorTankSizeFunction = GTUtilityMath::steamGeneratorTankSize;
 
-    public static final Function<Integer, Integer> genericGeneratorTankSizeFunction = tier -> Math
-            .min(4000 * (1 << (tier - 1)), 16000);
+    public static final Function<Integer, Integer> genericGeneratorTankSizeFunction = GTUtilityMath::genericGeneratorTankSize;
     /**
      * 通用发电机效率函数，根据发电机等级返回对应的效率值
      * 发电效率表：
@@ -719,25 +451,7 @@ public class GTUtility {
      * @param tier 发电机等级
      * @return 对应的效率值（0.0-1.0之间）
      */
-    public static final Function<Integer, Double> genericGeneratorEfficiencyFunction = tier -> {
-        //发电效率表
-        //0 100%
-        //1 95%
-        //2 90%
-        //3 85%
-        //4 80%
-        //5 60%
-
-        return switch (tier) {
-            case 0 -> 1.00;
-            case 1 -> 0.95;
-            case 2 -> 0.90;
-            case 3 -> 0.85;
-            case 4 -> 0.80;
-            case 5 -> 0.60;
-            default -> 1.0;
-        };
-    };
+    public static final Function<Integer, Double> genericGeneratorEfficiencyFunction = GTUtilityMath::genericGeneratorEfficiency;
 
     /**
      * 带偏移量的通用发电机效率函数工厂方法
@@ -749,21 +463,7 @@ public class GTUtility {
      */
     //Function<Integer, Double> efficiencyFromTier5 = genericGeneratorEfficiencyFunctionWithOffset(5);
     public static Function<Integer, Double> genericGeneratorEfficiencyFunctionWithOffset(int offset) {
-        return tier -> {
-            // 调整等级，减去偏移量
-            int adjustedTier = tier - offset;
-
-            return switch (adjustedTier) {
-                case 0 -> 1.00;
-                case 1 -> 0.95;
-                case 2 -> 0.90;
-                case 3 -> 0.85;
-                case 4 -> 0.80;
-                case 5 -> 0.60;
-                default -> 1.0;
-
-            };
-        };
+        return tier -> GTUtilityMath.genericGeneratorEfficiencyWithOffset(tier, offset);
     }
 
     public static ItemStack toItem(IBlockState state) {
@@ -808,14 +508,7 @@ public class GTUtility {
      *         "maragingSteel300" -> "maraging_steel_300"
      */
     public static String toLowerCaseUnderscore(String string) {
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < string.length(); i++) {
-            if (i != 0 && (Character.isUpperCase(string.charAt(i)) ||
-                    (Character.isDigit(string.charAt(i - 1)) ^ Character.isDigit(string.charAt(i)))))
-                result.append("_");
-            result.append(Character.toLowerCase(string.charAt(i)));
-        }
-        return result.toString();
+        return GTUtilityMath.toLowerCaseUnderscore(string);
     }
 
     /**
@@ -827,17 +520,7 @@ public class GTUtility {
      *         "maraging_steel_300" -> "maragingSteel300"
      */
     public static String lowerUnderscoreToUpperCamel(String string) {
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < string.length(); i++) {
-            if (string.charAt(i) == '_')
-                continue;
-            if (i == 0 || string.charAt(i - 1) == '_') {
-                result.append(Character.toUpperCase(string.charAt(i)));
-            } else {
-                result.append(string.charAt(i));
-            }
-        }
-        return result.toString();
+        return GTUtilityMath.lowerUnderscoreToUpperCamel(string);
     }
 
     /**
@@ -1046,20 +729,14 @@ public class GTUtility {
      * @param num The Long value to cast to an Int.
      */
     public static int safeCastLongToInt(long num) {
-        if (num > Integer.MAX_VALUE) {
-            return Integer.MAX_VALUE;
-        } else if (num < Integer.MIN_VALUE) {
-            return Integer.MIN_VALUE;
-        } else {
-            return (int) num;
-        }
+        return GTUtilityMath.safeCastLongToInt(num);
     }
 
     /**
      * Safely multiply two Ints without overflow or underflow.
      */
     public static int multiplySaturated(int a, int b) {
-        return safeCastLongToInt((long) a * b);
+        return GTUtilityMath.multiplySaturated(a, b);
     }
 
     /**
@@ -1067,11 +744,7 @@ public class GTUtility {
      * {@link Long#MIN_VALUE} if it would have.
      */
     public static long multiplySaturated(long a, long b) {
-        if (a > 0 && b > 0 && a > Long.MAX_VALUE / b) return Long.MAX_VALUE;
-        if (a < 0 && b < 0 && a < Long.MAX_VALUE / b) return Long.MAX_VALUE;
-        if (a > 0 && b < 0 && b < Long.MIN_VALUE / a) return Long.MIN_VALUE;
-        if (a < 0 && b > 0 && a < Long.MIN_VALUE / b) return Long.MIN_VALUE;
-        return a * b;
+        return GTUtilityMath.multiplySaturated(a, b);
     }
 
     /**
@@ -1083,82 +756,11 @@ public class GTUtility {
      * @return The new recipe voltage.
      */
     public static long scaleVoltage(long voltage, int workingTier) {
-        if (workingTier == GTValues.LV) {
-            // no action needed, as this is the default.
-            return voltage;
-        }
-
-        int tierLower = Math.max(0, workingTier - 1);
-        if (voltage > GTValues.V[tierLower]) {
-            // no action needed, this recipe is already scaled accordingly.
-            return voltage;
-        }
-
-        // Multiplying very low voltages (less than 16 EU/t) with a formula like below can cause undesirably high
-        // EU/t. For example, 2 EU/t scaled to MV would multiply all the way to 128 EU/t before being above LV voltage.
-        // For this reason, recipes below 16 EU/t simply get set to their tier's VHA[tier] (half voltage adjusted).
-        if (voltage <= 16) {
-            return GTValues.VHA[workingTier];
-        }
-
-        // Instead of blindly increasing the voltage to something like VA[workingTier], try to scale the
-        // voltage up by a "0/4 overclock". The goal here is to retain recipes with EU/t such as 24 staying
-        // below a full amp but still increasing the tier. For instance, 24 EU/t with working tier of MV would become
-        // 96 EU/t rather than 120 EU/t with this logic.
-        while (voltage <= GTValues.V[workingTier - 1]) {
-            voltage *= 4;
-        }
-
-        // Sanity check to make sure we don't accidentally create full-amp recipes.
-        return Math.min(voltage, GTValues.VA[workingTier]);
+        return GTUtilityMath.scaleVoltage(voltage, workingTier);
     }
 
     public static void collapseFluidTankContents(FluidTankList fluidInventory) {
-        // 获取所有流体槽中的流体内容
-        List<FluidStack> fluidContents = new ArrayList<>();
-        for (IFluidTank tank : fluidInventory.getFluidTanks()) {
-            FluidStack fluid = tank.getFluid();
-            if (fluid != null && fluid.amount > 0) {
-                fluidContents.add(fluid.copy()); // 复制流体以避免修改原始数据
-            }
-        }
-
-        // 清空所有流体槽
-        for (IFluidTank tank : fluidInventory.getFluidTanks()) {
-            tank.drain(tank.getCapacity(), true);
-        }
-
-        // 将流体内容重新填充到流体槽中
-        for (FluidStack fluidStack : fluidContents) {
-            int remainingAmount = fluidStack.amount;
-
-            // 优先填充已经包含相同流体的槽
-            for (IFluidTank tank : fluidInventory.getFluidTanks()) {
-                if (remainingAmount <= 0) break;
-
-                FluidStack tankFluid = tank.getFluid();
-                if (tankFluid != null && tankFluid.isFluidEqual(fluidStack)) {
-                    int fillableAmount = Math.min(remainingAmount, tank.getCapacity() - tankFluid.amount);
-                    if (fillableAmount > 0) {
-                        tank.fill(new FluidStack(fluidStack, fillableAmount), true);
-                        remainingAmount -= fillableAmount;
-                    }
-                }
-            }
-
-            // 如果还有剩余，填充到空槽
-            for (IFluidTank tank : fluidInventory.getFluidTanks()) {
-                if (remainingAmount <= 0) break;
-
-                if (tank.getFluid() == null) {
-                    int fillableAmount = Math.min(remainingAmount, tank.getCapacity());
-                    if (fillableAmount > 0) {
-                        tank.fill(new FluidStack(fluidStack, fillableAmount), true);
-                        remainingAmount -= fillableAmount;
-                    }
-                }
-            }
-        }
+        GTStackUtils.collapseFluidTankContents(fluidInventory);
     }
 
     /**
@@ -1168,14 +770,7 @@ public class GTUtility {
      */
     public static <T> @Nullable T getOrWildcardMeta(@NotNull Map<ItemAndMetadata, T> map,
                                                     @NotNull ItemAndMetadata key) {
-        T t = map.get(key);
-        if (t != null) {
-            return t;
-        }
-        if (key.isWildcard()) {
-            return null;
-        }
-        return map.get(key.toWildcard());
+        return GTStackUtils.getOrWildcardMeta(map, key);
     }
 
     /**
@@ -1190,33 +785,7 @@ public class GTUtility {
     public static void collapseItemList(@NotNull List<ItemStack> stacks,
                                         @Range(from = 1, to = Integer.MAX_VALUE) int maxStackSize,
                                         boolean removeEmpty) {
-        stacks.removeIf(Objects::isNull);
-        Hash.Strategy<ItemStack> stackStrategy = ItemStackHashStrategy.comparingAllButCount();
-
-        for (int checkingSlot = 0; checkingSlot < stacks.size(); checkingSlot++) {
-            ItemStack stackToCheck = stacks.get(checkingSlot);
-            if (stackToCheck.getCount() >= maxStackSize) continue;
-
-            for (int collapsingSlot = stacks.size() - 1; collapsingSlot > checkingSlot; collapsingSlot--) {
-                ItemStack collapsingStack = stacks.get(collapsingSlot);
-                if (collapsingStack.isEmpty()) continue;
-
-                if (stackStrategy.equals(stackToCheck, collapsingStack)) {
-                    final int checkingSize = stackToCheck.getCount();
-                    final int collapsingSize = collapsingStack.getCount();
-
-                    final int maxFinalSize = Math.min(maxStackSize, checkingSize + collapsingSize);
-                    final int toTransfer = maxFinalSize - checkingSize;
-
-                    stackToCheck.grow(toTransfer);
-                    collapsingStack.shrink(toTransfer);
-                }
-            }
-        }
-
-        if (removeEmpty) {
-            stacks.removeIf(ItemStack::isEmpty);
-        }
+        GTStackUtils.collapseItemList(stacks, maxStackSize, removeEmpty);
     }
 
     /**
@@ -1225,7 +794,7 @@ public class GTUtility {
      * WARNING: Mutates original item stacks, you might want to make a new list with copies!
      */
     public static void collapseItemList(List<ItemStack> stacks) {
-        collapseItemList(stacks, Integer.MAX_VALUE, true);
+        GTStackUtils.collapseItemList(stacks);
     }
 
     /**
@@ -1240,32 +809,7 @@ public class GTUtility {
     public static void collapseFluidList(@NotNull List<FluidStack> stacks,
                                          @Range(from = 1, to = Integer.MAX_VALUE) int maxStackSize,
                                          boolean removeEmpty) {
-        stacks.removeIf(Objects::isNull);
-
-        for (int checkingSlot = 0; checkingSlot < stacks.size(); checkingSlot++) {
-            FluidStack stackToCheck = stacks.get(checkingSlot);
-            if (stackToCheck.amount >= maxStackSize) continue;
-
-            for (int collapsingSlot = stacks.size() - 1; collapsingSlot > checkingSlot; collapsingSlot--) {
-                FluidStack collapsingStack = stacks.get(collapsingSlot);
-                if (collapsingStack.amount < 1) continue;
-
-                if (FluidStackHashStrategy.comparingAllButAmount().equals(stackToCheck, collapsingStack)) {
-                    final int checkingSize = stackToCheck.amount;
-                    final int collapsingSize = collapsingStack.amount;
-
-                    final int maxFinalSize = Math.min(maxStackSize, checkingSize + collapsingSize);
-                    final int toTransfer = maxFinalSize - checkingSize;
-
-                    stackToCheck.amount += toTransfer;
-                    collapsingStack.amount -= toTransfer;
-                }
-            }
-        }
-
-        if (removeEmpty) {
-            stacks.removeIf(stack -> stack.amount < 1);
-        }
+        GTStackUtils.collapseFluidList(stacks, maxStackSize, removeEmpty);
     }
 
     /**
@@ -1274,13 +818,11 @@ public class GTUtility {
      * WARNING: Mutates original fluid stacks, you might want to make a new list with copies!
      */
     public static void collapseFluidList(List<FluidStack> stacks) {
-        collapseFluidList(stacks, Integer.MAX_VALUE, true);
+        GTStackUtils.collapseFluidList(stacks);
     }
 
     public static boolean areFluidStacksEqual(@Nullable FluidStack a, @Nullable FluidStack b) {
-        if (a == b) return true;
-        if (a == null) return false;
-        return a.isFluidEqual(b);
+        return GTStackUtils.areFluidStacksEqual(a, b);
     }
 
     /**
@@ -1291,10 +833,7 @@ public class GTUtility {
      */
     @Nullable
     public static FluidStack copy(int newCount, @Nullable FluidStack stack) {
-        if (isEmpty(stack)) return null;
-        FluidStack copy = stack.copy();
-        copy.amount = newCount;
-        return copy;
+        return GTStackUtils.copy(newCount, stack);
     }
 
     /**
@@ -1305,15 +844,14 @@ public class GTUtility {
      */
     @Nullable
     public static FluidStack copy(@Nullable FluidStack stack) {
-        if (isEmpty(stack)) return null;
-        return stack.copy();
+        return GTStackUtils.copy(stack);
     }
     /**
      * @param stack fluid stack to check if empty
      * @return true if the stack is null or amount is <= 0
      */
     public static boolean isEmpty(FluidStack stack) {
-        return stack == null || stack.amount <= 0;
+        return GTStackUtils.isEmpty(stack);
     }
 
     public static ItemStack getItemStack(String itemstr) {
@@ -1321,15 +859,24 @@ public class GTUtility {
     }
 
     public static ItemStack getItemStack(String itemstr, long num) {
-        var item = getItemStack(itemstr, 0);
-        item.setCount((int) num);
+        ItemStack item = getItemStack(itemstr, 0);
+        if (item.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        item.setCount(safeCastLongToInt(num));
         return item;
     }
 
     public static ItemStack getItemStack(String itemstr, int meta) {
+        if (itemstr == null) {
+            return ItemStack.EMPTY;
+        }
         if (itemstr.startsWith("<") && itemstr.endsWith(">"))
             itemstr = itemstr.substring(1, itemstr.length() - 1);
         String[] str = itemstr.split(":");
+        if (str.length < 2) {
+            return ItemStack.EMPTY;
+        }
         Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(str[0], str[1]));
         if (item != null) {
             if (str.length == 3)
@@ -1341,63 +888,15 @@ public class GTUtility {
     }
 
     public static void collapseInventorySlotContents(IItemHandlerModifiable inventory) {
-        // Gather a snapshot of the provided inventory
-        Object2IntMap<ItemStack> inventoryContents = GTHashMaps.fromItemHandler(inventory, true);
-
-        List<ItemStack> inventoryItemContents = new ArrayList<>();
-
-        // Populate the list of item stacks in the inventory with apportioned item stacks, for easy replacement
-        for (Object2IntMap.Entry<ItemStack> e : inventoryContents.object2IntEntrySet()) {
-            ItemStack stack = e.getKey();
-            int count = e.getIntValue();
-            int maxStackSize = stack.getMaxStackSize();
-            if(inventory instanceof LargeSlotItemStackHandler)
-                maxStackSize = Integer.MAX_VALUE;
-            while (count >= maxStackSize) {
-                ItemStack copy = stack.copy();
-                copy.setCount(maxStackSize);
-                inventoryItemContents.add(copy);
-                count -= maxStackSize;
-            }
-            if (count > 0) {
-                ItemStack copy = stack.copy();
-                copy.setCount(count);
-                inventoryItemContents.add(copy);
-            }
-        }
-
-        for (int i = 0; i < inventory.getSlots(); i++) {
-            ItemStack stackToMove;
-            // Ensure that we are not exceeding the List size when attempting to populate items
-            if (i >= inventoryItemContents.size()) {
-                stackToMove = ItemStack.EMPTY;
-            } else {
-                stackToMove = inventoryItemContents.get(i);
-            }
-
-            // Populate the slots
-            inventory.setStackInSlot(i, stackToMove);
-        }
+        GTStackUtils.collapseInventorySlotContents(inventory);
     }
 
     public static boolean hasMatchingItem(ItemStack targetItem, IItemHandlerModifiable importItems) {
-        for (int slot = 0; slot < importItems.getSlots(); slot++) {
-            ItemStack slotStack = importItems.getStackInSlot(slot);
-            if (!slotStack.isEmpty() && slotStack.isItemEqual(targetItem)) {
-                return true;
-            }
-        }
-        return false;
+        return GTStackUtils.hasMatchingItem(targetItem, importItems);
     }
 
     public static boolean hasMatchingFluid(FluidStack targetFluid, FluidTankList fluidTankList) {
-        for (IFluidTank tank : fluidTankList) {
-            FluidStack tankFluid = tank.getFluid();
-            if (tankFluid != null && tankFluid.isFluidEqual(targetFluid)) {
-                return true;
-            }
-        }
-        return false;
+        return GTStackUtils.hasMatchingFluid(targetFluid, fluidTankList);
     }
 
     /**
@@ -1408,7 +907,7 @@ public class GTUtility {
      * @return 0 = full durability, 1 = zero durability
      */
     public static double calculateDurabilityFromDamageTaken(int damageTaken, int maxDurability) {
-        return (double) damageTaken / maxDurability;
+        return GTUtilityMath.calculateDurabilityFromDamageTaken(damageTaken, maxDurability);
     }
 
     /**
@@ -1419,29 +918,19 @@ public class GTUtility {
      * @return 0 = full durability, 1 = zero durability
      */
     public static double calculateDurabilityFromRemaining(int remainingDurability, int maxDurability) {
-        return (double) (maxDurability - remainingDurability) / maxDurability;
+        return GTUtilityMath.calculateDurabilityFromRemaining(remainingDurability, maxDurability);
     }
 
     public static int getIncrementValue(MouseData data) {
-        int adjust = 1;
-        if (data.shift) adjust *= 4;
-        if (data.ctrl) adjust *= 16;
-        if (data.alt) adjust *= 64;
-        return adjust;
+        return GTUtilityMath.computeButtonIncrement(data.shift, data.ctrl, data.alt);
     }
+
     public static IKey createAdjustOverlay(boolean increment) {
         final StringBuilder builder = new StringBuilder();
         builder.append(increment ? '+' : '-');
         builder.append(getIncrementValue(MouseData.create(-1)));
 
-        float scale = 1f;
-        if (builder.length() == 3) {
-            scale = 0.9f;
-        } else if (builder.length() == 4) {
-            scale = 0.8f;
-        } else if (builder.length() > 4) {
-            scale = 0.7f;
-        }
+        float scale = GTUtilityMath.computeAdjustOverlayScale(builder.length());
         return IKey.str(builder.toString())
                 .color(Color.WHITE.main)
                 .scale(scale);
@@ -1470,7 +959,7 @@ public class GTUtility {
     }
 
     public static <T> @NotNull List<T> unmodifiableOrEmpty(@Nullable List<T> sourceList) {
-        return sourceList == null ? Collections.emptyList() : Collections.unmodifiableList(sourceList);
+        return GTStackUtils.unmodifiableOrEmpty(sourceList);
     }
 
     public static boolean isToday(@NotNull MonthDay monthDay, @Nullable ZoneId tz) {
@@ -1483,10 +972,7 @@ public class GTUtility {
     }
 
     public static boolean rectanglesCollide(@NotNull Rectangle2D a, @NotNull Rectangle2D b) {
-        return (a.getX() <= b.getX() + b.getWidth()) &&
-                (a.getX() + a.getWidth() >= b.getX()) &&
-                (a.getY() <= b.getY() + b.getHeight()) &&
-                (a.getY() + a.getHeight() >= b.getY());
+        return GTUtilityMath.rectanglesCollide(a, b);
     }
 
     /**
@@ -1500,21 +986,13 @@ public class GTUtility {
      */
     @SideOnly(Side.CLIENT)
     public static int getButtonIncrementValue() {
-        int adjust = 1;
-        if (Interactable.hasShiftDown()) adjust *= 4;
-        if (Interactable.hasControlDown()) adjust *= 16;
-        if (Interactable.hasAltDown()) adjust *= 64;
-        return adjust;
+        return GTUtilityMath.computeButtonIncrement(
+                Interactable.hasShiftDown(),
+                Interactable.hasControlDown(),
+                Interactable.hasAltDown());
     }
 
     public static String replace(String str, int index, char replace) {
-        if (str == null) {
-            return null;
-        } else if (index < 0 || index >= str.length()) {
-            return str;
-        }
-        char[] chars = str.toCharArray();
-        chars[index] = replace;
-        return String.valueOf(chars);
+        return GTUtilityMath.replace(str, index, replace);
     }
 }

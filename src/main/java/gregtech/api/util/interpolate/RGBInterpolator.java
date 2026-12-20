@@ -16,6 +16,9 @@ public class RGBInterpolator implements ITickable {
 
     public RGBInterpolator(int speed, TriConsumer<Number, Number, Number> interpolate,
                            TriConsumer<Number, Number, Number> callback) {
+        if (speed <= 0) {
+            throw new IllegalArgumentException("speed must be positive: " + speed);
+        }
         this.speed = speed;
         this.interpolate = interpolate;
         this.callback = callback;
@@ -34,12 +37,16 @@ public class RGBInterpolator implements ITickable {
                 g -= Math.min(speed, g);
                 r += Math.min(speed, 255 - r);
             }
-            interpolate.accept(r / 255, g / 255, b / 255);
+            if (interpolate != null) {
+                interpolate.accept(r / 255, g / 255, b / 255);
+            }
         }
     }
 
     public void stop() {
-        callback.accept(r, g, b);
+        if (callback != null) {
+            callback.accept(r, g, b);
+        }
         isOn = false;
     }
 

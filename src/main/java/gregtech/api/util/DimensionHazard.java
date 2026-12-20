@@ -2,6 +2,8 @@ package gregtech.api.util;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
+
 /**
  * A hazard a dimension inflicts on the players inside it.
  */
@@ -17,7 +19,7 @@ public final class DimensionHazard {
      * @param baseDamage damage per second
      */
     public DimensionHazard(@NotNull Hazard hazard, float baseDamage) {
-        this.hazard = hazard;
+        this.hazard = Objects.requireNonNull(hazard, "hazard");
         this.baseDamage = baseDamage;
     }
 

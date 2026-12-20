@@ -52,12 +52,18 @@ public class HatchElement implements ITypedStructureElement<Object> {
 
     public HatchElement(MultiblockAbility<?> ability, int minCount, int maxCount, int previewCount,
                         @Nullable Supplier<? extends MetaTileEntity> defaultCandidate) {
-        this.ability = ability;
-        this.minCount = minCount;
+        this.ability = Objects.requireNonNull(ability, "HatchElement ability must not be null");
+        ElementCountPolicyHelper.validateCountBounds(minCount, maxCount, "HatchElement");
+        this.minCount = ElementCountPolicyHelper.normalizeMinCount(minCount);
         this.maxCount = maxCount;
         this.previewCount = previewCount;
         this.defaultCandidate = defaultCandidate;
         this.preview = buildPreview();
+    }
+
+    @NotNull
+    public MultiblockAbility<?> getAbility() {
+        return ability;
     }
 
     @Override
@@ -137,7 +143,7 @@ public class HatchElement implements ITypedStructureElement<Object> {
     }
 
     private boolean hasCountConstraint() {
-        return minCount > 0 || maxCount >= 0;
+        return ElementCountPolicyHelper.hasLimit(minCount, maxCount);
     }
 
     private static MetaTileEntity getMetaTileEntity(TileEntity tileEntity) {
@@ -157,12 +163,8 @@ public class HatchElement implements ITypedStructureElement<Object> {
         if (abilityPart == null) {
             return false;
         }
-        for (MultiblockAbility<?> a : abilityPart.getAbilities()) {
-            if (a == ability) {
-                return true;
-            }
-        }
-        return false;
+        return ElementCountPolicyHelper.indexOfIdentityMatch(
+                new Object[]{ability}, abilityPart.getAbilities().toArray()) >= 0;
     }
 
     private static BlockInfo candidateInfo(MetaTileEntity tile) {

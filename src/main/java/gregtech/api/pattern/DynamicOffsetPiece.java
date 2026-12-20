@@ -62,8 +62,22 @@ public final class DynamicOffsetPiece extends StructurePiece {
                               @NotNull String anchorPieceName,
                               @NotNull int[] anchorStep,
                               boolean toolingVisible) {
+        this(name, template, staticOffset, offsetMode, condition, anchorPieceName, anchorStep,
+                toolingVisible, false);
+    }
+
+    public DynamicOffsetPiece(@NotNull String name, @NotNull PieceTemplate template,
+                              @NotNull Vec3i staticOffset, @NotNull OffsetMode offsetMode,
+                              @Nullable StructureCondition<?> condition,
+                              @NotNull String anchorPieceName,
+                              @NotNull int[] anchorStep,
+                              boolean toolingVisible,
+                              boolean optional) {
         super(name, template, staticOffset, offsetMode, condition,
-                (snap, origin, orientation, prior, runtime, session) -> false, toolingVisible);
+                (snap, origin, orientation, prior, runtime, session) ->
+                        runtime.getState().checkPatternAtSnapshotExact(
+                                snap, origin, orientation, 0, 0, 0, session),
+                toolingVisible, optional);
         if (anchorStep.length != 3) {
             throw new IllegalArgumentException("anchorStep must be a 3-element array (right, up, back)");
         }

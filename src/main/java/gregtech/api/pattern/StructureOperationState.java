@@ -27,6 +27,8 @@ public final class StructureOperationState {
     final Map<Object, Set<IMultiblockPart>> countedAbilityParts = new HashMap<>();
     final Set<IMultiblockPart> parts = new HashSet<>();
     final List<BlockPos> variantActiveBlocks = new ArrayList<>();
+    final Map<String, Object> uniformChannelAggregates = new HashMap<>();
+    final Map<String, Integer> uniformChannelValues = new HashMap<>();
 
     public StructureOperationState() {}
 
@@ -40,6 +42,9 @@ public final class StructureOperationState {
     }
 
     void replaceWith(@NotNull StructureOperationState source) {
+        if (this == source) {
+            return;
+        }
         requirements.clear();
         requirements.putAll(source.requirements);
         counts.clear();
@@ -58,6 +63,10 @@ public final class StructureOperationState {
         parts.addAll(source.parts);
         variantActiveBlocks.clear();
         variantActiveBlocks.addAll(source.variantActiveBlocks);
+        uniformChannelAggregates.clear();
+        uniformChannelAggregates.putAll(source.uniformChannelAggregates);
+        uniformChannelValues.clear();
+        uniformChannelValues.putAll(source.uniformChannelValues);
     }
 
     @NotNull

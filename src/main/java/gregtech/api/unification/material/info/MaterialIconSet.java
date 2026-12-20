@@ -80,6 +80,8 @@ public class MaterialIconSet {
         this.name = name.toLowerCase(Locale.ENGLISH);
         Preconditions.checkArgument(!ICON_SETS.containsKey(this.name),
                 "MaterialIconSet " + this.name + " already registered!");
+        Preconditions.checkArgument(isRootIconset || parentIconset != null,
+                "Non-root MaterialIconSet " + this.name + " must have a parent iconset!");
         this.id = idCounter++;
         this.isRootIconset = isRootIconset;
         this.parentIconset = parentIconset;

@@ -43,6 +43,11 @@ public final class StructurePositionIndex {
     @NotNull
     public static StructurePositionIndex fromResultTable(@NotNull MultiPiecePattern pattern,
                                                          @NotNull StructureResultTable table) {
+        if (table.size() != pattern.getPieceCount()) {
+            throw new IllegalArgumentException(
+                    "Result table size (" + table.size() + ") does not match compiled piece count ("
+                            + pattern.getPieceCount() + ")");
+        }
         Long2ObjectOpenHashMap<BitSet> owners = new Long2ObjectOpenHashMap<>();
         LongOpenHashSet watched = new LongOpenHashSet();
         LongOpenHashSet formed = new LongOpenHashSet();
@@ -57,17 +62,26 @@ public final class StructurePositionIndex {
             }
             formed.addAll(result.getFormedPositions());
             watched.addAll(result.getWatchedPositions());
+            watched.addAll(result.getFormedPositions());
             for (long pos : result.getWatchedPositions()) {
-                BitSet bits = owners.get(pos);
-                if (bits == null) {
-                    bits = new BitSet(pattern.getPieceCount());
-                    owners.put(pos, bits);
-                }
-                bits.set(ordinal);
+                recordOwner(owners, pos, ordinal, pattern.getPieceCount());
+            }
+            for (long pos : result.getFormedPositions()) {
+                recordOwner(owners, pos, ordinal, pattern.getPieceCount());
             }
         }
 
         return new StructurePositionIndex(owners, watched, formed, pieceNames);
+    }
+
+    private static void recordOwner(@NotNull Long2ObjectOpenHashMap<BitSet> owners,
+                                    long pos, int ordinal, int pieceCount) {
+        BitSet bits = owners.get(pos);
+        if (bits == null) {
+            bits = new BitSet(pieceCount);
+            owners.put(pos, bits);
+        }
+        bits.set(ordinal);
     }
 
     @NotNull

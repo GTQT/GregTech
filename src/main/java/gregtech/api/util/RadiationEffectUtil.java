@@ -8,6 +8,7 @@ import net.minecraft.potion.PotionEffect;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.WeakHashMap;
 
 /**
  * Radiation debuff mechanics: when a player carries radioactive items without
@@ -29,11 +30,8 @@ public final class RadiationEffectUtil {
             MobEffects.POISON
     };
 
-    /** Radiation strength below which no debuff is applied. */
-    private static final float MIN_STRENGTH = 0.5f;
-
     private static final Random RANDOM = new Random();
-    private static long lastAppliedTick = -1;
+    private static final WeakHashMap<EntityPlayer, Long> LAST_APPLIED_TICK = new WeakHashMap<>();
 
     private RadiationEffectUtil() {}
 
@@ -45,17 +43,18 @@ public final class RadiationEffectUtil {
      *                   fission decay damage)
      */
     public static void applyDebuff(EntityPlayer player, float radiation) {
-        if (radiation < MIN_STRENGTH) return;
+        if (!HazardMath.isRadiationDebuffEligible(radiation, 1.0f)) return;
         if (player.isCreative() || player.isSpectator()) return;
         if (player.world.isRemote) return;
 
         // Sufficient armor protection makes the player immune to debuffs
         float resistance = Hazard.RADIATION.armorResistanceOf(player);
-        if (resistance <= 0.01f) return;
+        if (!HazardMath.isRadiationDebuffEligible(radiation, resistance)) return;
 
-        // Debounce: only one debuff per tick, no matter how many stacks are carried
+        // Debounce: only one debuff per tick per player, no matter how many stacks are carried
         long worldTime = player.world.getTotalWorldTime();
-        if (worldTime == lastAppliedTick) return;
+        Long lastTick = LAST_APPLIED_TICK.get(player);
+        if (lastTick != null && lastTick == worldTime) return;
 
         // Collect the debuffs the player does not currently have
         List<Potion> missing = new ArrayList<>();
@@ -67,23 +66,12 @@ public final class RadiationEffectUtil {
         if (missing.isEmpty()) return;
 
         // Grade by radiation strength: tier 1..4 → duration and potency
-        int tier = getTier(radiation);
-        int duration = tier * 20 * 20; // 1..4 → 20s..80s
-        int amplifier = tier >= 4 ? 2 : tier >= 3 ? 1 : 0;
+        int tier = HazardMath.getRadiationTier(radiation);
+        int duration = HazardMath.getRadiationDurationTicks(tier);
+        int amplifier = HazardMath.getRadiationAmplifier(tier);
 
         Potion chosen = missing.get(RANDOM.nextInt(missing.size()));
         player.addPotionEffect(new PotionEffect(chosen, duration, amplifier, false, true));
-        lastAppliedTick = worldTime;
-    }
-
-    /**
-     * Maps radiation strength to a 1..4 tier:
-     * <1.0 → 1, 1.0-2.9 → 2, 3.0-4.9 → 3, ≥5.0 → 4
-     */
-    private static int getTier(float radiation) {
-        if (radiation >= 5.0f) return 4;
-        if (radiation >= 3.0f) return 3;
-        if (radiation >= 1.0f) return 2;
-        return 1;
+        LAST_APPLIED_TICK.put(player, worldTime);
     }
 }

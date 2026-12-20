@@ -44,6 +44,9 @@ public final class StructureChannelRegistry {
      */
     public static void register(@NotNull StructureChannel channel) {
         String name = channel.getName();
+        if (name == null || name.isEmpty()) {
+            throw new IllegalArgumentException("StructureChannel name must not be null or empty");
+        }
         if (BY_NAME.containsKey(name)) {
             throw new IllegalArgumentException("StructureChannel already registered: " + name);
         }
@@ -79,7 +82,11 @@ public final class StructureChannelRegistry {
      */
     public static void registerIndicator(@NotNull StructureChannel channel, int tier, @NotNull ItemStack stack) {
         String key = indicatorKey(channel, tier);
-        INDICATORS.put(key, stack.copy());
+        if (stack.isEmpty()) {
+            INDICATORS.remove(key);
+        } else {
+            INDICATORS.put(key, stack.copy());
+        }
     }
 
     /**
@@ -117,9 +124,13 @@ public final class StructureChannelRegistry {
      */
     public static void registerIndicatorsFromGroup(@NotNull ICasingGroup group, @NotNull StructureChannel channel) {
         for (ICasing casing : group.getCasings()) {
+            int tier = casing.getTier();
+            if (hasIndicator(channel, tier)) {
+                continue;
+            }
             ItemStack stack = casing.getItemStack();
             if (!stack.isEmpty()) {
-                registerIndicator(channel, casing.getTier(), stack);
+                registerIndicator(channel, tier, stack);
             }
         }
     }
