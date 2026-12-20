@@ -57,4 +57,8 @@ public final class FluidUnifier {
     public static @Nullable Material getMaterialFromFluid(@NotNull Fluid fluid) {
         return fluidToMaterial.get(fluid);
     }
+
+    static void unregisterFluid(@NotNull Fluid fluid) {
+        fluidToMaterial.remove(fluid);
+    }
 }

@@ -36,7 +36,8 @@ public class RotorProperty implements IMaterialProperty {
     }
 
     public RotorProperty setSpeed(float speed) {
-        if (speed <= 0) throw new IllegalArgumentException("Rotor Speed must be greater than zero!");
+        if (!Float.isFinite(speed) || speed <= 0)
+            throw new IllegalArgumentException("Rotor Speed must be greater than zero!");
         this.speed = speed;
         return this;
     }
@@ -46,7 +47,8 @@ public class RotorProperty implements IMaterialProperty {
     }
 
     public RotorProperty setDamage(float damage) {
-        if (damage <= 0) throw new IllegalArgumentException("Rotor Attack Damage must be greater than zero!");
+        if (!Float.isFinite(damage) || damage <= 0)
+            throw new IllegalArgumentException("Rotor Attack Damage must be greater than zero!");
         this.damage = damage;
         return this;
     }

@@ -92,7 +92,7 @@ public class WireProperties implements IMaterialProperty {
      * @param lossPerBlock The new wire loss per block
      */
     public WireProperties setLossPerBlock(int lossPerBlock) {
-        this.lossPerBlock = lossPerBlock;
+        this.lossPerBlock = this.isSuperconductor ? 0 : lossPerBlock;
         return this;
     }
 
@@ -112,6 +112,11 @@ public class WireProperties implements IMaterialProperty {
      */
     public WireProperties setSuperconductor(boolean isSuperconductor) {
         this.isSuperconductor = isSuperconductor;
+        if (isSuperconductor) {
+            this.lossPerBlock = 0;
+        } else {
+            this.superconductorCriticalTemperature = 0;
+        }
         return this;
     }
 
@@ -161,6 +166,6 @@ public class WireProperties implements IMaterialProperty {
 
     @Override
     public int hashCode() {
-        return Objects.hash(voltage, amperage, lossPerBlock);
+        return Objects.hash(voltage, amperage, lossPerBlock, superconductorCriticalTemperature, isSuperconductor);
     }
 }

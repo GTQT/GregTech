@@ -39,7 +39,6 @@ import gregtech.api.util.ColorUtil;
 import gregtech.api.util.FluidTooltipUtil;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
-import gregtech.api.util.SmallDigits;
 
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.item.ItemStack;
@@ -62,7 +61,22 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
-import static gregtech.api.unification.material.info.MaterialFlags.*;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_BOLT_SCREW;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_DENSE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_DOUBLE_PLATE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FINE_WIRE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FOIL;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FRAME;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_GEAR;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_LONG_ROD;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_PLATE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_RING;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROD;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROTOR;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROUND;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SMALL_GEAR;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SPRING;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SPRING_SMALL;
 
 public class Material implements Comparable<Material> {
 
@@ -130,24 +144,8 @@ public class Material implements Comparable<Material> {
 
     @NotNull
     private String calculateChemicalFormula() {
-        if (chemicalFormula != null) return this.chemicalFormula;
-        if (materialInfo.element != null) {
-            return materialInfo.element.getSymbol();
-        }
-        if (!materialInfo.componentList.isEmpty()) {
-            // prevent parenthesis around single component materials
-            if (materialInfo.componentList.size() == 1) {
-                MaterialStack stack = materialInfo.componentList.get(0);
-                if (stack.amount == 1) {
-                    return stack.material.getChemicalFormula();
-                }
-            }
-            StringBuilder components = new StringBuilder();
-            for (MaterialStack component : materialInfo.componentList)
-                components.append(component.toFormatted());
-            return components.toString();
-        }
-        return "";
+        return MaterialCalculationHelper.calculateChemicalFormula(
+                this.chemicalFormula, materialInfo.element, materialInfo.componentList);
     }
 
     public String getChemicalFormula() {
@@ -159,7 +157,7 @@ public class Material implements Comparable<Material> {
     }
 
     public Material setFormula(String formula, boolean withFormatting) {
-        this.chemicalFormula = withFormatting ? SmallDigits.toSmallDownNumbers(formula) : formula;
+        this.chemicalFormula = MaterialCalculationHelper.formatFormula(formula, withFormatting);
         return this;
     }
 
@@ -245,13 +243,8 @@ public class Material implements Comparable<Material> {
                 !hasFlag(MaterialFlags.DECOMPOSITION_BY_CENTRIFUGING) &&
                 !hasFlag(MaterialFlags.DECOMPOSITION_BY_ELECTROLYZING) &&
                 !hasFlag(MaterialFlags.DISABLE_DECOMPOSITION)) {
-            boolean onlyMetalMaterials = true;
-            for (MaterialStack materialStack : materialInfo.componentList) {
-                Material material = materialStack.material;
-                onlyMetalMaterials &= material.hasProperty(PropertyKey.INGOT);
-            }
             // allow centrifuging of alloy materials only
-            if (onlyMetalMaterials) {
+            if (MaterialCalculationHelper.isAllIngotComponents(materialInfo.componentList)) {
                 flags.addFlags(MaterialFlags.DECOMPOSITION_BY_CENTRIFUGING);
             } else {
                 flags.addFlags(MaterialFlags.DECOMPOSITION_BY_ELECTROLYZING);
@@ -378,40 +371,22 @@ public class Material implements Comparable<Material> {
     public long getProtons() {
         if (materialInfo.element != null)
             return materialInfo.element.getProtons();
-        if (materialInfo.componentList.isEmpty())
-            return Math.max(1, Elements.Tc.getProtons());
-        long totalProtons = 0, totalAmount = 0;
-        for (MaterialStack material : materialInfo.componentList) {
-            totalAmount += material.amount;
-            totalProtons += material.amount * material.material.getProtons();
-        }
-        return totalProtons / totalAmount;
+        return MaterialCalculationHelper.calculateWeightedAverage(
+                materialInfo.componentList, Material::getProtons, Math.max(1, Elements.Tc.getProtons()));
     }
 
     public long getNeutrons() {
         if (materialInfo.element != null)
             return materialInfo.element.getNeutrons();
-        if (materialInfo.componentList.isEmpty())
-            return Elements.Tc.getNeutrons();
-        long totalNeutrons = 0, totalAmount = 0;
-        for (MaterialStack material : materialInfo.componentList) {
-            totalAmount += material.amount;
-            totalNeutrons += material.amount * material.material.getNeutrons();
-        }
-        return totalNeutrons / totalAmount;
+        return MaterialCalculationHelper.calculateWeightedAverage(
+                materialInfo.componentList, Material::getNeutrons, Elements.Tc.getNeutrons());
     }
 
     public long getMass() {
         if (materialInfo.element != null)
             return materialInfo.element.getMass();
-        if (materialInfo.componentList.size() == 0)
-            return Elements.Tc.getMass();
-        long totalMass = 0, totalAmount = 0;
-        for (MaterialStack material : materialInfo.componentList) {
-            totalAmount += material.amount;
-            totalMass += material.amount * material.material.getMass();
-        }
-        return totalMass / totalAmount;
+        return MaterialCalculationHelper.calculateWeightedAverage(
+                materialInfo.componentList, Material::getMass, Elements.Tc.getMass());
     }
 
     public int getBlastTemperature() {
@@ -424,16 +399,7 @@ public class Material implements Comparable<Material> {
     }
 
     public void setWorkingTier(int workingTier) {
-        if (workingTier < 0) {
-            throw new IllegalArgumentException(
-                    "Cannot set working tier for material " + materialInfo.resourceLocation + "to less than 0 (ULV)!");
-        }
-        if (workingTier > GTValues.MAX) {
-            throw new IllegalArgumentException(
-                    "Cannot set working tier for material " + materialInfo.resourceLocation +
-                            "to greater than 14 (MAX)!");
-
-        }
+        MaterialCalculationHelper.validateWorkingTier(workingTier, materialInfo.resourceLocation);
         materialInfo.workingTier = workingTier;
     }
 
@@ -510,7 +476,7 @@ public class Material implements Comparable<Material> {
 
     public <T extends IMaterialProperty> void setProperty(PropertyKey<T> key, IMaterialProperty property) {
         if (!GregTechAPI.materialManager.canModifyMaterials()) {
-            return;
+            throw new IllegalStateException("Cannot set property on material when registry is frozen!");
         }
         properties.setProperty(key, property);
         properties.verify();
@@ -518,7 +484,7 @@ public class Material implements Comparable<Material> {
 
     public void removeProperty(PropertyKey<?> key) {
         if (!GregTechAPI.materialManager.canModifyMaterials()) {
-            return;
+            throw new IllegalStateException("Cannot remove property from material when registry is frozen!");
         }
         properties.removeProperty(key);
     }
@@ -548,13 +514,9 @@ public class Material implements Comparable<Material> {
             return 0;
         }
         if (getElement() != null) {
-            return 6e23 * (Math.log(2) *
-                    Math.exp(-Math.log(2) / getElement().getHalfLiveSeconds()));
+            return MaterialCalculationHelper.calculateElementDecaysPerSecond(getElement().getHalfLiveSeconds());
         }
-        double decaysPerSecond = 0;
-        for (MaterialStack stack : getMaterialComponents())
-            decaysPerSecond += stack.material.getDecaysPerSecond();
-        return decaysPerSecond;
+        return MaterialCalculationHelper.calculateCompoundDecaysPerSecond(getMaterialComponents());
     }
 
     /**
@@ -588,10 +550,7 @@ public class Material implements Comparable<Material> {
          * @since GTCEu 2.0.0
          */
         public Builder(int id, @NotNull ResourceLocation resourceLocation) {
-            String name = resourceLocation.getPath();
-            if (name.charAt(name.length() - 1) == '_') {
-                throw new IllegalArgumentException("Material name cannot end with a '_'!");
-            }
+            MaterialCalculationHelper.validateMaterialName(resourceLocation);
             materialInfo = new MaterialInfo(id, resourceLocation);
             properties = new MaterialProperties();
             flags = new MaterialFlags();
@@ -978,24 +937,28 @@ public class Material implements Comparable<Material> {
                     "Material Components list malformed!");
 
             for (int i = 0; i < components.length; i += 2) {
-                if (components[i] == null) {
+                if (!(components[i] instanceof Material)) {
                     throw new IllegalArgumentException(
-                            "Material in Components List is null for Material " + this.materialInfo.resourceLocation);
+                            "Material in Components List is invalid for Material " + this.materialInfo.resourceLocation);
+                }
+                if (!(components[i + 1] instanceof Number)) {
+                    throw new IllegalArgumentException(
+                            "Component amount is invalid for Material " + this.materialInfo.resourceLocation);
                 }
                 composition.add(new MaterialStack(
                         (Material) components[i],
-                        (Integer) components[i + 1]));
+                        ((Number) components[i + 1]).longValue()));
             }
             return this;
         }
 
         public Builder components(MaterialStack... components) {
-            composition = Arrays.asList(components);
+            composition = new ArrayList<>(Arrays.asList(components));
             return this;
         }
 
         public Builder components(ImmutableList<MaterialStack> components) {
-            composition = components;
+            composition = new ArrayList<>(components);
             return this;
         }
 
@@ -1165,19 +1128,19 @@ public class Material implements Comparable<Material> {
         }
 
         public Builder cableProperties(long voltage, int amperage, int loss) {
-            cableProperties((int) voltage, amperage, loss, false);
+            cableProperties(voltage, amperage, loss, false);
             return this;
         }
 
         public Builder cableProperties(long voltage, int amperage, int loss, boolean isSuperCon) {
-            properties.setProperty(PropertyKey.WIRE, new WireProperties((int) voltage, amperage, loss, isSuperCon));
+            properties.setProperty(PropertyKey.WIRE, new WireProperties(voltage, amperage, loss, isSuperCon));
             return this;
         }
 
         public Builder cableProperties(long voltage, int amperage, int loss, boolean isSuperCon,
                                        int criticalTemperature) {
             properties.setProperty(PropertyKey.WIRE,
-                    new WireProperties((int) voltage, amperage, loss, isSuperCon, criticalTemperature));
+                    new WireProperties(voltage, amperage, loss, isSuperCon, criticalTemperature));
             return this;
         }
 
@@ -1236,17 +1199,7 @@ public class Material implements Comparable<Material> {
          *             Extruder recipes or Dense Plates).
          */
         public Builder workingTier(int tier) {
-            if (tier < 0) {
-                throw new IllegalArgumentException(
-                        "Cannot set working tier for material " + materialInfo.resourceLocation +
-                                "to less than 0 (ULV)!");
-            }
-            if (tier > GTValues.MAX) {
-                throw new IllegalArgumentException(
-                        "Cannot set working tier for material " + materialInfo.resourceLocation +
-                                "to greater than 14 (MAX)!");
-
-            }
+            MaterialCalculationHelper.validateWorkingTier(tier, materialInfo.resourceLocation);
             materialInfo.workingTier = tier;
             return this;
         }
@@ -1299,7 +1252,7 @@ public class Material implements Comparable<Material> {
          * <p>
          * Default: none.
          */
-        private ImmutableList<MaterialStack> componentList;
+        private ImmutableList<MaterialStack> componentList = ImmutableList.of();
 
         /**
          * The Element of this Material, if it is a direct Element.
@@ -1317,11 +1270,7 @@ public class Material implements Comparable<Material> {
 
         private MaterialInfo(int metaItemSubId, @NotNull ResourceLocation resourceLocation) {
             this.metaItemSubId = metaItemSubId;
-            String name = resourceLocation.getPath();
-            if (!GTUtility.toLowerCaseUnderscore(GTUtility.lowerUnderscoreToUpperCamel(name)).equals(name)) {
-                throw new IllegalArgumentException(
-                        "Cannot add materials with names like 'materialnumber'! Use 'material_number' instead.");
-            }
+            MaterialCalculationHelper.validateMaterialName(resourceLocation);
             this.resourceLocation = resourceLocation;
         }
 
@@ -1343,15 +1292,9 @@ public class Material implements Comparable<Material> {
             // Verify MaterialRGB
             if (color == -1) {
                 if (!averageRGB || componentList.isEmpty())
-                    color = 0xFFFFFF;
+                    color = MaterialCalculationHelper.DEFAULT_RGB;
                 else {
-                    long colorTemp = 0;
-                    int divisor = 0;
-                    for (MaterialStack stack : componentList) {
-                        colorTemp += stack.material.getMaterialRGB() * stack.amount;
-                        divisor += stack.amount;
-                    }
-                    color = (int) (colorTemp / divisor);
+                    color = MaterialCalculationHelper.calculateAverageRGB(componentList);
                 }
             }
         }

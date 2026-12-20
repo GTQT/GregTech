@@ -1,12 +1,12 @@
 package gregtech.api.unification.material.info;
 
 import gregtech.api.gui.resources.ResourceHelper;
-import gregtech.api.util.GTUtility;
 
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.common.FMLCommonHandler;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
-import com.google.common.base.CaseFormat;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.HashBasedTable;
 import com.google.common.collect.Table;
@@ -14,6 +14,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 
 public class MaterialIconType {
 
@@ -143,7 +144,7 @@ public class MaterialIconType {
     public final int id;
 
     public MaterialIconType(String name) {
-        this.name = CaseFormat.LOWER_CAMEL.to(CaseFormat.LOWER_UNDERSCORE, name);
+        this.name = MaterialIconPathResolver.normalizeIconTypeName(name);
         Preconditions.checkArgument(!ICON_TYPES.containsKey(this.name),
                 "MaterialIconType " + this.name + " already registered!");
         this.id = idCounter++;
@@ -178,22 +179,17 @@ public class MaterialIconType {
     public ResourceLocation recurseIconsetPath(@NotNull MaterialIconSet iconSet,
                                                @NotNull Table<MaterialIconType, MaterialIconSet, ResourceLocation> cache,
                                                @NotNull String fullPath, @NotNull String path) {
-        if (cache.contains(this, iconSet)) {
-            return cache.get(this, iconSet);
+        if (!iconSet.isRootIconset && Side.CLIENT == FMLCommonHandler.instance().getSide()) {
+            return MaterialIconPathResolver.resolveIconsetPath(this, iconSet, cache, fullPath, path,
+                    true, clientResourceChecker());
         }
+        return MaterialIconPathResolver.resolveIconsetPath(this, iconSet, cache, fullPath, path,
+                false, unused -> false);
+    }
 
-        if (!iconSet.isRootIconset && FMLCommonHandler.instance().getSide().isClient()) {
-            ResourceLocation fullLocation = GTUtility.gregtechId(String.format(fullPath, iconSet.name, this.name));
-            if (!ResourceHelper.doResourcepacksHaveResource(fullLocation)) {
-                ResourceLocation iconSetPath = recurseIconsetPath(iconSet.parentIconset, cache, fullPath, path);
-                cache.put(this, iconSet, iconSetPath);
-                return iconSetPath;
-            }
-        }
-
-        ResourceLocation iconSetPath = GTUtility.gregtechId(String.format(path, iconSet.name, this.name));
-        cache.put(this, iconSet, iconSetPath);
-        return iconSetPath;
+    @SideOnly(Side.CLIENT)
+    private static Predicate<ResourceLocation> clientResourceChecker() {
+        return ResourceHelper::doResourcepacksHaveResource;
     }
 
     @Override

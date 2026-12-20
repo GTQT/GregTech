@@ -17,7 +17,7 @@ public final class MarkerMaterialRegistry {
 
     private final Map<String, MarkerMaterial> map = new Object2ObjectOpenHashMap<>();
 
-    private MarkerMaterialRegistry() {}
+    MarkerMaterialRegistry() {}
 
     public static MarkerMaterialRegistry getInstance() {
         if (INSTANCE == null) {

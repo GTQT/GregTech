@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.UnmodifiableView;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Objects;
 
 public class FluidPipeProperties implements IMaterialProperty, IPropertyFluidFilter<FluidPipeProperties> {
@@ -110,13 +111,17 @@ public class FluidPipeProperties implements IMaterialProperty, IPropertyFluidFil
 
     @Override
     public FluidPipeProperties setCanContain(@NotNull FluidAttribute attribute, boolean canContain) {
-        this.containmentPredicate.put(attribute, canContain);
+        if (canContain) {
+            this.containmentPredicate.put(attribute, true);
+        } else {
+            this.containmentPredicate.removeBoolean(attribute);
+        }
         return this;
     }
 
     @Override
     public @NotNull @UnmodifiableView Collection<@NotNull FluidAttribute> getContainedAttributes() {
-        return containmentPredicate.keySet();
+        return Collections.unmodifiableCollection(containmentPredicate.keySet());
     }
 
     public boolean isGasProof() {

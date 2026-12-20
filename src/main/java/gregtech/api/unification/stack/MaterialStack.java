@@ -36,15 +36,15 @@ public class MaterialStack {
 
     @Override
     public int hashCode() {
-        return material.hashCode();
+        return 31 * material.hashCode() + Long.hashCode(amount);
     }
 
     @NotNull
     public String toFormatted() {
         final String chemicalFormula = material.getChemicalFormula();
 
-        StringBuilder builder = new StringBuilder(chemicalFormula.length());
-        if (chemicalFormula.isEmpty()) {
+        StringBuilder builder = new StringBuilder(chemicalFormula == null ? 1 : chemicalFormula.length());
+        if (chemicalFormula == null || chemicalFormula.isEmpty()) {
             builder.append('?');
         } else if (material.getMaterialComponents().size() > 1) {
             builder.append('(');

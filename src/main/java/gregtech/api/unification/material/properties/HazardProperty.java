@@ -19,8 +19,8 @@ public abstract class HazardProperty implements IMaterialProperty {
     private final float damagePerSecond;
 
     protected HazardProperty(float damagePerSecond) {
-        Preconditions.checkArgument(damagePerSecond >= 0f,
-                "Hazard damage must be non-negative, got %s", damagePerSecond);
+        Preconditions.checkArgument(Float.isFinite(damagePerSecond) && damagePerSecond >= 0f,
+                "Hazard damage must be finite and non-negative, got %s", damagePerSecond);
         this.damagePerSecond = damagePerSecond;
     }
 

@@ -6,7 +6,12 @@ import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.properties.PropertyKey;
 import gregtech.api.unification.material.registry.MaterialRegistry;
 import gregtech.api.unification.ore.OrePrefix;
-import gregtech.api.unification.stack.*;
+import gregtech.api.unification.stack.ItemAndMetadata;
+import gregtech.api.unification.stack.ItemVariantMap;
+import gregtech.api.unification.stack.MaterialStack;
+import gregtech.api.unification.stack.MultiItemVariantMap;
+import gregtech.api.unification.stack.SingleItemVariantMap;
+import gregtech.api.unification.stack.UnificationEntry;
 import gregtech.api.util.CustomModPriorityComparator;
 import gregtech.api.util.GTUtility;
 import gregtech.common.ConfigHolder;
@@ -18,15 +23,19 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.oredict.OreDictionary;
 import net.minecraftforge.oredict.OreDictionary.OreRegisterEvent;
 
-import com.google.common.base.Joiner;
 import com.google.common.collect.Sets;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.*;
-import java.util.function.Function;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static gregtech.api.GTValues.M;
@@ -47,9 +56,8 @@ public class OreDictUnifier {
         if (stackComparator == null) {
             List<String> modPriorities = Arrays.asList(ConfigHolder.compat.modPriorities);
             if (modPriorities.isEmpty()) {
-                // noinspection ConstantConditions
-                Function<ItemAndMetadata, String> modIdExtractor = stack -> stack.item.getRegistryName().getNamespace();
-                stackComparator = Comparator.comparing(modIdExtractor);
+                stackComparator = Comparator.comparing(stack -> stack.item.getRegistryName(),
+                        OreDictUnifierHelper::compareByModNamespace);
             } else {
                 stackComparator = Collections.reverseOrder(new CustomModPriorityComparator(modPriorities));
             }
@@ -105,42 +113,18 @@ public class OreDictUnifier {
         OrePrefix orePrefix = OrePrefix.getPrefix(oreName);
         Material material = null;
         if (orePrefix == null) {
-            // split ore dict name to parts
-            // oreBasalticMineralSand -> ore, Basaltic, Mineral, Sand
-            ArrayList<String> splits = new ArrayList<>();
-            StringBuilder builder = new StringBuilder();
-            for (char character : oreName.toCharArray()) {
-                if (Character.isUpperCase(character)) {
-                    if (builder.length() > 0) {
-                        splits.add(builder.toString());
-                        builder = new StringBuilder().append(character);
-                    } else splits.add(Character.toString(character));
-                } else builder.append(character);
-            }
-            if (builder.length() > 0) {
-                splits.add(builder.toString());
-            }
             for (MaterialRegistry registry : GregTechAPI.materialManager.getRegistries()) {
-                // try to combine in different manners
-                // oreBasaltic MineralSand , ore BasalticMineralSand
-                StringBuilder buffer = new StringBuilder();
-                for (int i = 0; i < splits.size(); i++) {
-                    buffer.append(splits.get(i));
-                    OrePrefix maybePrefix = OrePrefix.getPrefix(buffer.toString()); // ore -> OrePrefix.ore
-                    String possibleMaterialName = Joiner.on("").join(splits.subList(i + 1, splits.size())); // BasalticMineralSand
-                    String underscoreName = GTUtility.toLowerCaseUnderscore(possibleMaterialName); // basaltic_mineral_sand
-                    Material possibleMaterial = registry.getObject(underscoreName); // Materials.BasalticSand
-                    if (possibleMaterial == null) {
-                        // if we didn't find real material, try using marker material registry
-                        possibleMaterial = GregTechAPI.markerMaterialRegistry.getMarkerMaterial(underscoreName);
-                    }
-                    if (maybePrefix != null && possibleMaterial != null) {
-                        orePrefix = maybePrefix;
-                        material = possibleMaterial;
-                        break;
-                    }
+                UnificationEntry resolved = OreDictUnifierHelper.resolveOreName(oreName, OrePrefix::getPrefix,
+                        underscoreName -> {
+                            Material possibleMaterial = registry.getObject(underscoreName);
+                            return possibleMaterial != null ? possibleMaterial :
+                                    GregTechAPI.markerMaterialRegistry.getMarkerMaterial(underscoreName);
+                        });
+                if (resolved != null) {
+                    orePrefix = resolved.orePrefix;
+                    material = resolved.material;
+                    break;
                 }
-                if (material != null) break;
             }
         }
 
@@ -150,7 +134,7 @@ public class OreDictUnifier {
             UnificationEntry unificationEntry = new UnificationEntry(orePrefix, material);
             ArrayList<ItemAndMetadata> itemListForUnifiedEntry = stackUnificationItems.computeIfAbsent(unificationEntry,
                     p -> new ArrayList<>());
-            addAndSort(itemListForUnifiedEntry, key, getSimpleItemStackComparator());
+            addUniqueAndSort(itemListForUnifiedEntry, key, getSimpleItemStackComparator());
 
             if (!unificationEntry.orePrefix.isMarkerPrefix()) {
                 stackUnificationInfo.put(key, unificationEntry);
@@ -292,14 +276,16 @@ public class OreDictUnifier {
     }
 
     public static ItemStack getDust(Material material, long materialAmount) {
-        if (!material.hasProperty(PropertyKey.DUST) || materialAmount <= 0)
+        if (material == null || !material.hasProperty(PropertyKey.DUST) || materialAmount <= 0)
             return ItemStack.EMPTY;
-        if (materialAmount % M == 0 || materialAmount >= M * 16)
-            return get(OrePrefix.dust, material, (int) (materialAmount / M));
-        else if ((materialAmount * 4) % M == 0 || materialAmount >= M * 8)
-            return get(OrePrefix.dustSmall, material, (int) ((materialAmount * 4) / M));
-        else if ((materialAmount * 9) >= M)
-            return get(OrePrefix.dustTiny, material, (int) ((materialAmount * 9) / M));
+        int form = OreDictUnifierHelper.selectDustForm(materialAmount, M);
+        int count = OreDictUnifierHelper.computeDustCount(form, materialAmount, M);
+        if (form == OreDictUnifierHelper.FORM_DUST)
+            return get(OrePrefix.dust, material, count);
+        else if (form == OreDictUnifierHelper.FORM_DUST_SMALL)
+            return get(OrePrefix.dustSmall, material, count);
+        else if (form == OreDictUnifierHelper.FORM_DUST_TINY)
+            return get(OrePrefix.dustTiny, material, count);
         return ItemStack.EMPTY;
     }
 
@@ -308,14 +294,16 @@ public class OreDictUnifier {
     }
 
     public static ItemStack getIngot(Material material, long materialAmount) {
-        if (!material.hasProperty(PropertyKey.INGOT) || materialAmount <= 0)
+        if (material == null || !material.hasProperty(PropertyKey.INGOT) || materialAmount <= 0)
             return ItemStack.EMPTY;
-        if (materialAmount % (M * 9) == 0)
-            return get(OrePrefix.block, material, (int) (materialAmount / (M * 9)));
-        if (materialAmount % M == 0 || materialAmount >= M * 16)
-            return get(OrePrefix.ingot, material, (int) (materialAmount / M));
-        else if ((materialAmount * 9) >= M)
-            return get(OrePrefix.nugget, material, (int) ((materialAmount * 9) / M));
+        int form = OreDictUnifierHelper.selectIngotForm(materialAmount, M);
+        int count = OreDictUnifierHelper.computeIngotCount(form, materialAmount, M);
+        if (form == OreDictUnifierHelper.FORM_BLOCK)
+            return get(OrePrefix.block, material, count);
+        if (form == OreDictUnifierHelper.FORM_INGOT)
+            return get(OrePrefix.ingot, material, count);
+        else if (form == OreDictUnifierHelper.FORM_NUGGET)
+            return get(OrePrefix.nugget, material, count);
         return ItemStack.EMPTY;
     }
 
@@ -329,7 +317,7 @@ public class OreDictUnifier {
      */
     public static ItemStack getIngotOrDust(Material material, long materialAmount) {
         ItemStack ingotStack = getIngot(material, materialAmount);
-        if (ingotStack != ItemStack.EMPTY) return ingotStack;
+        if (!ingotStack.isEmpty()) return ingotStack;
         return getDust(material, materialAmount);
     }
 
@@ -338,11 +326,63 @@ public class OreDictUnifier {
     }
 
     public static ItemStack getGem(MaterialStack materialStack) {
+        if (materialStack == null || materialStack.material == null) {
+            return ItemStack.EMPTY;
+        }
         if (materialStack.material.hasProperty(PropertyKey.GEM) && !OrePrefix.gem.isIgnored(materialStack.material) &&
                 materialStack.amount == OrePrefix.gem.getMaterialAmount(materialStack.material)) {
-            return get(OrePrefix.gem, materialStack.material, (int) (materialStack.amount / M));
+            return get(OrePrefix.gem, materialStack.material,
+                    OreDictUnifierHelper.clampStackSize(materialStack.amount / M));
         }
         return getDust(materialStack);
+    }
+
+    static void unregisterOre(String oreName, ItemStack stack, @Nullable UnificationEntry entry) {
+        if (!stack.isEmpty()) {
+            ItemVariantMap.Mutable<Set<String>> map = stackOreDictName.get(stack.getItem());
+            if (map != null) {
+                Set<String> names = map.get(stack);
+                if (names != null) {
+                    names.remove(oreName);
+                    if (names.isEmpty()) {
+                        map.put(stack, null);
+                    }
+                }
+                if (map.isEmpty()) {
+                    stackOreDictName.remove(stack.getItem());
+                }
+            }
+            List<ItemStack> stacks = oreDictNameStacks.get(oreName);
+            if (stacks != null) {
+                stacks.removeIf(existing -> ItemStack.areItemStacksEqual(existing, stack));
+                if (stacks.isEmpty()) {
+                    oreDictNameStacks.remove(oreName);
+                }
+            }
+        }
+        if (entry != null) {
+            ItemAndMetadata key = new ItemAndMetadata(stack);
+            ArrayList<ItemAndMetadata> items = stackUnificationItems.get(entry);
+            if (items != null) {
+                items.remove(key);
+                if (items.isEmpty()) {
+                    stackUnificationItems.remove(entry);
+                }
+            }
+            if (entry.equals(stackUnificationInfo.get(key))) {
+                stackUnificationInfo.remove(key);
+            }
+        }
+    }
+
+    static void resetStackComparator() {
+        stackComparator = null;
+    }
+
+    synchronized private static <T> void addUniqueAndSort(List<T> list, T itemToAdd, Comparator<T> comparator) {
+        if (!list.contains(itemToAdd)) {
+            addAndSort(list, itemToAdd, comparator);
+        }
     }
 
     synchronized private static <T> void addAndSort(List<T> list, T itemToAdd, Comparator<T> comparator) {

@@ -178,7 +178,7 @@ public class Elements {
             // this might be intended by addons or scripts
             GTLog.logger.warn("Element with name '{}' already exists. Current element will be overwritten!", name);
             elements.remove(key);
-            elementsBySymbol.remove(current.symbol);
+            elementsBySymbol.remove(current.symbol, current);
             elementList.remove(current);
         }
         if (elementsBySymbol.containsKey(symbol)) {
@@ -192,6 +192,12 @@ public class Elements {
         elementsBySymbol.put(symbol, element);
         elementList.add(element);
         return element;
+    }
+
+    static void unregisterElement(Element element) {
+        elements.remove(toMapKey(element.name), element);
+        elementsBySymbol.remove(element.symbol, element);
+        elementList.remove(element);
     }
 
     private static String toMapKey(String name) {

@@ -50,13 +50,13 @@ public class OpticalCableProperties implements IMaterialProperty {
      * Returns {@code 0} once the signal has fully decayed.
      */
     public double getSignalStrength(int distance) {
-        if (distance > decayDistance) return 0.0d;
+        if (distance < 0 || distance > decayDistance) return 0.0d;
         return 1.0d - (double) distance / (double) decayDistance;
     }
 
     /** Whether a signal can still reach {@code distance} blocks away from its source. */
     public boolean isAliveAt(int distance) {
-        return distance <= decayDistance;
+        return distance >= 0 && distance <= decayDistance;
     }
 
     @Override

@@ -8,7 +8,6 @@ import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,6 +30,13 @@ public class MaterialFlag {
     }
 
     protected Set<MaterialFlag> verifyFlag(Material material) {
+        return verifyFlag(material, new HashSet<>());
+    }
+
+    private Set<MaterialFlag> verifyFlag(Material material, Set<MaterialFlag> visited) {
+        if (!visited.add(this)) {
+            return new HashSet<>();
+        }
         requiredProperties.forEach(key -> {
             if (!material.hasProperty(key)) {
                 GTLog.logger.warn("Material {} does not have required property {} for flag {}!",
@@ -39,12 +45,14 @@ public class MaterialFlag {
         });
 
         Set<MaterialFlag> thisAndDependencies = new HashSet<>(requiredFlags);
-        thisAndDependencies.addAll(requiredFlags.stream()
-                .map(f -> f.verifyFlag(material))
-                .flatMap(Collection::stream)
-                .collect(Collectors.toSet()));
-
+        for (MaterialFlag required : requiredFlags) {
+            thisAndDependencies.addAll(required.verifyFlag(material, visited));
+        }
         return thisAndDependencies;
+    }
+
+    static void unregisterFlag(MaterialFlag flag) {
+        FLAG_REGISTRY.remove(flag);
     }
 
     @Override

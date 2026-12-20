@@ -13,7 +13,6 @@ import gregtech.api.util.LocalizationUtils;
 import gregtech.api.util.function.TriConsumer;
 import gregtech.common.ConfigHolder;
 
-import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 
 import com.google.common.base.Preconditions;
@@ -38,9 +37,38 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 import static gregtech.api.GTValues.M;
-import static gregtech.api.unification.material.info.MaterialFlags.*;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_BOLT_SCREW;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_CURVED_PLATE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_DENSE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_DOUBLE_PLATE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_EXTRA;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FINE_WIRE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FOIL;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FRAME;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_GEAR;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_LENS;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_LONG_ROD;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_PELLETS;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_PLATE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_RING;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROD;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROTOR;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROUND;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SHEET;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SMALL_GEAR;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SPRING;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SPRING_SMALL;
+import static gregtech.api.unification.material.info.MaterialFlags.NO_SMASHING;
+import static gregtech.api.unification.material.info.MaterialFlags.NO_UNIFICATION;
 import static gregtech.api.unification.material.properties.PropertyKey.FISSION_FUEL;
-import static gregtech.api.unification.ore.OrePrefix.Conditions.*;
+import static gregtech.api.unification.ore.OrePrefix.Conditions.hasBlastProperty;
+import static gregtech.api.unification.ore.OrePrefix.Conditions.hasDustProperty;
+import static gregtech.api.unification.ore.OrePrefix.Conditions.hasGemProperty;
+import static gregtech.api.unification.ore.OrePrefix.Conditions.hasIngotProperty;
+import static gregtech.api.unification.ore.OrePrefix.Conditions.hasNoCraftingToolProperty;
+import static gregtech.api.unification.ore.OrePrefix.Conditions.hasOreProperty;
+import static gregtech.api.unification.ore.OrePrefix.Conditions.hasRotorProperty;
+import static gregtech.api.unification.ore.OrePrefix.Conditions.hasToolProperty;
 import static gregtech.api.unification.ore.OrePrefix.Flags.ENABLE_UNIFICATION;
 import static gregtech.api.unification.ore.OrePrefix.Flags.SELF_REFERENCING;
 
@@ -170,7 +198,7 @@ public class OrePrefix {
             MaterialIconType.crushedPurified, ENABLE_UNIFICATION, hasOreProperty);
     public static final OrePrefix crushed = new OrePrefix("crushed", -1, null, MaterialIconType.crushed,
             ENABLE_UNIFICATION, hasOreProperty,
-            mat -> Collections.singletonList(I18n.format("metaitem.crushed.tooltip.purify")));
+            mat -> Collections.singletonList(LocalizationUtils.format("metaitem.crushed.tooltip.purify")));
 
     // Introduced by Mekanism
     public static final OrePrefix shard = new OrePrefix("shard", -1, null, null, ENABLE_UNIFICATION, null);
@@ -229,11 +257,11 @@ public class OrePrefix {
     // Dust with impurities. 1 Unit of Main Material and 1/9 - 1/4 Unit of secondary Material
     public static final OrePrefix dustImpure = new OrePrefix("dustImpure", M, null, MaterialIconType.dustImpure,
             ENABLE_UNIFICATION, hasOreProperty,
-            mat -> Collections.singletonList(I18n.format("metaitem.dust.tooltip.purify")));
+            mat -> Collections.singletonList(LocalizationUtils.format("metaitem.dust.tooltip.purify")));
     // Pure Dust worth of one Ingot or Gem. Introduced by Alblaka.
     public static final OrePrefix dustPure = new OrePrefix("dustPure", M, null, MaterialIconType.dustPure,
             ENABLE_UNIFICATION, hasOreProperty,
-            mat -> Collections.singletonList(I18n.format("metaitem.dust.tooltip.purify")));
+            mat -> Collections.singletonList(LocalizationUtils.format("metaitem.dust.tooltip.purify")));
     public static final OrePrefix dust = new OrePrefix("dust", M, null, MaterialIconType.dust, ENABLE_UNIFICATION,
             hasDustProperty);
 
@@ -543,10 +571,8 @@ public class OrePrefix {
      * cannot be blasted simply get the shape's base reading.
      */
     private static float hotIngotDamage(@NotNull Material material) {
-        float blastBonus = material.hasProperty(PropertyKey.BLAST)
-                ? Math.max(0f, (material.getBlastTemperature() - 1750) / 1000.0F)
-                : 0f;
-        return HOT_SHAPE_BASE_DAMAGE + blastBonus;
+        return OrePrefixLogic.computeHotIngotDamage(
+                material.hasProperty(PropertyKey.BLAST), material.getBlastTemperature(), HOT_SHAPE_BASE_DAMAGE);
     }
 
     public static void init() {
@@ -767,8 +793,8 @@ public class OrePrefix {
         this.name = name;
         this.id = idCounter.getAndIncrement();
         this.materialAmount = materialAmount;
-        this.isSelfReferencing = (flags & SELF_REFERENCING) != 0;
-        this.isUnificationEnabled = (flags & ENABLE_UNIFICATION) != 0;
+        this.isSelfReferencing = OrePrefixLogic.isSelfReferencing(flags);
+        this.isUnificationEnabled = OrePrefixLogic.isUnificationEnabled(flags);
         this.materialIconType = materialIconType;
         this.generationCondition = condition;
         this.tooltipFunc = tooltipFunc;
@@ -802,7 +828,7 @@ public class OrePrefix {
         Function<Material, Float> function = hazardDamageFunctions.get(hazard);
         if (function == null) return 0f;
         Float damage = function.apply(material);
-        return damage == null ? 0f : Math.max(0f, damage);
+        return OrePrefixLogic.clampHazardDamage(damage);
     }
 
     /**
@@ -820,10 +846,9 @@ public class OrePrefix {
     }
 
     public long getMaterialAmount(@Nullable Material material) {
-        if (material == null || !isAmountModified(material)) {
-            return this.materialAmount;
-        }
-        return (long) (M * materialAmounts.getFloat(material));
+        boolean modified = material != null && isAmountModified(material);
+        return OrePrefixLogic.computeMaterialAmount(this.materialAmount, modified,
+                modified ? materialAmounts.getFloat(material) : 0f, M);
     }
 
     public static OrePrefix getPrefix(String prefixName) {
@@ -835,8 +860,7 @@ public class OrePrefix {
     }
 
     public boolean doGenerateItem(Material material) {
-        return !isSelfReferencing && !isIgnored(material) &&
-                (generationCondition == null || generationCondition.test(material));
+        return OrePrefixLogic.shouldGenerateItem(isSelfReferencing, isIgnored(material), generationCondition, material);
     }
 
     public void setGenerationCondition(@Nullable Predicate<Material> in) {
@@ -884,16 +908,26 @@ public class OrePrefix {
 
     private void runGeneratedMaterialHandlers() {
         currentProcessingPrefix.set(this);
-        for (Material registeredMaterial : generatedMaterials) {
-            currentMaterial.set(registeredMaterial);
-            for (IOreRegistrationHandler registrationHandler : oreProcessingHandlers) {
-                registrationHandler.processMaterial(this, registeredMaterial);
+        try {
+            for (Material registeredMaterial : generatedMaterials) {
+                currentMaterial.set(registeredMaterial);
+                try {
+                    for (IOreRegistrationHandler registrationHandler : oreProcessingHandlers) {
+                        registrationHandler.processMaterial(this, registeredMaterial);
+                    }
+                } finally {
+                    currentMaterial.remove();
+                }
             }
-            currentMaterial.remove();
+        } finally {
+            // clear generated materials for next pass
+            generatedMaterials.clear();
+            currentProcessingPrefix.remove();
         }
-        // clear generated materials for next pass
-        generatedMaterials.clear();
-        currentProcessingPrefix.remove();
+    }
+
+    static void unregisterPrefix(@NotNull String name) {
+        PREFIXES.remove(name);
     }
 
     public void setAlternativeOreName(String name) {
