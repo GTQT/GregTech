@@ -96,7 +96,6 @@ public class ComponentRecipes {
                     .input(wireGtDouble, Graphene, 4)
                     .outputs(ELECTRIC_MOTOR_IV.getStackForm())
                     .duration(100).EUt(VA[LV]).buildAndRegister();
-        }
 
         ASSEMBLY_LINE_RECIPES.recipeBuilder()
                 .input(stickLong, SamariumMagnetic)
@@ -146,9 +145,12 @@ public class ComponentRecipes {
                         .EUt(VA[ZPM]))
                 .duration(600).EUt(100000).buildAndRegister();
 
+        }
+
         // Conveyors
         // Start-----------------------------------------------------------------------------------------------
 
+        if (!Loader.isModLoaded(GTQT_CORE)) {
         final Map<String, Material> rubberMaterials = new Object2ObjectOpenHashMap<>();
         rubberMaterials.put("rubber", Rubber);
         rubberMaterials.put("silicone_rubber", SiliconeRubber);
@@ -412,10 +414,12 @@ public class ComponentRecipes {
                         .CWUt(CWT[LuV])
                         .EUt(VA[ZPM]))
                 .duration(600).EUt(100000).buildAndRegister();
+        }
 
         // Fluid
         // Regulators----------------------------------------------------------------------------------------------
 
+        if (!Loader.isModLoaded(GTQT_CORE)) {
         COMPONENT_ASSEMBLER_RECIPES.recipeBuilder()
                 .inputs(ELECTRIC_PUMP_LV.getStackForm())
                 .input(circuit, Tier.LV, 2)
@@ -492,6 +496,7 @@ public class ComponentRecipes {
                 .EUt(VA[UV])
                 .duration(50)
                 .buildAndRegister();
+        }
 
         // Pistons
         // Start-------------------------------------------------------------------------------------------------
@@ -570,7 +575,6 @@ public class ComponentRecipes {
                     .inputs(ELECTRIC_MOTOR_IV.getStackForm())
                     .outputs(ELECTRIC_PISTON_IV.getStackForm())
                     .duration(100).EUt(VA[LV]).buildAndRegister();
-        }
 
         ASSEMBLY_LINE_RECIPES.recipeBuilder()
                 .input(ELECTRIC_MOTOR_LuV)
@@ -623,6 +627,8 @@ public class ComponentRecipes {
                         .CWUt(CWT[LuV])
                         .EUt(VA[ZPM]))
                 .duration(600).EUt(100000).buildAndRegister();
+
+        }
 
         // Robot Arms Start
         // ---------------------------------------------------------------------------------------------
@@ -692,7 +698,6 @@ public class ComponentRecipes {
                     .input(circuit, Tier.IV)
                     .outputs(ROBOT_ARM_IV.getStackForm())
                     .duration(100).EUt(VA[LV]).buildAndRegister();
-        }
 
         ASSEMBLY_LINE_RECIPES.recipeBuilder()
                 .input(stickLong, HSSS, 4)
@@ -749,6 +754,8 @@ public class ComponentRecipes {
                         .EUt(VA[ZPM]))
                 .duration(600).EUt(100000).buildAndRegister();
 
+        }
+
         // Field Generators Start
         // ---------------------------------------------------------------------------------------
         if (!Loader.isModLoaded(GTQT_CORE)) {
@@ -777,7 +784,6 @@ public class ComponentRecipes {
                     'W', new UnificationEntry(wireGtQuadruple, SamariumIronArsenicOxide), 'P',
                     new UnificationEntry(plateDouble, TungstenSteel), 'G', QUANTUM_STAR.getStackForm(), 'X',
                     new UnificationEntry(circuit, Tier.IV));
-        }
 
         COMPONENT_ASSEMBLER_RECIPES.recipeBuilder()
                 .input(gem, EnderPearl)
@@ -869,6 +875,8 @@ public class ComponentRecipes {
                         .EUt(VA[ZPM]))
                 .duration(600).EUt(100000).buildAndRegister();
 
+        }
+
         // Sensors
         // Start-------------------------------------------------------------------------------------------------
         if (!Loader.isModLoaded(GTQT_CORE)) {
@@ -887,7 +895,6 @@ public class ComponentRecipes {
             ModHandler.addShapedRecipe(true, "sensor_iv", SENSOR_IV.getStackForm(), "P G", "PR ", "XPP", 'P',
                     new UnificationEntry(plate, TungstenSteel), 'R', new UnificationEntry(stick, Iridium), 'G',
                     QUANTUM_STAR.getStackForm(), 'X', new UnificationEntry(circuit, Tier.IV));
-        }
         COMPONENT_ASSEMBLER_RECIPES.recipeBuilder()
                 .input(stick, Brass)
                 .input(plate, Steel, 4)
@@ -978,6 +985,8 @@ public class ComponentRecipes {
                         .EUt(VA[ZPM]))
                 .duration(600).EUt(100000).buildAndRegister();
 
+        }
+
         // Emitters
         // Start------------------------------------------------------------------------------------------------
         if (!Loader.isModLoaded(GTQT_CORE)) {
@@ -996,7 +1005,6 @@ public class ComponentRecipes {
             ModHandler.addShapedRecipe(true, "emitter_iv", EMITTER_IV.getStackForm(), "CRX", "RGR", "XRC", 'R',
                     new UnificationEntry(stick, Iridium), 'C', new UnificationEntry(cableGtSingle, Tungsten), 'G',
                     QUANTUM_STAR.getStackForm(), 'X', new UnificationEntry(circuit, Tier.IV));
-        }
         COMPONENT_ASSEMBLER_RECIPES.recipeBuilder()
                 .input(stick, Brass, 4)
                 .input(cableGtSingle, Tin, 2)
@@ -1091,5 +1099,6 @@ public class ComponentRecipes {
                         .CWUt(CWT[ZPM])
                         .EUt(VA[ZPM]))
                 .duration(600).EUt(100000).buildAndRegister();
+        }
     }
 }
