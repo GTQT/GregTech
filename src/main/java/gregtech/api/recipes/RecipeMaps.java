@@ -38,7 +38,9 @@ import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widgets.ProgressWidget.Direction;
 
-import static gregtech.api.GTValues.*;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.MV;
+import static gregtech.api.GTValues.VA;
 import static gregtech.api.util.GTUtility.gregtechId;
 
 /**
@@ -1129,7 +1131,7 @@ public final class RecipeMaps {
     //电力
     public static final RecipeMap<SimpleRecipeBuilder> ELECTRIC_IMPLOSION_RECIPES = new RecipeMapBuilder<>(
             "electric_implosion_recipes", new SimpleRecipeBuilder().duration(20).EUt(VA[LV]))
-            .itemInputs(2)
+            .itemInputs(1)
             .itemOutputs(2)
             .itemSlotOverlay(GuiTextures.IMPLOSION_OVERLAY_1, false, true)
             .itemSlotOverlay(GuiTextures.IMPLOSION_OVERLAY_2, false, false)

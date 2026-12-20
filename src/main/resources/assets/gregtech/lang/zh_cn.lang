@@ -5342,6 +5342,16 @@ gregtech.machine.auto_chisel.zpm.name=精英自动凿子 III
 gregtech.machine.auto_chisel.zpm.tooltip=您的理想，我们来雕琢。
 gregtech.machine.auto_chisel.uv.name=终极自动凿子
 gregtech.machine.auto_chisel.uv.tooltip=您的理想，我们来雕琢。
+gregtech.machine.auto_chisel.uhv.name=史诗自动凿子
+gregtech.machine.auto_chisel.uhv.tooltip=您的理想，我们来雕琢。
+gregtech.machine.auto_chisel.uev.name=史诗自动凿子 II
+gregtech.machine.auto_chisel.uev.tooltip=您的理想，我们来雕琢。
+gregtech.machine.auto_chisel.uiv.name=史诗自动凿子 III
+gregtech.machine.auto_chisel.uiv.tooltip=您的理想，我们来雕琢。
+gregtech.machine.auto_chisel.uxv.name=史诗自动凿子 IV
+gregtech.machine.auto_chisel.uxv.tooltip=您的理想，我们来雕琢。
+gregtech.machine.auto_chisel.opv.name=传奇自动凿子
+gregtech.machine.auto_chisel.opv.tooltip=您的理想，我们来雕琢。
 
 gregtech.machine.infinite_energy.name=创造模式能量单元
 gregtech.machine.creative_chest.name=创造模式量子箱
