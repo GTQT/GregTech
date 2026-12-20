@@ -45,6 +45,7 @@ final class MultiblockControllerClientHooks {
         }
     }
 
+    @SideOnly(Side.CLIENT)
     static void addToolUsages(@NotNull MultiblockControllerBase controller,
                               @NotNull List<String> tooltip) {
         if (controller instanceof gregtech.api.capability.IMultipleRecipeMaps) {
@@ -59,17 +60,19 @@ final class MultiblockControllerClientHooks {
         }
     }
 
+    @SideOnly(Side.CLIENT)
     static boolean onRightClickPreview(@NotNull MultiblockControllerBase controller,
                                        @NotNull EntityPlayer player,
                                        @NotNull EnumHand hand) {
-        if (controller.getWorld().isRemote && !controller.isStructureFormed() && player.isSneaking() &&
-                player.getHeldItem(hand).isEmpty()) {
+        if (controller.getWorld() != null && controller.getWorld().isRemote && !controller.isStructureFormed() &&
+                player.isSneaking() && player.getHeldItem(hand).isEmpty()) {
             MultiblockPreviewRenderer.renderMultiBlockPreview(controller, 60000);
             return true;
         }
         return false;
     }
 
+    @SideOnly(Side.CLIENT)
     static void refreshPreviewOnClient(@NotNull MultiblockControllerBase controller) {
         if (controller.getWorld() != null && controller.getWorld().isRemote) {
             MultiblockPreviewRenderer.refreshCurrentPreview(controller);

@@ -1,6 +1,5 @@
 package gregtech.common.metatileentities.storage;
 
-import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IActiveOutputSide;
 import gregtech.api.capability.impl.FilteredFluidHandler;
@@ -58,7 +57,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-import static gregtech.api.capability.GregtechDataCodes.*;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_AUTO_OUTPUT_FLUIDS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_AUTO_OUTPUT_ITEMS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_OUTPUT_FACING;
 import static net.minecraft.util.text.TextFormatting.GREEN;
 
 public class MetaTileEntityHugeBuffer extends MetaTileEntity implements ITieredMetaTileEntity, IActiveOutputSide {
@@ -90,19 +91,19 @@ public class MetaTileEntityHugeBuffer extends MetaTileEntity implements ITieredM
     }
 
     protected int getTankSize() {
-        return 2 + Math.min(GTValues.UHV, getTier());
+        return StorageCapacityMath.bufferGridSide(getTier());
     }
 
     protected int getItemSize() {
-        return getTankSize() * getTankSize();
+        return StorageCapacityMath.bufferItemSlots(getTier());
     }
 
     protected int getSlotCapacity() {
-        return 64 << (2 * getTier());
+        return StorageCapacityMath.hugeBufferSlotCapacity(getTier());
     }
 
     protected int getTankCapacity() {
-        return 8000 << getTier();
+        return StorageCapacityMath.hugeBufferTankCapacity(getTier());
     }
 
     @Override
@@ -138,7 +139,7 @@ public class MetaTileEntityHugeBuffer extends MetaTileEntity implements ITieredM
 
     @Override
     public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
-        int invTier = tier + 2;
+        int invTier = getTankSize();
         guiSyncManager.registerSlotGroup("item_inv", invTier);
 
         List<List<IWidget>> slotWidgets = new ArrayList<>();
@@ -342,6 +343,7 @@ public class MetaTileEntityHugeBuffer extends MetaTileEntity implements ITieredM
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         Textures.VOLTAGE_CASINGS[tier].render(renderState, translation, ArrayUtils.add(pipeline,
@@ -380,8 +382,8 @@ public class MetaTileEntityHugeBuffer extends MetaTileEntity implements ITieredM
         super.readFromNBT(tag);
         this.itemStackHandler.deserializeNBT(tag.getCompoundTag("itemStackHandler"));
         this.fluidTankList.deserializeNBT(tag.getCompoundTag("FluidInventory"));
-        this.outputFacingItems = EnumFacing.VALUES[tag.getInteger("OutputFacing")];
-        this.outputFacingFluids = EnumFacing.VALUES[tag.getInteger("OutputFacingF")];
+        this.outputFacingItems = EnumFacing.VALUES[StorageCapacityMath.safeFacingIndex(tag.getInteger("OutputFacing"))];
+        this.outputFacingFluids = EnumFacing.VALUES[StorageCapacityMath.safeFacingIndex(tag.getInteger("OutputFacingF"))];
         this.autoOutputItems = tag.getBoolean("AutoOutputItems");
         this.autoOutputFluids = tag.getBoolean("AutoOutputFluids");
     }
@@ -400,16 +402,16 @@ public class MetaTileEntityHugeBuffer extends MetaTileEntity implements ITieredM
         super.receiveInitialSyncData(buf);
         this.autoOutputFluids = buf.readBoolean();
         this.autoOutputItems = buf.readBoolean();
-        this.outputFacingFluids = EnumFacing.VALUES[buf.readByte()];
-        this.outputFacingItems = EnumFacing.VALUES[buf.readByte()];
+        this.outputFacingFluids = EnumFacing.VALUES[StorageCapacityMath.safeFacingIndex(buf.readByte())];
+        this.outputFacingItems = EnumFacing.VALUES[StorageCapacityMath.safeFacingIndex(buf.readByte())];
     }
 
     @Override
     public void receiveCustomData(int dataId, @NotNull PacketBuffer buf) {
         super.receiveCustomData(dataId, buf);
         if (dataId == UPDATE_OUTPUT_FACING) {
-            this.outputFacingItems = EnumFacing.VALUES[buf.readByte()];
-            this.outputFacingFluids = EnumFacing.VALUES[buf.readByte()];
+            this.outputFacingItems = EnumFacing.VALUES[StorageCapacityMath.safeFacingIndex(buf.readByte())];
+            this.outputFacingFluids = EnumFacing.VALUES[StorageCapacityMath.safeFacingIndex(buf.readByte())];
             scheduleRenderUpdate();
         } else if (dataId == UPDATE_AUTO_OUTPUT_ITEMS) {
             this.autoOutputItems = buf.readBoolean();
@@ -420,6 +422,7 @@ public class MetaTileEntityHugeBuffer extends MetaTileEntity implements ITieredM
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -431,6 +434,7 @@ public class MetaTileEntityHugeBuffer extends MetaTileEntity implements ITieredM
         tooltip.add(GREEN + I18n.format("gregtech.machine.huge_item_bus.tooltip"));
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.auto_output_covers"));

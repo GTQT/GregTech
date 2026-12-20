@@ -4,12 +4,13 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
+import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.api.pattern.FormedStructureView;
 import gregtech.api.pattern.casing.DeclarativePatternBuilder;
 import gregtech.api.pattern.casing.GTStructureChannels;
 import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.recipes.RecipeMaps;
-import gregtech.api.util.TextComponentUtil;
+import gregtech.api.util.KeyUtil;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.blocks.BlockMetalCasing;
@@ -22,7 +23,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 import net.minecraftforge.fluids.FluidRegistry;
@@ -36,8 +36,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-import static gregtech.api.pattern.FluidStructureElements.*;
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.pattern.FluidStructureElements.FLUID_BLOCK_POSITIONS;
+import static gregtech.api.pattern.FluidStructureElements.fillFluid;
+import static gregtech.api.pattern.FluidStructureElements.fluidElement;
+import static gregtech.api.util.RelativeDirection.FRONT;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 public class MetaTileEntitySpentFuelPool extends RecipeMapMultiblockController {
 
@@ -79,6 +83,11 @@ public class MetaTileEntitySpentFuelPool extends RecipeMapMultiblockController {
         super(metaTileEntityId, RecipeMaps.SPENT_FUEL_POOL_RECIPES);
     }
 
+    @Override
+    public boolean supportsRunSettings() {
+        return false;
+    }
+
     /** Preserve the legacy into-structure orientation of this template. */
     @Override
     public EnumFacing getFrontFacingForStructure() {
@@ -107,7 +116,7 @@ public class MetaTileEntitySpentFuelPool extends RecipeMapMultiblockController {
     protected void formStructure(@NotNull FormedStructureView formed) {
         super.formStructure(formed);
         this.recipeMapWorkable.setParallelLimit(
-                formed.getChannelValue(GTStructureChannels.STRUCTURE_LENGTH) * PARALLEL_PER_LENGTH);
+                Math.max(1, formed.getChannelValue(GTStructureChannels.STRUCTURE_LENGTH) * PARALLEL_PER_LENGTH));
 
         List<BlockPos> positions = formed.getAggregate(FLUID_BLOCK_POSITIONS);
         this.waterPositions = positions == null ? new ArrayList<>() : new ArrayList<>(positions);
@@ -125,7 +134,7 @@ public class MetaTileEntitySpentFuelPool extends RecipeMapMultiblockController {
     @Override
     protected void updateFormedValid() {
         super.updateFormedValid();
-        if (!waterFilled && getOffsetTimer() % 5 == 0) {
+        if (!waterFilled && this.waterPositions != null && getOffsetTimer() % 5 == 0) {
             fillFluid(this, this.waterPositions, FluidRegistry.WATER);
             if (this.waterPositions.isEmpty()) {
                 this.waterFilled = true;
@@ -138,6 +147,7 @@ public class MetaTileEntitySpentFuelPool extends RecipeMapMultiblockController {
         return super.isStructureObstructed() || !waterFilled;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart sourcePart) {
         return Textures.CLEAN_STAINLESS_STEEL_CASING;
@@ -148,6 +158,7 @@ public class MetaTileEntitySpentFuelPool extends RecipeMapMultiblockController {
         return STRUCTURE_DEFINITION;
     }
 
+    @SideOnly(Side.CLIENT)
     @NotNull
     @Override
     protected ICubeRenderer getFrontOverlay() {
@@ -155,14 +166,16 @@ public class MetaTileEntitySpentFuelPool extends RecipeMapMultiblockController {
     }
 
     @Override
-    protected void addErrorText(List<ITextComponent> textList) {
-        super.addErrorText(textList);
-        if (isStructureFormed() && !waterFilled) {
-            textList.add(TextComponentUtil.translationWithColor(TextFormatting.RED,
-                    "gregtech.multiblock.spent_fuel_pool.obstructed"));
-            textList.add(TextComponentUtil.translationWithColor(TextFormatting.GRAY,
-                    "gregtech.multiblock.spent_fuel_pool.obstructed.desc"));
-        }
+    protected void configureErrorText(MultiblockUIBuilder builder) {
+        super.configureErrorText(builder);
+        builder.addCustom((keyList, syncer) -> {
+            if (syncer.syncBoolean(() -> isStructureFormed() && !waterFilled)) {
+                keyList.add(KeyUtil.lang(TextFormatting.RED,
+                        "gregtech.multiblock.spent_fuel_pool.obstructed"));
+                keyList.add(KeyUtil.lang(TextFormatting.GRAY,
+                        "gregtech.multiblock.spent_fuel_pool.obstructed.desc"));
+            }
+        });
     }
 
     @Override

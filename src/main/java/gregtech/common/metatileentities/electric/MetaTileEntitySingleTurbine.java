@@ -8,6 +8,8 @@ import gregtech.client.renderer.ICubeRenderer;
 
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -36,7 +38,7 @@ public class MetaTileEntitySingleTurbine extends SimpleGeneratorMetaTileEntity {
     @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity tileEntity) {
         return new MetaTileEntitySingleTurbine(metaTileEntityId, recipeMap, renderer, getTier(),
-                getTankScalingFunction(), false, getEfficiency());
+                getTankScalingFunction(), this.handlesRecipeOutputs, getEfficiency());
     }
 
     @Override
@@ -45,6 +47,7 @@ public class MetaTileEntitySingleTurbine extends SimpleGeneratorMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     protected void renderOverlays(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         if (getFrontFacing().getAxis() == EnumFacing.Axis.Y) {
             // If facing is up or down, render the turbine on all 4 sides.

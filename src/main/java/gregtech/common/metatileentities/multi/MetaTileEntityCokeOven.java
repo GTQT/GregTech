@@ -90,6 +90,7 @@ public class MetaTileEntityCokeOven extends RecipeMapPrimitiveMultiblockControll
         return Textures.COKE_BRICKS;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -150,6 +151,7 @@ public class MetaTileEntityCokeOven extends RecipeMapPrimitiveMultiblockControll
         return GTGuiTheme.PRIMITIVE;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void randomDisplayTick() {
         if (this.isActive()) {
@@ -172,10 +174,12 @@ public class MetaTileEntityCokeOven extends RecipeMapPrimitiveMultiblockControll
                 return getWorld().isRemote || FluidUtil.interactWithFluidHandler(playerIn, hand, getFluidInventory());
             } else {
                 // allow opening UI on shift-right-click with fluid container item
-                if (usesMui2()) {
-                    MetaTileEntityGuiFactory.open(playerIn, this);
-                } else {
-                    MetaTileEntityUIFactory.INSTANCE.openUI(getHolder(), (EntityPlayerMP) playerIn);
+                if (!getWorld().isRemote) {
+                    if (usesMui2()) {
+                        MetaTileEntityGuiFactory.open(playerIn, this);
+                    } else {
+                        MetaTileEntityUIFactory.INSTANCE.openUI(getHolder(), (EntityPlayerMP) playerIn);
+                    }
                 }
                 return true;
             }

@@ -204,16 +204,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
 
     @Override
     public double getFillPercentage(int index) {
-        if (index == 0) {
-            return this.temperature / this.maxTemperature;
-        } else if (index == 1) {
-            return this.pressure / this.maxPressure;
-        } else {
-            if (this.maxPower / this.power > Math.exp(9)) {
-                return 0;
-            }
-            return (Math.log(this.power / this.maxPower) + 9) / 9;
-        }
+        return NuclearReactorHelper.computeFissionBarFill(index, this.temperature, this.maxTemperature,
+                this.pressure, this.maxPressure, this.power, this.maxPower);
     }
 
     /**
@@ -373,12 +365,8 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         if (error == null) {
             return "";
         }
-        for (List<ItemStack> group : error.getCandidates()) {
-            if (group != null && !group.isEmpty() && !group.get(0).isEmpty()) {
-                return group.get(0).getDisplayName();
-            }
-        }
-        return "";
+        List<ItemStack> representatives = error.getRepresentatives();
+        return representatives.isEmpty() ? "" : representatives.get(0).getDisplayName();
     }
 
     @NotNull
@@ -625,7 +613,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(this.getPos());
         pos = pos.move(this.getFrontFacing().getOpposite(), diameter / 2);
         this.getWorld().newExplosion(null, pos.getX(), pos.getY() + heightTop + 3, pos.getZ(),
-                5.f + (float) Math.log(accumulatedHydrogen), true, true);
+                NuclearReactorHelper.computeSecondaryExplosionPower(accumulatedHydrogen), true, true);
     }
 
     protected boolean isBlockEdge(@NotNull World world, @NotNull BlockPos.MutableBlockPos pos,
@@ -747,7 +735,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     }
 
     static long packColumnXZ(int x, int z) {
-        return (((long) x) << 32) | (z & 0xFFFFFFFFL);
+        return NuclearReactorHelper.packColumnXZ(x, z);
     }
 
     protected void performMeltdownEffects() {
@@ -805,8 +793,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     }
 
     static int normalizeDiameter(int rawDiameter) {
-        int clamped = Math.max(MIN_REACTOR_DIAMETER, Math.min(rawDiameter, MAX_REACTOR_DIAMETER));
-        return (clamped & 1) == 0 ? clamped - 1 : clamped;
+        return NuclearReactorHelper.normalizeFissionDiameter(rawDiameter);
     }
 
     @NotNull
@@ -959,6 +946,7 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
                 SCMultiblockAbility.MODERATOR_PORT);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart sourcePart) {
         return Textures.FISSION_REACTOR_TEXTURE;

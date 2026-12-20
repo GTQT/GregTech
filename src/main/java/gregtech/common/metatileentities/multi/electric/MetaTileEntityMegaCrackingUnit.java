@@ -101,6 +101,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
         return STRUCTURE_DEFINITION;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public ICubeRenderer getBaseTexture(IMultiblockPart iMultiblockPart) {
         return Textures.WATERTIGHT_CASING;
@@ -111,7 +112,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
         if (isStructureFormed()) {
             // Coil energy discount line
             IKey energyDiscount = KeyUtil.number(TextFormatting.AQUA,
-                    syncer.syncLong(100 - 10L * getCoilTier()), "%");
+                    syncer.syncLong(MultiblockOverclockHelper.computeCrackingEnergyPercent(getCoilTier())), "%");
 
             IKey base = KeyUtil.lang(TextFormatting.GRAY,
                     "gregtech.multiblock.cracking_unit.energy",
@@ -145,6 +146,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
         return new MetaTileEntityMegaCrackingUnit(this.metaTileEntityId);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     protected @NotNull OrientedOverlayRenderer getFrontOverlay() {
         return Textures.MEGA_CHEMICAL_REACTOR;
@@ -188,8 +190,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
             if (coilTier <= 0)
                 return;
 
-            // each coil above cupronickel (coilTier = 0) uses 10% less energy
-            ocResult.setEut(Math.max(1, (long) (ocResult.eut() * (1.0 - coilTier * 0.1))));
+            ocResult.setEut(MultiblockOverclockHelper.scaleCrackingEUt(ocResult.eut(), coilTier));
         }
     }
 }

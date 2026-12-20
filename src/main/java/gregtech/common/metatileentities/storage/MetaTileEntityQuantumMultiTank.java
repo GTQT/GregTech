@@ -454,6 +454,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         return new GTItemStackHandler(this, 4);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         Textures.QUANTUM_STORAGE_RENDERER.renderMachine(renderState, translation,
@@ -480,6 +481,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
                 tanks, getWorld(), getPos(), getFrontFacing());
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(double x, double y, double z, float partialTicks) {
         long[] amounts = new long[TANK_COUNT];
@@ -525,6 +527,7 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.auto_output_covers"));
@@ -622,11 +625,10 @@ public class MetaTileEntityQuantumMultiTank extends MetaTileEntityQuantumStorage
             mainPanel.child(new ScrollingTextWidget(IKey.dynamic(() -> {
                 FluidStack fluid = fluidSyncHandler.getFluid();
                 if (fluid == null) {
-                    return String.valueOf(IKey.str("空流体 0L"));
-                } else {
-                    String amount = TextFormattingUtil.formatNumbers(fluid.amount);
-                    return String.valueOf(IKey.lang(fluidSyncHandler.getFluidLocalizedName() + " " + amount + "L"));
+                    return "0L";
                 }
+                return fluidSyncHandler.getFluidLocalizedName() + " " +
+                        TextFormattingUtil.formatNumbers(fluid.amount) + "L";
             }))
                     .animator(new Animator().curve(Interpolation.SINE_INOUT))
                     .alignment(Alignment.CenterLeft)

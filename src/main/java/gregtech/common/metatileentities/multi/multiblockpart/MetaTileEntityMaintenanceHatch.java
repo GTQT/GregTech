@@ -33,7 +33,6 @@ import net.minecraft.util.EnumHand;
 import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.Tuple;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.relauncher.Side;
@@ -83,15 +82,9 @@ import static gregtech.api.capability.GregtechDataCodes.STORE_MAINTENANCE;
 public class MetaTileEntityMaintenanceHatch extends MetaTileEntityMultiblockPart
         implements IMultiblockAbilityPart<IMaintenanceHatch>, IMaintenanceHatch {
 
-    private static final double MIN_DURATION_MULTIPLIER = 0.9d;
-    private static final double MAX_DURATION_MULTIPLIER = 1.1d;
-    private static final DoubleUnaryOperator TIME_ACTION = t -> {
-        if (t < 1.0f) {
-            return -20.0f * t + 21.0f;
-        } else {
-            return -8.0f * t + 9.0f;
-        }
-    };
+    private static final double MIN_DURATION_MULTIPLIER = RotorAndMaintenanceMath.MIN_DURATION_MULTIPLIER;
+    private static final double MAX_DURATION_MULTIPLIER = RotorAndMaintenanceMath.MAX_DURATION_MULTIPLIER;
+    private static final DoubleUnaryOperator TIME_ACTION = RotorAndMaintenanceMath::timeMultiplier;
     private static final DoubleList SLIDER_STOPPER_STOPS = DoubleLists.unmodifiable(
             new DoubleArrayList(new double[] { 0.9d, 0.91d, 0.92d, 0.93d, 0.94d, 0.95d, 0.96d, 0.97d, 0.98d, 0.99d,
                     1.0d, 1.01d, 1.02d, 1.03d, 1.04d, 1.05d, 1.06d, 1.07d, 1.08d, 1.09d, 1.1d }));
@@ -345,13 +338,8 @@ public class MetaTileEntityMaintenanceHatch extends MetaTileEntityMultiblockPart
 
     static double sanitizeDurationMultiplier(boolean configurable, double currentMultiplier,
                                              double requestedMultiplier) {
-        if (!configurable) {
-            return 1.0d;
-        }
-        if (!Double.isFinite(requestedMultiplier)) {
-            return currentMultiplier;
-        }
-        return MathHelper.clamp(requestedMultiplier, MIN_DURATION_MULTIPLIER, MAX_DURATION_MULTIPLIER);
+        return RotorAndMaintenanceMath.sanitizeDurationMultiplier(configurable, currentMultiplier,
+                requestedMultiplier);
     }
 
     protected void setDurationMultiplier(double multiplier) {
@@ -360,7 +348,7 @@ public class MetaTileEntityMaintenanceHatch extends MetaTileEntityMultiblockPart
                     multiplier, isConfigurable, getPos());
             return;
         }
-        double clamped = MathHelper.clamp(multiplier, MIN_DURATION_MULTIPLIER, MAX_DURATION_MULTIPLIER);
+        double clamped = RotorAndMaintenanceMath.sanitizeDurationMultiplier(true, this.durationMultiplier, multiplier);
         if (Double.compare(this.durationMultiplier, clamped) != 0) {
             this.durationMultiplier = clamped;
             if (getWorld() != null && !getWorld().isRemote) {

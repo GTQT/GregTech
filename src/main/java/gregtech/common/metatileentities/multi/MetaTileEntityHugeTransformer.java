@@ -45,7 +45,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.BACK;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 public class MetaTileEntityHugeTransformer extends MultiblockWithDisplayBase implements IControllable {
 
@@ -75,7 +77,7 @@ public class MetaTileEntityHugeTransformer extends MultiblockWithDisplayBase imp
     protected void updateFormedValid() {
         if (!getWorld().isRemote) {
             if ((getOffsetTimer() % 20) == 0) {
-                averageIOLastSec = netIOLastSec / 20;
+                averageIOLastSec = MultiblockAuxiliaryHelper.computeAverageIO(netIOLastSec, 20);
                 netIOLastSec = 0;
             }
 
@@ -83,7 +85,7 @@ public class MetaTileEntityHugeTransformer extends MultiblockWithDisplayBase imp
                 long canDrain = powerInput.getEnergyStored();
                 long totalDrained = powerOutput.changeEnergy(canDrain);
                 powerInput.removeEnergy(totalDrained);
-                netIOLastSec += totalDrained;
+                netIOLastSec = MultiblockAuxiliaryHelper.accumulateNetIO(netIOLastSec, totalDrained);
             }
         }
     }
@@ -97,6 +99,7 @@ public class MetaTileEntityHugeTransformer extends MultiblockWithDisplayBase imp
         // Invalidate the structure if there is not at least one output and one input
         if (powerInput.isEmpty() || powerOutput.isEmpty()) {
             this.invalidateStructure();
+            return;
         }
 
         this.powerInput = new EnergyContainerList(powerInput);
@@ -149,6 +152,7 @@ public class MetaTileEntityHugeTransformer extends MultiblockWithDisplayBase imp
         return Textures.HPCA_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -167,13 +171,16 @@ public class MetaTileEntityHugeTransformer extends MultiblockWithDisplayBase imp
                     if (isStructureFormed()) {
                         // Max input line
                         IKey maxInputFormatted = KeyUtil.number(TextFormatting.WHITE,
-                                syncer.syncLong(powerInput.getInputVoltage() * powerInput.getInputAmperage()), " EU/t");
+                                syncer.syncLong(MultiblockAuxiliaryHelper.computeMaxTransferRate(
+                                        powerInput.getInputVoltage(), powerInput.getInputAmperage())),
+                                " EU/t");
                         list.add(KeyUtil.lang(TextFormatting.GREEN, "gregtech.multiblock.active_transformer.max_in",
                                 maxInputFormatted));
 
                         // Max output line
                         IKey maxOutputFormatted = KeyUtil.number(TextFormatting.WHITE,
-                                syncer.syncLong(powerOutput.getOutputVoltage() * powerOutput.getOutputAmperage()),
+                                syncer.syncLong(MultiblockAuxiliaryHelper.computeMaxTransferRate(
+                                        powerOutput.getOutputVoltage(), powerOutput.getOutputAmperage())),
                                 " EU/t");
                         list.add(KeyUtil.lang(TextFormatting.RED, "gregtech.multiblock.active_transformer.max_out",
                                 maxOutputFormatted));
@@ -273,6 +280,7 @@ public class MetaTileEntityHugeTransformer extends MultiblockWithDisplayBase imp
         return super.getCapability(capability, side);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {

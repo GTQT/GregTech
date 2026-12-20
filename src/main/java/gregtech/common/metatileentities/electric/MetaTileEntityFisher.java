@@ -23,6 +23,8 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.storage.loot.LootContext;
 import net.minecraft.world.storage.loot.LootTable;
 import net.minecraft.world.storage.loot.LootTableList;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
 import codechicken.lib.render.CCRenderState;
@@ -54,8 +56,8 @@ public class MetaTileEntityFisher extends TieredMetaTileEntity {
 
     public MetaTileEntityFisher(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
-        this.inventorySize = (tier + 1) * (tier + 1);
-        this.fishingTicks = 1000 - tier * 100L;
+        this.inventorySize = ElectricMachineHelper.computeSquareInventorySize(tier);
+        this.fishingTicks = ElectricMachineHelper.computeFishingTicks(tier);
         this.energyAmountPerFish = GTValues.V[tier];
         initializeInventory();
     }
@@ -158,6 +160,7 @@ public class MetaTileEntityFisher extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.SCREEN.renderSided(EnumFacing.UP, renderState, translation, pipeline);
@@ -166,6 +169,7 @@ public class MetaTileEntityFisher extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
         tooltip.add(I18n.format("gregtech.machine.fisher.tooltip"));
@@ -184,6 +188,7 @@ public class MetaTileEntityFisher extends TieredMetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));

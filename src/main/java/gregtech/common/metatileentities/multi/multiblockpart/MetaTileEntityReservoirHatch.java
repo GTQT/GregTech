@@ -227,11 +227,11 @@ public class MetaTileEntityReservoirHatch extends MetaTileEntityMultiblockNotifi
 
     @Override
     public void setGhostCircuitConfig(int config) {
-        if (this.circuitInventory.getCircuitValue() == config) {
+        if (this.circuitInventory == null || this.circuitInventory.getCircuitValue() == config) {
             return;
         }
         this.circuitInventory.setCircuitValue(config);
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
             markDirty();
         }
     }

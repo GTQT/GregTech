@@ -48,7 +48,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.BACK;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 public class MetaTileEntityDataBank extends MultiblockWithDisplayBase implements IControllable {
 
@@ -131,9 +133,8 @@ public class MetaTileEntityDataBank extends MultiblockWithDisplayBase implements
         int transmitters = getAbilities(MultiblockAbility.OPTICAL_DATA_TRANSMISSION).size();
         int regulars = getAbilities(MultiblockAbility.DATA_ACCESS_HATCH).size();
 
-        int dataHatches = receivers + transmitters + regulars;
-        int eutPerHatch = receivers > 0 ? EUT_PER_HATCH_CHAINED : EUT_PER_HATCH;
-        return eutPerHatch * dataHatches;
+        return OpticalComputationRoutingHelper.calculateDataBankEUt(
+                receivers, transmitters, regulars, EUT_PER_HATCH, EUT_PER_HATCH_CHAINED);
     }
 
     @Override
@@ -150,14 +151,12 @@ public class MetaTileEntityDataBank extends MultiblockWithDisplayBase implements
             setActive(false);
             return;
         }
-        int energyToConsume = this.getEnergyUsage();
         boolean hasMaintenance = ConfigHolder.machines.enableMaintenance && hasMaintenanceMechanics();
-        if (hasMaintenance) {
-            // 10% more energy per maintenance problem
-            energyToConsume += getNumMaintenanceProblems() * energyToConsume / 10;
-        }
+        long energyToConsume = QuantumComputingMath.computeMaintenanceAdjustedEUt(
+                this.getEnergyUsage(), hasMaintenance, getNumMaintenanceProblems());
 
-        if (this.hasNotEnoughEnergy && energyContainer.getInputPerSec() > 19L * energyToConsume) {
+        if (this.hasNotEnoughEnergy && energyToConsume <= Long.MAX_VALUE / 19L &&
+                energyContainer.getInputPerSec() > 19L * energyToConsume) {
             this.hasNotEnoughEnergy = false;
         }
 
@@ -244,6 +243,7 @@ public class MetaTileEntityDataBank extends MultiblockWithDisplayBase implements
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -269,6 +269,7 @@ public class MetaTileEntityDataBank extends MultiblockWithDisplayBase implements
         return GTSoundEvents.COMPUTATION;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {

@@ -29,6 +29,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -49,9 +51,6 @@ public class MetaTileEntityWorldAccelerator extends TieredMetaTileEntity impleme
 
     private static final Map<String, Class<?>> blacklistedClasses = new Object2ObjectOpenHashMap<>();
     private static final Object2BooleanFunction<Class<? extends TileEntity>> blacklistCache = new Object2BooleanOpenHashMap<>();
-    // Variables for Random Tick mode optimization
-    // limit = ((tier - min) / (max - min)) * 2^tier
-    private static final int[] SUCCESS_LIMITS = { 1, 8, 27, 64, 125, 216, 343, 512, 729, 1000, 1331, 1728, 2197, 2744 };
     private static boolean gatheredClasses = false;
     private final int speed;
     private final int successLimit;
@@ -63,8 +62,8 @@ public class MetaTileEntityWorldAccelerator extends TieredMetaTileEntity impleme
 
     public MetaTileEntityWorldAccelerator(ResourceLocation metaTileEntityId, int tier) {
         super(metaTileEntityId, tier);
-        this.speed = (int) Math.pow(2, tier);
-        this.successLimit = SUCCESS_LIMITS[tier - 1];
+        this.speed = ElectricMachineHelper.computeAcceleratorSpeed(tier);
+        this.successLimit = ElectricMachineHelper.computeAcceleratorSuccessLimit(tier);
         initializeInventory();
     }
 
@@ -128,6 +127,7 @@ public class MetaTileEntityWorldAccelerator extends TieredMetaTileEntity impleme
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.world_accelerator.description"));
         tooltip.add(I18n.format("gregtech.machine.world_accelerator.power_usage", getRandomTickModeAmperage(),
@@ -144,6 +144,7 @@ public class MetaTileEntityWorldAccelerator extends TieredMetaTileEntity impleme
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.toggle_mode_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
@@ -238,7 +239,7 @@ public class MetaTileEntityWorldAccelerator extends TieredMetaTileEntity impleme
                     cornerPos.getY() + y,
                     cornerPos.getZ() + z);
 
-            if (mutablePos.getY() > maxHeight || mutablePos.getY() < 0) continue;
+            if (!ElectricMachineHelper.isValidAccelerationY(mutablePos.getY(), maxHeight)) continue;
             if (!world.isBlockLoaded(mutablePos)) continue;
             if (mutablePos.equals(getPos())) continue;
 
@@ -269,6 +270,7 @@ public class MetaTileEntityWorldAccelerator extends TieredMetaTileEntity impleme
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (isTEMode()) {
@@ -381,8 +383,10 @@ public class MetaTileEntityWorldAccelerator extends TieredMetaTileEntity impleme
 
     @Override
     public void setWorkingEnabled(boolean isWorkingEnabled) {
-        if (this.isPaused != isWorkingEnabled) {
-            this.isPaused = isWorkingEnabled;
+        boolean paused = !isWorkingEnabled;
+        if (this.isPaused != paused) {
+            this.isPaused = paused;
+            markDirty();
             notifyBlockUpdate();
         }
     }

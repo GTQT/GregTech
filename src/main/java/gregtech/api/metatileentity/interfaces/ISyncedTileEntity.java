@@ -139,6 +139,9 @@ public interface ISyncedTileEntity {
     }
 
     static String stringify(Object obj) {
+        if (obj == null) {
+            return "null";
+        }
         if (obj instanceof IGregTechTileEntity gtte && gtte.getMetaTileEntity() != null)
             obj = gtte.getMetaTileEntity();
 

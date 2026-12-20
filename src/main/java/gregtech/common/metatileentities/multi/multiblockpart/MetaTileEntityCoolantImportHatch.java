@@ -132,14 +132,21 @@ public class MetaTileEntityCoolantImportHatch extends MetaTileEntityMultiblockNo
     }
 
     public MetaTileEntityCoolantExportHatch getExportHatch(int depth) {
+        if (getWorld() == null || this.getPos() == null) {
+            return null;
+        }
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(this.getPos());
         for (int i = 1; i < depth; i++) {
-            if (getWorld().getBlockState(pos.move(this.frontFacing.getOpposite())) !=
-                    MetaBlocks.FISSION_CASING.getState(BlockFissionCasing.FissionCasingType.COOLANT_CHANNEL)) {
+            if (!getWorld().isBlockLoaded(pos.move(this.frontFacing.getOpposite()), false) ||
+                    getWorld().getBlockState(pos) !=
+                            MetaBlocks.FISSION_CASING.getState(BlockFissionCasing.FissionCasingType.COOLANT_CHANNEL)) {
                 return null;
             }
         }
-        if (getWorld().getTileEntity(pos.move(this.frontFacing.getOpposite())) instanceof IGregTechTileEntity gtTe) {
+        if (!getWorld().isBlockLoaded(pos.move(this.frontFacing.getOpposite()), false)) {
+            return null;
+        }
+        if (getWorld().getTileEntity(pos) instanceof IGregTechTileEntity gtTe) {
             MetaTileEntity mte = gtTe.getMetaTileEntity();
             if (mte instanceof MetaTileEntityCoolantExportHatch export) {
                 return export;
@@ -183,7 +190,22 @@ public class MetaTileEntityCoolantImportHatch extends MetaTileEntityMultiblockNo
     @Override
     public void setLock(boolean isLocked) {
         fluidTank.setLock(isLocked);
-        writeCustomData(FISSION_LOCK_UPDATE, (packetBuffer -> packetBuffer.writeBoolean(isLocked)));
+        if (getWorld() != null && !getWorld().isRemote) {
+            writeCustomData(FISSION_LOCK_UPDATE, packetBuffer -> packetBuffer.writeBoolean(isLocked));
+            markDirty();
+        }
+    }
+
+    @Override
+    public void writeInitialSyncData(PacketBuffer buf) {
+        super.writeInitialSyncData(buf);
+        buf.writeBoolean(fluidTank.isLocked());
+    }
+
+    @Override
+    public void receiveInitialSyncData(PacketBuffer buf) {
+        super.receiveInitialSyncData(buf);
+        fluidTank.setLock(buf.readBoolean());
     }
 
     @Override

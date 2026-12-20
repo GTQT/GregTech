@@ -43,7 +43,7 @@ public interface IMaintenance {
     byte NO_PROBLEMS = (byte) ((1 << POSSIBLE_PROBLEMS) - 1);
 
     default Set<Int2ObjectMap.Entry<String>> getToolsForMaintenance() {
-        byte problems = getMaintenanceProblems();
+        int problems = getMaintenanceProblems() & NO_PROBLEMS;
         if (problems == NO_PROBLEMS) return Collections.emptySet();
 
         Set<Int2ObjectMap.Entry<String>> entries = new ObjectArraySet<>(maintenance2tool.int2ObjectEntrySet());
@@ -71,7 +71,7 @@ public interface IMaintenance {
      */
     default int getNumMaintenanceProblems() {
         if (!hasMaintenanceMechanics()) return 0;
-        return POSSIBLE_PROBLEMS - Integer.bitCount(getMaintenanceProblems());
+        return POSSIBLE_PROBLEMS - Integer.bitCount(getMaintenanceProblems() & NO_PROBLEMS);
     }
 
     /**
@@ -79,14 +79,14 @@ public interface IMaintenance {
      */
     default boolean hasMaintenanceProblems() {
         if (!hasMaintenanceMechanics()) return false;
-        return getMaintenanceProblems() < NO_PROBLEMS;
+        return (getMaintenanceProblems() & NO_PROBLEMS) < NO_PROBLEMS;
     }
 
     /**
      * Set a certain problem as fixed or unfixed.
      */
     default void setMaintenanceAt(int index, boolean fixed) {
-        if (index >= POSSIBLE_PROBLEMS) return;
+        if (index < 0 || index >= POSSIBLE_PROBLEMS) return;
 
         byte maintenance = getMaintenanceProblems();
         if (fixed) {

@@ -58,7 +58,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.BACK;
+import static gregtech.api.util.RelativeDirection.RIGHT;
+import static gregtech.api.util.RelativeDirection.UP;
 
 /**
  * Battery Accumulator multiblock controller.
@@ -317,45 +319,47 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
 
         if (mapping == null) return;
 
-        // Calculate EU needed to charge 1 mB of this electrolyte
-        long euPerMb = mapping.getEuPerBucket() / 1000;
-        if (euPerMb <= 0) return;
-
-        // Apply loss: need more EU to charge (loss is taken from input)
-        long euNeededPerMb = (long) (euPerMb / (1.0 - lossRatio));
+        // Calculate EU needed to charge 1 mB of this electrolyte (including loss)
+        long euNeededPerMb = BatteryAccumulatorMath.computeChargeEuNeededPerMb(mapping.getEuPerBucket(), lossRatio);
+        if (euNeededPerMb <= 0) return;
         currentEuNeededPerMb = euNeededPerMb;
 
         // Count total available uncharged fluid across all input tanks
         for (IFluidTank tank : inputFluidTanks.getFluidTanks()) {
             FluidStack fluid = tank.getFluid();
             if (fluid != null && fluid.getFluid() == mapping.getUnchargedFluid().getFluid()) {
-                availableMb += fluid.amount;
+                availableMb = (int) Math.min(Integer.MAX_VALUE, (long) availableMb + fluid.amount);
             }
         }
 
         // Draw energy from input hatches — limited by voltage × amperage per tick
-        long maxInputPerTick = inputEnergyHatches.getInputVoltage() * inputEnergyHatches.getInputAmperage();
         long availableEnergy = inputEnergyHatches.getEnergyStored();
         if (availableEnergy <= 0 && chargeProgress < euNeededPerMb) return;
 
-        long maxEnergyByAvailableMb = (long) availableMb * euNeededPerMb;
-        long maxEnergyToDraw = Math.min(
-                Math.min(maxEnergyByAvailableMb - chargeProgress, maxInputPerTick),
-                Long.MAX_VALUE - chargeProgress);
-        long energyToDraw = Math.min(availableEnergy, Math.max(0, maxEnergyToDraw));
+        long energyToDraw = BatteryAccumulatorMath.computeChargeEnergyToDraw(
+                availableEnergy,
+                inputEnergyHatches.getInputVoltage(),
+                inputEnergyHatches.getInputAmperage(),
+                availableMb,
+                euNeededPerMb,
+                chargeProgress);
 
+        boolean drewEnergy = false;
         if (energyToDraw > 0) {
             inputEnergyHatches.changeEnergy(-energyToDraw);
             chargeProgress += energyToDraw;
+            drewEnergy = true;
         }
 
-        this.isActive = true;
-
         // Convert as many mB as we have progress for
+        boolean converted = false;
         while (chargeProgress >= euNeededPerMb) {
             if (!convertChargeFluid(mapping, 1)) break;
             chargeProgress -= euNeededPerMb;
+            converted = true;
         }
+
+        this.isActive = drewEnergy || converted;
     }
 
     /**
@@ -384,18 +388,16 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
         if (mapping == null) return;
 
         // Calculate EU released per 1 mB of charged fluid (with loss)
-        long euPerMb = mapping.getEuPerBucket() / 1000;
-        long euReleased = (long) (euPerMb * (1.0 - lossRatio));
+        long euReleased = BatteryAccumulatorMath.computeDischargeEuPerMb(mapping.getEuPerBucket(), lossRatio);
         if (euReleased <= 0) return;
 
-        // Limit output by voltage × amperage per tick and available space
-        long maxOutputPerTick = outputEnergyHatches.getOutputVoltage() * outputEnergyHatches.getOutputAmperage();
-        long capacityAvailable = outputEnergyHatches.getEnergyCapacity() - outputEnergyHatches.getEnergyStored();
-        long maxOutputEnergyThisTick = Math.min(maxOutputPerTick, capacityAvailable);
-        if (maxOutputEnergyThisTick <= 0) return;
-
         // Determine how many mB we can process this tick
-        int mbToProcess = (int) Math.min(Integer.MAX_VALUE, maxOutputEnergyThisTick / euReleased);
+        int mbToProcess = BatteryAccumulatorMath.computeDischargeMbToProcess(
+                outputEnergyHatches.getOutputVoltage(),
+                outputEnergyHatches.getOutputAmperage(),
+                outputEnergyHatches.getEnergyCapacity(),
+                outputEnergyHatches.getEnergyStored(),
+                euReleased);
         if (mbToProcess <= 0) return;
 
         // Try to drain that many mB from input
@@ -413,7 +415,7 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
         }
 
         // Output EU to dynamo hatches (with loss)
-        long totalEuOutput = euReleased * actualProcessed;
+        long totalEuOutput = BatteryAccumulatorMath.computeTotalDischargeEu(euReleased, actualProcessed);
         outputEnergyHatches.changeEnergy(totalEuOutput);
         this.isActive = true;
     }
@@ -424,20 +426,12 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
      * @return true if conversion succeeded
      */
     private boolean convertChargeFluid(BatteryAccumulatorFluidMapping mapping, int amountMb) {
-        // Drain uncharged fluid from input
-        FluidStack unchargedDrain = mapping.getUnchargedFluidStack(amountMb);
-        FluidStack drained = inputFluidTanks.drain(unchargedDrain, true);
-        if (drained == null || drained.amount < amountMb) return false;
-
-        // Produce charged fluid to output
-        FluidStack chargedOutput = mapping.getChargedFluidStack(amountMb);
-        if (chargedOutput == null) return false;
-
-        int filled = outputFluidTanks.fill(chargedOutput, false);
-        if (filled < amountMb) return false;
-
-        outputFluidTanks.fill(chargedOutput, true);
-        return true;
+        return BatteryAccumulatorMath.convertChargeFluid(
+                inputFluidTanks,
+                outputFluidTanks,
+                mapping.getUnchargedFluidStack(amountMb),
+                mapping.getChargedFluidStack(amountMb),
+                amountMb);
     }
 
     @Override
@@ -521,8 +515,10 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
                 workingMode = WorkingMode.values()[modeIndex];
             }
         }
-        isWorkingEnabled = data.getBoolean(NBT_IS_WORKING_ENABLED);
-        chargeProgress = data.getLong(NBT_CHARGE_PROGRESS);
+        if (data.hasKey(NBT_IS_WORKING_ENABLED)) {
+            isWorkingEnabled = data.getBoolean(NBT_IS_WORKING_ENABLED);
+        }
+        chargeProgress = Math.max(0L, data.getLong(NBT_CHARGE_PROGRESS));
     }
 
     @Override
@@ -559,6 +555,7 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation,
                                      IVertexOperation[] pipeline) {
@@ -596,11 +593,8 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
         syncManager.syncValue("eu_needed", euNeededValue);
 
         bars.add(b -> b
-                .progress(() -> {
-                    long needed = euNeededValue.getValue();
-                    if (needed <= 0) return 0;
-                    return Math.min(1.0, (double) chargeProgressValue.getValue() / needed);
-                })
+                .progress(() -> BatteryAccumulatorMath.computeChargeProgressRatio(
+                        chargeProgressValue.getValue(), euNeededValue.getValue()))
                 .texture(GTGuiTextures.PROGRESS_BAR_FLUID_RIG_DEPLETION)
                 .tooltipBuilder(t -> {
                     if (isStructureFormed()) {
@@ -683,9 +677,9 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
                     return new CycleButtonWidget()
                             .overlay(GTGuiTextures.BUTTON_MULTI_MAP)
                             .background(GTGuiTextures.BUTTON)
+                            .length(WorkingMode.values().length)
                             .disableHoverBackground()
                             .value(modeIndex)
-                            .length(WorkingMode.values().length)
                             .tooltipBuilder(t -> {
                                 WorkingMode current = WorkingMode.values()[modeIndex.getIntValue()];
                                 String key = current == WorkingMode.CHARGE
@@ -705,7 +699,7 @@ public class MetaTileEntityBatteryAccumulator extends MultiblockWithDisplayBase
         tooltip.add(I18n.format("gregtech.machine.battery_accumulator.tooltip.2",
                 String.format("%.0f%%", lossRatio * 100)));
         tooltip.add(I18n.format("gregtech.machine.battery_accumulator.tooltip.3",
-                String.format("%.0f%%", (1.0 - lossRatio) * (1.0 - lossRatio) * 100)));
+                String.format("%.0f%%", BatteryAccumulatorMath.computeRoundTripEfficiencyPercent(lossRatio))));
     }
 
     // -----------------------------------------------------------------

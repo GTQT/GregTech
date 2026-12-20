@@ -221,11 +221,7 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
             double midpoint = (DAMAGE_TEMPERATURE - IDLE_TEMPERATURE) / 2;
             double temperatureChange = hpcaHandler.calculateTemperatureChange(coolantHandler, temperature >= midpoint) /
                     2.0;
-            if (temperature + temperatureChange <= IDLE_TEMPERATURE) {
-                temperature = IDLE_TEMPERATURE;
-            } else {
-                temperature += temperatureChange;
-            }
+            temperature = QuantumComputingMath.stepTemperature(temperature, temperatureChange, IDLE_TEMPERATURE);
             if (temperature >= DAMAGE_TEMPERATURE) {
                 hpcaHandler.attemptDamageHPCA();
             }
@@ -233,19 +229,17 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
         } else {
             hpcaHandler.clearComputationCache();
             // passively cool (slowly) if not active
-            temperature = Math.max(IDLE_TEMPERATURE, temperature - 0.25);
+            temperature = QuantumComputingMath.stepTemperature(temperature, -0.25, IDLE_TEMPERATURE);
         }
     }
 
     private void consumeEnergy() {
-        long energyToConsume = hpcaHandler.getCurrentEUt();
         boolean hasMaintenance = ConfigHolder.machines.enableMaintenance && hasMaintenanceMechanics();
-        if (hasMaintenance) {
-            // 10% more energy per maintenance problem
-            energyToConsume += getNumMaintenanceProblems() * energyToConsume / 10;
-        }
+        long energyToConsume = QuantumComputingMath.computeMaintenanceAdjustedEUt(
+                hpcaHandler.getCurrentEUt(), hasMaintenance, getNumMaintenanceProblems());
 
-        if (this.hasNotEnoughEnergy && energyContainer.getInputPerSec() > 19L * energyToConsume) {
+        if (this.hasNotEnoughEnergy && energyToConsume <= Long.MAX_VALUE / 19L &&
+                energyContainer.getInputPerSec() > 19L * energyToConsume) {
             this.hasNotEnoughEnergy = false;
         }
 
@@ -290,6 +284,7 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
         return Textures.HPCA_OVERLAY;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
@@ -427,6 +422,7 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
         });
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -461,7 +457,7 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
         super.readFromNBT(data);
         this.isActive = data.getBoolean("isActive");
         this.isWorkingEnabled = data.getBoolean("isWorkingEnabled");
-        this.temperature = data.getDouble("temperature");
+        this.temperature = data.hasKey("temperature") ? data.getDouble("temperature") : IDLE_TEMPERATURE;
     }
 
     @Override
@@ -515,7 +511,8 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
         syncManager.syncValue("temperature", temperatureValue);
 
         bars.add(barTest -> barTest
-                .progress(() -> 1.0 * currentCWUtValue.getIntValue() / maxCWUtValue.getIntValue())
+                .progress(() -> QuantumComputingMath.computeComputationProgress(
+                        currentCWUtValue.getIntValue(), maxCWUtValue.getIntValue()))
                 .texture(GTGuiTextures.PROGRESS_BAR_HPCA_COMPUTATION)
                 .tooltipBuilder(t -> {
                     if (isStructureFormed()) {
@@ -628,13 +625,8 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
          * @return The temperature change, can be positive or negative.
          */
         public double calculateTemperatureChange(IFluidHandler coolantTank, boolean forceCoolWithActive) {
-            // calculate temperature increase
-            int maxCWUt = Math.max(1, getMaxCWUt()); // behavior is no different setting this to 1 if it is 0
-            int maxCoolingDemand = getMaxCoolingDemand();
-
-            // temperature increase is proportional to the amount of actively used computation
-            // a * (b / c)
-            int temperatureIncrease = (int) Math.round(1.0 * maxCoolingDemand * allocatedCWUt / maxCWUt);
+            int temperatureIncrease = QuantumComputingMath.computeTemperatureIncrease(
+                    getMaxCoolingDemand(), allocatedCWUt, getMaxCWUt());
 
             // calculate temperature decrease
             int maxPassiveCooling = 0;
@@ -652,37 +644,30 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
 
             double temperatureChange = temperatureIncrease - maxPassiveCooling;
             // quick exit if no active cooling/coolant drain is present
-            if (maxActiveCooling == 0 && maxCoolantDrain == 0) {
+            if (maxActiveCooling <= 0 || maxCoolantDrain <= 0 || coolantTank == null) {
                 return temperatureChange;
             }
             if (forceCoolWithActive || maxActiveCooling <= temperatureChange) {
                 // try to fully utilize active coolers
                 FluidStack coolantStack = coolantTank.drain(getCoolantStack(maxCoolantDrain), true);
-                if (coolantStack != null) {
-                    int coolantDrained = coolantStack.amount;
-                    if (coolantDrained == maxCoolantDrain) {
-                        // coolant requirement was fully met
-                        temperatureChange -= maxActiveCooling;
-                    } else {
-                        // coolant requirement was only partially met, cool proportional to fluid amount drained
-                        // a * (b / c)
-                        temperatureChange -= maxActiveCooling * (1.0 * coolantDrained / maxCoolantDrain);
-                    }
-                }
+                int coolantDrained = coolantStack == null ? 0 : coolantStack.amount;
+                return QuantumComputingMath.computeHpCaTempChange(
+                        temperatureIncrease, maxPassiveCooling, maxActiveCooling, maxCoolantDrain, coolantDrained);
             } else if (temperatureChange > 0) {
                 // try to partially utilize active coolers to stabilize to zero
                 double temperatureToDecrease = Math.min(temperatureChange, maxActiveCooling);
-                int coolantToDrain = Math.max(1, (int) (maxCoolantDrain * (temperatureToDecrease / maxActiveCooling)));
-                FluidStack coolantStack = coolantTank.drain(getCoolantStack(coolantToDrain), true);
-                if (coolantStack != null) {
-                    int coolantDrained = coolantStack.amount;
-                    if (coolantDrained == coolantToDrain) {
-                        // successfully stabilized to zero
-                        return 0;
-                    } else {
+                int coolantToDrain = QuantumComputingMath.computeHpCaPartialCoolantDrain(
+                        temperatureChange, maxActiveCooling, maxCoolantDrain);
+                if (coolantToDrain > 0) {
+                    FluidStack coolantStack = coolantTank.drain(getCoolantStack(coolantToDrain), true);
+                    if (coolantStack != null && coolantStack.amount > 0) {
+                        int coolantDrained = coolantStack.amount;
+                        if (coolantDrained >= coolantToDrain) {
+                            // successfully stabilized to zero
+                            return 0;
+                        }
                         // coolant requirement was only partially met, cool proportional to fluid amount drained
-                        // a * (b / c)
-                        temperatureChange -= temperatureToDecrease * (1.0 * coolantDrained / coolantToDrain);
+                        return temperatureChange - temperatureToDecrease * (1.0 * coolantDrained / coolantToDrain);
                     }
                 }
             }
@@ -723,9 +708,7 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
 
         /** Allocate computation on a given request. Allocates for one tick. */
         public int allocateCWUt(int cwut, boolean simulate) {
-            int maxCWUt = getMaxCWUt();
-            int availableCWUt = maxCWUt - this.allocatedCWUt;
-            int toAllocate = Math.min(cwut, availableCWUt);
+            int toAllocate = QuantumComputingMath.computeAllocatedCWUt(getMaxCWUt(), this.allocatedCWUt, cwut);
             if (!simulate) {
                 this.allocatedCWUt += toAllocate;
             }
@@ -748,17 +731,7 @@ public class MetaTileEntityHPCA extends MultiblockWithDisplayBase
 
         /** The current EU/t this HPCA should use, considering passive drain, current computation, etc.. */
         public long getCurrentEUt() {
-            int maximumCWUt = Math.max(1, getMaxCWUt()); // behavior is no different setting this to 1 if it is 0
-            long maximumEUt = getMaxEUt();
-            long upkeepEUt = getUpkeepEUt();
-
-            if (maximumEUt == upkeepEUt) {
-                return maximumEUt;
-            }
-
-            // energy draw is proportional to the amount of actively used computation
-            // a + c(b - a) / d
-            return upkeepEUt + ((maximumEUt - upkeepEUt) * allocatedCWUt / maximumCWUt);
+            return QuantumComputingMath.computeCurrentEUt(getUpkeepEUt(), getMaxEUt(), allocatedCWUt, getMaxCWUt());
         }
 
         /** The amount of EU/t this HPCA uses just to stay on with 0 output computation. */

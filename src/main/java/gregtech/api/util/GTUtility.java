@@ -198,6 +198,43 @@ public class GTUtility {
         return merged;
     }
 
+    public static final String NBT_EXACT_ITEM_COUNT = "ExactCount";
+
+    @NotNull
+    public static NBTTagCompound writeItemStackWithIntCount(@NotNull ItemStack stack) {
+        return writeItemStackWithIntCount(stack, new NBTTagCompound());
+    }
+
+    @NotNull
+    public static NBTTagCompound writeItemStackWithIntCount(@NotNull ItemStack stack,
+                                                            @NotNull NBTTagCompound tag) {
+        stack.writeToNBT(tag);
+        if (stack.isEmpty()) {
+            tag.setByte("Count", (byte) 0);
+            tag.removeTag(NBT_EXACT_ITEM_COUNT);
+            return tag;
+        }
+        int count = stack.getCount();
+        tag.setInteger(NBT_EXACT_ITEM_COUNT, count);
+        if (count > Byte.MAX_VALUE) {
+            tag.setByte("Count", (byte) 1);
+        }
+        return tag;
+    }
+
+    @NotNull
+    public static ItemStack readItemStackWithIntCount(@NotNull NBTTagCompound tag) {
+        ItemStack stack = new ItemStack(tag);
+        if (tag.hasKey(NBT_EXACT_ITEM_COUNT, Constants.NBT.TAG_INT)) {
+            int exactCount = tag.getInteger(NBT_EXACT_ITEM_COUNT);
+            if (exactCount <= 0) {
+                return ItemStack.EMPTY;
+            }
+            stack.setCount(exactCount);
+        }
+        return stack.isEmpty() ? ItemStack.EMPTY : stack;
+    }
+
     public static void writeItems(IItemHandler handler, String tagName, NBTTagCompound tag) {
         NBTTagList tagList = new NBTTagList();
 

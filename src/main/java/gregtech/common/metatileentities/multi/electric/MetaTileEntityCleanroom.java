@@ -70,7 +70,6 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -83,11 +82,9 @@ import net.minecraft.util.SoundEvent;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.text.ITextComponent;
-import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
-import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -248,8 +245,8 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
         // max progress is based on the dimensions of the structure: (x^3)-(x^2)
         // taller cleanrooms take longer than wider ones
         // minimum of 100 is a 5x5x5 cleanroom: 125-25=100 ticks
-        this.cleanroomLogic.setMaxProgress(Math.max(100,
-                ((lDist + rDist + 1) * (bDist + fDist + 1) * hDist) - ((lDist + rDist + 1) * (bDist + fDist + 1))));
+        this.cleanroomLogic.setMaxProgress(CleanroomLayoutHelper.computeMaxProgress(
+                lDist + rDist + 1, bDist + fDist + 1, hDist));
         this.cleanroomLogic.setMinEnergyTier(cleanroomFilter.getMinTier());
 
         Set<BlockPos> matchedDoors = formed.getAggregate(CLEANROOM_DOORS_KEY);
@@ -313,11 +310,10 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
             this.doorState = state.getActualState(this.world, this.doorPos);
             this.doorFacing = this.doorState.getValue(BlockDoor.FACING);
             this.doorOpen = this.doorState.getValue(BlockDoor.OPEN);
-            this.actualDoorFacing = getActualDoorFacing(this.doorFacing, this.doorState.getValue(BlockDoor.HINGE),
-                    this.doorOpen);
-            this.checkX = this.doorOpen ? Math.abs(this.doorFacing.getXOffset()) :
-                    1 - Math.abs(this.doorFacing.getXOffset()); // 1 or 0
-            this.checkZ = 1 - this.checkX; // inversion of x since facing can only face in x or z
+            this.actualDoorFacing = CleanroomLayoutHelper.getActualDoorFacing(this.doorFacing,
+                    this.doorState.getValue(BlockDoor.HINGE) == BlockDoor.EnumHingePosition.LEFT, this.doorOpen);
+            this.checkX = CleanroomLayoutHelper.computeDoorCheckX(this.doorFacing, this.doorOpen);
+            this.checkZ = CleanroomLayoutHelper.computeDoorCheckZ(this.checkX);
             this.doorOnPositive = false;
             this.doorOnNegative = false;
         }
@@ -350,13 +346,6 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
             context.init(pos, state);
             determineOpenDoors(context);
         }
-        if (this.openBlocks != context.openDoors && context.world instanceof WorldServer worldServer) {
-            List<EntityPlayerMP> players = worldServer.getMinecraftServer().getPlayerList().getPlayers();
-            if (!players.isEmpty()) {
-                // for debug
-                players.get(0).sendMessage(new TextComponentString("Open blocks: " + context.openDoors));
-            }
-        }
         this.openBlocks = context.openDoors;
     }
 
@@ -379,11 +368,6 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
                         !isBlockBlockingDoor(context, pos.setPos(x - cx, y + 1, z - cz), true))) {
             context.openDoors++;
         }
-    }
-
-    private static EnumFacing getActualDoorFacing(EnumFacing facing, BlockDoor.EnumHingePosition hinge, boolean open) {
-        if (!open) return facing;
-        return hinge == BlockDoor.EnumHingePosition.LEFT ? facing.rotateY() : facing.rotateYCCW();
     }
 
     protected boolean isBlockBlockingDoor(DoorCheckingContext context, BlockPos neighborPos, boolean positive) {
@@ -422,17 +406,13 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
             BlockDoor.EnumHingePosition hinge = state.getValue(BlockDoor.HINGE);
             EnumFacing facing = state.getValue(BlockDoor.FACING);
             boolean open = state.getValue(BlockDoor.OPEN);
-            EnumFacing actualFacing = getActualDoorFacing(facing, hinge, open);
+            EnumFacing actualFacing = CleanroomLayoutHelper.getActualDoorFacing(
+                    facing, hinge == BlockDoor.EnumHingePosition.LEFT, open);
             if (half == BlockDoor.EnumDoorHalf.LOWER) {
                 context.setDoor(positive);
             }
-            if (context.actualDoorFacing == actualFacing) {
-                // if door face the same direction and the other door is open it will count that by itself so we accept
-                return true;
-            }
-            // I can't really explain why, but this needed
-            return context.actualDoorFacing.rotateY() == actualFacing ||
-                    context.actualDoorFacing.rotateYCCW() == actualFacing;
+            // same facing (the other open door counts itself) or perpendicular leaves seal the gap
+            return CleanroomLayoutHelper.isDoorPairCompatible(context.actualDoorFacing, actualFacing);
         }
         return false;
     }
@@ -614,12 +594,11 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
         for (int depth = 0; depth <= dimensions.height; depth++) {
             for (int forward = -dimensions.back; forward <= dimensions.front; forward++) {
                 for (int lateral = -dimensions.left; lateral <= dimensions.right; lateral++) {
-                    CleanroomCellType cellType = classifyCell(
-                            lateral, forward, depth, dimensions);
+                    int cellType = classifyCell(lateral, forward, depth, dimensions);
                     BlockPos pos = offset(origin, right, lateral, front, forward).down(depth);
                     IStructureElement<?> element = elements.get(cellType);
                     if (!context.match(pos, element)) {
-                        return context.failAgainstWorld(pos, cellType.expected);
+                        return context.failAgainstWorld(pos, describeCell(cellType));
                     }
                 }
             }
@@ -697,41 +676,27 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
                 : result.offset(front.getOpposite(), -forward);
     }
 
-    @NotNull
-    private static CleanroomCellType classifyCell(
-            int lateral,
-            int forward,
-            int depth,
-            @NotNull CleanroomDimensions dimensions) {
-        boolean lateralBoundary =
-                lateral == -dimensions.left || lateral == dimensions.right;
-        boolean forwardBoundary =
-                forward == -dimensions.back || forward == dimensions.front;
+    private static int classifyCell(int lateral, int forward, int depth,
+                                    @NotNull CleanroomDimensions dimensions) {
+        return CleanroomLayoutHelper.classifyCell(lateral, forward, depth, dimensions.left, dimensions.right,
+                dimensions.back, dimensions.front, dimensions.height);
+    }
 
-        if (depth == 0) {
-            if (lateral == 0 && forward == 0) {
-                return CleanroomCellType.CONTROLLER;
-            }
-            return lateralBoundary || forwardBoundary
-                    ? CleanroomCellType.BASE_BOUNDARY
-                    : CleanroomCellType.FILTER;
+    @NotNull
+    private static String describeCell(int cellType) {
+        if (cellType == CleanroomLayoutHelper.CELL_CONTROLLER) return "cleanroom controller";
+        if (cellType == CleanroomLayoutHelper.CELL_BASE_BOUNDARY) {
+            return "plascrete casing or a permitted ability hatch";
         }
-        if (depth == dimensions.height) {
-            if (lateralBoundary || forwardBoundary) {
-                return CleanroomCellType.BASE_BOUNDARY;
-            }
-            if (lateral == 0 && forward == 0) {
-                return CleanroomCellType.FOUNDATION;
-            }
-            return CleanroomCellType.WALL_SLOT;
+        if (cellType == CleanroomLayoutHelper.CELL_WALL_SLOT) {
+            return "cleanroom wall, permitted ability hatch, passthrough hatch, or door";
         }
-        if (lateralBoundary && forwardBoundary) {
-            return CleanroomCellType.BASE_BOUNDARY;
+        if (cellType == CleanroomLayoutHelper.CELL_FOUNDATION) {
+            return "cleanroom casing or cleanroom glass beneath the controller";
         }
-        if (lateralBoundary || forwardBoundary) {
-            return CleanroomCellType.WALL_SLOT;
-        }
-        return CleanroomCellType.INTERIOR;
+        if (cellType == CleanroomLayoutHelper.CELL_FILTER) return "cleanroom filter";
+        if (cellType == CleanroomLayoutHelper.CELL_INTERIOR) return "valid cleanroom interior";
+        throw new IllegalStateException("Unhandled cleanroom cell type " + cellType);
     }
 
     private void updateCleanroomReceivers(@NotNull Set<ICleanroomReceiver> matchedReceivers) {
@@ -942,11 +907,9 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
 
     private static int resolveChannelSize(@Nullable Map<String, Integer> channelValues,
                                           @NotNull String channelName) {
-        if (channelValues == null) return MAX_STRUCTURE_SIZE;
-        Integer value = channelValues.get(channelName);
-        if (value == null || value <= 0) return MAX_STRUCTURE_SIZE;
-        if (value == 1) return MIN_STRUCTURE_SIZE;
-        return Math.max(MIN_STRUCTURE_SIZE, Math.min(MAX_STRUCTURE_SIZE, value));
+        return CleanroomLayoutHelper.resolveChannelSize(
+                channelValues == null ? null : channelValues.get(channelName),
+                MIN_STRUCTURE_SIZE, MAX_STRUCTURE_SIZE);
     }
 
     @NotNull
@@ -955,23 +918,6 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
         int[] repetitions = new int[length];
         Arrays.fill(repetitions, 1);
         return repetitions;
-    }
-
-    private enum CleanroomCellType {
-
-        CONTROLLER("cleanroom controller"),
-        BASE_BOUNDARY("plascrete casing or a permitted ability hatch"),
-        WALL_SLOT("cleanroom wall, permitted ability hatch, passthrough hatch, or door"),
-        FOUNDATION("cleanroom casing or cleanroom glass beneath the controller"),
-        FILTER("cleanroom filter"),
-        INTERIOR("valid cleanroom interior");
-
-        @NotNull
-        private final String expected;
-
-        CleanroomCellType(@NotNull String expected) {
-            this.expected = expected;
-        }
     }
 
     private static final class RuntimeCellElements {
@@ -1005,23 +951,14 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
         }
 
         @NotNull
-        private IStructureElement<?> get(@NotNull CleanroomCellType type) {
-            switch (type) {
-                case CONTROLLER:
-                    return controller;
-                case BASE_BOUNDARY:
-                    return baseBoundary;
-                case WALL_SLOT:
-                    return wallSlot;
-                case FOUNDATION:
-                    return foundation;
-                case FILTER:
-                    return filter;
-                case INTERIOR:
-                    return interior;
-                default:
-                    throw new IllegalStateException("Unhandled cleanroom cell type " + type);
-            }
+        private IStructureElement<?> get(int cellType) {
+            if (cellType == CleanroomLayoutHelper.CELL_CONTROLLER) return controller;
+            if (cellType == CleanroomLayoutHelper.CELL_BASE_BOUNDARY) return baseBoundary;
+            if (cellType == CleanroomLayoutHelper.CELL_WALL_SLOT) return wallSlot;
+            if (cellType == CleanroomLayoutHelper.CELL_FOUNDATION) return foundation;
+            if (cellType == CleanroomLayoutHelper.CELL_FILTER) return filter;
+            if (cellType == CleanroomLayoutHelper.CELL_INTERIOR) return interior;
+            throw new IllegalStateException("Unhandled cleanroom cell type " + cellType);
         }
     }
 
@@ -1043,11 +980,12 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
 
         @NotNull
         private static CleanroomDimensions centered(int width, int structureHeight, int length) {
-            int left = (width - 1) / 2;
-            int right = width - 1 - left;
-            int back = (length - 1) / 2;
-            int front = length - 1 - back;
-            return new CleanroomDimensions(left, right, back, front, structureHeight - 1);
+            return new CleanroomDimensions(
+                    CleanroomLayoutHelper.centeredNegBound(width),
+                    CleanroomLayoutHelper.centeredPosBound(width),
+                    CleanroomLayoutHelper.centeredNegBound(length),
+                    CleanroomLayoutHelper.centeredPosBound(length),
+                    structureHeight - 1);
         }
 
         private int getWidth() {
@@ -1380,7 +1318,7 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
     protected void configureDisplayText(MultiblockUIBuilder builder) {
         builder.setWorkingStatus(cleanroomLogic.isWorkingEnabled(), cleanroomLogic.isActive())
                 .addEnergyUsageLine(energyContainer)
-                .addEnergyUsageExactLine(isClean() ? 4 : GTValues.VA[getEnergyTier()])
+                .addEnergyUsageExactLine(CleanroomLayoutHelper.computeEnergyDrain(isClean(), getEnergyTier()))
                 .addCustom((list, syncer) -> {
                     // Cleanliness status line
                     if (isStructureFormed()) {
@@ -1453,6 +1391,7 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         this.getFrontOverlay().renderOrientedState(renderState, translation, pipeline, getFrontFacing(), isActive(),
@@ -1473,13 +1412,13 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
 
     @Override
     public void setCleanAmount(int amount) {
-        this.cleanAmount = amount;
+        this.cleanAmount = CleanroomLayoutHelper.clampCleanAmount(amount);
     }
 
     @Override
     public void adjustCleanAmount(int amount) {
         // do not allow negative cleanliness nor cleanliness above 100
-        this.cleanAmount = MathHelper.clamp(this.cleanAmount + amount, 0, 100);
+        this.cleanAmount = CleanroomLayoutHelper.adjustCleanAmount(this.cleanAmount, amount);
     }
 
     @Override
@@ -1529,8 +1468,8 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
     @Override
     public int getEnergyTier() {
         if (energyContainer == null) return GTValues.LV;
-        return Math.min(GTValues.MAX,
-                Math.max(GTValues.LV, GTUtility.getFloorTierByVoltage(energyContainer.getInputVoltage())));
+        return CleanroomLayoutHelper.computeCleanEnergyTier(
+                GTUtility.getFloorTierByVoltage(energyContainer.getInputVoltage()));
     }
 
     @Override
@@ -1539,8 +1478,7 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
     }
 
     public boolean drainEnergy(boolean simulate) {
-        long energyToDrain = isClean() ? 4 :
-                GTValues.VA[getEnergyTier()];
+        long energyToDrain = CleanroomLayoutHelper.computeEnergyDrain(isClean(), getEnergyTier());
         long resultEnergy = energyContainer.getEnergyStored() - energyToDrain;
         if (resultEnergy >= 0L && resultEnergy <= energyContainer.getEnergyCapacity()) {
             if (!simulate)
@@ -1597,7 +1535,7 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
         this.hDist = data.hasKey("hDist") ? data.getInteger("hDist") : this.hDist;
         this.bDist = data.hasKey("bDist") ? data.getInteger("bDist") : this.bDist;
         this.fDist = data.hasKey("fDist") ? data.getInteger("fDist") : this.fDist;
-        this.cleanAmount = data.getInteger("cleanAmount");
+        this.cleanAmount = CleanroomLayoutHelper.clampCleanAmount(data.getInteger("cleanAmount"));
         this.cleanroomLogic.readFromNBT(data);
     }
 
@@ -1621,7 +1559,7 @@ public class MetaTileEntityCleanroom extends MultiblockWithDisplayBase
         this.bDist = buf.readInt();
         this.fDist = buf.readInt();
         this.hDist = buf.readInt();
-        this.cleanAmount = buf.readInt();
+        this.cleanAmount = CleanroomLayoutHelper.clampCleanAmount(buf.readInt());
         this.cleanroomLogic.receiveInitialSyncData(buf);
     }
 

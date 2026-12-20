@@ -3,13 +3,18 @@ package gregtech.api.metatileentity.multiblock;
 import gregtech.api.GTValues;
 import gregtech.api.capability.IBatch;
 import gregtech.api.capability.IControllable;
+import gregtech.api.capability.IGenerator;
 import gregtech.api.capability.IDistinctBusController;
 import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.IRecipeControl;
 import gregtech.api.capability.IRecipeMapHolder;
+import gregtech.api.capability.impl.HeatMultiblockRecipeLogic;
+import gregtech.api.capability.impl.MultiblockFuelRecipeLogic;
 import gregtech.api.capability.impl.MultiblockRecipeLogic;
+import gregtech.api.capability.impl.NoEnergyMultiblockRecipeLogic;
 import gregtech.api.metatileentity.IDataInfoProvider;
+import gregtech.api.metatileentity.IMachineHatchMultiblock;
 import gregtech.api.metatileentity.interfaces.IRefreshBeforeConsumption;
 import gregtech.api.metatileentity.multiblock.ui.KeyManager;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
@@ -235,6 +240,14 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
         addNotifiedOutput(this.outputFluidInventory);
     }
 
+    public boolean supportsRunSettings() {
+        return !(this instanceof IGenerator || this instanceof IMachineHatchMultiblock ||
+                this instanceof HeatMultiblockController || this instanceof NoEnergyMultiblockController ||
+                recipeMapWorkable instanceof HeatMultiblockRecipeLogic ||
+                recipeMapWorkable instanceof NoEnergyMultiblockRecipeLogic ||
+                recipeMapWorkable instanceof MultiblockFuelRecipeLogic) && recipeMapWorkable.consumesEnergy();
+    }
+
     public boolean allowSameFluidFillForOutputs() {
         return true;
     }
@@ -242,7 +255,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
     protected void configureDisplayText(MultiblockUIBuilder builder) {
         builder.setWorkingStatus(recipeMapWorkable.isWorkingEnabled(), recipeMapWorkable.isActive())
                 .addEnergyUsageLine(this.getEnergyContainer())
-                .addEnergyTierLine(GTUtility.getTierByVoltage(recipeMapWorkable.getMaxVoltage()))
+                .addEnergyTierLine(recipeMapWorkable)
                 .addCustom(this::addCustomCapacity)
                 .addParallelsLine(recipeMapWorkable.getParallelLimit())
                 .addWorkingStatusLine();
@@ -290,6 +303,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         this.getFrontOverlay().renderOrientedState(renderState, translation, pipeline, getFrontFacing(),
@@ -345,6 +359,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
             this.notifiedItemInputList.add(this.inputInventory);
         }
         if (changed) {
+            markDirty();
             notifyStructureConfigChanged();
         }
     }
@@ -469,6 +484,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
         boolean changed = recipeMapWorkable.isBatchEnable() != enable;
         recipeMapWorkable.setBatchEnable(enable);
         if (changed) {
+            markDirty();
             notifyStructureConfigChanged();
         }
     }
@@ -488,6 +504,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
         boolean changed = recipeMapWorkable.isRecipeLockEnable() != enable;
         recipeMapWorkable.setRecipeLockEnable(enable);
         if (changed) {
+            markDirty();
             notifyStructureConfigChanged();
         }
     }
@@ -502,6 +519,7 @@ public abstract class RecipeMapMultiblockController extends MultiblockWithDispla
         boolean changed = recipeMapWorkable.isEnergyLackWarningEnable() != enable;
         recipeMapWorkable.setEnergyLackWarningEnable(enable);
         if (changed) {
+            markDirty();
             notifyStructureConfigChanged();
         }
     }

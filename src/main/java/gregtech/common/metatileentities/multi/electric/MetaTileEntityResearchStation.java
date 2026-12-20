@@ -187,6 +187,7 @@ public class MetaTileEntityResearchStation extends RecipeMapMultiblockController
         return true;
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
@@ -195,6 +196,11 @@ public class MetaTileEntityResearchStation extends RecipeMapMultiblockController
         tooltip.add(I18n.format("gregtech.machine.research_station.tooltip.2"));
         tooltip.add(I18n.format("gregtech.machine.research_station.tooltip.3"));
         tooltip.add(I18n.format("gregtech.machine.research_station.tooltip.4"));
+    }
+
+    @Override
+    public boolean supportsRunSettings() {
+        return false;
     }
 
     @Override
@@ -229,7 +235,7 @@ public class MetaTileEntityResearchStation extends RecipeMapMultiblockController
         ItemStack stack = ItemStack.EMPTY;
         if (recipe != null) {
             List<ItemStack> outputs = recipe.getOutputs();
-            stack = outputs.get(outputs.size() - 1);
+            stack = outputs.isEmpty() ? ItemStack.EMPTY : outputs.get(outputs.size() - 1);
         }
         stack = syncer.syncObject(stack, ByteBufAdapters.ITEM_STACK);
         if (stack.isEmpty()) return;
@@ -237,7 +243,9 @@ public class MetaTileEntityResearchStation extends RecipeMapMultiblockController
         if (id == null) return;
         List<IDrawable> stacks = new ArrayList<>();
         DataItemBehavior.collectResearchItems(id, stacks);
-        stacks.remove(0);
+        if (!stacks.isEmpty()) {
+            stacks.remove(0);
+        }
         manager.add(KeyUtil.lang(TextFormatting.GREEN, "gregtech.machine.research_station.researching"));
         for (IDrawable line : stacks) {
             manager.add(line);
@@ -283,7 +291,9 @@ public class MetaTileEntityResearchStation extends RecipeMapMultiblockController
         @Override
         protected void setupRecipe(@NotNull Recipe recipe) {
             IObjectHolder holder = getMetaTileEntity().getObjectHolder();
-            holder.setLocked(true);
+            if (holder != null) {
+                holder.setLocked(true);
+            }
             super.setupRecipe(recipe);
         }
 
@@ -292,6 +302,9 @@ public class MetaTileEntityResearchStation extends RecipeMapMultiblockController
         @Override
         protected void outputRecipeOutputs() {
             IObjectHolder holder = getMetaTileEntity().getObjectHolder();
+            if (holder == null) {
+                return;
+            }
             holder.setHeldItem(ItemStack.EMPTY);
 
             ItemStack outputItem = ItemStack.EMPTY;

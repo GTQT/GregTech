@@ -70,7 +70,6 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widgets.ProgressWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.google.common.collect.Lists;
-import com.google.common.math.LongMath;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
@@ -239,7 +238,7 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
     }
 
     private long calculateEnergyStorageFactor(int energyInputAmount) {
-        return LongMath.saturatedMultiply(10_000_000L * energyInputAmount, type.getEnergyMultiplier());
+        return FusionReactorMath.calculateEnergyStorageCapacity(energyInputAmount, type.getEnergyMultiplier());
     }
 
     @Override
@@ -254,8 +253,8 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
         if (recipeMapWorkable.isWorking() && fusionRingColor == NO_COLOR) {
             if (recipeMapWorkable.getPreviousRecipe() != null &&
                     !recipeMapWorkable.getPreviousRecipe().getFluidOutputs().isEmpty()) {
-                setFusionRingColor(0xFF000000 |
-                        recipeMapWorkable.getPreviousRecipe().getFluidOutputs().get(0).getFluid().getColor());
+                setFusionRingColor(FusionReactorMath.resolveFusionRingColor(
+                        recipeMapWorkable.getPreviousRecipe().getFluidOutputs().get(0).getFluid().getColor()));
             }
         } else if (!recipeMapWorkable.isWorking() && isStructureFormed()) {
             setFusionRingColor(NO_COLOR);
@@ -316,6 +315,11 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
     }
 
     @Override
+    public boolean supportsRunSettings() {
+        return false;
+    }
+
+    @Override
     protected MultiblockUIFactory createUIFactory() {
         IDrawable title;
 
@@ -368,8 +372,7 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
         syncManager.syncValue("heat", heat);
 
         bars.add(barTest -> barTest
-                .progress(() -> capacity.getLongValue() > 0 ?
-                        1.0 * stored.getLongValue() / capacity.getLongValue() : 0)
+                .progress(() -> FusionReactorMath.computeBarRatio(stored.getLongValue(), capacity.getLongValue()))
                 .texture(GTGuiTextures.PROGRESS_BAR_FUSION_ENERGY)
                 .tooltipBuilder(tooltip -> tooltip
                         .add(KeyUtil.lang(TextFormatting.GRAY,
@@ -386,8 +389,7 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
                             "gregtech.multiblock.fusion_reactor.heat",
                             heatInfo));
                 })
-                .progress(() -> capacity.getLongValue() > 0 ?
-                        1.0 * heat.getLongValue() / capacity.getLongValue() : 0));
+                .progress(() -> FusionReactorMath.computeBarRatio(heat.getLongValue(), capacity.getLongValue())));
     }
 
     @Override
@@ -516,9 +518,7 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
             // Don't drain heat when there is not enough energy and there is still some recipe progress, as that makes
             // it doubly hard to complete the recipe
             // (Will have to recover heat and recipe progress)
-            if (heat > 0 && (!isActive || !workingEnabled || (hasNotEnoughEnergy && progressTime == 0))) {
-                heat = Math.max(0, heat - 10_000);
-            }
+            heat = FusionReactorMath.decayHeat(heat, isActive, workingEnabled, hasNotEnoughEnergy, progressTime);
         }
 
         @Override
@@ -528,13 +528,13 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
 
             // if the reactor is not able to hold enough energy for it, do not run the recipe
             long requiredHeat = recipe.getProperty(FusionEUToStartProperty.getInstance(), 0L);
-            if (requiredHeat > energyContainer.getEnergyCapacity()) {
+            if (!FusionReactorMath.canStartFusionRecipe(requiredHeat, energyContainer.getEnergyCapacity())) {
                 setWhyFailed("聚变反应堆热容量大于能源仓最大容量，永远无法达到预定热量");
                 return false;
             }
 
-            if (heat >= requiredHeat) return true;
-            long heatDiff = requiredHeat - heat;
+            long heatDiff = FusionReactorMath.computeHeatDeficit(requiredHeat, heat);
+            if (heatDiff == 0L) return true;
 
             // if the remaining energy needed is more than stored, do not run
             if (energyContainer.getEnergyStored() < heatDiff) {
@@ -555,8 +555,8 @@ public class MetaTileEntityFusionReactor extends RecipeMapMultiblockController
             // MK3 reactor can overclock a MK2 recipe once, or a MK1 recipe twice.
             long euToStart = storage.get(FusionEUToStartProperty.getInstance(), 0L);
             int fusionTier = FusionEUToStartProperty.getFusionTier(euToStart);
-            if (fusionTier != 0) fusionTier = MetaTileEntityFusionReactor.this.type.getTier() - fusionTier;
-            ocParams.setOcAmount(Math.min(fusionTier, ocParams.ocAmount()));
+            ocParams.setOcAmount(FusionReactorMath.computeMaxFusionOverclocks(
+                    MetaTileEntityFusionReactor.this.type.getTier(), fusionTier, ocParams.ocAmount()));
         }
 
         @NotNull

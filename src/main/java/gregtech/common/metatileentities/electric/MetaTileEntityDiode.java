@@ -28,6 +28,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -57,10 +59,10 @@ public class MetaTileEntityDiode extends MetaTileEntityMultiblockPart
      */
     public MetaTileEntityDiode(ResourceLocation metaTileEntityId, int tier, int maxAmps) {
         super(metaTileEntityId, tier);
-        amps = 1;
-        reinitializeEnergyContainer();
-        isWorkingEnabled = true;
         this.maxAmps = maxAmps;
+        this.amps = 1;
+        this.isWorkingEnabled = true;
+        reinitializeEnergyContainer();
     }
 
     @Override
@@ -79,7 +81,7 @@ public class MetaTileEntityDiode extends MetaTileEntityMultiblockPart
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        this.amps = data.getInteger(AMP_NBT_KEY);
+        this.amps = ElectricMachineHelper.normalizeDiodeAmps(data.getInteger(AMP_NBT_KEY), getMaxAmperage());
         if (data.hasKey("IsWorkingEnabled")) {
             this.isWorkingEnabled = data.getBoolean("IsWorkingEnabled");
         }
@@ -96,7 +98,7 @@ public class MetaTileEntityDiode extends MetaTileEntityMultiblockPart
     @Override
     public void receiveInitialSyncData(PacketBuffer buf) {
         super.receiveInitialSyncData(buf);
-        this.amps = buf.readInt();
+        this.amps = ElectricMachineHelper.normalizeDiodeAmps(buf.readInt(), getMaxAmperage());
         this.isWorkingEnabled = buf.readBoolean();
     }
 
@@ -104,14 +106,14 @@ public class MetaTileEntityDiode extends MetaTileEntityMultiblockPart
     public void receiveCustomData(int dataId, PacketBuffer buf) {
         super.receiveCustomData(dataId, buf);
         if (dataId == AMP_INDEX) {
-            this.amps = buf.readInt();
+            this.amps = ElectricMachineHelper.normalizeDiodeAmps(buf.readInt(), getMaxAmperage());
         } else if (dataId == WORKING_ENABLED) {
             this.isWorkingEnabled = buf.readBoolean();
         }
     }
 
     private void setAmpMode() {
-        amps = amps == getMaxAmperage() ? 1 : amps << 1;
+        amps = ElectricMachineHelper.nextDiodeAmps(amps, getMaxAmperage());
         if (!getWorld().isRemote) {
             reinitializeEnergyContainer();
             writeCustomData(AMP_INDEX, b -> b.writeInt(amps));
@@ -126,13 +128,18 @@ public class MetaTileEntityDiode extends MetaTileEntityMultiblockPart
 
     protected void reinitializeEnergyContainer() {
         long tierVoltage = GTValues.V[getTier()];
-        this.energyContainer = new EnergyContainerHandler(this, tierVoltage * getMaxAmperage(), tierVoltage, amps,
-                tierVoltage, amps);
+        int safeMaxAmps = Math.max(1, getMaxAmperage());
+        int safeAmps = ElectricMachineHelper.normalizeDiodeAmps(amps, safeMaxAmps);
+        this.amps = safeAmps;
+        long capacity = tierVoltage > Long.MAX_VALUE / safeMaxAmps ? Long.MAX_VALUE : tierVoltage * safeMaxAmps;
+        this.energyContainer = new EnergyContainerHandler(this, capacity, tierVoltage, safeAmps,
+                tierVoltage, safeAmps);
         ((EnergyContainerHandler) this.energyContainer).setSideInputCondition(s -> s != getFrontFacing());
         ((EnergyContainerHandler) this.energyContainer).setSideOutputCondition(s -> s == getFrontFacing());
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.ENERGY_IN_MULTI.renderSided(getFrontFacing(), renderState, translation,
@@ -159,6 +166,7 @@ public class MetaTileEntityDiode extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.diode.tooltip_general"));
@@ -169,6 +177,7 @@ public class MetaTileEntityDiode extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.machine.diode.tooltip_tool_usage_screwdriver"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
@@ -214,8 +223,10 @@ public class MetaTileEntityDiode extends MetaTileEntityMultiblockPart
     @Override
     public void setWorkingEnabled(boolean isWorkingAllowed) {
         this.isWorkingEnabled = isWorkingAllowed;
-        if (getWorld().isRemote) {
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
             writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(isWorkingAllowed));
+            markDirty();
         }
     }
 }

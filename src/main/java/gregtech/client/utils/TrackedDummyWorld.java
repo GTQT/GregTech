@@ -12,6 +12,7 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.Map;
@@ -31,13 +32,14 @@ import javax.vecmath.Vector3f;
 public class TrackedDummyWorld extends DummyWorld {
 
     public final Set<BlockPos> renderedBlocks = new HashSet<>();
+    @Nullable
     private Predicate<BlockPos> renderFilter;
     private final World proxyWorld;
 
     private final Vector3f minPos = new Vector3f(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE);
     private final Vector3f maxPos = new Vector3f(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
 
-    public void setRenderFilter(Predicate<BlockPos> renderFilter) {
+    public void setRenderFilter(@Nullable Predicate<BlockPos> renderFilter) {
         this.renderFilter = renderFilter;
     }
 

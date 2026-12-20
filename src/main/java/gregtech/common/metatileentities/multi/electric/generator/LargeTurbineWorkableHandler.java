@@ -98,64 +98,42 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
     }
 
     static long scaleRotorPower(long baseOutput, int percent) {
-        if (baseOutput <= 0 || percent <= 0) return 0;
-        long whole = LongMath.saturatedMultiply(baseOutput / 100, percent);
-        return LongMath.saturatedAdd(whole, baseOutput % 100 * percent / 100);
+        return LargeTurbineMath.scaleRotorPower(baseOutput, percent);
     }
 
     static long productionAtSpeed(long production, int speed, int maxSpeed) {
-        if (maxSpeed <= 0 || speed >= maxSpeed) return production;
-        double ratio = Math.max(0, speed) / (double) maxSpeed;
-        return (long) (production * ratio * ratio);
+        return LargeTurbineMath.productionAtSpeed(production, speed, maxSpeed);
     }
 
     static int parallelToReachVoltage(long recipeEUt, double efficiency, long voltage, long excess) {
-        if (recipeEUt == 0 || !(efficiency > 0) || !Double.isFinite(efficiency) || voltage <= excess) return 0;
-        return (int) Math.ceil((voltage - excess) / (Math.abs((double) recipeEUt) * efficiency));
+        return LargeTurbineMath.parallelToReachVoltage(recipeEUt, efficiency, voltage, excess);
     }
 
     static int parallelForCycle(long recipeEUt, int recipeDuration, double efficiency, long turbineMaxVoltage,
                                 long excessEnergy) {
-        if (recipeEUt == 0 || !(efficiency > 0) || !Double.isFinite(efficiency) || turbineMaxVoltage <= 0) {
-            return 0;
-        }
-        int duration = Math.max(1, recipeDuration);
-        double totalNeeded = (double) turbineMaxVoltage * duration - excessEnergy;
-        if (totalNeeded <= 0) {
-            return 0;
-        }
-        return (int) Math.ceil(totalNeeded / (Math.abs((double) recipeEUt) * efficiency * duration));
+        return LargeTurbineMath.parallelForCycle(recipeEUt, recipeDuration, efficiency, turbineMaxVoltage,
+                excessEnergy);
     }
 
     static int redemptionTicks(int recipeDuration, long turbineMaxVoltage, long excessEnergy) {
-        if (turbineMaxVoltage <= 0 || excessEnergy < turbineMaxVoltage) {
-            return 0;
-        }
-        int baseDuration = Math.max(1, recipeDuration);
-        long affordableTicks = excessEnergy / turbineMaxVoltage;
-        return (int) Math.max(1L, Math.min(baseDuration, affordableTicks));
+        return LargeTurbineMath.redemptionTicks(recipeDuration, turbineMaxVoltage, excessEnergy);
     }
 
     static long accumulateExcessEnergy(long excessEnergy, long recipeEUt, int recipeDuration, double efficiency,
                                        int parallel, long turbineMaxVoltage) {
-        int duration = Math.max(1, recipeDuration);
-        double produced = parallel * Math.abs((double) recipeEUt) * efficiency * duration;
-        double consumed = (double) turbineMaxVoltage * duration;
-        return Math.max(0L, (long) (excessEnergy + produced - consumed));
+        return LargeTurbineMath.accumulateExcessEnergy(excessEnergy, recipeEUt, recipeDuration, efficiency, parallel,
+                turbineMaxVoltage);
     }
 
     static boolean hasFuel(int available, int perRecipe, int parallel) {
-        return perRecipe > 0 && parallel > 0 && available >= (long) perRecipe * parallel;
+        return LargeTurbineMath.hasFuel(available, perRecipe, parallel);
     }
 
     static boolean canDoRecipeWithParallel(long recipeEUt, int recipeDuration, double efficiency,
                                            long turbineMaxVoltage, long excessEnergy,
                                            IntSupplier availableFuelSupplier, int fuelPerRecipe) {
-        if (turbineMaxVoltage > 0 && excessEnergy >= turbineMaxVoltage) {
-            return true;
-        }
-        int parallel = parallelForCycle(recipeEUt, recipeDuration, efficiency, turbineMaxVoltage, excessEnergy);
-        return parallel > 0 && hasFuel(availableFuelSupplier.getAsInt(), fuelPerRecipe, parallel);
+        return LargeTurbineMath.canDoRecipeWithParallel(recipeEUt, recipeDuration, efficiency, turbineMaxVoltage,
+                excessEnergy, availableFuelSupplier, fuelPerRecipe);
     }
 
     private boolean canDoRecipeWithParallel(@NotNull Recipe recipe,
@@ -234,7 +212,7 @@ public class LargeTurbineWorkableHandler extends MultiblockFuelRecipeLogic {
 
         if (excessEnergy >= turbineMaxVoltage) {
             duration = redemptionTicks(recipe.getDuration(), turbineMaxVoltage, excessEnergy);
-            nextExcess = Math.max(0L, excessEnergy - (long) duration * turbineMaxVoltage);
+            nextExcess = LargeTurbineMath.consumeRedemptionExcess(excessEnergy, duration, turbineMaxVoltage);
         } else {
             double holderEfficiency = rotorHolder.getTotalEfficiency() / 100.0;
             duration = Math.max(1, recipe.getDuration());

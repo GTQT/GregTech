@@ -71,7 +71,7 @@ public class MetaTileEntityMiner extends TieredMetaTileEntity implements IMiner,
 
     public MetaTileEntityMiner(ResourceLocation metaTileEntityId, int tier, int speed, int maximumRadius, int fortune) {
         super(metaTileEntityId, tier);
-        this.inventorySize = (tier + 1) * (tier + 1);
+        this.inventorySize = ElectricMachineHelper.computeSquareInventorySize(tier);
         this.energyPerTick = GTValues.V[tier - 1];
         this.minerLogic = new MinerLogic(this, fortune, speed, maximumRadius, Textures.SOLID_STEEL_CASING);
         this.chargerInventory = new GTItemStackHandler(this, 1);
@@ -185,6 +185,7 @@ public class MetaTileEntityMiner extends TieredMetaTileEntity implements IMiner,
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                boolean advanced) {
         int currentArea = getWorkingArea(minerLogic.getCurrentRadius());
@@ -200,6 +201,7 @@ public class MetaTileEntityMiner extends TieredMetaTileEntity implements IMiner,
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.toggle_mode_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
@@ -246,13 +248,9 @@ public class MetaTileEntityMiner extends TieredMetaTileEntity implements IMiner,
         if (getWorld().isRemote) return true;
 
         if (!this.isActive()) {
-            int currentRadius = this.minerLogic.getCurrentRadius();
-            if (currentRadius == 1)
-                this.minerLogic.setCurrentRadius(this.minerLogic.getMaximumRadius());
-            else if (playerIn.isSneaking())
-                this.minerLogic.setCurrentRadius(Math.max(1, Math.round(currentRadius / 2.0f)));
-            else
-                this.minerLogic.setCurrentRadius(Math.max(1, currentRadius - 1));
+            int nextRadius = ElectricMachineHelper.computeNextMinerRadius(
+                    this.minerLogic.getCurrentRadius(), this.minerLogic.getMaximumRadius(), playerIn.isSneaking());
+            this.minerLogic.setCurrentRadius(nextRadius);
 
             this.minerLogic.resetArea();
 

@@ -126,8 +126,10 @@ public abstract class FuelMultiblockController extends RecipeMapMultiblockContro
         if (isStructureFormed()) {
             IEnergyContainer energyContainer = recipeMapWorkable.getEnergyContainer();
             if (energyContainer != null && energyContainer.getEnergyCapacity() > 0) {
-                long maxOutput = energyContainer.getOutputVoltage() * energyContainer.getOutputAmperage();
-                return maxOutput < recipeMapWorkable.getRecipeEUt();
+                return MultiblockControllerMath.isDynamoTierTooLow(
+                        energyContainer.getOutputVoltage(),
+                        energyContainer.getOutputAmperage(),
+                        recipeMapWorkable.getRecipeEUt());
             }
         }
         return false;
@@ -179,18 +181,7 @@ public abstract class FuelMultiblockController extends RecipeMapMultiblockContro
     }
 
     protected int[] getTotalFluidAmount(FluidStack testStack, IMultipleTankHandler multiTank) {
-        int fluidAmount = 0;
-        int fluidCapacity = 0;
-        for (var tank : multiTank) {
-            if (tank != null) {
-                FluidStack drainStack = tank.drain(testStack, false);
-                if (drainStack != null && drainStack.amount > 0) {
-                    fluidAmount += drainStack.amount;
-                    fluidCapacity += tank.getCapacity();
-                }
-            }
-        }
-        return new int[] { fluidAmount, fluidCapacity };
+        return MultiblockControllerMath.sumMatchingFluid(testStack, multiTank);
     }
 
     @Deprecated
@@ -255,11 +246,13 @@ public abstract class FuelMultiblockController extends RecipeMapMultiblockContro
     @Override
     public boolean isDynamoFull() {
         IEnergyContainer energyContainer = getEnergyContainer();
-        if (energyContainer == null || energyContainer.getEnergyCapacity() <= 0) {
+        if (energyContainer == null) {
             return false;
         }
-        long requiredOutputSpace = Math.max(1L, Math.abs(recipeMapWorkable.getRecipeEUt()));
-        return energyContainer.getEnergyCanBeInserted() < requiredOutputSpace;
+        return MultiblockControllerMath.isDynamoFull(
+                energyContainer.getEnergyCapacity(),
+                energyContainer.getEnergyCanBeInserted(),
+                recipeMapWorkable.getRecipeEUt());
     }
 
     @Override

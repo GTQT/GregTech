@@ -12,12 +12,14 @@ import net.minecraft.util.math.BlockPos;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Tracks globally limited multiblock abilities while assembling a multi-piece
@@ -96,7 +98,23 @@ public final class AbilityPlacementTracker {
     }
 
     public boolean canPlace(@NotNull BlockInfo info) {
-        List<MultiblockAbility<?>> abilities = getAbilities(info.getTileEntity());
+        return canPlace(getAbilities(info.getTileEntity()));
+    }
+
+    @Nullable
+    <T> T selectHatch(@NotNull T[] candidates, @NotNull Function<T, List<MultiblockAbility<?>>> abilitiesOf) {
+        T allowed = null;
+        for (T candidate : candidates) {
+            if (candidate == null) continue;
+            List<MultiblockAbility<?>> abilities = abilitiesOf.apply(candidate);
+            if (abilities.isEmpty() || !canPlace(abilities)) continue;
+            if (isStillRequired(abilities)) return candidate;
+            if (allowed == null) allowed = candidate;
+        }
+        return allowed;
+    }
+
+    private boolean canPlace(@NotNull List<MultiblockAbility<?>> abilities) {
         for (MultiblockAbility<?> ability : abilities) {
             int[] range = limits.get(ability);
             if (range != null && effectiveMax(ability, range) >= 0
@@ -158,7 +176,10 @@ public final class AbilityPlacementTracker {
     }
 
     public boolean isStillRequired(@NotNull BlockInfo info) {
-        List<MultiblockAbility<?>> abilities = getAbilities(info.getTileEntity());
+        return isStillRequired(getAbilities(info.getTileEntity()));
+    }
+
+    private boolean isStillRequired(@NotNull List<MultiblockAbility<?>> abilities) {
         for (MultiblockAbility<?> ability : abilities) {
             int[] range = limits.get(ability);
             if (range != null && counts.getOrDefault(ability, 0) < range[0]) {
@@ -175,29 +196,34 @@ public final class AbilityPlacementTracker {
     }
 
     public void record(@NotNull BlockInfo info) {
-        recordAbilities(getAbilities(info.getTileEntity()));
+        adjustAbilities(getAbilities(info.getTileEntity()), 1);
+    }
+
+    void release(@NotNull BlockInfo info) {
+        adjustAbilities(getAbilities(info.getTileEntity()), -1);
     }
 
     public void recordWorldTile(@NotNull BlockPos pos, TileEntity tileEntity) {
         if (tileEntity == null || !recordedWorldPositions.add(pos.toLong())) return;
-        recordAbilities(getAbilities(tileEntity));
+        adjustAbilities(getAbilities(tileEntity), 1);
     }
 
-    private void recordAbilities(@NotNull List<MultiblockAbility<?>> abilities) {
+    void adjustAbilities(@NotNull List<MultiblockAbility<?>> abilities, int delta) {
+        if (abilities.isEmpty()) return;
         for (MultiblockAbility<?> ability : abilities) {
             if (limits.containsKey(ability)) {
-                counts.merge(ability, 1, Integer::sum);
+                if (counts.merge(ability, delta, Integer::sum) == 0) counts.remove(ability);
             }
         }
         for (AbilityGroupLimit groupLimit : groupLimits) {
             if (groupLimit.matchesAny(abilities)) {
-                groupCounts.merge(groupLimit, 1, Integer::sum);
+                if (groupCounts.merge(groupLimit, delta, Integer::sum) == 0) groupCounts.remove(groupLimit);
             }
         }
     }
 
     @NotNull
-    private static List<MultiblockAbility<?>> getAbilities(TileEntity tileEntity) {
+    static List<MultiblockAbility<?>> getAbilities(TileEntity tileEntity) {
         if (!(tileEntity instanceof IGregTechTileEntity gregTechTile)) {
             return Collections.emptyList();
         }

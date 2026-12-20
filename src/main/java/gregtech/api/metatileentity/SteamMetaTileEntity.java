@@ -114,7 +114,9 @@ public abstract class SteamMetaTileEntity extends MetaTileEntity {
             if (currentVentingSide == facing ||
                     getFrontFacing() == facing)
                 return false;
-            workableHandler.setVentingSide(facing);
+            if (getWorld() != null && !getWorld().isRemote) {
+                workableHandler.setVentingSide(facing);
+            }
             return true;
         }
         return super.onWrenchClick(playerIn, hand, facing, hitResult);
@@ -127,6 +129,7 @@ public abstract class SteamMetaTileEntity extends MetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         IVertexOperation[] colouredPipeline = ArrayUtils.add(pipeline,
                 new ColourMultiplier(GTUtility.convertRGBtoOpaqueRGBA_CL(getPaintingColorForRendering())));
@@ -231,6 +234,7 @@ public abstract class SteamMetaTileEntity extends MetaTileEntity {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
         tooltip.add(I18n.format("gregtech.tool_action.screwdriver.access_covers"));
         tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));

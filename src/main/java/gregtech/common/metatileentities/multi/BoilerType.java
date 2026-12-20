@@ -6,10 +6,21 @@ import gregtech.client.renderer.texture.Textures;
 
 import net.minecraft.block.state.IBlockState;
 
-import static gregtech.common.blocks.BlockBoilerCasing.BoilerCasingType.*;
-import static gregtech.common.blocks.BlockFireboxCasing.FireboxCasingType.*;
-import static gregtech.common.blocks.BlockMetalCasing.MetalCasingType.*;
-import static gregtech.common.blocks.MetaBlocks.*;
+import static gregtech.common.blocks.BlockBoilerCasing.BoilerCasingType.BRONZE_PIPE;
+import static gregtech.common.blocks.BlockBoilerCasing.BoilerCasingType.STEEL_PIPE;
+import static gregtech.common.blocks.BlockBoilerCasing.BoilerCasingType.TITANIUM_PIPE;
+import static gregtech.common.blocks.BlockBoilerCasing.BoilerCasingType.TUNGSTENSTEEL_PIPE;
+import static gregtech.common.blocks.BlockFireboxCasing.FireboxCasingType.BRONZE_FIREBOX;
+import static gregtech.common.blocks.BlockFireboxCasing.FireboxCasingType.STEEL_FIREBOX;
+import static gregtech.common.blocks.BlockFireboxCasing.FireboxCasingType.TITANIUM_FIREBOX;
+import static gregtech.common.blocks.BlockFireboxCasing.FireboxCasingType.TUNGSTENSTEEL_FIREBOX;
+import static gregtech.common.blocks.BlockMetalCasing.MetalCasingType.BRONZE_BRICKS;
+import static gregtech.common.blocks.BlockMetalCasing.MetalCasingType.STEEL_SOLID;
+import static gregtech.common.blocks.BlockMetalCasing.MetalCasingType.TITANIUM_STABLE;
+import static gregtech.common.blocks.BlockMetalCasing.MetalCasingType.TUNGSTENSTEEL_ROBUST;
+import static gregtech.common.blocks.MetaBlocks.BOILER_CASING;
+import static gregtech.common.blocks.MetaBlocks.BOILER_FIREBOX_CASING;
+import static gregtech.common.blocks.MetaBlocks.METAL_CASING;
 
 public enum BoilerType implements IBoilerType {
 
@@ -129,11 +140,13 @@ public enum BoilerType implements IBoilerType {
 
     @Override
     public int runtimeBoost(int ticks) {
-        return switch (this) {
-            case BRONZE -> ticks * 2;
-            case STEEL -> ticks * 150 / 100;
-            case TITANIUM -> ticks * 120 / 100;
-            case TUNGSTENSTEEL -> ticks;
-        };
+        if (this == BRONZE) {
+            return ticks * 2;
+        } else if (this == STEEL) {
+            return ticks * 150 / 100;
+        } else if (this == TITANIUM) {
+            return ticks * 120 / 100;
+        }
+        return ticks;
     }
 }

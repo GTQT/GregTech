@@ -203,6 +203,9 @@ public class MetaTileEntityDataAccessHatch extends MetaTileEntityMultiblockNotif
         list.add(new TextComponentString(""));
         Collection<ItemStack> itemsAdded = new ObjectOpenCustomHashSet<>(ItemStackHashStrategy.comparingAll());
         for (Recipe recipe : recipes) {
+            if (recipe.getOutputs().isEmpty()) {
+                continue;
+            }
             ItemStack stack = recipe.getOutputs().get(0);
             if (!itemsAdded.contains(stack)) {
                 itemsAdded.add(stack);

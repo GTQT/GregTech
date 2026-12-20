@@ -58,23 +58,23 @@ public class MetaTileEntityHPCAComputation extends MetaTileEntityHPCAComponent i
 
     @Override
     public int getUpkeepEUt() {
-        return GTValues.VA[advanced ? GTValues.IV : GTValues.EV];
+        return GTValues.VA[HPCAComponentMath.computationUpkeepTier(advanced, isDamaged())];
     }
 
     @Override
     public int getMaxEUt() {
-        return GTValues.VA[advanced ? GTValues.ZPM : GTValues.LuV];
+        return GTValues.VA[HPCAComponentMath.computationMaxTier(advanced, isDamaged())];
     }
 
     @Override
     public int getCWUPerTick() {
-        if (isDamaged()) return 0;
-        return advanced ? CWT[GTValues.LuV] : CWT[GTValues.IV];
+        int cwuTier = HPCAComponentMath.computationCwuTier(advanced, isDamaged());
+        return cwuTier < 0 ? 0 : CWT[cwuTier];
     }
 
     @Override
     public int getCoolingPerTick() {
-        return advanced ? 4 : 2;
+        return HPCAComponentMath.computationCooling(advanced, isDamaged());
     }
 
     @Override
