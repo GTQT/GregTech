@@ -5,6 +5,8 @@ import gregtech.api.capability.IHeatable;
 import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.capability.impl.HeatMultiblockRecipeLogic;
 import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.heat.IThermalEndpoint;
+import gregtech.api.heat.OverheatWarning;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.api.metatileentity.multiblock.ui.TemplateBarBuilder;
 import gregtech.api.mui.GTGuiTextures;
@@ -77,10 +79,36 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
         return GTGuiTheme.STEEL;
     }
 
+    private long getHatchOverheatTemperatures() {
+        if (!isStructureFormed()) return 0L;
+        List<IHeatable> hatches = getHeatHatch();
+        if (hatches == null || hatches.isEmpty()) return 0L;
+        long tick = getWorld() == null ? 0L : getWorld().getTotalWorldTime();
+        OverheatWarning latest = null;
+        for (IHeatable hatch : hatches) {
+            if (!(hatch instanceof IThermalEndpoint endpoint)) continue;
+            OverheatWarning warning = endpoint.getOverheatWarning();
+            if (warning != null && warning.isActive(tick) &&
+                    (latest == null || warning.getTriggerTick() > latest.getTriggerTick())) {
+                latest = warning;
+            }
+        }
+        // Send one atomic pair so a change of hatch cannot mix readings from two different transfers.
+        return latest == null ? 0L : ((long) latest.getSourceTemperature() << 32) |
+                (latest.getLimitTemperature() & 0xFFFFFFFFL);
+    }
+
+    private static IKey overheatText(long temperatures) {
+        return KeyUtil.lang(TextFormatting.RED, "gregtech.top.heat.overheat",
+                (int) (temperatures >>> 32), (int) temperatures);
+    }
+
     @Override
     protected void configureWarningText(MultiblockUIBuilder builder) {
         super.configureWarningText(builder);
         builder.addCustom((manager, syncer) -> {
+            long temperatures = syncer.syncLong(this::getHatchOverheatTemperatures);
+            if (temperatures != 0L) manager.add(overheatText(temperatures));
             if (syncer.syncBoolean(() -> isStructureFormed() && getHeatStored() == 0)) {
                 manager.add(KeyUtil.lang(TextFormatting.YELLOW,
                         "gregtech.multiblock.heat_multiblock.no_heat"));
@@ -94,6 +122,8 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
         LongSyncValue heatCapacityValue = new LongSyncValue(this::getHeatCapacity);
         syncManager.syncValue("heat_filled", heatFilledValue);
         syncManager.syncValue("heat_capacity", heatCapacityValue);
+        LongSyncValue overheat = new LongSyncValue(this::getHatchOverheatTemperatures);
+        syncManager.syncValue("heat_overheat_temperatures", overheat);
 
         bars.add(barTest -> barTest
                 .progress(() -> MultiblockControllerMath.heatProgress(
@@ -101,6 +131,8 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
                 .texture(GTGuiTextures.PROGRESS_BAR_HEAT_TEMP)
                 .tooltipBuilder(tooltip -> {
                     if (isStructureFormed()) {
+                        long temperatures = overheat.getLongValue();
+                        if (temperatures != 0L) tooltip.addLine(overheatText(temperatures));
                         if (heatFilledValue.getLongValue() == 0L) {
                             tooltip.addLine(IKey.lang("gregtech.multiblock.heat_multiblock.no_heat"));
                         } else {

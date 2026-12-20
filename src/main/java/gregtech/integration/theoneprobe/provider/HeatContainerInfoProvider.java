@@ -3,11 +3,16 @@ package gregtech.integration.theoneprobe.provider;
 import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
+import gregtech.api.heat.IThermalEndpoint;
+import gregtech.api.heat.OverheatWarning;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 import gregtech.integration.theoneprobe.handler.TextColor;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.util.text.TextFormatting;
+import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 
 import mcjty.theoneprobe.api.ElementAlignment;
@@ -36,6 +41,17 @@ public class HeatContainerInfoProvider extends CapabilityInfoProvider<IHeatable>
     protected void addProbeInfo(@NotNull IHeatable capability, @NotNull IProbeInfo probeInfo,
                                 EntityPlayer player, @NotNull TileEntity tileEntity, @NotNull IProbeHitData data) {
         if (tileEntity instanceof TileEntityHeatConductor) return;
+        if (capability instanceof IThermalEndpoint endpoint) {
+            OverheatWarning warning = endpoint.getOverheatWarning();
+            World world = tileEntity.getWorld();
+            if (warning != null && warning.isActive(world == null ? 0L : world.getTotalWorldTime())) {
+                String key = warning.isOutput() ? "gregtech.top.heat.output_overheat" : "gregtech.top.heat.overheat";
+                TextComponentTranslation text = new TextComponentTranslation(key,
+                        warning.getSourceTemperature(), warning.getLimitTemperature());
+                text.getStyle().setColor(TextFormatting.RED);
+                probeInfo.text(text);
+            }
+        }
 
         long maxHeat = capability.getHeatCapacity();
         long storedHeat = capability.getHeatStored();

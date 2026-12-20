@@ -156,6 +156,33 @@ class HeatContainerHandlerTest {
         assertTrue(emitter.toString().contains("HeatContainerHandler"));
     }
 
+    @Test
+    void directRejectionWarnsBothEndsWithoutBlockingCoolerHeatOrRefreshingOldWarnings() {
+        LongDistanceTestWorld world = new LongDistanceTestWorld(false);
+        world.getWorldInfo().setWorldTotalTime(10L);
+        StubMte mte = new StubMte();
+        BlockPos pos = new BlockPos(4, 64, 4);
+        world.placeMte(pos, mte, true);
+        HeatContainerHandler source = HeatContainerHandler.emitterContainer(mte, 100, 873, 80);
+        HeatContainerHandler sink = HeatContainerHandler.receiverContainer(new StubMte(), 100, 673, 80);
+        world.putTile(pos.up(), new LongDistanceTestWorld.CapTile<>(GregtechCapabilities.CAPABILITY_HEAT_CONTAINER,
+                sink), true);
+        source.setHeatStored(80);
+        source.setTemperature(873);
+        source.update();
+        assertEquals(80L, source.getHeatStored());
+        assertTrue(source.getOverheatWarning().isOutput());
+        assertEquals(673, source.getOverheatWarning().getLimitTemperature());
+        assertEquals(873, sink.getOverheatWarning().getSourceTemperature());
+        assertTrue(sink.getOverheatWarning().isActive(0));
+        world.getWorldInfo().setWorldTotalTime(11L);
+        source.setTemperature(473);
+        source.update();
+        assertEquals(80L, sink.getHeatStored());
+        assertTrue(source.getOverheatWarning().isActive(49));
+        assertFalse(source.getOverheatWarning().isActive(50));
+    }
+
     private static final class StubMte extends MetaTileEntity {
         int explosions;
         int dirtyCalls;

@@ -78,6 +78,7 @@ import static gregtech.api.capability.GregtechDataCodes.IS_WORKING;
 
 public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoProvider {
 
+    private static final int FUEL_INTERVAL = 12;
     private static final Pattern STRING_SUBSTITUTION_PATTERN = Pattern.compile("%s", Pattern.LITERAL);
 
     private static final EnumFacing[] STEAM_PUSH_DIRECTIONS = ArrayUtils.add(EnumFacing.HORIZONTALS, EnumFacing.UP);
@@ -93,6 +94,7 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
     protected FluidTank steamFluidTank;
     private int fuelBurnTimeLeft;
     private int fuelMaxBurnTime;
+    private int ignitionPhase;
     private int currentTemperature;
     private boolean hasNoWater;
     private int timeBeforeCoolingDown;
@@ -173,6 +175,8 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
         super.readFromNBT(data);
         this.fuelBurnTimeLeft = data.getInteger("FuelBurnTimeLeft");
         this.fuelMaxBurnTime = data.getInteger("FuelMaxBurnTime");
+        // A reloaded holder has a new tick offset, so only the nominal batch duration is known.
+        this.ignitionPhase = 0;
         this.currentTemperature = data.getInteger("CurrentTemperature");
         this.hasNoWater = data.getBoolean("HasNoWater");
         this.containerInventory.deserializeNBT(data.getCompoundTag("ContainerInventory"));
@@ -205,6 +209,7 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
     public void setFuelMaxBurnTime(int fuelMaxBurnTime) {
         this.fuelMaxBurnTime = fuelMaxBurnTime;
         this.fuelBurnTimeLeft = fuelMaxBurnTime;
+        this.ignitionPhase = (int) Math.floorMod(getOffsetTimer(), (long) FUEL_INTERVAL);
         if (!getWorld().isRemote) {
             markDirty();
         }
@@ -241,13 +246,14 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
         }
     }
 
-    private void updateCurrentTemperature() {
+    void updateCurrentTemperature() {
         if (fuelMaxBurnTime > 0) {
-            if (getOffsetTimer() % 12 == 0) {
-                if (fuelBurnTimeLeft % 2 == 0 && currentTemperature < getMaxTemperate())
+            if (getOffsetTimer() % FUEL_INTERVAL == 0) {
+                if ((isHighPressure || fuelBurnTimeLeft % 2 == 0) && currentTemperature < getMaxTemperate())
                     currentTemperature++;
-                fuelBurnTimeLeft -= isHighPressure ? 2 : 1;
+                fuelBurnTimeLeft -= fuelPerInterval();
                 if (fuelBurnTimeLeft <= 0) {
+                    this.fuelBurnTimeLeft = 0;
                     this.fuelMaxBurnTime = 0;
                     this.timeBeforeCoolingDown = getCooldownInterval();
                     // boiler has no fuel now, so queue burning state update
@@ -302,6 +308,26 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
 
     public double getTemperaturePercent() {
         return currentTemperature / (getMaxTemperate() * 1.0);
+    }
+
+    private int fuelPerInterval() {
+        return isHighPressure ? 2 : 1;
+    }
+
+    long fuelDurationTicks(int burnTime) {
+        int rate = fuelPerInterval();
+        return (burnTime + (long) rate - 1) / rate * FUEL_INTERVAL;
+    }
+
+    long getTotalFuelTicks() {
+        return fuelMaxBurnTime <= 0 ? 0L : fuelDurationTicks(fuelMaxBurnTime) - ignitionPhase;
+    }
+
+    long getRemainingFuelTicks() {
+        if (fuelBurnTimeLeft <= 0) return 0L;
+        // The holder advances its timer after updating the boiler, before the UI samples it.
+        long elapsed = Math.floorMod(getOffsetTimer() - 1L, (long) FUEL_INTERVAL);
+        return fuelDurationTicks(fuelBurnTimeLeft) - elapsed;
     }
 
     public double getFuelLeftPercent() {
@@ -421,6 +447,7 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
         return IDrawable.of(base, overlay);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         tooltip.add(String.format("%s %s",

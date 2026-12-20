@@ -23,6 +23,8 @@ import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 
@@ -103,8 +105,10 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
     }
 
     public void setFilterMode(ItemFilterMode filterMode) {
+        if (this.filterMode == filterMode) return;
         this.filterMode = filterMode;
-        getCoverableView().markDirty();
+        notifyPipeEndpointChanged();
+        markDirty();
     }
 
     public ItemFilterMode getFilterMode() {
@@ -194,6 +198,7 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
                         .child(getFilter().createWidgets(guiSyncManager).left(0)));
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderCover(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline,
                             Cuboid6 plateBox, BlockRenderLayer layer) {
@@ -211,6 +216,7 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
     @Override
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
+        ItemFilterMode previous = filterMode;
         this.filterMode = ItemFilterMode.VALUES[tagCompound.getInteger("FilterMode")];
         if (tagCompound.hasKey("IsBlacklist")) {
             this.itemFilterContainer.setFilterStack(getDefinition().getDropItemStack());
@@ -220,6 +226,7 @@ public class CoverItemFilter extends CoverBase implements CoverWithUI {
             this.itemFilterContainer.deserializeNBT(tagCompound.getCompoundTag("Filter"));
         }
         this.allowFlow = tagCompound.getBoolean("allowFlow");
+        if (previous != filterMode) notifyPipeEndpointChanged();
     }
 
     @Override

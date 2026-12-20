@@ -7,7 +7,9 @@ import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.TieredMetaTileEntityWithControl;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.client.renderer.texture.Textures;
+import gregtech.common.pipelike.heat.BlockHeatConductor;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
@@ -112,6 +114,11 @@ public class MetaTileEntityElectricHeater extends TieredMetaTileEntityWithContro
         super.renderMetaTileEntity(renderState, translation, pipeline);
         Textures.HEATER_OVERLAY.renderOrientedState(renderState, translation, pipeline, getFrontFacing(),
                 isActive(), isWorkingEnabled());
+    }
+
+    @Override
+    public boolean hasFixedDirectionalPipePort(@NotNull BlockPipe<?, ?, ?> pipeBlock) {
+        return pipeBlock instanceof BlockHeatConductor;
     }
 
     @Override

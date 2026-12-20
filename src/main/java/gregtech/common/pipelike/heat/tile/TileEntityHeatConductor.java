@@ -2,9 +2,11 @@ package gregtech.common.pipelike.heat.tile;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
+import gregtech.api.heat.OverheatWarning;
 import gregtech.api.metatileentity.IDataInfoProvider;
 import gregtech.api.pipenet.block.material.TileEntityMaterialPipeBase;
 import gregtech.api.unification.material.properties.HeatConductorProperties;
+import gregtech.api.util.TaskScheduler;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.common.pipelike.heat.HeatConductorType;
 import gregtech.common.pipelike.heat.net.HeatNet;
@@ -46,6 +48,11 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     private HeatNetHandler defaultHandler;
     private WeakReference<HeatNet> currentHeatNet = new WeakReference<>(null);
     private int temperature = HeatNet.AMBIENT_TEMPERATURE;
+    private final OverheatWarning overheatWarning = new OverheatWarning();
+
+    public OverheatWarning getOverheatWarning() {
+        return overheatWarning;
+    }
 
     @Override
     public Class<HeatConductorType> getPipeTypeClass() {
@@ -71,7 +78,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     @Override
     public void onLoad() {
         super.onLoad();
-        if (!world.isRemote) {
+        if (world != null && !world.isRemote && !TaskScheduler.isPreviewWorld(world.getClass())) {
             // 区块重新加载时把网络当前温度捡回来
             syncNetworkTemperature();
         }
@@ -148,7 +155,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     @Override
     public <T> T getCapabilityInternal(Capability<T> capability, @Nullable EnumFacing facing) {
         if (capability == GregtechCapabilities.CAPABILITY_HEAT_CONTAINER) {
-            if (world.isRemote)
+            if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass()))
                 return GregtechCapabilities.CAPABILITY_HEAT_CONTAINER.cast(clientCapability);
             if (handlers.isEmpty())
                 initHandlers();
@@ -173,7 +180,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     }
 
     private HeatNet getHeatNet() {
-        if (world == null || world.isRemote)
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass()))
             return null;
         HeatNet currentHeatNet = this.currentHeatNet.get();
         if (currentHeatNet != null && currentHeatNet.isValid() &&
@@ -196,7 +203,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
 
     @Override
     public int getDefaultPaintingColor() {
-        return 0x8B0000; // 深红色
+        return 0x404040;
     }
 
     @Override

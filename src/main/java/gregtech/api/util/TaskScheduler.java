@@ -2,6 +2,7 @@ package gregtech.api.util;
 
 import gregtech.api.GTValues;
 import gregtech.api.util.function.Task;
+import gregtech.api.util.world.DummyWorld;
 
 import net.minecraft.world.World;
 import net.minecraftforge.event.world.WorldEvent;
@@ -30,7 +31,13 @@ public class TaskScheduler {
     private final List<Task> scheduledTasks = new ArrayList<>();
     private boolean running = false;
 
+    public static boolean isPreviewWorld(Class<? extends World> type) {
+        return DummyWorld.class.isAssignableFrom(type) ||
+                com.cleanroommc.modularui.utils.fakeworld.DummyWorld.class.isAssignableFrom(type);
+    }
+
     public static void scheduleTask(World world, Task task) {
+        if (isPreviewWorld(world.getClass())) return;
         if (world.isRemote) {
             throw new IllegalArgumentException("Attempt to schedule task on client world!");
         }

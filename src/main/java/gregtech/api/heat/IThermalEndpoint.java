@@ -3,6 +3,7 @@ package gregtech.api.heat;
 import gregtech.api.capability.impl.RecipeFailureCode;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 public interface IThermalEndpoint {
 
@@ -12,4 +13,9 @@ public interface IThermalEndpoint {
 
     @NotNull
     RecipeFailureCode getLastThermalFailure();
+
+    @Nullable
+    default OverheatWarning getOverheatWarning() {
+        return null;
+    }
 }

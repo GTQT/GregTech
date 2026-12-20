@@ -2,6 +2,8 @@ package gregtech.common.pipelike.heat.net;
 
 import gregtech.api.capability.IHeatable;
 import gregtech.api.capability.impl.RecipeFailureCode;
+import gregtech.api.heat.IThermalEndpoint;
+import gregtech.api.heat.OverheatWarning;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.common.pipelike.heat.tile.HeatTransferMath;
@@ -11,6 +13,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.Set;
@@ -26,6 +29,8 @@ public class HeatNetHandler implements IHeatable {
 
     private HeatNet net;
     private RecipeFailureCode lastTransferFailure = RecipeFailureCode.NONE;
+    private final OverheatWarning overheatWarning = new OverheatWarning();
+    private int lastTransferOverheatLimit;
     private final TileEntityHeatConductor conductor;
     private final EnumFacing facing;
 
@@ -58,6 +63,7 @@ public class HeatNetHandler implements IHeatable {
      */
     @Override
     public long transferHeat(long heatToTransfer, int sourceTemperature) {
+        lastTransferOverheatLimit = 0;
         HeatNet network = net;
         if (network == null || facing == null || heatToTransfer <= 0 || conductor.isInvalid()) return 0;
         World world = conductor.getWorld();
@@ -66,25 +72,40 @@ public class HeatNetHandler implements IHeatable {
         Set<TileEntityHeatConductor> segments = network.beginTransfer();
         if (segments == null) return 0;
         lastTransferFailure = RecipeFailureCode.NONE;
+        int rejectedLimit = 0;
         long budget = heatToTransfer;
         long delivered = 0L;
         long consumed = 0L;
         try {
+            long tick = world.getTotalWorldTime();
             for (HeatRoutePath path : network.getNetData(conductor.getPos())) {
                 if (budget <= 0) break;
-                if (path.getTargetPipe() == null) continue;
+                if (path.getTargetPipe() == null || path.getTargetPipe().isInvalid()) continue;
                 if (facing == path.getTargetFacing() &&
                         GTUtility.arePosEqual(conductor.getPos(), path.getTargetPipePos())) continue;
 
-                long routeBudget = routeBudget(path, segments, budget, sourceTemperature);
-                if (routeBudget <= 0) continue;
-
+                if (!collectSegments(path, segments)) continue;
                 IHeatable target = path.getHandler();
                 if (target == null || !target.canAcceptHeat()) continue;
 
+                TileEntityHeatConductor blocked = firstOverheatedSegment(path, sourceTemperature);
+                if (blocked != null) {
+                    rejectedLimit = blocked.getNodeData().getMaxTemperature();
+                    lastTransferFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
+                    blocked.getOverheatWarning().record(sourceTemperature, rejectedLimit, tick, false);
+                    continue;
+                }
+                long routeBudget = routeBudget(path, segments, budget);
+                if (routeBudget <= 0) continue;
+
                 int targetLimit = target.getMaxTemperature();
                 if (targetLimit > 0 && sourceTemperature > targetLimit) {
+                    rejectedLimit = targetLimit;
                     lastTransferFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
+                    if (target instanceof IThermalEndpoint endpoint) {
+                        OverheatWarning warning = endpoint.getOverheatWarning();
+                        if (warning != null) warning.record(sourceTemperature, targetLimit, tick, false);
+                    }
                     continue;
                 }
 
@@ -116,30 +137,49 @@ public class HeatNetHandler implements IHeatable {
                 network.addHeatOutput(delivered);
                 network.reportHeatSource(conductor.getPos(), sourceTemperature);
             }
+            if (rejectedLimit > 0) overheatWarning.record(sourceTemperature, rejectedLimit, tick, true);
+            lastTransferOverheatLimit = rejectedLimit;
             return consumed;
         } finally {
             network.endTransfer();
         }
     }
 
-    private long routeBudget(HeatRoutePath path, Set<TileEntityHeatConductor> segments, long budget,
-                             int sourceTemperature) {
+    private boolean collectSegments(HeatRoutePath path, Set<TileEntityHeatConductor> segments) {
         segments.clear();
         segments.add(conductor);
         for (TileEntityHeatConductor segment : path.getPath()) {
-            if (segment == null || segment.isInvalid()) return 0;
+            if (segment == null || segment.isInvalid()) return false;
             segments.add(segment);
         }
+        return true;
+    }
+
+    @Nullable
+    private TileEntityHeatConductor firstOverheatedSegment(HeatRoutePath path, int sourceTemperature) {
+        if (sourceTemperature > conductor.getNodeData().getMaxTemperature()) return conductor;
+        for (TileEntityHeatConductor segment : path.getPath()) {
+            if (segment != conductor && sourceTemperature > segment.getNodeData().getMaxTemperature()) return segment;
+        }
+        return null;
+    }
+
+    private long routeBudget(HeatRoutePath path, Set<TileEntityHeatConductor> segments, long budget) {
         long remaining = Math.min(budget, path.getMinHeatTransfer());
         for (TileEntityHeatConductor segment : segments) {
-            if (sourceTemperature > segment.getNodeData().getMaxTemperature()) {
-                lastTransferFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
-                return 0;
-            }
             remaining = Math.min(remaining, segment.getRemainingTransferBudget());
         }
         if (remaining <= 0) lastTransferFailure = RecipeFailureCode.PIPE_THROTTLED;
         return remaining;
+    }
+
+    @Override
+    public int getLastTransferOverheatLimit() {
+        return lastTransferOverheatLimit;
+    }
+
+    public OverheatWarning getOverheatWarning() {
+        return overheatWarning;
     }
 
     @NotNull

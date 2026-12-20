@@ -1,8 +1,12 @@
 package gregtech.common.pipelike.heat.net;
 
+import gregtech.api.GTValues;
+import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
+import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.api.capability.impl.RecipeFailureCode;
 import gregtech.api.util.TaskScheduler;
+import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityHeatHatch;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.HeatConductorTestSupport;
@@ -10,6 +14,7 @@ import gregtech.testutil.HeatConductorTestSupport.TestConductor;
 import gregtech.testutil.QueuedUnloadTestWorld;
 
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.event.world.WorldEvent;
 
@@ -21,6 +26,8 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
@@ -72,7 +79,7 @@ class HeatNetSharedBottleneckTest {
     void aSingleUnderratedSegmentBlocksTheWholePathBeforeOfferingHeat() {
         TestConductor entry = pipe(0, 1200, 500);
         TestConductor thin = pipe(1, 673, 100);
-        TestConductor end = pipe(2, 1200, 500);
+        TestConductor end = pipe(2, 473, 500);
         IHeatable target = sink(1200, 100);
         HeatNetHandler handler = handler(entry, route(target, 0.75f, entry, thin, end));
 
@@ -83,6 +90,10 @@ class HeatNetSharedBottleneckTest {
         assertEquals(500, entry.getRemainingTransferBudget());
         assertEquals(100, thin.getRemainingTransferBudget());
         assertEquals(500, end.getRemainingTransferBudget());
+        assertEquals(673, handler.getLastTransferOverheatLimit());
+        assertEquals(674, thin.getOverheatWarning().getSourceTemperature());
+        assertFalse(end.getOverheatWarning().isActive(world.getTotalWorldTime()));
+        assertFalse(entry.getOverheatWarning().isActive(world.getTotalWorldTime()));
     }
 
     @Test
@@ -101,6 +112,8 @@ class HeatNetSharedBottleneckTest {
         assertEquals(100, handler.transferHeat(100, 673));
         assertEquals(RecipeFailureCode.NONE, handler.getLastTransferFailure());
         assertEquals(673, handler.getTemperature());
+        assertEquals(0, handler.getLastTransferOverheatLimit());
+        assertTrue(handler.getOverheatWarning().isActive(world.getTotalWorldTime()));
     }
 
     @Test
@@ -109,14 +122,26 @@ class HeatNetSharedBottleneckTest {
         TestConductor stale = pipe(1, 1000, 100);
         stale.invalidate();
         IHeatable skipped = sink(1000, 100);
+        MetaTileEntityHeatHatch hatch = new MetaTileEntityHeatHatch(
+                new ResourceLocation("gregtech", "test_heat_input"), GTValues.LV, false);
+        HeatContainerHandler receiver = (HeatContainerHandler) hatch.getCapability(
+                GregtechCapabilities.CAPABILITY_HEAT_CONTAINER, null);
+        world.getWorldInfo().setWorldTotalTime(15L);
         HeatNetHandler handler = handler(entry,
                 route(skipped, 1.0f, entry, null, entry),
                 route(skipped, 1.0f, entry, stale),
-                route(sink(673, 100), 1.0f, entry),
+                route(receiver, 1.0f, entry),
                 route(sink(1000, 100), 1.0f, entry));
 
         assertEquals(100, handler.transferHeat(100, 900));
         verify(skipped, never()).transferHeat(anyLong(), anyInt());
+        assertEquals(0L, receiver.getHeatStored());
+        assertEquals(673, handler.getLastTransferOverheatLimit());
+        assertEquals(900, receiver.getOverheatWarning().getSourceTemperature());
+        assertEquals(673, receiver.getOverheatWarning().getLimitTemperature());
+        assertEquals(20L, receiver.transferHeat(20, 473));
+        assertTrue(receiver.getOverheatWarning().isActive(54L));
+        assertFalse(receiver.getOverheatWarning().isActive(55L));
         assertEquals(0, entry.getRemainingTransferBudget());
         assertEquals(RecipeFailureCode.NONE, handler.getLastTransferFailure());
     }

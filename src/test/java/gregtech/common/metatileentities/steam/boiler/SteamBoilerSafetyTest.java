@@ -3,10 +3,12 @@ package gregtech.common.metatileentities.steam.boiler;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.testutil.HeadlessMteTestExtension;
+import gregtech.testutil.QueuedUnloadTestWorld;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
@@ -69,16 +71,87 @@ class SteamBoilerSafetyTest {
         assertTrue(boiler.hasWater());
     }
 
+    @Test
+    void highPressureBurnsOddFuelDownToZeroAndHeatsOnEachInterval() {
+        TestBoiler boiler = new TestBoiler(0, true, 5);
+        assertEquals(36L, boiler.getTotalFuelTicks());
+        for (int tick = 1; tick <= 36; tick++) {
+            boiler.tickFuel();
+            assertEquals(36L - tick, boiler.getRemainingFuelTicks());
+            assertEquals(tick / 12, boiler.getCurrentTemperature());
+        }
+        assertEquals(0L, boiler.getTotalFuelTicks());
+        assertEquals(0.0, boiler.getFuelLeftPercent());
+    }
+
+    @Test
+    void lowPressureKeepsAlternatingHeatPulsesWithAFullTank() {
+        TestBoiler boiler = new TestBoiler(0, false, 3);
+        assertEquals(16_000, boiler.steamFluidTank.fill(boiler.getSteam(16_000), true));
+        assertEquals(36L, boiler.getTotalFuelTicks());
+        for (int tick = 1; tick <= 36; tick++) {
+            boiler.tickFuel();
+            assertEquals(36L - tick, boiler.getRemainingFuelTicks());
+            assertEquals(tick < 24 ? 0 : 1, boiler.getCurrentTemperature());
+        }
+        assertEquals(0L, boiler.getTotalFuelTicks());
+    }
+
+    @Test
+    void ignitionBetweenFuelPulsesOnlyShortensTheFirstInterval() {
+        TestBoiler boiler = new TestBoiler(0, true, 0);
+        new QueuedUnloadTestWorld().placeMte(new BlockPos(2, 64, 2), boiler);
+        boiler.tickFuel();
+        boiler.setFuelMaxBurnTime(5);
+        boiler.tickFuel();
+        assertEquals(34L, boiler.getTotalFuelTicks());
+        assertEquals(34L, boiler.getRemainingFuelTicks());
+        for (int i = 1; i <= 34; i++) {
+            boiler.tickFuel();
+            assertEquals(34L - i, boiler.getRemainingFuelTicks());
+        }
+        assertEquals(0L, boiler.getTotalFuelTicks());
+    }
+
+    @Test
+    void standardCoalDurationScalesWithPressureWithoutOverflowingForLargeFuels() {
+        TestBoiler bronze = new TestBoiler(0, false, 1600);
+        TestBoiler steel = new TestBoiler(0, true, 1600);
+        assertEquals(960L * 20, bronze.getTotalFuelTicks());
+        assertEquals(480L * 20, steel.getTotalFuelTicks());
+        assertEquals(bronze.getTotalFuelTicks(), bronze.getRemainingFuelTicks());
+        assertEquals(steel.getTotalFuelTicks(), steel.getRemainingFuelTicks());
+        assertEquals(25_769_803_764L, bronze.fuelDurationTicks(Integer.MAX_VALUE));
+        assertEquals(12_884_901_888L, steel.fuelDurationTicks(Integer.MAX_VALUE));
+    }
+
     private static final class TestBoiler extends SteamBoiler {
 
         private final Fluid steam = RecipeUnitTestFixtures.testFluid("gt_unit_boiler_steam");
         private int explosions;
+        private long nextTick = 1L;
 
         TestBoiler(int temperature) {
-            super(new ResourceLocation("gregtech", "unit_test_steam_boiler"), false, null);
+            this(temperature, false, 0);
+        }
+
+        TestBoiler(int temperature, boolean highPressure, int fuel) {
+            super(new ResourceLocation("gregtech", "unit_test_steam_boiler"), highPressure, null);
             NBTTagCompound data = new NBTTagCompound();
             data.setInteger("CurrentTemperature", temperature);
+            data.setInteger("FuelBurnTimeLeft", fuel);
+            data.setInteger("FuelMaxBurnTime", fuel);
             readFromNBT(data);
+        }
+
+        @Override
+        public long getOffsetTimer() {
+            return nextTick;
+        }
+
+        void tickFuel() {
+            updateCurrentTemperature();
+            nextTick++;
         }
 
         @Override

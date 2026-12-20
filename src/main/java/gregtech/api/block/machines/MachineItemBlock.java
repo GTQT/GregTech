@@ -7,6 +7,7 @@ import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.api.pipenet.tile.IPipeTile;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
+import gregtech.api.util.TaskScheduler;
 import gregtech.client.utils.TooltipHelper;
 import gregtech.common.ConfigHolder;
 import gregtech.common.creativetab.GTCreativeTabs;
@@ -94,18 +95,20 @@ public class MachineItemBlock extends ItemBlock {
         // set opaque property on the placing on block, instead during set of meta tile entity
         boolean superVal = super.placeBlockAt(stack, player, world, pos, side, hitX, hitY, hitZ,
                 newState.withProperty(BlockMachine.OPAQUE, metaTileEntity == null || metaTileEntity.isOpaqueCube()));
-        if (superVal && !world.isRemote) {
-            BlockPos possiblePipe = pos.offset(side.getOpposite());
-            Block block = world.getBlockState(possiblePipe).getBlock();
-            if (block instanceof BlockPipe) {
-                IPipeTile pipeTile = ((BlockPipe<?, ?, ?>) block).getPipeTileEntity(world, possiblePipe);
-                if (pipeTile != null && ((BlockPipe<?, ?, ?>) block).canPipeConnectToBlock(pipeTile, side.getOpposite(),
-                        world.getTileEntity(pos))) {
-                    pipeTile.setConnection(side, true, false);
-                }
-            }
-        }
+        if (superVal) connectToPlacedMachine(world, pos, side);
         return superVal;
+    }
+
+    static void connectToPlacedMachine(World world, BlockPos pos, EnumFacing side) {
+        if (world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
+        BlockPos pipePos = pos.offset(side.getOpposite());
+        if (!world.isBlockLoaded(pipePos, false)) return;
+        Block block = world.getBlockState(pipePos).getBlock();
+        if (!(block instanceof BlockPipe<?, ?, ?> pipeBlock)) return;
+        IPipeTile<?, ?> pipe = pipeBlock.getPipeTileEntity(world, pipePos);
+        if (pipe == null) return;
+        pipe.onNeighborChanged(side);
+        if (pipe.canConnectToNeighbor(side)) pipe.setConnection(side, true, false);
     }
 
     @Nullable

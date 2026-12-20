@@ -48,12 +48,14 @@ class HeatHatchSafetyAndSideTest {
         TestHatch hatch = new TestHatch(false, new HeadlessServerWorld());
         HeatContainerHandler sink = hatch.container();
         sink.setTemperature(1200);
+        assertFalse(sink.getOverheatWarning().isActive(0L));
         assertEquals(673, sink.getTemperature());
         assertEquals(RecipeFailureCode.PIPE_TEMP_MISMATCH, sink.getLastThermalFailure());
 
         assertEquals(10L, sink.transferHeat(10, 673));
         assertEquals(RecipeFailureCode.NONE, sink.getLastThermalFailure());
         sink.setMaxTemperature(473);
+        assertFalse(sink.getOverheatWarning().isActive(0L));
         assertEquals(473, sink.getTemperature());
         assertEquals(RecipeFailureCode.PIPE_TEMP_MISMATCH, sink.getLastThermalFailure());
         assertEquals(10L, sink.getHeatStored());

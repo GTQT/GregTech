@@ -823,9 +823,9 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
      * 侧面总览页签的内容。配置里关掉了世界预览、或者客户端还没拿到世界时返回 {@code null}。
      */
     public @Nullable IWidget createWorldPreviewPage(@NotNull PanelSyncManager syncManager, int width, int height) {
-        if (!ConfigHolder.client.enableMachineWorldPreview) return null;
         World world = getWorld();
         if (world == null) return null;
-        return SideOverviewPage.create(syncManager, this, width, height, 0, false);
+        IWidget page = SideOverviewPage.create(syncManager, this, width, height, 0, false);
+        return world.isRemote && !ConfigHolder.client.enableMachineWorldPreview ? null : page;
     }
 }

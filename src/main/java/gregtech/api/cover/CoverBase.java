@@ -3,6 +3,7 @@ package gregtech.api.cover;
 import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.pipenet.tile.PipeCoverableImplementation;
 import gregtech.api.util.GTLog;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleSidedCubeRenderer;
@@ -54,6 +55,16 @@ public abstract class CoverBase implements Cover {
     @Override
     public final @NotNull EnumFacing getAttachedSide() {
         return this.attachedSide;
+    }
+
+    protected final void notifyPipeEndpointChanged() {
+        // NBT paste changes an installed cover, but chunk loading reads NBT before attaching it.
+        if (coverableView.getCoverAtSide(attachedSide) != this) return;
+        if (coverableView instanceof MetaTileEntity machine) {
+            machine.notifyPipeEndpointChanged(attachedSide);
+        } else if (coverableView instanceof PipeCoverableImplementation pipe) {
+            pipe.notifyPipeEndpointChanged();
+        }
     }
 
     /**

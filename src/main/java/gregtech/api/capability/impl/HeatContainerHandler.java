@@ -3,6 +3,7 @@ package gregtech.api.capability.impl;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
 import gregtech.api.heat.IThermalEndpoint;
+import gregtech.api.heat.OverheatWarning;
 import gregtech.api.metatileentity.MTETrait;
 import gregtech.api.metatileentity.MetaTileEntity;
 
@@ -40,6 +41,8 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     private int currentTemperature = AMBIENT_TEMPERATURE;
     private RecipeFailureCode lastThermalFailure = RecipeFailureCode.NONE;
     private int lastOverheatAttemptTemperature;
+    private int lastTransferOverheatLimit;
+    private final OverheatWarning overheatWarning = new OverheatWarning();
     private long lastFlowResetTick = Long.MIN_VALUE;
 
     protected long inputHeatFlowThisTick = 0;
@@ -147,6 +150,16 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         return lastThermalFailure;
     }
 
+    @Override
+    public int getLastTransferOverheatLimit() {
+        return lastTransferOverheatLimit;
+    }
+
+    @Override
+    public @NotNull OverheatWarning getOverheatWarning() {
+        return overheatWarning;
+    }
+
     private boolean isEmptyReceiver() {
         return heatStored == 0 && maxInputHeatFlow > 0 && maxOutputHeatFlow == 0;
     }
@@ -204,7 +217,12 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
                 long offered = Math.min(budget, getMaxOutputHeatFlow());
                 if (offered <= 0) break;
 
-                long accepted = heatable.transferHeat(offered, getTemperature());
+                int sourceTemperature = getTemperature();
+                long accepted = heatable.transferHeat(offered, sourceTemperature);
+                int limit = heatable.getLastTransferOverheatLimit();
+                if (limit > 0 && sourceTemperature > limit) {
+                    overheatWarning.record(sourceTemperature, limit, world.getTotalWorldTime(), true);
+                }
                 if (accepted <= 0) continue;
 
                 budget -= accepted;
@@ -217,13 +235,17 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public long transferHeat(long heatToTransfer, int sourceTemperature) {
+        lastTransferOverheatLimit = 0;
+        if (heatToTransfer <= 0) return 0L;
+        World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
         if (sourceTemperature > maxTemperature) {
             handleOverheat(sourceTemperature);
+            lastTransferOverheatLimit = maxTemperature;
+            overheatWarning.record(sourceTemperature, maxTemperature, world == null ? 0L : world.getTotalWorldTime(), false);
             return 0L;
         }
-        if (heatToTransfer <= 0 || !canAcceptHeat()) return 0;
+        if (!canAcceptHeat()) return 0L;
 
-        World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
         if (world != null) resetTickFlows(world);
         long availableSpace = EnergyContainerMath.availableSpace(heatStored, maxHeatCapacity);
         long availableInput = EnergyContainerMath.availableSpace(inputHeatFlowThisTick, getMaxInputHeatFlow());

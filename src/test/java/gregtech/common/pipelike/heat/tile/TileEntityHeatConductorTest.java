@@ -50,7 +50,7 @@ class TileEntityHeatConductorTest {
         assertFalse(pipe.supportsTicking());
         assertEquals(293, pipe.getDefaultTemp());
         assertEquals(293, pipe.getTemperature());
-        assertEquals(0x8B0000, pipe.getDefaultPaintingColor());
+        assertEquals(0x404040, pipe.getDefaultPaintingColor());
         assertEquals(0L, pipe.getRemainingTransferBudget());
 
         world.putTile(new BlockPos(0, 64, 0), pipe);
