@@ -5291,6 +5291,16 @@ gregtech.machine.auto_chisel.zpm.name=Elite Auto Chisel III
 gregtech.machine.auto_chisel.zpm.tooltip=Your ideal, we will sculpt it.
 gregtech.machine.auto_chisel.uv.name=Ultimate Auto Chisel
 gregtech.machine.auto_chisel.uv.tooltip=Your ideal, we will sculpt it
+gregtech.machine.auto_chisel.uhv.name=Epic Auto Chisel
+gregtech.machine.auto_chisel.uhv.tooltip=Your ideal, we will sculpt it
+gregtech.machine.auto_chisel.uev.name=Epic Auto Chisel II
+gregtech.machine.auto_chisel.uev.tooltip=Your ideal, we will sculpt it
+gregtech.machine.auto_chisel.uiv.name=Epic Auto Chisel III
+gregtech.machine.auto_chisel.uiv.tooltip=Your ideal, we will sculpt it
+gregtech.machine.auto_chisel.uxv.name=Epic Auto Chisel IV
+gregtech.machine.auto_chisel.uxv.tooltip=Your ideal, we will sculpt it
+gregtech.machine.auto_chisel.opv.name=Legendary Auto Chisel
+gregtech.machine.auto_chisel.opv.tooltip=Your ideal, we will sculpt it
 
 gregtech.machine.infinite_energy.name=Infinite GT Energy Unit Emitter
 gregtech.machine.creative_chest.name=Creative Quantum Chest

@@ -128,8 +128,7 @@ public final class MultiblockRegistration {
         COKE_OVEN = registerMetaTileEntity(1002, new MetaTileEntityCokeOven(gregtechId("coke_oven")));
         COKE_OVEN_HATCH = registerMetaTileEntity(1003, new MetaTileEntityCokeOvenHatch(gregtechId("coke_oven_hatch")));
 
-        PRIMITIVE_WATER_PUMP = registerMetaTileEntity(1004,
-                new MetaTileEntityPrimitiveWaterPump(gregtechId("primitive_water_pump")));
+        PRIMITIVE_WATER_PUMP = registerMetaTileEntity(1004, new MetaTileEntityPrimitiveWaterPump(gregtechId("primitive_water_pump")));
         PUMP_OUTPUT_HATCH = registerMetaTileEntity(1005, new MetaTileEntityPumpHatch(gregtechId("pump_hatch")));
 
         SAW_MILL = registerMetaTileEntity(1007, new MetaTileEntitySawMill(gregtechId("saw_mill")));
