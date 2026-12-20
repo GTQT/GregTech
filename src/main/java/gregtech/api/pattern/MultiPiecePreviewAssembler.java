@@ -446,6 +446,11 @@ public final class MultiPiecePreviewAssembler {
         }
 
         @NotNull
+        public MultiPiecePattern getPattern() {
+            return pattern;
+        }
+
+        @NotNull
         public Map<BlockPos, BlockInfo> getBlocks() {
             requireComplete();
             return Collections.unmodifiableMap(blocks);

@@ -19,6 +19,7 @@ public final class AbilityGroupLimit {
 
     private final MultiblockAbility<?> displayAbility;
     private final List<MultiblockAbility<?>> abilities;
+    private final List<MultiblockAbility<?>> excludedCombination;
     private final int min;
     private final int max;
 
@@ -26,6 +27,14 @@ public final class AbilityGroupLimit {
                              int min,
                              int max,
                              @NotNull List<MultiblockAbility<?>> abilities) {
+        this(displayAbility, min, max, abilities, Collections.emptyList());
+    }
+
+    public AbilityGroupLimit(@NotNull MultiblockAbility<?> displayAbility,
+                             int min,
+                             int max,
+                             @NotNull List<MultiblockAbility<?>> abilities,
+                             @NotNull List<MultiblockAbility<?>> excludedCombination) {
         if (min < 0 || (max >= 0 && max < min)) {
             throw new IllegalArgumentException("Invalid ability group range [" + min + ", " + max + "]");
         }
@@ -36,6 +45,8 @@ public final class AbilityGroupLimit {
         this.min = min;
         this.max = max;
         this.abilities = Collections.unmodifiableList(new ArrayList<>(abilities));
+        this.excludedCombination = excludedCombination.isEmpty() ? Collections.emptyList() :
+                Collections.unmodifiableList(new ArrayList<>(excludedCombination));
     }
 
     @NotNull
@@ -56,7 +67,21 @@ public final class AbilityGroupLimit {
         return max;
     }
 
+    boolean hasExclusion() {
+        return !excludedCombination.isEmpty();
+    }
+
+    boolean excludes(@NotNull List<MultiblockAbility<?>> partAbilities) {
+        return hasExclusion() && partAbilities.size() == excludedCombination.size()
+                && partAbilities.containsAll(excludedCombination);
+    }
+
+    AbilityGroupLimit withMax(int max) {
+        return this.max == max ? this : new AbilityGroupLimit(displayAbility, min, max, abilities, excludedCombination);
+    }
+
     public boolean matchesAny(@NotNull List<MultiblockAbility<?>> partAbilities) {
+        if (excludes(partAbilities)) return false;
         for (MultiblockAbility<?> ability : abilities) {
             if (partAbilities.contains(ability)) {
                 return true;

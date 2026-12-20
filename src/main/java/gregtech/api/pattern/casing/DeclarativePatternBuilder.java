@@ -306,6 +306,15 @@ public class DeclarativePatternBuilder {
         return this;
     }
 
+    public DeclarativePatternBuilder abilityGroupExcluding(@NotNull MultiblockAbility<?> displayAbility,
+                                                           int minCount, int maxCount,
+                                                           @NotNull List<MultiblockAbility<?>> excludedCombination,
+                                                           @NotNull MultiblockAbility<?>... abilities) {
+        abilityGroupLimits.add(new AbilityGroupLimit(
+                displayAbility, minCount, maxCount, Arrays.asList(abilities), excludedCombination));
+        return this;
+    }
+
     public DeclarativePatternBuilder globalAbilityLimit(@NotNull MultiblockAbility<?> ability,
                                                         int minCount,
                                                         int maxCount) {
@@ -374,9 +383,7 @@ public class DeclarativePatternBuilder {
             builder.globalAbilityLimit(limit.ability, limit.minCount, limit.maxCount);
         }
         for (AbilityGroupLimit groupLimit : abilityGroupLimits) {
-            builder.globalAbilityGroupLimit(
-                    groupLimit.getDisplayAbility(), groupLimit.getMin(), groupLimit.getMax(),
-                    groupLimit.getAbilities().toArray(new MultiblockAbility<?>[0]));
+            builder.globalAbilityGroupLimit(groupLimit);
         }
         return builder.build();
     }

@@ -742,8 +742,12 @@ public final class StructureDefinition<T extends MultiblockControllerBase> {
                                                   int min,
                                                   int max,
                                                   @NotNull MultiblockAbility<?>... abilities) {
-            abilityGroupLimits.add(new AbilityGroupLimit(
-                    displayAbility, min, max, Arrays.asList(abilities)));
+            return globalAbilityGroupLimit(new AbilityGroupLimit(displayAbility, min, max, Arrays.asList(abilities)));
+        }
+
+        @NotNull
+        public Builder<T> globalAbilityGroupLimit(@NotNull AbilityGroupLimit group) {
+            abilityGroupLimits.add(group);
             return this;
         }
 

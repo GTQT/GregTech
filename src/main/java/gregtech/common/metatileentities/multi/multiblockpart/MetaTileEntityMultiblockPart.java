@@ -318,7 +318,9 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
         }
         List<MultiblockAbility<?>> abilities = abilityPart.getAbilities();
         return abilities.contains(MultiblockAbility.IMPORT_ITEMS) ||
-                abilities.contains(MultiblockAbility.IMPORT_FLUIDS);
+                abilities.contains(MultiblockAbility.IMPORT_FLUIDS) ||
+                abilities.contains(MultiblockAbility.STEAM_IMPORT_ITEMS) ||
+                abilities.contains(MultiblockAbility.STEAM_IMPORT_FLUID);
     }
 
     /**

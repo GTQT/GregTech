@@ -116,7 +116,8 @@ public class HatchElement implements ITypedStructureElement<Object> {
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
         StructureElementPreview.CandidateGroup.Builder groupBuilder =
                 StructureElementPreview.CandidateGroup.builder(this::getCandidates)
-                        .itemCandidates(() -> registeredTiles().map(MetaTileEntity::getStackForm));
+                        .abilities(ability)
+                        .tileCandidates(this::registeredTiles);
         if (hasCountConstraint()) {
             groupBuilder.global(minCount, maxCount);
         }
