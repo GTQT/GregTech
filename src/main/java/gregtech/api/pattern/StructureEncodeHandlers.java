@@ -8,9 +8,9 @@ import net.minecraft.item.ItemStack;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Extension point for turning a server-computed material bill into a mod-specific pattern item.
@@ -20,7 +20,7 @@ import java.util.Objects;
  */
 public final class StructureEncodeHandlers {
 
-    private static final List<Handler> HANDLERS = new ArrayList<>();
+    private static final CopyOnWriteArrayList<Handler> HANDLERS = new CopyOnWriteArrayList<>();
 
     private StructureEncodeHandlers() {}
 
@@ -30,7 +30,12 @@ public final class StructureEncodeHandlers {
      * @param handler writer consulted for every encode request
      */
     public static void register(@NotNull Handler handler) {
-        HANDLERS.add(Objects.requireNonNull(handler));
+        HANDLERS.addIfAbsent(Objects.requireNonNull(handler, "StructureEncodeHandlers.Handler must not be null"));
+    }
+
+    public static boolean unregister(@NotNull Handler handler) {
+        Objects.requireNonNull(handler, "StructureEncodeHandlers.Handler must not be null");
+        return HANDLERS.removeIf(existing -> existing == handler);
     }
 
     /** @return whether at least one writer is available, so the build dialog can hide the encode action */
@@ -56,7 +61,8 @@ public final class StructureEncodeHandlers {
             } catch (RuntimeException e) {
                 GTLog.logger.error(
                         "StructureEncodeHandlers.Handler {} failed to encode pattern for {}",
-                        handler.getClass().getName(), controller.metaTileEntityId, e);
+                        handler.getClass().getName(),
+                        controller == null ? "null" : controller.metaTileEntityId, e);
             }
         }
         return false;

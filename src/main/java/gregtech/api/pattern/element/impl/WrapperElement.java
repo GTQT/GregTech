@@ -46,13 +46,20 @@ public class WrapperElement implements IStructureElement<Object> {
     @Nullable
     private final Supplier<? extends MetaTileEntity> defaultCandidate;
 
-    // Lazy-resolved delegate
+    // Lazy-resolved delegate and memoized transformed preview
     private volatile IStructureElement resolved;
+    @Nullable
+    private volatile StructureElementPreview cachedDelegatePreview;
+    @Nullable
+    private volatile StructureElementPreview cachedTransformedPreview;
 
     public WrapperElement(IStructureElement delegate,
                           @Nullable Supplier<IStructureElement> lazySupplier,
                           @Nullable Consumer<StructureEvaluationContext<?>> callback,
                           @Nullable String channelName) {
+        if (delegate == null && lazySupplier == null) {
+            throw new IllegalArgumentException("WrapperElement requires either a delegate or a lazySupplier");
+        }
         this.delegate = delegate;
         this.lazySupplier = lazySupplier;
         this.callback = callback;
@@ -67,12 +74,20 @@ public class WrapperElement implements IStructureElement<Object> {
                            @Nullable String channelName,
                            @NotNull List<String> tooltips,
                            @Nullable Supplier<? extends MetaTileEntity> defaultCandidate) {
+        if (delegate == null && lazySupplier == null) {
+            throw new IllegalArgumentException("WrapperElement requires either a delegate or a lazySupplier");
+        }
         this.delegate = delegate;
         this.lazySupplier = lazySupplier;
         this.callback = callback;
         this.channelName = channelName;
         this.tooltips = Collections.unmodifiableList(new ArrayList<>(tooltips));
         this.defaultCandidate = defaultCandidate;
+    }
+
+    @Nullable
+    public IStructureElement peekDelegate() {
+        return delegate != null ? delegate : resolved;
     }
 
     public static IStructureElement withTooltips(@NotNull IStructureElement delegate, String... tips) {
@@ -87,17 +102,24 @@ public class WrapperElement implements IStructureElement<Object> {
 
     private IStructureElement getDelegate() {
         if (lazySupplier != null && delegate == null) {
-            if (resolved == null) {
-                resolved = lazySupplier.get();
-                if (ConfigHolder.machines.debugStructureCheck) {
-                    GTLog.logger.debug("[StructureElement] resolved lazy element delegate={}",
-                            resolved == null ? "null" : resolved.getClass().getName());
-                }
-                if (resolved == null) {
-                    throw new IllegalStateException("Lazy structure element supplier returned null");
+            IStructureElement current = resolved;
+            if (current == null) {
+                synchronized (this) {
+                    current = resolved;
+                    if (current == null) {
+                        current = lazySupplier.get();
+                        if (ConfigHolder.machines.debugStructureCheck) {
+                            GTLog.logger.debug("[StructureElement] resolved lazy element delegate={}",
+                                    current == null ? "null" : current.getClass().getName());
+                        }
+                        if (current == null) {
+                            throw new IllegalStateException("Lazy structure element supplier returned null");
+                        }
+                        resolved = current;
+                    }
                 }
             }
-            return resolved;
+            return current;
         }
         return delegate;
     }
@@ -236,6 +258,9 @@ public class WrapperElement implements IStructureElement<Object> {
     @Override
     public void addTooltip(List<String> tooltip) {
         getDelegate().addTooltip(tooltip);
+        if (tooltip != null && !tooltips.isEmpty()) {
+            tooltip.addAll(tooltips);
+        }
     }
 
     @Override
@@ -284,6 +309,9 @@ public class WrapperElement implements IStructureElement<Object> {
         if (channelName == null && defaultCandidate == null && tooltips.isEmpty()) {
             return preview;
         }
+        if (cachedDelegatePreview == preview && cachedTransformedPreview != null) {
+            return cachedTransformedPreview;
+        }
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
         for (StructureElementPreview.CandidateGroup group : preview.getLimited()) {
             builder.limited(applyPreviewMetadata(group));
@@ -291,7 +319,10 @@ public class WrapperElement implements IStructureElement<Object> {
         for (StructureElementPreview.CandidateGroup group : preview.getCommon()) {
             builder.common(applyPreviewMetadata(group));
         }
-        return builder.build();
+        StructureElementPreview built = builder.build();
+        cachedDelegatePreview = preview;
+        cachedTransformedPreview = built;
+        return built;
     }
 
     @NotNull
@@ -311,9 +342,6 @@ public class WrapperElement implements IStructureElement<Object> {
     }
 
     private void runCallback(@NotNull StructureEvaluationContext<Object> context) {
-        if (callback == null) {
-            return;
-        }
         context.transactionAction(transactionContext ->
                 callback.accept(transactionContext));
     }

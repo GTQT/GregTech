@@ -15,13 +15,11 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 
 /**
  * Per-controller structure runtime.
@@ -32,8 +30,6 @@ import java.util.TreeMap;
  * here.
  */
 public final class StructureRuntime {
-
-    private static final long FAILURE_TRACE_LOG_INTERVAL_MS = 5000L;
 
     @Nullable
     private final StructureDefinition<?> definition;
@@ -48,13 +44,9 @@ public final class StructureRuntime {
     @NotNull
     private final StructureOperationEvaluator evaluator;
 
-    @NotNull
-    private StructureChannelValues channelValues = new StructureChannelValues();
-    @Nullable
-    private FormedStructureMetadata formedMetadata;
     @Nullable
     private StructureFailureTrace lastFailure;
-    private long lastFailureLogTime = -1;
+    private long lastFailureLogNanos = -1L;
     @Nullable
     private String lastFailureLogSummary;
     @NotNull
@@ -64,8 +56,6 @@ public final class StructureRuntime {
     @NotNull
     private volatile StructureLifecycleState lifecycleState = StructureLifecycleState.empty();
     private volatile long lifecycleGeneration;
-    @Nullable
-    private volatile CommittedStructureGraph committedGraph;
 
     public StructureRuntime(@Nullable StructureDefinition<?> definition,
                             @Nullable PieceTemplate template,
@@ -156,9 +146,10 @@ public final class StructureRuntime {
                     : null;
             return fallbackFromIncremental(request, fallbackReason, detail);
         }
-        Set<String> dirtyRoots = consumeDirtyRoots(request.getController());
+        Set<String> dirtyRoots = snapshotDirtyRoots(request.getController());
         if (dirtyRoots.isEmpty()) {
-            return fallbackFromIncremental(request, StructureIncrementalFallbackReason.NO_BASELINE);
+            return fallbackFromIncremental(
+                    request, StructureIncrementalFallbackReason.NO_BASELINE, "no pending dirty roots");
         }
         return evaluator.checkIncremental(
                 request, getCommittedGraph(), dirtyRoots, definition.getEligibilityPlan(),
@@ -269,7 +260,6 @@ public final class StructureRuntime {
     }
 
     public void setChannelValues(@NotNull StructureChannelValues channelValues) {
-        this.channelValues = copyChannelValues(channelValues);
         this.lifecycleState = this.lifecycleState.withChannelValues(channelValues);
         this.lifecycleGeneration++;
     }
@@ -280,7 +270,6 @@ public final class StructureRuntime {
     }
 
     public void setFormedMetadata(@Nullable FormedStructureMetadata formedMetadata) {
-        this.formedMetadata = formedMetadata;
         this.lifecycleState = this.lifecycleState.withFormedMetadata(formedMetadata);
         this.lifecycleGeneration++;
     }
@@ -295,7 +284,7 @@ public final class StructureRuntime {
     }
 
     public void recordLifecycleFailure(@NotNull StructureFailureTrace failure) {
-        recordSelectedFailure(failure);
+        recordFailure(failure);
     }
 
     @NotNull
@@ -304,7 +293,7 @@ public final class StructureRuntime {
     }
 
     public void setMissingAbilities(@NotNull Map<String, Integer> missingAbilities) {
-        this.missingAbilities = Collections.unmodifiableMap(new LinkedHashMap<>(missingAbilities));
+        this.missingAbilities = StructureRuntimeHelper.normalizeMissingAbilities(missingAbilities);
     }
 
     @Nullable
@@ -313,14 +302,12 @@ public final class StructureRuntime {
     }
 
     public void publishCommittedGraph(@Nullable CommittedStructureGraph graph) {
-        this.committedGraph = graph;
         this.lifecycleState = this.lifecycleState.withCommittedGraph(graph);
         this.lifecycleGeneration++;
         pendingDirtyRoots.clear();
     }
 
     public void clearCommittedGraph() {
-        this.committedGraph = null;
         this.lifecycleState = this.lifecycleState.withCommittedGraph(null);
         this.lifecycleGeneration++;
         pendingDirtyRoots.clear();
@@ -388,23 +375,17 @@ public final class StructureRuntime {
     @Nullable
     public StructureIncrementalFallbackReason getIncrementalFallbackReason(
             @NotNull StructureOrientation orientation) {
-        if (definition == null || definition.hasRuntimeDetector()) {
-            return StructureIncrementalFallbackReason.DEFINITION_NOT_ELIGIBLE;
-        }
-        StructureEligibilityPlan plan = definition.getEligibilityPlan();
-        if (!plan.isEligible()) {
-            return plan.getFallbackReason() == null
-                    ? StructureIncrementalFallbackReason.DEFINITION_NOT_ELIGIBLE
-                    : plan.getFallbackReason();
-        }
+        boolean hasDefinition = definition != null;
+        boolean hasDetector = hasDefinition && definition.hasRuntimeDetector();
+        StructureEligibilityPlan plan = hasDefinition ? definition.getEligibilityPlan() : null;
         CommittedStructureGraph graph = getCommittedGraph();
-        if (graph == null) {
-            return StructureIncrementalFallbackReason.NO_BASELINE;
-        }
-        if (!graph.getOrientation().equals(orientation)) {
-            return StructureIncrementalFallbackReason.ORIENTATION_CHANGED;
-        }
-        return null;
+        return StructureRuntimeHelper.resolveIncrementalFallbackReason(
+                hasDefinition,
+                hasDetector,
+                plan != null && plan.isEligible(),
+                plan == null ? null : plan.getFallbackReason(),
+                graph != null,
+                graph != null && graph.getOrientation().equals(orientation));
     }
 
     @Nullable
@@ -420,8 +401,6 @@ public final class StructureRuntime {
      */
     public void commitSuccessfulCheck(@Nullable FormedStructureMetadata formedMetadata,
                                       @NotNull StructureChannelValues channelValues) {
-        this.formedMetadata = formedMetadata;
-        this.channelValues = copyChannelValues(channelValues);
         this.lifecycleState = this.lifecycleState
                 .withFormedMetadata(formedMetadata)
                 .withChannelValues(channelValues);
@@ -440,9 +419,6 @@ public final class StructureRuntime {
             @Nullable FormedStructureMetadata formedMetadata,
             @NotNull StructureChannelValues channelValues,
             @Nullable CommittedStructureGraph graph) {
-        this.formedMetadata = formedMetadata;
-        this.channelValues = copyChannelValues(channelValues);
-        this.committedGraph = graph;
         this.lifecycleState = StructureLifecycleState.formed(
                 parts, abilities, formedMetadata, channelValues, graph);
         this.lifecycleGeneration++;
@@ -467,18 +443,7 @@ public final class StructureRuntime {
     public void recordCheckFailure(@NotNull StructureFailureTrace failure,
                                    @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities) {
         recordFailure(failure);
-        if (missingAbilities.isEmpty()) {
-            this.missingAbilities = Collections.emptyMap();
-            return;
-        }
-
-        Map<String, Integer> sorted = new TreeMap<>();
-        for (Map.Entry<MultiblockAbility<?>, Integer> entry : missingAbilities.entrySet()) {
-            if (entry.getValue() > 0) {
-                sorted.put(entry.getKey().toString(), entry.getValue());
-            }
-        }
-        this.missingAbilities = Collections.unmodifiableMap(sorted);
+        this.missingAbilities = StructureRuntimeHelper.normalizeMissingAbilities(missingAbilities);
     }
 
     private void recordFailure(@NotNull StructureFailureTrace failure) {
@@ -486,23 +451,18 @@ public final class StructureRuntime {
         logFailure(failure);
     }
 
-    private void recordSelectedFailure(@NotNull StructureFailureTrace failure) {
-        StructureFailureTrace selected = StructureFailureSelection.select(this.lastFailure, failure);
-        this.lastFailure = selected;
-        if (selected == failure) {
-            logFailure(failure);
-        }
-    }
-
     private void logFailure(@NotNull StructureFailureTrace failure) {
+        if (!StructureTrace.isEnabled()) {
+            return;
+        }
         String summary = failure.describeForCommand();
-        long now = System.currentTimeMillis();
-        if (!summary.equals(lastFailureLogSummary)
-                || lastFailureLogTime < 0
-                || now - lastFailureLogTime >= FAILURE_TRACE_LOG_INTERVAL_MS) {
+        long now = System.nanoTime();
+        if (StructureRuntimeHelper.shouldEmitFailureTraceLog(
+                lastFailureLogSummary, summary, lastFailureLogNanos, now,
+                StructureRuntimeHelper.FAILURE_TRACE_LOG_INTERVAL_NANOS)) {
             StructureTrace.debugLifecycle(failure);
             lastFailureLogSummary = summary;
-            lastFailureLogTime = now;
+            lastFailureLogNanos = now;
         }
     }
 
@@ -515,63 +475,27 @@ public final class StructureRuntime {
             return;
         }
         this.lifecycleState = previous.getLifecycleState().withCommittedGraph(null);
-        this.formedMetadata = lifecycleState.getFormedMetadata();
-        this.channelValues = lifecycleState.getChannelValues();
-        this.committedGraph = null;
         this.lifecycleGeneration++;
     }
 
     public void clearFormedState() {
-        this.channelValues = new StructureChannelValues();
-        this.formedMetadata = null;
-        this.committedGraph = null;
         this.lifecycleState = StructureLifecycleState.empty();
         this.lifecycleGeneration++;
         pendingDirtyRoots.clear();
     }
 
     public String describeShape() {
-        String path = definition != null
-                ? definition.hasRuntimeDetector() ? "runtime-detector" : "definition"
-                : template != null ? "v3-typed-single" : "v3-typed-pattern";
-        int pieces = multiPiecePattern.getPieceList().size();
-        boolean singleTemplate = template != null;
-        return "path=" + path + ", singleTemplate=" + singleTemplate + ", pieces=" + pieces;
-    }
-
-    @NotNull
-    private static StructureChannelValues copyChannelValues(@NotNull StructureChannelValues source) {
-        return source.copy();
-    }
-
-    @NotNull
-    private Set<String> consumeDirtyRoots(@Nullable MultiblockControllerBase controller) {
-        Set<String> externalRoots = rootsForChangedExternalDependencies(controller);
-        if (pendingDirtyRoots.isEmpty()) {
-            return externalRoots;
-        }
-        LinkedHashSet<String> roots = new LinkedHashSet<>(pendingDirtyRoots);
-        pendingDirtyRoots.clear();
-        roots.addAll(externalRoots);
-        return Collections.unmodifiableSet(roots);
+        return StructureRuntimeHelper.describeShape(
+                definition != null,
+                definition != null && definition.hasRuntimeDetector(),
+                template != null,
+                multiPiecePattern.getPieceList().size());
     }
 
     @NotNull
     private Set<String> snapshotDirtyRoots(@Nullable MultiblockControllerBase controller) {
-        Set<String> externalRoots = rootsForChangedExternalDependencies(controller);
-        if (pendingDirtyRoots.isEmpty()) {
-            return externalRoots;
-        }
-        LinkedHashSet<String> roots = new LinkedHashSet<>(pendingDirtyRoots);
-        roots.addAll(externalRoots);
-        return Collections.unmodifiableSet(roots);
-    }
-
-    @NotNull
-    private StructureCheckResult fallbackFromIncremental(
-            @NotNull StructureOperationRequest request,
-            @NotNull StructureIncrementalFallbackReason reason) {
-        return fallbackFromIncremental(request, reason, null);
+        return StructureRuntimeHelper.mergeDirtyRoots(
+                pendingDirtyRoots, rootsForChangedExternalDependencies(controller));
     }
 
     @NotNull
@@ -579,8 +503,7 @@ public final class StructureRuntime {
             @NotNull StructureOperationRequest request,
             @NotNull StructureIncrementalFallbackReason reason,
             @Nullable String detail) {
-        String fallbackDetail = "fallback=" + reason
-                + (detail == null || detail.isEmpty() ? "" : ", detail=" + detail);
+        String fallbackDetail = StructureRuntimeHelper.formatFallbackDetail(reason, detail);
         if (definition != null) {
             StructureEligibilityPlan plan = definition.getEligibilityPlan();
             if (plan.isEligible()) {

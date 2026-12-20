@@ -4,6 +4,8 @@ import net.minecraft.util.math.BlockPos;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
+
 /**
  * Shared coordinate input for structure cell traversal.
  */
@@ -20,8 +22,8 @@ public final class StructureCellTraversal {
     private StructureCellTraversal(@NotNull BlockPos centerPos,
                                    @NotNull StructureOrientation orientation,
                                    int xOffset, int yOffset, int zOffset) {
-        this.centerPos = centerPos;
-        this.orientation = orientation;
+        this.centerPos = Objects.requireNonNull(centerPos, "centerPos").toImmutable();
+        this.orientation = Objects.requireNonNull(orientation, "orientation");
         this.xOffset = xOffset;
         this.yOffset = yOffset;
         this.zOffset = zOffset;
@@ -61,5 +63,31 @@ public final class StructureCellTraversal {
 
     public int getZOffset() {
         return zOffset;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof StructureCellTraversal)) {
+            return false;
+        }
+        StructureCellTraversal other = (StructureCellTraversal) obj;
+        return xOffset == other.xOffset
+                && yOffset == other.yOffset
+                && zOffset == other.zOffset
+                && centerPos.equals(other.centerPos)
+                && orientation.equals(other.orientation);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = centerPos.hashCode();
+        result = 31 * result + orientation.hashCode();
+        result = 31 * result + xOffset;
+        result = 31 * result + yOffset;
+        result = 31 * result + zOffset;
+        return result;
     }
 }

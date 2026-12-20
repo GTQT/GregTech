@@ -132,11 +132,12 @@ public final class StructureEvaluationContext<T> {
     @NotNull
     public StructureMatchCollector getCollector() {
         boolean collectFormationState = operation.collectsFormationState();
-        return session == null
-                ? new StructureMatchCollector(new StructureOperationState(), collectFormationState)
-                : new StructureMatchCollector(
-                        session.getOperationState(), session.getContributionBuilder(),
-                        collectFormationState);
+        if (session == null) {
+            return new StructureMatchCollector(new StructureOperationState(), false);
+        }
+        return new StructureMatchCollector(
+                session.getOperationState(), session.getContributionBuilder(),
+                collectFormationState);
     }
 
     @NotNull
@@ -205,11 +206,11 @@ public final class StructureEvaluationContext<T> {
     }
 
     public boolean transaction(@NotNull Supplier<Boolean> action) {
-        return transactionValue(ignored -> action.get(), Boolean.TRUE::equals);
+        return Boolean.TRUE.equals(transactionValue(ignored -> action.get(), Boolean.TRUE::equals));
     }
 
     public boolean transaction(@NotNull Function<StructureEvaluationContext<T>, Boolean> action) {
-        return transactionValue(action, Boolean.TRUE::equals);
+        return Boolean.TRUE.equals(transactionValue(action, Boolean.TRUE::equals));
     }
 
     public void transactionAction(@NotNull Consumer<StructureEvaluationContext<T>> action) {
@@ -235,11 +236,11 @@ public final class StructureEvaluationContext<T> {
     }
 
     public boolean probe(@NotNull Supplier<Boolean> action) {
-        return probeValue(ignored -> action.get());
+        return Boolean.TRUE.equals(probeValue(ignored -> action.get()));
     }
 
     public boolean probe(@NotNull Function<StructureEvaluationContext<T>, Boolean> action) {
-        return probeValue(action);
+        return Boolean.TRUE.equals(probeValue(action));
     }
 
     public void probeAction(@NotNull Consumer<StructureEvaluationContext<T>> action) {
@@ -251,9 +252,12 @@ public final class StructureEvaluationContext<T> {
 
     public <R> R probeValue(@NotNull Function<StructureEvaluationContext<T>, R> action) {
         Checkpoint checkpoint = checkpoint();
+        BlockWorldState state = requireWorldState();
+        PatternError previousError = state.getError();
         try {
             return action.apply(this);
         } finally {
+            state.restoreError(previousError);
             restore(checkpoint);
         }
     }

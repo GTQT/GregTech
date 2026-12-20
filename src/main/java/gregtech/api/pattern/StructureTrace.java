@@ -9,6 +9,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** Trace logging helper for V3 structure operations. */
 public final class StructureTrace {
@@ -23,6 +24,19 @@ public final class StructureTrace {
                              @NotNull String phase,
                              @Nullable String detail) {
         if (!isEnabled()) return;
+        emitDebug(controller, phase, detail);
+    }
+
+    public static void debug(@NotNull MultiblockControllerBase controller,
+                             @NotNull String phase,
+                             @NotNull Supplier<String> detailSupplier) {
+        if (!isEnabled()) return;
+        emitDebug(controller, phase, detailSupplier.get());
+    }
+
+    private static void emitDebug(@NotNull MultiblockControllerBase controller,
+                                  @NotNull String phase,
+                                  @Nullable String detail) {
         GTLog.logger.debug("[StructureTrace] phase={} controller={} pos={} formed={} front={} structureFront={} up={} flipped={} {}",
                 phase,
                 controller.getMetaName(),
@@ -78,7 +92,7 @@ public final class StructureTrace {
                 .operation(operation)
                 .result(kind.getTraceName())
                 .kind(kind)
-                .piece("commit")
+                .piece(kind == StructureFailureTrace.Kind.ASSEMBLY_REJECTION ? "assembly" : "commit")
                 .cell("lifecycle")
                 .actual(detail)
                 .build();

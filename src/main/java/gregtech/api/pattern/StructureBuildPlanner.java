@@ -1,10 +1,13 @@
 package gregtech.api.pattern;
 
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
+import gregtech.api.util.ItemStackHashStrategy;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
+
+import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -71,26 +74,30 @@ public final class StructureBuildPlanner {
                                                 boolean useNetworkStock) {
         StructureRuntime runtime = controller.getOrCreateStructureRuntime();
         MultiPiecePattern pattern = runtime.getMultiPiecePattern();
-        PieceRuntimes runtimes = runtime.getPieceRuntimes();
-        if (pattern == null || runtimes == null) {
+        if (pattern == null) {
             return StructureBuildResult.empty();
         }
+        PieceRuntimes transientRuntimes = new PieceRuntimes(pattern);
         AbilityPlacementTracker abilityTracker = pattern.createAbilityPlacementTracker(channelValues);
+        int[] planned = PieceAutoBuilderHelper.planActiveToolingPieces(
+                pattern.getToolingPieceCount(),
+                idx -> StructureExclusions.isExcluded(channelValues, idx),
+                pattern::resolveToolingPieceIndex);
+        PieceAutoBuilder.preScanExistingAbilities(
+                pattern, planned, player.world, controller, orientation, channelValues,
+                transientRuntimes, abilityTracker);
         StructureBuildResult.Builder result = StructureBuildResult.builder();
-        int pieceCount = pattern.getToolingPieceCount();
-        for (int pieceIndex = 1; pieceIndex <= pieceCount; pieceIndex++) {
-            if (StructureExclusions.isExcluded(channelValues, pieceIndex)) {
-                continue;
-            }
-            int compiledPieceIndex = pattern.resolveToolingPieceIndex(pieceIndex);
+        Object2IntOpenCustomHashMap<ItemStack> sharedDryRunConsumed =
+                new Object2IntOpenCustomHashMap<>(ItemStackHashStrategy.comparingAllButCount());
+        for (int compiledPieceIndex : planned) {
             if (compiledPieceIndex < 1) {
                 result.merge(StructureBuildResult.builder().recordInvalidPieceRequest().build());
                 continue;
             }
             result.merge(pattern.autoBuildPieceWithResult(
                     compiledPieceIndex, player, controller, orientation, channelValues,
-                    runtimes, abilityTracker, StructureEvaluationContext.Operation.DRY_RUN,
-                    ItemStack.EMPTY, cellOverrides, useNetworkStock));
+                    transientRuntimes, abilityTracker, StructureEvaluationContext.Operation.DRY_RUN,
+                    ItemStack.EMPTY, cellOverrides, useNetworkStock, sharedDryRunConsumed));
         }
         return result.build();
     }

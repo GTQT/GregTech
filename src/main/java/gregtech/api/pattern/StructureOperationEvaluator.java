@@ -156,9 +156,9 @@ public final class StructureOperationEvaluator {
                 "path=v3-typed-pattern, operation=" + request.getEvaluationOperation());
         StructureHintResult result = context.pattern().spawnHintsAllPiecesWithResult(
                         request.requireWorld(), request.requireController(), request.requireOrientation(),
-                        request.getChannelValues(), context.runtimes(), request.requireTriggerStack())
+                        request.getChannelValues(), context.newCandidateRuntimes(), request.requireTriggerStack())
                 .withDiagnostics(context.diagnostics(request.getEvaluationOperation()));
-        StructureTrace.debug(request.requireController(), "hint-all-pieces-result", result.describeCounts());
+        StructureTrace.debug(request.requireController(), "hint-all-pieces-result", result::describeCounts);
         return result;
     }
 

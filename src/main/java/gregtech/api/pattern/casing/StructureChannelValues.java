@@ -1,6 +1,7 @@
 package gregtech.api.pattern.casing;
 
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.common.util.Constants;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -54,9 +55,14 @@ public final class StructureChannelValues {
         if (map == null || map.isEmpty()) return result;
 
         for (Map.Entry<String, Integer> entry : map.entrySet()) {
-            StructureChannel channel = StructureChannelRegistry.getByName(entry.getKey());
+            String key = entry.getKey();
+            Integer value = entry.getValue();
+            if (key == null || value == null) {
+                continue;
+            }
+            StructureChannel channel = StructureChannelRegistry.getByName(key);
             if (channel != null) {
-                result.values.put(channel, entry.getValue());
+                result.setValue(channel, value);
             }
         }
         return result;
@@ -89,9 +95,12 @@ public final class StructureChannelValues {
         if (nbt == null || nbt.isEmpty()) return result;
 
         for (String key : nbt.getKeySet()) {
+            if (!nbt.hasKey(key, Constants.NBT.TAG_ANY_NUMERIC)) {
+                continue;
+            }
             StructureChannel channel = StructureChannelRegistry.getByName(key);
             if (channel != null) {
-                result.values.put(channel, nbt.getInteger(key));
+                result.setValue(channel, nbt.getInteger(key));
             }
         }
         return result;

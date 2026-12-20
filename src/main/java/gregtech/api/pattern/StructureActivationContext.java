@@ -34,7 +34,7 @@ public final class StructureActivationContext<T> {
                                       @Nullable StructureMatchSession session) {
         this.controller = controller;
         this.world = world;
-        this.controllerPos = controllerPos;
+        this.controllerPos = controllerPos == null ? null : controllerPos.toImmutable();
         this.prior = prior;
         this.session = session;
     }

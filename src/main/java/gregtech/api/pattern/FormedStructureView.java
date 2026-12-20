@@ -35,6 +35,8 @@ public final class FormedStructureView {
     private final Map<MultiblockAbility<?>, Integer> abilityCounts;
     @NotNull
     private final Map<String, Object> aggregateValues;
+    @NotNull
+    private final Map<String, StructureContributionKey<?, ?>> aggregateKeys;
     private final boolean flipped;
 
     private FormedStructureView(@Nullable FormedStructureMetadata metadata,
@@ -42,12 +44,14 @@ public final class FormedStructureView {
                                 @NotNull StructureOperationState operationState,
                                 @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
                                 @NotNull Map<String, Object> aggregateValues,
+                                @NotNull Map<String, StructureContributionKey<?, ?>> aggregateKeys,
                                 boolean flipped) {
         this.metadata = metadata;
         this.channelValues = channelValues.copy();
         this.operationState = operationState.copy();
         this.abilityCounts = Collections.unmodifiableMap(new LinkedHashMap<>(abilityCounts));
         this.aggregateValues = Collections.unmodifiableMap(new LinkedHashMap<>(aggregateValues));
+        this.aggregateKeys = Collections.unmodifiableMap(new LinkedHashMap<>(aggregateKeys));
         this.flipped = flipped;
     }
 
@@ -61,6 +65,7 @@ public final class FormedStructureView {
                 result.copyOperationState(),
                 result.getAbilityCounts(),
                 aggregate == null ? Collections.emptyMap() : aggregate.getAggregateValues(),
+                aggregate == null ? Collections.emptyMap() : aggregate.getAggregateKeys(),
                 result.isFlipped());
     }
 
@@ -147,6 +152,11 @@ public final class FormedStructureView {
     @Nullable
     @SuppressWarnings("unchecked")
     public <A> A getAggregate(@NotNull StructureContributionKey<?, A> key) {
+        StructureContributionKey<?, ?> recorded = aggregateKeys.get(key.getId());
+        if (recorded != null && !recorded.isCompatibleWith(key)) {
+            throw new IllegalArgumentException(
+                    "Contribution key id '" + key.getId() + "' has incompatible schema");
+        }
         return (A) aggregateValues.get(key.getId());
     }
 

@@ -41,10 +41,15 @@ public final class FluidStructureElements {
             @Override
             public boolean check(StructureEvaluationContext<Object> context) {
                 IBlockState blockState = context.getBlockState();
-                if (blockState == stillState) return true;
-                if (blockState.getBlock().isAir(blockState, context.getBlockAccess(), context.getPos()) ||
-                        blockState.getBlock() == fluidBlock) {
-                    context.getCollector().emit(FLUID_BLOCK_POSITIONS, context.getPos());
+                int kind = FluidStructureFillHelper.classifyFluidCell(
+                        blockState.equals(stillState),
+                        blockState.getBlock().isAir(blockState, context.getBlockAccess(), context.getPos()),
+                        blockState.getBlock() == fluidBlock);
+                if (kind == FluidStructureFillHelper.CELL_STILL_MATCH) {
+                    return true;
+                }
+                if (kind == FluidStructureFillHelper.CELL_NEEDS_FILL) {
+                    context.getCollector().emit(FLUID_BLOCK_POSITIONS, context.getPos().toImmutable());
                     return true;
                 }
                 return false;
@@ -66,7 +71,7 @@ public final class FluidStructureElements {
             public boolean placeBlock(StructureEvaluationContext<Object> context,
                                       EntityPlayer player) {
                 World world = context.getWorld();
-                if (world == null) return false;
+                if (world == null || !world.isBlockLoaded(context.getPos(), false)) return false;
                 IBlockState state = ConfigHolder.misc.showFluidsForAutoFillingMultiblocks ?
                         stillState : Blocks.AIR.getDefaultState();
                 return world.setBlockState(context.getPos(), state);
@@ -75,12 +80,22 @@ public final class FluidStructureElements {
     }
 
     public static void fillFluid(MultiblockControllerBase multi, List<BlockPos> toFill, FluidStack fluidStack) {
+        if (fluidStack == null || fluidStack.getFluid() == null) {
+            return;
+        }
         fillFluid(multi, toFill, fluidStack.getFluid());
     }
 
     public static void fillFluid(MultiblockControllerBase multi, List<BlockPos> toFill,
                                  net.minecraftforge.fluids.Fluid fluid) {
-        if (toFill.isEmpty()) return;
+        if (multi == null || toFill == null || toFill.isEmpty() || fluid == null || fluid.getBlock() == null) {
+            return;
+        }
+
+        World world = multi.getWorld();
+        if (world == null) {
+            return;
+        }
 
         AbstractRecipeLogic recipeLogic = multi.getRecipeLogic();
         if (recipeLogic == null) return;
@@ -88,20 +103,46 @@ public final class FluidStructureElements {
         IMultipleTankHandler fluidInputs = recipeLogic.inputTank();
         if (fluidInputs == null) return;
 
-        FluidStack toDrain = new FluidStack(fluid, net.minecraftforge.fluids.Fluid.BUCKET_VOLUME);
+        int bucketVolume = net.minecraftforge.fluids.Fluid.BUCKET_VOLUME;
+        FluidStack toDrain = new FluidStack(fluid, bucketVolume);
         FluidStack drained = fluidInputs.drain(toDrain, false);
-        if (drained == null || drained.amount == 0) return;
+        if (drained == null || !FluidStructureFillHelper.hasFullBucket(drained.amount, bucketVolume)) {
+            return;
+        }
 
-        if (drained.amount == net.minecraftforge.fluids.Fluid.BUCKET_VOLUME) {
-            World world = multi.getWorld();
-            BlockPos pos = toFill.get(0);
-
-            if (world.isBlockLoaded(pos) &&
-                    (world.isAirBlock(pos) || world.getBlockState(pos).getBlock() == fluid.getBlock())) {
-                world.setBlockState(pos, fluid.getBlock().getDefaultState(), Constants.BlockFlags.SEND_TO_CLIENTS);
-                fluidInputs.drain(drained, true);
-                toFill.remove(0);
+        IBlockState stillState = fluid.getBlock().getDefaultState();
+        for (int i = 0; i < toFill.size(); ) {
+            BlockPos pos = toFill.get(i);
+            if (pos == null) {
+                toFill.remove(i);
+                continue;
             }
+            boolean loaded = world.isBlockLoaded(pos, false);
+            IBlockState current = loaded ? world.getBlockState(pos) : null;
+            int action = FluidStructureFillHelper.classifyFillTarget(
+                    loaded,
+                    loaded && stillState.equals(current),
+                    loaded && world.isAirBlock(pos),
+                    loaded && current.getBlock() == fluid.getBlock());
+            if (action == FluidStructureFillHelper.FILL_WAIT_RETRY) {
+                i++;
+                continue;
+            }
+            if (action == FluidStructureFillHelper.FILL_SKIP_ALREADY_STILL
+                    || action == FluidStructureFillHelper.FILL_DROP_INVALID) {
+                toFill.remove(i);
+                continue;
+            }
+            boolean placed = world.setBlockState(pos, stillState, Constants.BlockFlags.SEND_TO_CLIENTS);
+            FluidStack actuallyDrained = placed ? fluidInputs.drain(drained, true) : null;
+            boolean drainedFull = actuallyDrained != null
+                    && FluidStructureFillHelper.hasFullBucket(actuallyDrained.amount, bucketVolume);
+            if (FluidStructureFillHelper.shouldCommitRemoval(placed, drainedFull)) {
+                toFill.remove(i);
+            } else if (placed) {
+                world.setBlockState(pos, current, Constants.BlockFlags.SEND_TO_CLIENTS);
+            }
+            return;
         }
     }
 }

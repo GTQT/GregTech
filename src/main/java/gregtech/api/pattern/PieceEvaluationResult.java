@@ -40,8 +40,6 @@ public final class PieceEvaluationResult {
     private final LongSet formedPositions;
     @NotNull
     private final LongSet watchedPositions;
-    @Nullable
-    private final PieceRuntime.Publication matcherPublication;
     @NotNull
     private final StructureContribution contribution;
     private final long semanticFingerprint;
@@ -54,7 +52,6 @@ public final class PieceEvaluationResult {
                                   @NotNull int[] repetitions,
                                   @NotNull LongSet formedPositions,
                                   @NotNull LongSet watchedPositions,
-                                  @Nullable PieceRuntime.Publication matcherPublication,
                                   @NotNull StructureContribution contribution) {
         this.piece = piece;
         this.status = status;
@@ -62,7 +59,6 @@ public final class PieceEvaluationResult {
         this.repetitions = repetitions.clone();
         this.formedPositions = immutableLongSet(formedPositions);
         this.watchedPositions = immutableLongSet(watchedPositions);
-        this.matcherPublication = matcherPublication;
         this.contribution = contribution;
         this.aspectFingerprints = computeAspectFingerprints();
         this.semanticFingerprint = aspectFingerprints[PieceDependencyAspect.ANY_RESULT.ordinal()];
@@ -76,9 +72,10 @@ public final class PieceEvaluationResult {
             @NotNull LongSet formedPositions,
             @NotNull LongSet watchedPositions,
             @NotNull StructureContribution contribution) {
-        return activeMatched(
-                piece, resolvedCenter, repetitions, formedPositions, watchedPositions,
-                (PieceRuntime.Publication) null, contribution);
+        return new PieceEvaluationResult(
+                piece, Status.ACTIVE_MATCHED, resolvedCenter,
+                repetitions == null ? new int[0] : repetitions,
+                formedPositions, watchedPositions, contribution);
     }
 
     @NotNull
@@ -91,8 +88,7 @@ public final class PieceEvaluationResult {
             @NotNull PieceRuntime runtime,
             @NotNull StructureContribution contribution) {
         return activeMatched(
-                piece, resolvedCenter, repetitions, formedPositions, watchedPositions,
-                runtime.capturePublication(), contribution);
+                piece, resolvedCenter, repetitions, formedPositions, watchedPositions, contribution);
     }
 
     @NotNull
@@ -104,17 +100,15 @@ public final class PieceEvaluationResult {
             @NotNull LongSet watchedPositions,
             @Nullable PieceRuntime.Publication matcherPublication,
             @NotNull StructureContribution contribution) {
-        return new PieceEvaluationResult(
-                piece, Status.ACTIVE_MATCHED, resolvedCenter,
-                repetitions == null ? new int[0] : repetitions,
-                formedPositions, watchedPositions, matcherPublication, contribution);
+        return activeMatched(
+                piece, resolvedCenter, repetitions, formedPositions, watchedPositions, contribution);
     }
 
     @NotNull
     public static PieceEvaluationResult inactive(@NotNull StructurePiece piece) {
         return new PieceEvaluationResult(
                 piece, Status.INACTIVE, null, new int[0],
-                LongSets.EMPTY_SET, LongSets.EMPTY_SET, null, StructureContribution.empty());
+                LongSets.EMPTY_SET, LongSets.EMPTY_SET, StructureContribution.empty());
     }
 
     /**
@@ -132,7 +126,7 @@ public final class PieceEvaluationResult {
         }
         return new PieceEvaluationResult(
                 piece, Status.OPTIONAL_UNMATCHED, null, new int[0],
-                LongSets.EMPTY_SET, watchedPositions, null, StructureContribution.empty());
+                LongSets.EMPTY_SET, watchedPositions, StructureContribution.empty());
     }
 
     @NotNull
@@ -193,14 +187,20 @@ public final class PieceEvaluationResult {
         if (getAspectFingerprint(aspect) != other.getAspectFingerprint(aspect)) {
             return false;
         }
-        return switch (aspect) {
-            case ACTIVATION -> status == other.status;
-            case CENTER -> status == other.status && Objects.equals(resolvedCenter, other.resolvedCenter);
-            case REPETITIONS -> status == other.status && Arrays.equals(repetitions, other.repetitions);
-            case CONTRIBUTION_VALUE, CONTROLLER_STATE ->
-                    status == other.status && contribution.semanticEquals(other.contribution);
-            case ANY_RESULT -> semanticallyEquals(other);
-        };
+        if (aspect == PieceDependencyAspect.ACTIVATION) {
+            return status == other.status;
+        }
+        if (aspect == PieceDependencyAspect.CENTER) {
+            return status == other.status && Objects.equals(resolvedCenter, other.resolvedCenter);
+        }
+        if (aspect == PieceDependencyAspect.REPETITIONS) {
+            return status == other.status && Arrays.equals(repetitions, other.repetitions);
+        }
+        if (aspect == PieceDependencyAspect.CONTRIBUTION_VALUE
+                || aspect == PieceDependencyAspect.CONTROLLER_STATE) {
+            return status == other.status && contribution.semanticEquals(other.contribution);
+        }
+        return semanticallyEquals(other);
     }
 
     boolean semanticallyEquals(@NotNull PieceEvaluationResult other) {

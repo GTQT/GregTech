@@ -9,8 +9,10 @@ import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Immutable structure intermediate representation (IR) for one structure piece.
@@ -89,9 +91,20 @@ public final class PieceTemplate {
                          @Nullable String[] aisleChannelNames,
                          @Nullable int[] externalCenterOffset,
                          @Nullable List<String> structureDescription) {
+        Objects.requireNonNull(elements, "elements must not be null");
+        Objects.requireNonNull(structureDir, "structureDir must not be null");
+        Objects.requireNonNull(aisleRepetitions, "aisleRepetitions must not be null");
+        if (structureDir.length != 3) {
+            throw new IllegalArgumentException("structureDir must have length 3, got " + structureDir.length);
+        }
+        if (aisleRepetitions.length != elements.length) {
+            throw new IllegalArgumentException(
+                    "aisleRepetitions length (" + aisleRepetitions.length + ") must match elements length ("
+                            + elements.length + ")");
+        }
         this.elements = elements;
         this.zLength = elements.length;
-        this.structureDir = structureDir;
+        this.structureDir = structureDir.clone();
         this.aisles = buildAisles(aisleRepetitions, aisleChannelNames);
 
         if (this.zLength > 0) {
@@ -112,16 +125,20 @@ public final class PieceTemplate {
                 ? unpackCenterOffset(externalCenterOffset)
                 : initializeCenterOffsets();
 
-        this.structureDescription = structureDescription == null
+        this.structureDescription = (structureDescription == null || structureDescription.isEmpty())
                 ? Collections.emptyList()
-                : Collections.unmodifiableList(structureDescription);
+                : Collections.unmodifiableList(new ArrayList<>(structureDescription));
     }
 
     private static AisleDef[] buildAisles(@NotNull int[][] aisleRepetitions, @Nullable String[] aisleChannelNames) {
         AisleDef[] result = new AisleDef[aisleRepetitions.length];
         for (int i = 0; i < aisleRepetitions.length; i++) {
+            int[] pair = aisleRepetitions[i];
+            if (pair == null || pair.length != 2 || pair[0] < 0 || pair[1] < pair[0]) {
+                throw new IllegalArgumentException("Invalid aisle repetition range at index " + i);
+            }
             String name = (aisleChannelNames != null && i < aisleChannelNames.length) ? aisleChannelNames[i] : null;
-            result[i] = new AisleDef(aisleRepetitions[i][0], aisleRepetitions[i][1], name);
+            result[i] = new AisleDef(pair[0], pair[1], name);
         }
         return result;
     }
@@ -179,7 +196,7 @@ public final class PieceTemplate {
     }
 
     public RelativeDirection[] getStructureDir() {
-        return structureDir;
+        return structureDir.clone();
     }
 
     public int getXLength() {
@@ -219,7 +236,16 @@ public final class PieceTemplate {
     public BlockPos[] computeWorldAABB(@NotNull BlockPos centerPos,
                                        @NotNull StructureOrientation orientation,
                                        int margin) {
+        if (margin < 0) {
+            throw new IllegalArgumentException("AABB margin must be >= 0, got " + margin);
+        }
         int maxFingerLen = getMaxExpandedFingerLength();
+        if (xLength <= 0 || yLength <= 0 || maxFingerLen <= 0) {
+            return new BlockPos[]{
+                    centerPos.add(-margin, -margin, -margin),
+                    centerPos.add(margin, margin, margin)
+            };
+        }
         CenterOffset co = this.centerOffset;
 
         int xMin = -co.x();

@@ -51,7 +51,13 @@ public final class StructureExternalDependencySnapshot {
             return new StructureExternalDependencySnapshot(Collections.emptyMap());
         }
         Map<StructureExternalDependencyKey<?>, Object> values = new LinkedHashMap<>(keys.size());
+        Map<String, StructureExternalDependencyKey<?>> seenById = new LinkedHashMap<>(keys.size());
         for (StructureExternalDependencyKey<?> key : keys) {
+            StructureExternalDependencyKey<?> existing = seenById.putIfAbsent(key.getId(), key);
+            if (existing != null && existing != key) {
+                throw new IllegalArgumentException(
+                        "External dependency key id collision: '" + key.getId() + "'");
+            }
             values.put(key, key.snapshot(controller));
         }
         return new StructureExternalDependencySnapshot(values);
@@ -93,11 +99,29 @@ public final class StructureExternalDependencySnapshot {
                 changed.add(key);
                 continue;
             }
+            StructureExternalDependencyKey<?> prevKey = findExactKey(previous.values, key.getId());
+            StructureExternalDependencyKey<?> currKey = findExactKey(values, key.getId());
+            if (prevKey != currKey) {
+                throw new IllegalArgumentException(
+                        "External dependency key id collision: '" + key.getId() + "'");
+            }
             if (!key.equivalentObjects(previous.values.get(key), values.get(key))) {
                 changed.add(key);
             }
         }
         return new ChangeSet(changed);
+    }
+
+    @Nullable
+    private static StructureExternalDependencyKey<?> findExactKey(
+            @NotNull Map<StructureExternalDependencyKey<?>, Object> map,
+            @NotNull String id) {
+        for (StructureExternalDependencyKey<?> candidate : map.keySet()) {
+            if (candidate.getId().equals(id)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     @NotNull

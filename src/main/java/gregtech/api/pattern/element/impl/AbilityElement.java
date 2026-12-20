@@ -17,7 +17,6 @@ import gregtech.api.util.ExteriorFacingBlockInfo;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 
-import org.apache.commons.lang3.ArrayUtils;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Arrays;
@@ -48,17 +47,20 @@ public class AbilityElement implements ITypedStructureElement<Object> {
 
     public AbilityElement(int minCount, int maxCount, int previewCount,
                           MultiblockAbility<?>... abilities) {
-        this(minCount, maxCount, -1, -1, previewCount, abilities);
+        this(minCount, maxCount, 0, -1, previewCount, abilities);
     }
 
     private AbilityElement(int minCount, int maxCount, int minLayerCount, int maxLayerCount, int previewCount,
                            MultiblockAbility<?>... abilities) {
+        Objects.requireNonNull(abilities, "AbilityElement abilities must not be null");
+        ElementCountPolicyHelper.validateCountBounds(minCount, maxCount, "AbilityElement global");
+        ElementCountPolicyHelper.validateCountBounds(minLayerCount, maxLayerCount, "AbilityElement layer");
         this.abilities = Arrays.stream(abilities)
                 .filter(Objects::nonNull)
                 .toArray(MultiblockAbility<?>[]::new);
-        this.minCount = minCount;
+        this.minCount = ElementCountPolicyHelper.normalizeMinCount(minCount);
         this.maxCount = maxCount;
-        this.minLayerCount = minLayerCount;
+        this.minLayerCount = ElementCountPolicyHelper.normalizeMinCount(minLayerCount);
         this.maxLayerCount = maxLayerCount;
         this.previewCount = previewCount;
         this.preview = buildPreview();
@@ -137,10 +139,10 @@ public class AbilityElement implements ITypedStructureElement<Object> {
 
     @Override
     public void collectRequirements(@NotNull StructureEvaluationContext<Object> context) {
-        if (!hasCountConstraint()) {
+        if (!ElementCountPolicyHelper.hasLimit(minCount, maxCount)) {
             return;
         }
-        if (abilities.length == 1) {
+        if (ElementCountPolicyHelper.shouldDeclareSingleAbility(abilities.length == 1, true)) {
             context.getCollector().declareAbility(
                     this, abilities[0], minCount, maxCount,
                     () -> new CountLimitError(CountLimitError.Kind.MIN_GLOBAL, minCount),
@@ -154,19 +156,16 @@ public class AbilityElement implements ITypedStructureElement<Object> {
     }
 
     private boolean hasCountConstraint() {
-        return minCount > 0 || maxCount >= 0;
+        return ElementCountPolicyHelper.hasLimit(minCount, maxCount);
     }
 
     private MultiblockAbility<?> findMatchedAbility(IMultiblockAbilityPart<?> abilityPart) {
         if (abilityPart == null) {
             return null;
         }
-        for (MultiblockAbility<?> ability : abilityPart.getAbilities()) {
-            if (ArrayUtils.contains(abilities, ability)) {
-                return ability;
-            }
-        }
-        return null;
+        Object[] partAbilities = abilityPart.getAbilities().toArray();
+        int idx = ElementCountPolicyHelper.indexOfIdentityMatch(abilities, partAbilities);
+        return idx < 0 ? null : (MultiblockAbility<?>) partAbilities[idx];
     }
 
     @NotNull
@@ -176,11 +175,12 @@ public class AbilityElement implements ITypedStructureElement<Object> {
                 StructureElementPreview.CandidateGroup.builder(this::getCandidates)
                         .abilities(abilities)
                         .tileCandidates(this::registeredTiles);
-        boolean isLimited = hasCountConstraint() || minLayerCount > 0 || maxLayerCount >= 0;
+        boolean isLimited = ElementCountPolicyHelper.isPreviewLimited(
+                minCount, maxCount, minLayerCount, maxLayerCount);
         if (hasCountConstraint()) {
             groupBuilder.global(minCount, maxCount);
         }
-        if (minLayerCount > 0 || maxLayerCount >= 0) {
+        if (ElementCountPolicyHelper.hasLimit(minLayerCount, maxLayerCount)) {
             groupBuilder.layer(minLayerCount, maxLayerCount);
         }
         if (previewCount >= 0) {

@@ -17,8 +17,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -208,15 +210,29 @@ public final class AbilityPlacementTracker {
     }
 
     void adjustAbilities(@NotNull List<MultiblockAbility<?>> abilities, int delta) {
-        if (abilities.isEmpty()) return;
-        for (MultiblockAbility<?> ability : abilities) {
+        if (abilities.isEmpty() || delta == 0) return;
+        Set<MultiblockAbility<?>> unique = new LinkedHashSet<>(abilities);
+        for (MultiblockAbility<?> ability : unique) {
             if (limits.containsKey(ability)) {
-                if (counts.merge(ability, delta, Integer::sum) == 0) counts.remove(ability);
+                int updated = counts.getOrDefault(ability, 0) + delta;
+                if (updated <= 0) {
+                    counts.remove(ability);
+                } else {
+                    counts.put(ability, updated);
+                }
             }
         }
+        List<MultiblockAbility<?>> uniqueAbilities = unique.size() == abilities.size()
+                ? abilities
+                : new ArrayList<>(unique);
         for (AbilityGroupLimit groupLimit : groupLimits) {
-            if (groupLimit.matchesAny(abilities)) {
-                if (groupCounts.merge(groupLimit, delta, Integer::sum) == 0) groupCounts.remove(groupLimit);
+            if (groupLimit.matchesAny(uniqueAbilities)) {
+                int updated = groupCounts.getOrDefault(groupLimit, 0) + delta;
+                if (updated <= 0) {
+                    groupCounts.remove(groupLimit);
+                } else {
+                    groupCounts.put(groupLimit, updated);
+                }
             }
         }
     }

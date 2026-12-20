@@ -9,6 +9,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Per-cell preview metadata consumed by JEI/projector tooling.
@@ -27,8 +28,8 @@ public final class StructureElementPreviewEntry {
     StructureElementPreviewEntry(@NotNull StructureElementPreview preview,
                                  @NotNull List<String> tooltip,
                                  @Nullable StructureElementPreview.CandidateGroup selectedGroup) {
-        this.preview = preview;
-        this.tooltip = Collections.unmodifiableList(new ArrayList<>(tooltip));
+        this.preview = Objects.requireNonNull(preview, "preview");
+        this.tooltip = Collections.unmodifiableList(new ArrayList<>(Objects.requireNonNull(tooltip, "tooltip")));
         this.selectedGroup = selectedGroup;
     }
 

@@ -4,6 +4,7 @@ import gregtech.api.util.BlockInfo;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import net.minecraft.world.World;
 import org.jetbrains.annotations.NotNull;
@@ -51,7 +52,7 @@ public final class PieceRuntime {
      * Block positions (as longs) belonging to this piece when formed.
      * Replaced atomically via {@link #swapPositions(LongSet)}.
      */
-    private volatile LongSet positions = new LongOpenHashSet();
+    private volatile LongSet positions = LongSets.EMPTY_SET;
     private volatile boolean validated = false;
     private volatile boolean dirty = true;
 
@@ -93,7 +94,9 @@ public final class PieceRuntime {
     }
 
     public void swapPositions(@NotNull LongSet newPositions) {
-        this.positions = newPositions;
+        this.positions = newPositions.isEmpty()
+                ? LongSets.EMPTY_SET
+                : LongSets.unmodifiable(new LongOpenHashSet(newPositions));
     }
 
     public boolean isValidated() {
@@ -134,7 +137,9 @@ public final class PieceRuntime {
 
     void restoreTo(@NotNull Checkpoint checkpoint) {
         state.restoreTo(checkpoint.stateCheckpoint);
-        positions = new LongOpenHashSet(checkpoint.positions);
+        positions = checkpoint.positions.isEmpty()
+                ? LongSets.EMPTY_SET
+                : LongSets.unmodifiable(new LongOpenHashSet(checkpoint.positions));
         validated = checkpoint.validated;
         dirty = checkpoint.dirty;
         lastFormedReps = checkpoint.lastFormedReps == null ? null : checkpoint.lastFormedReps.clone();
@@ -161,11 +166,11 @@ public final class PieceRuntime {
 
     @Nullable
     public int[] getLastFormedReps() {
-        return lastFormedReps;
+        return lastFormedReps == null ? null : lastFormedReps.clone();
     }
 
     public void publishPositionSet(@NotNull LongSet set) {
-        this.positions = set;
+        swapPositions(set);
     }
 
     // --- Reset ---
@@ -174,8 +179,9 @@ public final class PieceRuntime {
     public void reset() {
         this.validated = false;
         this.dirty = true;
-        this.positions = new LongOpenHashSet();
+        this.positions = LongSets.EMPTY_SET;
         this.state.clearCache();
+        this.state.clearFormedRepetitionCount();
         this.lastFormedReps = null;
     }
 
@@ -185,7 +191,7 @@ public final class PieceRuntime {
     public void publishInactive() {
         this.validated = true;
         this.dirty = false;
-        this.positions = new LongOpenHashSet();
+        this.positions = LongSets.EMPTY_SET;
         this.state.clearCache();
         this.state.clearFormedRepetitionCount();
         this.lastFormedReps = null;

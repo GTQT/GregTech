@@ -7,6 +7,7 @@ import gregtech.common.ConfigHolder;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -68,9 +69,11 @@ public final class TemplatePool {
     @NotNull
     @SuppressWarnings("unchecked")
     public <T> SoftReferenceHolder<T> registerGeneric(@NotNull String key, @NotNull Supplier<T> factory) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(factory, "factory");
         SoftReferenceHolder<T> holder = (SoftReferenceHolder<T>) genericPool.computeIfAbsent(key, k -> {
             totalRegistrations.incrementAndGet();
-            return SoftReferenceHolder.of(factory);
+            return SoftReferenceHolder.ofPooled(factory);
         });
         return holder;
     }
@@ -174,7 +177,7 @@ public final class TemplatePool {
             return loaded;
         }
 
-        /** Total number of register() calls (including idempotent duplicates) */
+        /** Number of unique keys registered in the pool */
         public int getTotalRegistrations() {
             return totalRegistrations;
         }

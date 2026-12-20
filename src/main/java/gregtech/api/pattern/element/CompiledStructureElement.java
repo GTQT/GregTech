@@ -25,11 +25,11 @@ import java.util.Set;
 public final class CompiledStructureElement<T> implements IStructureElement<T> {
 
     private final IStructureElement<T> source;
-    private final Set<StructureElementCapability> capabilities;
+    @Nullable
+    private volatile Set<StructureElementCapability> capabilities;
 
     private CompiledStructureElement(@NotNull IStructureElement<T> source) {
         this.source = source;
-        this.capabilities = StructureElementCapability.copyOf(source.getCapabilities());
     }
 
     @NotNull
@@ -68,9 +68,19 @@ public final class CompiledStructureElement<T> implements IStructureElement<T> {
     }
 
     @NotNull
+    public IStructureElement<T> getSource() {
+        return source;
+    }
+
+    @NotNull
     @Override
     public Set<StructureElementCapability> getCapabilities() {
-        return capabilities;
+        Set<StructureElementCapability> cached = capabilities;
+        if (cached == null) {
+            cached = StructureElementCapability.copyOf(source.getCapabilities());
+            capabilities = cached;
+        }
+        return cached;
     }
 
     @Override
@@ -130,7 +140,7 @@ public final class CompiledStructureElement<T> implements IStructureElement<T> {
 
     @Override
     public void spawnHint(@NotNull StructureEvaluationContext<T> context) {
-        spawnHintWithResult(context);
+        context.probeAction(source::spawnHint);
     }
 
     @NotNull

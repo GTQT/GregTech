@@ -12,6 +12,7 @@ import net.minecraft.world.World;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -193,25 +194,17 @@ public class MultiPiecePattern {
      * or maps to no visible piece.
      */
     public int resolveToolingPieceIndex(int toolingPieceIndex) {
-        if (toolingPieceIndex < 1 || toolingPieceIndex > toolingPieceList.size()) {
-            return -1;
+        List<String> names = new ArrayList<>(toolingPieceList.size());
+        for (StructurePiece piece : toolingPieceList) {
+            names.add(piece.getName());
         }
-        StructurePiece piece = toolingPieceList.get(toolingPieceIndex - 1);
-        Integer compiledIndex = toolingPieceIndices.get(piece.getName());
-        return compiledIndex == null ? -1 : compiledIndex;
+        return MultiPiecePatternHelper.resolveCompiledIndex(
+                toolingPieceIndex, names, toolingPieceIndices);
     }
 
-    /**
-     * Resolve a 1-based user-facing tooling piece index to the compiled piece.
-     *
-     * @return the visible piece, or null when the tooling index is invalid.
-     */
     @Nullable
     public StructurePiece getToolingPiece(int toolingPieceIndex) {
-        if (toolingPieceIndex < 1 || toolingPieceIndex > toolingPieceList.size()) {
-            return null;
-        }
-        return toolingPieceList.get(toolingPieceIndex - 1);
+        return MultiPiecePatternHelper.selectToolingPiece(toolingPieceIndex, toolingPieceList);
     }
 
     /**
@@ -381,6 +374,7 @@ public class MultiPiecePattern {
             StructureActivationContext<MultiblockControllerBase> activation =
                     new StructureActivationContext<>(controller, world, controllerPos, prior, session);
             if (!piece.isActive(activation)) {
+                runtime.publishInactive();
                 resultTable.add(PieceEvaluationResult.inactive(piece));
                 continue;
             }
@@ -458,6 +452,23 @@ public class MultiPiecePattern {
         StructureResultTable completedTable = resultTable.build();
         StructureAggregateFolder.Result contributionAggregate =
                 StructureAggregateFolder.fold(this, completedTable);
+        if (!contributionAggregate.isMatched()) {
+            StructureFailureTrace.Kind kind = contributionAggregate.getMissingAbilities().isEmpty()
+                    ? StructureFailureTrace.Kind.COUNT_LIMIT
+                    : StructureFailureTrace.Kind.MISSING_ABILITY;
+            StructureFailureTrace failure = createActiveGraphValidationFailureTrace(
+                    controller, controllerPos, orientation,
+                    contributionAggregate.getErrorMessage() == null
+                            ? "Active-graph validation failed"
+                            : contributionAggregate.getErrorMessage(),
+                    kind, contributionAggregate.getMissingAbilities(),
+                    contributionAggregate.getAbilityCounts(),
+                    lastActivePieceName, lastActivePieceCenter);
+            return ActiveGraphCheckResult.failure(
+                    failure, contributionAggregate.getMissingAbilities(),
+                    contributionAggregate.getAbilityCounts(),
+                    orientation.isFlipped(), completedTable, contributionAggregate);
+        }
         StructureMatchSession.Validation validation = session.validate(true);
         if (!validation.success) {
             StructureFailureTrace.Kind kind = validation.missingAbilities.isEmpty()
@@ -545,8 +556,7 @@ public class MultiPiecePattern {
     }
 
     private int activePieceDepth(@NotNull StructurePiece piece) {
-        int index = pieceList.indexOf(piece);
-        return index < 0 ? 0 : index + 1;
+        return MultiPiecePatternHelper.computeActivePieceDepth(pieceList.indexOf(piece));
     }
 
     public static final class ActiveGraphCheckResult {
@@ -595,7 +605,8 @@ public class MultiPiecePattern {
                                               @NotNull StructureResultTable resultTable,
                                               @NotNull StructureAggregateFolder.Result contributionAggregate) {
             return new ActiveGraphCheckResult(true, metadata, operationState, null,
-                    Collections.emptyMap(), Collections.emptyMap(), flipped,
+                    Collections.emptyMap(),
+                    contributionAggregate.getAbilityCounts(), flipped,
                     resultTable, contributionAggregate);
         }
 
@@ -875,8 +886,25 @@ public class MultiPiecePattern {
                                                          @NotNull ItemStack triggerStack,
                                                          @Nullable Map<BlockPos, ItemStack> cellOverrides,
                                                          boolean useNetworkStock) {
+        return autoBuildPieceWithResult(pieceIndex, player, controller, orientation, channelValues,
+                runtimes, abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock, null);
+    }
+
+    @NotNull
+    StructureBuildResult autoBuildPieceWithResult(int pieceIndex,
+                                                  EntityPlayer player,
+                                                  MultiblockControllerBase controller,
+                                                  @NotNull StructureOrientation orientation,
+                                                  @Nullable Map<String, Integer> channelValues,
+                                                  @NotNull PieceRuntimes runtimes,
+                                                  @NotNull AbilityPlacementTracker abilityTracker,
+                                                  @NotNull StructureEvaluationContext.Operation operation,
+                                                  @NotNull ItemStack triggerStack,
+                                                  @Nullable Map<BlockPos, ItemStack> cellOverrides,
+                                                  boolean useNetworkStock,
+                                                  @Nullable Object2IntOpenCustomHashMap<ItemStack> sharedDryRunConsumed) {
         StructureBuildResult.Builder result = StructureBuildResult.builder();
-        if (pieceIndex < 1 || pieceIndex > pieceList.size()) {
+        if (!MultiPiecePatternHelper.isValidOneBasedIndex(pieceIndex, pieceList.size())) {
             return result.recordInvalidPieceRequest().build();
         }
 
@@ -889,12 +917,8 @@ public class MultiPiecePattern {
             return result.recordInvalidPieceRequest().build();
         }
 
-        // Build prior metadata from preceding pieces' runtime state. The
-        // check path accumulates this incrementally as each piece is checked;
-        // the auto-build path is per-piece, so we rebuild it on demand from
-        // whatever the previous pieces' runtimes have cached via
-        // PieceRuntime.getLastFormedReps().
-        FormedStructureMetadata prior = buildPriorMetadata(pieceIndex, runtimes, controller, orientation);
+        FormedStructureMetadata prior = buildPriorMetadata(
+                pieceIndex, runtimes, controller, orientation, channelValues);
         if (!piece.isActive(activationContext(controller, prior, null))) {
             return result.recordInactivePiece().build();
         }
@@ -904,11 +928,12 @@ public class MultiPiecePattern {
                         repeatPiece.autoBuildAtRepeatedWithResult(
                                 player, controller, controller.getPos(), orientation, piecePrior,
                                 channelValues, pieceRuntime, abilityTracker,
-                                operation, triggerStack, cellOverrides, useNetworkStock),
+                                operation, triggerStack, cellOverrides, useNetworkStock, sharedDryRunConsumed),
                 (fixedPiece, pieceRuntime, piecePrior, traversal) ->
                         pieceRuntime.getState().autoBuildAtWithResult(
                                 player, controller, traversal, channelValues,
-                                abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock)));
+                                abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock,
+                                sharedDryRunConsumed)));
         return result.build();
     }
 
@@ -932,20 +957,26 @@ public class MultiPiecePattern {
             @NotNull ItemStack triggerStack) {
         StructureHintResult.Builder result = StructureHintResult.builder();
 
+        int toolingIndex = 0;
         for (int pieceIndex = 1; pieceIndex <= pieceList.size(); pieceIndex++) {
             StructurePiece piece = pieceList.get(pieceIndex - 1);
             PieceRuntime runtime = runtimes.get(piece);
             if (runtime == null) continue;
             if (!piece.isToolingVisible()) continue;
+            toolingIndex++;
+            if (StructureExclusions.isExcluded(channelValues, toolingIndex)) {
+                result.recordInactivePiece();
+                continue;
+            }
 
-            FormedStructureMetadata prior = buildPriorMetadata(pieceIndex, runtimes, controller, orientation);
+            FormedStructureMetadata prior = buildPriorMetadata(
+                    pieceIndex, runtimes, controller, orientation, channelValues);
             if (!piece.isActive(activationContext(controller, prior, null))) {
                 result.recordInactivePiece();
                 continue;
             }
 
             result.recordActivePiece();
-            BlockPos pieceCenter = piece.getCenterPos(controller.getPos(), orientation, prior);
             result.merge(dispatchPieceTraversal(
                     piece, runtime, controller, orientation, prior,
                     (repeatPiece, pieceRuntime, piecePrior) ->
@@ -972,14 +1003,9 @@ public class MultiPiecePattern {
      */
     @NotNull
     private FormedStructureMetadata buildPriorMetadata(int upToIndex, @NotNull PieceRuntimes runtimes,
-                                                       @NotNull MultiblockControllerBase controller) {
-        return buildPriorMetadata(upToIndex, runtimes, controller, StructureOrientation.fromController(controller));
-    }
-
-    @NotNull
-    private FormedStructureMetadata buildPriorMetadata(int upToIndex, @NotNull PieceRuntimes runtimes,
                                                        @NotNull MultiblockControllerBase controller,
-                                                       @NotNull StructureOrientation orientation) {
+                                                       @NotNull StructureOrientation orientation,
+                                                       @Nullable Map<String, Integer> channelValues) {
         Map<String, int[]> priorRepeats = new HashMap<>();
         Map<String, BlockPos> priorCenters = new HashMap<>();
         for (int i = 0; i < upToIndex - 1; i++) {
@@ -988,9 +1014,15 @@ public class MultiPiecePattern {
             if (r == null) continue;
             FormedStructureMetadata prior = FormedStructureMetadata.fromCheckResult(
                     new HashMap<>(priorRepeats), Collections.emptyMap(), new HashMap<>(priorCenters));
+            if (!p.isActive(activationContext(controller, prior, null))) {
+                continue;
+            }
             BlockPos center = p.getCenterPos(controller.getPos(), orientation, prior);
             priorCenters.put(p.getName(), center);
             int[] reps = r.getLastFormedReps();
+            if ((reps == null || reps.length == 0) && p instanceof RepeatGroupPiece) {
+                reps = ((RepeatGroupPiece) p).resolveRepetitions(channelValues);
+            }
             if (reps != null && reps.length > 0) {
                 priorRepeats.put(p.getName(), reps.clone());
             }
@@ -1038,7 +1070,8 @@ public class MultiPiecePattern {
      *         a {@link RepeatGroupPiece}
      */
     public boolean isSingleNonRepeatablePiece() {
-        return pieceList.size() == 1 && !(pieceList.get(0) instanceof RepeatGroupPiece);
+        return MultiPiecePatternHelper.isSingleNonRepeatable(
+                pieceList.size(), !pieceList.isEmpty() && pieceList.get(0) instanceof RepeatGroupPiece);
     }
 
     /**
@@ -1058,25 +1091,13 @@ public class MultiPiecePattern {
 
     @NotNull
     private static List<StructurePiece> computeToolingPieceList(@NotNull List<StructurePiece> pieces) {
-        List<StructurePiece> visible = new ArrayList<>();
-        for (StructurePiece piece : pieces) {
-            if (piece.isToolingVisible()) {
-                visible.add(piece);
-            }
-        }
-        return visible;
+        return MultiPiecePatternHelper.collectToolingPieces(pieces, StructurePiece::isToolingVisible);
     }
 
     @NotNull
     private static Map<String, Integer> computeToolingPieceIndices(@NotNull List<StructurePiece> pieces) {
-        Map<String, Integer> indices = new LinkedHashMap<>();
-        for (int i = 0; i < pieces.size(); i++) {
-            StructurePiece piece = pieces.get(i);
-            if (piece.isToolingVisible()) {
-                indices.put(piece.getName(), i + 1);
-            }
-        }
-        return indices;
+        return MultiPiecePatternHelper.mapToolingPieceCompiledIndices(
+                pieces, StructurePiece::isToolingVisible, StructurePiece::getName);
     }
 
     // --- Builder ---

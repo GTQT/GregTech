@@ -2,6 +2,8 @@ package gregtech.api.pattern.casing;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
 import org.jetbrains.annotations.NotNull;
@@ -45,9 +47,18 @@ public interface ICasing {
     @NotNull
     default ItemStack getItemStack() {
         IBlockState state = getBlockState();
+        if (state == null) {
+            return ItemStack.EMPTY;
+        }
         Block block = state.getBlock();
-        int meta = block.getMetaFromState(state);
-        return new ItemStack(block, 1, meta);
+        if (block == null) {
+            return ItemStack.EMPTY;
+        }
+        Item item = Item.getItemFromBlock(block);
+        if (item == null || item == Items.AIR) {
+            return ItemStack.EMPTY;
+        }
+        return new ItemStack(item, 1, block.damageDropped(state));
     }
 
     /**

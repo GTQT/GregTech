@@ -122,7 +122,10 @@ public class PatternError {
     @NotNull
     public List<List<ItemStack>> getCandidates() {
         return candidateGroups()
-                .map(group -> group.getItemCandidates().filter(stack -> !stack.isEmpty()).collect(Collectors.toList()))
+                .filter(group -> group != null && group.getItemCandidates() != null)
+                .map(group -> group.getItemCandidates()
+                        .filter(stack -> stack != null && !stack.isEmpty())
+                        .collect(Collectors.toList()))
                 .filter(group -> !group.isEmpty())
                 .collect(Collectors.toList());
     }
@@ -130,24 +133,27 @@ public class PatternError {
     @NotNull
     public List<ItemStack> getRepresentatives() {
         List<ItemStack> result = new ArrayList<>();
-        candidateGroups().forEach(group -> group.getItemCandidates()
-                .filter(stack -> !stack.isEmpty()).limit(1).forEach(result::add));
+        candidateGroups()
+                .filter(group -> group != null && group.getItemCandidates() != null)
+                .forEach(group -> group.getItemCandidates()
+                        .filter(stack -> stack != null && !stack.isEmpty())
+                        .limit(1)
+                        .forEach(result::add));
         return result;
     }
 
     @SideOnly(Side.CLIENT)
     public String getErrorInfo() {
-        StringBuilder builder = new StringBuilder();
+        List<String> names = new ArrayList<>();
         for (ItemStack candidate : getRepresentatives()) {
-            builder.append(candidate.getDisplayName());
-            builder.append(", ");
+            names.add(candidate.getDisplayName());
         }
-        builder.append("...");
-        return IKey.lang("gregtech.multiblock.pattern.error", builder.toString(), getPosString(getPos())).toString();
+        String joined = StructureFailureReportHelper.formatRepresentativeList(names);
+        return IKey.lang("gregtech.multiblock.pattern.error", joined, getPosString(getPos())).toString();
     }
 
     @NotNull
     public String getPosString(@Nullable BlockPos pos) {
-        return pos == null ? "" : "[X:" + pos.getX() + " Y:" + pos.getY() + " Z:" + pos.getZ() + "]";
+        return StructureFailureReportHelper.formatPosString(pos);
     }
 }

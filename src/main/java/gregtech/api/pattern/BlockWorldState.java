@@ -114,7 +114,7 @@ public class BlockWorldState {
     }
 
     public boolean transaction(Supplier<Boolean> action) {
-        return transactionValue(ignored -> action.get(), Boolean.TRUE::equals);
+        return Boolean.TRUE.equals(transactionValue(ignored -> action.get(), Boolean.TRUE::equals));
     }
 
     public void transactionAction(Consumer<BlockWorldState> action) {
@@ -143,7 +143,7 @@ public class BlockWorldState {
     }
 
     public boolean probe(Supplier<Boolean> action) {
-        return probeValue(ignored -> action.get());
+        return Boolean.TRUE.equals(probeValue(ignored -> action.get()));
     }
 
     public void probeAction(Consumer<BlockWorldState> action) {
@@ -201,10 +201,13 @@ public class BlockWorldState {
 
     public IBlockState getOffsetState(EnumFacing face) {
         if (pos instanceof MutableBlockPos) {
-            ((MutableBlockPos) pos).move(face);
-            IBlockState blockState = blockAccess.getBlockState(pos);
-            ((MutableBlockPos) pos).move(face.getOpposite());
-            return blockState;
+            MutableBlockPos mutable = (MutableBlockPos) pos;
+            mutable.move(face);
+            try {
+                return blockAccess.getBlockState(mutable);
+            } finally {
+                mutable.move(face.getOpposite());
+            }
         }
         return blockAccess.getBlockState(this.pos.offset(face));
     }

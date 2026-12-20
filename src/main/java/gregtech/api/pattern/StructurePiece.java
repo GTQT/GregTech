@@ -161,8 +161,15 @@ public class StructurePiece {
         this(name, template, offset, offsetMode, null);
     }
 
+    private static final SnapshotChecker NOOP_SNAPSHOT_CHECKER =
+            (s, o, orientation, p, r, session) -> false;
+
     private static SnapshotChecker noopSnapshotChecker() {
-        return (s, o, orientation, p, r, session) -> false;
+        return NOOP_SNAPSHOT_CHECKER;
+    }
+
+    public boolean hasSnapshotChecker() {
+        return snapshotChecker != NOOP_SNAPSHOT_CHECKER;
     }
 
     /**

@@ -35,12 +35,13 @@ public final class StructureExternalDependencyKey<T> {
             @NotNull String id,
             @NotNull Function<MultiblockControllerBase, T> snapshot,
             @NotNull BiPredicate<T, T> equivalent) {
+        Objects.requireNonNull(id, "id");
         if (id.isEmpty() || id.indexOf(':') <= 0 || id.endsWith(":")) {
             throw new IllegalArgumentException("External dependency key id must be namespaced: " + id);
         }
         this.id = id;
-        this.snapshot = snapshot;
-        this.equivalent = equivalent;
+        this.snapshot = Objects.requireNonNull(snapshot, "snapshot");
+        this.equivalent = Objects.requireNonNull(equivalent, "equivalent");
     }
 
     @NotNull

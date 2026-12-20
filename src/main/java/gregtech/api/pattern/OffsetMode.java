@@ -46,7 +46,7 @@ public enum OffsetMode {
                     offset[0], 0, offset[2],
                     orientation.getStructureFront(), orientation.getUp(),
                     orientation.isFlipped(), PIECE_OFFSET_DIRECTIONS);
-            return controllerPos.add(horizontal.getX(), offset[1], horizontal.getZ());
+            return controllerPos.add(horizontal.getX(), offset[1] + horizontal.getY(), horizontal.getZ());
         }
     };
 

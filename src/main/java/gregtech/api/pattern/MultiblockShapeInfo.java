@@ -19,7 +19,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-import static gregtech.api.util.RelativeDirection.*;
+import static gregtech.api.util.RelativeDirection.DOWN;
+import static gregtech.api.util.RelativeDirection.FRONT;
+import static gregtech.api.util.RelativeDirection.RIGHT;
 
 public class MultiblockShapeInfo {
 
@@ -60,15 +62,7 @@ public class MultiblockShapeInfo {
             this.structureDir[0] = Objects.requireNonNull(one);
             this.structureDir[1] = Objects.requireNonNull(two);
             this.structureDir[2] = Objects.requireNonNull(three);
-            int flags = 0;
-            for (RelativeDirection relativeDirection : this.structureDir) {
-                switch (relativeDirection) {
-                    case UP, DOWN -> flags |= 0x1;
-                    case LEFT, RIGHT -> flags |= 0x2;
-                    case FRONT, BACK -> flags |= 0x4;
-                }
-            }
-            if (flags != 0x7) throw new IllegalArgumentException("The directions must be on different axes!");
+            StructureShapeGeometryHelper.validateOrthogonalDirections(one, two, three);
         }
 
         public Builder aisle(String... data) {
@@ -77,7 +71,7 @@ public class MultiblockShapeInfo {
         }
 
         public Builder where(char symbol, BlockInfo value) {
-            this.symbolMap.put(symbol, value);
+            this.symbolMap.put(symbol, value == null ? BlockInfo.EMPTY : value);
             return this;
         }
 
@@ -90,10 +84,14 @@ public class MultiblockShapeInfo {
         }
 
         public Builder where(char symbol, MetaTileEntity tileEntity, EnumFacing frontSide) {
+            Objects.requireNonNull(tileEntity, "tileEntity must not be null");
             MetaTileEntityHolder holder = new MetaTileEntityHolder();
             holder.setMetaTileEntity(tileEntity);
-            holder.getMetaTileEntity().onPlacement();
-            holder.getMetaTileEntity().setFrontFacing(frontSide);
+            MetaTileEntity stored = holder.getMetaTileEntity();
+            if (stored != null) {
+                stored.onPlacement();
+                stored.setFrontFacing(frontSide);
+            }
             return where(symbol, new BlockInfo(tileEntity.getBlock().getDefaultState(), holder));
         }
 
@@ -101,41 +99,50 @@ public class MultiblockShapeInfo {
          * @param partSupplier Should supply either a MetaTileEntity or an IBlockState.
          */
         public Builder where(char symbol, Supplier<?> partSupplier, EnumFacing frontSideIfTE) {
+            Objects.requireNonNull(partSupplier, "partSupplier must not be null");
             Object part = partSupplier.get();
             if (part instanceof IBlockState) {
                 return where(symbol, (IBlockState) part);
             } else if (part instanceof MetaTileEntity) {
                 return where(symbol, (MetaTileEntity) part, frontSideIfTE);
             } else throw new IllegalArgumentException(
-                    "Supplier must supply either a MetaTileEntity or an IBlockState! Actual: " + part.getClass());
+                    "Supplier must supply either a MetaTileEntity or an IBlockState! Actual: "
+                            + (part == null ? "null" : part.getClass()));
         }
 
         @NotNull
         private BlockInfo[][][] bakeArray() {
-            final int maxZ = shape.size();
-            final int maxY = shape.get(0).length;
-            final int maxX = shape.get(0)[0].length();
+            int[] dims = StructureShapeGeometryHelper.validateRectangularShape(
+                    shape.toArray(new String[0][]));
+            final int maxX = dims[0];
+            final int maxY = dims[1];
+            final int maxZ = dims[2];
 
             BlockPos end = RelativeDirection.setActualRelativeOffset(maxX, maxY, maxZ, EnumFacing.SOUTH, EnumFacing.UP,
                     true, structureDir);
-            BlockPos addition = new BlockPos(end.getX() < 0 ? -end.getX() - 1 : 0, end.getY() < 0 ? -end.getY() - 1 : 0,
-                    end.getZ() < 0 ? -end.getZ() - 1 : 0);
-            BlockPos bound = new BlockPos(Math.abs(end.getX()), Math.abs(end.getY()), Math.abs(end.getZ()));
-            BlockInfo[][][] blockInfos = new BlockInfo[bound.getX()][bound.getY()][bound.getZ()];
+            int[] addArr = StructureShapeGeometryHelper.computeAdditionOffset(end.getX(), end.getY(), end.getZ());
+            int[] boundArr = StructureShapeGeometryHelper.computeBoundExtents(end.getX(), end.getY(), end.getZ());
+            BlockPos addition = new BlockPos(addArr[0], addArr[1], addArr[2]);
+            BlockInfo[][][] blockInfos = new BlockInfo[boundArr[0]][boundArr[1]][boundArr[2]];
             for (int z = 0; z < maxZ; z++) {
                 String[] aisleEntry = shape.get(z);
                 for (int y = 0; y < maxY; y++) {
                     String columnEntry = aisleEntry[y];
                     for (int x = 0; x < maxX; x++) {
                         BlockInfo info = symbolMap.getOrDefault(columnEntry.charAt(x), BlockInfo.EMPTY);
+                        if (info == null) {
+                            info = BlockInfo.EMPTY;
+                        }
                         TileEntity tileEntity = info.getTileEntity();
                         if (tileEntity instanceof MetaTileEntityHolder holder) {
                             final MetaTileEntity mte = holder.getMetaTileEntity();
-                            holder = new MetaTileEntityHolder();
-                            holder.setMetaTileEntity(mte);
-                            holder.getMetaTileEntity().onPlacement();
-                            holder.getMetaTileEntity().setFrontFacing(mte.getFrontFacing());
-                            info = new BlockInfo(info.getBlockState(), holder);
+                            if (mte != null) {
+                                holder = new MetaTileEntityHolder();
+                                holder.setMetaTileEntity(mte);
+                                holder.getMetaTileEntity().onPlacement();
+                                holder.getMetaTileEntity().setFrontFacing(mte.getFrontFacing());
+                                info = new BlockInfo(info.getBlockState(), holder);
+                            }
                         } else if (tileEntity != null) {
                             info = new BlockInfo(info.getBlockState(), tileEntity);
                         }

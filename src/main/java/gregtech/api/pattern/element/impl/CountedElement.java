@@ -18,8 +18,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Stream;
 
 /**
  * V3 wrapper that applies count and preview limits to any structure element.
@@ -32,15 +32,21 @@ public final class CountedElement implements IStructureElement<Object> {
     private final int minLayerCount;
     private final int maxLayerCount;
     private final int previewCount;
+    @Nullable
+    private volatile StructureElementPreview cachedDelegatePreview;
+    @Nullable
+    private volatile StructureElementPreview cachedLimitedPreview;
 
     public CountedElement(@NotNull IStructureElement delegate,
                           int minGlobalCount, int maxGlobalCount,
                           int minLayerCount, int maxLayerCount,
                           int previewCount) {
-        this.delegate = delegate;
-        this.minGlobalCount = Math.max(0, minGlobalCount);
+        this.delegate = Objects.requireNonNull(delegate, "CountedElement delegate must not be null");
+        ElementCountPolicyHelper.validateCountBounds(minGlobalCount, maxGlobalCount, "CountedElement global");
+        ElementCountPolicyHelper.validateCountBounds(minLayerCount, maxLayerCount, "CountedElement layer");
+        this.minGlobalCount = ElementCountPolicyHelper.normalizeMinCount(minGlobalCount);
         this.maxGlobalCount = maxGlobalCount;
-        this.minLayerCount = Math.max(0, minLayerCount);
+        this.minLayerCount = ElementCountPolicyHelper.normalizeMinCount(minLayerCount);
         this.maxLayerCount = maxLayerCount;
         this.previewCount = previewCount;
     }
@@ -82,9 +88,16 @@ public final class CountedElement implements IStructureElement<Object> {
 
     @Override
     public boolean match(@NotNull StructureEvaluationContext<Object> context) {
-        collectRequirements(context);
+        if (hasGlobalLimit()) {
+            context.getCollector().declareCount(
+                    this,
+                    minGlobalCount,
+                    maxGlobalCount,
+                    () -> new CountLimitError(CountLimitError.Kind.MIN_GLOBAL, minGlobalCount),
+                    () -> new CountLimitError(CountLimitError.Kind.MAX_GLOBAL, maxGlobalCount));
+        }
         return context.transaction(transactionContext ->
-                delegate.check(transactionContext) && recordCount(transactionContext));
+                delegate.match(transactionContext) && recordCount(transactionContext));
     }
 
     private boolean recordCount(@NotNull StructureEvaluationContext<Object> context) {
@@ -115,36 +128,64 @@ public final class CountedElement implements IStructureElement<Object> {
     @NotNull
     @Override
     public StructureElementPreview getPreview() {
-        StructureElementPreview preview = delegate.getPreview();
-        if (!hasAnyLimit()) {
-            return preview;
-        }
-        return limitedPreview(preview);
+        return getOrBuildPreview(delegate.getPreview());
     }
 
     @NotNull
     @Override
     public StructureElementPreview getPreview(@NotNull StructureEvaluationContext<Object> context) {
-        return context.probeValue(ignored -> getPreview());
+        StructureElementPreview preview = context.probeValue(delegate::getPreview);
+        return getOrBuildPreview(preview);
+    }
+
+    @NotNull
+    private StructureElementPreview getOrBuildPreview(@NotNull StructureElementPreview preview) {
+        if (!hasAnyLimit()) {
+            return preview;
+        }
+        if (cachedDelegatePreview == preview && cachedLimitedPreview != null) {
+            return cachedLimitedPreview;
+        }
+        StructureElementPreview built = limitedPreview(preview);
+        cachedDelegatePreview = preview;
+        cachedLimitedPreview = built;
+        return built;
     }
 
     @NotNull
     private StructureElementPreview limitedPreview(StructureElementPreview preview) {
-        // Keep the delegate's channel, otherwise counted(tieredCasing) hides the tier channel from JEI.
-        StructureElementPreview.CandidateGroup delegateGroup = findDelegateGroup(preview);
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
-        StructureElementPreview.CandidateGroup.Builder group =
-                StructureElementPreview.CandidateGroup.builder(this::getCandidates);
-        if (delegateGroup != null) {
-            group.channel(delegateGroup.getChannelName())
-                    .abilities(delegateGroup.getAbilities())
-                    .defaultCandidate(delegateGroup.getDefaultCandidate())
-                    .candidateStates(() -> Stream.concat(preview.getCommon().stream(), preview.getLimited().stream())
-                            .flatMap(StructureElementPreview.CandidateGroup::getCandidateStates))
-                    .itemCandidates(() -> Stream.concat(preview.getCommon().stream(), preview.getLimited().stream())
-                            .flatMap(StructureElementPreview.CandidateGroup::getItemCandidates))
-                    .tooltip(delegateGroup::getTooltip);
+        boolean hasDelegateGroups = !preview.getLimited().isEmpty() || !preview.getCommon().isEmpty();
+        if (!hasDelegateGroups) {
+            builder.limited(applyCountLimits(StructureElementPreview.CandidateGroup.builder(this::getCandidates)).build());
+            return builder.build();
         }
+        for (StructureElementPreview.CandidateGroup delegateGroup : preview.getLimited()) {
+            builder.limited(wrapGroupWithLimits(delegateGroup));
+        }
+        for (StructureElementPreview.CandidateGroup delegateGroup : preview.getCommon()) {
+            builder.limited(wrapGroupWithLimits(delegateGroup));
+        }
+        return builder.build();
+    }
+
+    @NotNull
+    private StructureElementPreview.CandidateGroup wrapGroupWithLimits(
+            @NotNull StructureElementPreview.CandidateGroup delegateGroup) {
+        StructureElementPreview.CandidateGroup.Builder group =
+                StructureElementPreview.CandidateGroup.builder(delegateGroup::getCandidates)
+                        .channel(delegateGroup.getChannelName())
+                        .abilities(delegateGroup.getAbilities())
+                        .defaultCandidate(delegateGroup.getDefaultCandidate())
+                        .candidateStates(delegateGroup::getCandidateStates)
+                        .itemCandidates(delegateGroup::getItemCandidates)
+                        .tooltip(delegateGroup::getTooltip);
+        return applyCountLimits(group).build();
+    }
+
+    @NotNull
+    private StructureElementPreview.CandidateGroup.Builder applyCountLimits(
+            @NotNull StructureElementPreview.CandidateGroup.Builder group) {
         if (hasGlobalLimit()) {
             group.global(minGlobalCount, maxGlobalCount);
         }
@@ -154,17 +195,7 @@ public final class CountedElement implements IStructureElement<Object> {
         if (previewCount >= 0) {
             group.previewCount(previewCount);
         }
-        builder.limited(group.build());
-        return builder.build();
-    }
-
-    @Nullable
-    private static StructureElementPreview.CandidateGroup findDelegateGroup(StructureElementPreview preview) {
-        List<StructureElementPreview.CandidateGroup> groups = preview.getLimited();
-        if (groups.isEmpty()) {
-            groups = preview.getCommon();
-        }
-        return groups.isEmpty() ? null : groups.get(0);
+        return group;
     }
 
     private boolean hasAnyLimit() {
@@ -187,6 +218,13 @@ public final class CountedElement implements IStructureElement<Object> {
     public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
                               @NotNull EntityPlayer player) {
         return delegate.placeBlock(context, player);
+    }
+
+    @Override
+    public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
+                              @NotNull EntityPlayer player,
+                              @NotNull ItemStack matchedStack) {
+        return delegate.placeBlock(context, player, matchedStack);
     }
 
     @NotNull

@@ -8,7 +8,6 @@ import net.minecraft.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
 import java.util.Map;
 
 final class StructureBuildOperationService {
@@ -113,13 +112,15 @@ final class StructureBuildOperationService {
         request.requireKind(StructureOperationRequest.Kind.CREATIVE_BUILD);
         MultiPiecePattern pattern = context.pattern();
         AbilityPlacementTracker abilityTracker = resolveAbilityTracker(request);
-        int pieceCount = pattern.getToolingPieceCount();
+        int[] planned = PieceAutoBuilderHelper.planActiveToolingPieces(
+                pattern.getToolingPieceCount(),
+                idx -> StructureExclusions.isExcluded(request.getChannelValues(), idx),
+                pattern::resolveToolingPieceIndex);
+        PieceAutoBuilder.preScanExistingAbilities(
+                pattern, planned, request.requirePlayer().world, request.requireController(),
+                request.requireOrientation(), request.getChannelValues(), context.runtimes(), abilityTracker);
         StructureBuildResult.Builder result = StructureBuildResult.builder();
-        for (int pieceIndex = 1; pieceIndex <= pieceCount; pieceIndex++) {
-            if (StructureExclusions.isExcluded(request.getChannelValues(), pieceIndex)) {
-                continue;
-            }
-            int compiledPieceIndex = pattern.resolveToolingPieceIndex(pieceIndex);
+        for (int compiledPieceIndex : planned) {
             if (compiledPieceIndex < 1) {
                 result.merge(StructureBuildResult.builder().recordInvalidPieceRequest().build());
                 continue;
@@ -127,7 +128,7 @@ final class StructureBuildOperationService {
             StructureBuildResult pieceResult = buildPieceThroughRuntime(
                     request, compiledPieceIndex, abilityTracker, ItemStack.EMPTY);
             StructureTrace.debug(request.requireController(), "creative-build-piece-result",
-                    "pieceIndex=" + compiledPieceIndex + ", " + pieceResult.describeCounts());
+                    () -> "pieceIndex=" + compiledPieceIndex + ", " + pieceResult.describeCounts());
             result.merge(pieceResult);
         }
         StructureBuildResult buildResult = result.build();
@@ -198,25 +199,27 @@ final class StructureBuildOperationService {
                         + ", noHatch=" + request.isNoHatch());
         MultiPiecePattern pattern = context.pattern();
         AbilityPlacementTracker abilityTracker = resolveAbilityTracker(request);
-        int pieceCount = pattern.getToolingPieceCount();
+        int[] planned = PieceAutoBuilderHelper.planActiveToolingPieces(
+                pattern.getToolingPieceCount(),
+                idx -> StructureExclusions.isExcluded(request.getChannelValues(), idx),
+                pattern::resolveToolingPieceIndex);
+        PieceAutoBuilder.preScanExistingAbilities(
+                pattern, planned, request.requirePlayer().world, request.requireController(),
+                request.requireOrientation(), request.getChannelValues(), context.runtimes(), abilityTracker);
         StructureBuildResult.Builder result = StructureBuildResult.builder();
-        for (int pieceIndex = 1; pieceIndex <= pieceCount; pieceIndex++) {
-            if (StructureExclusions.isExcluded(request.getChannelValues(), pieceIndex)) {
-                continue;
-            }
-            int compiledPieceIndex = pattern.resolveToolingPieceIndex(pieceIndex);
+        for (int compiledPieceIndex : planned) {
             if (compiledPieceIndex < 1) {
                 result.merge(StructureBuildResult.builder().recordInvalidPieceRequest().build());
                 continue;
             }
             StructureTrace.debug(request.requireController(), "survival-build-piece",
-                    "path=v3-typed-pattern, pieceIndex=" + compiledPieceIndex
+                    () -> "path=v3-typed-pattern, pieceIndex=" + compiledPieceIndex
                             + ", operation=" + request.getEvaluationOperation()
                             + ", noHatch=" + request.isNoHatch());
             StructureBuildResult pieceResult = buildPieceThroughRuntime(
                     request, compiledPieceIndex, abilityTracker, request.requireTriggerStack());
             StructureTrace.debug(request.requireController(), "survival-build-piece-result",
-                    "pieceIndex=" + compiledPieceIndex + ", " + pieceResult.describeCounts());
+                    () -> "pieceIndex=" + compiledPieceIndex + ", " + pieceResult.describeCounts());
             result.merge(pieceResult);
         }
         StructureBuildResult buildResult = result.build();
@@ -272,18 +275,15 @@ final class StructureBuildOperationService {
 
     @NotNull
     private static Map<String, Integer> tierChannelValues(@NotNull PieceTemplate template, int tier) {
-        Map<String, Integer> channels = new HashMap<>();
-        if (tier <= 0) {
-            return channels;
-        }
         PieceTemplate.AisleDef[] aisles = template.getAisles();
-        for (PieceTemplate.AisleDef aisle : aisles) {
-            if (aisle.minRepeat() == aisle.maxRepeat()) continue;
-            String name = aisle.channelName();
-            if (name != null) {
-                channels.put(name, tier);
-            }
+        int[] mins = new int[aisles.length];
+        int[] maxs = new int[aisles.length];
+        String[] names = new String[aisles.length];
+        for (int i = 0; i < aisles.length; i++) {
+            mins[i] = aisles[i].minRepeat();
+            maxs[i] = aisles[i].maxRepeat();
+            names[i] = aisles[i].channelName();
         }
-        return channels;
+        return PieceAutoBuilderHelper.buildTierChannelValues(mins, maxs, names, tier);
     }
 }

@@ -1,11 +1,13 @@
 package gregtech.api.pattern;
 
+import gregtech.api.util.GTLog;
+
 import net.minecraft.item.ItemStack;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 
@@ -18,7 +20,7 @@ import java.util.function.Predicate;
  */
 public final class StructureBuildTools {
 
-    private static final List<Predicate<ItemStack>> EXTRA_TOOLS = new CopyOnWriteArrayList<>();
+    private static final CopyOnWriteArrayList<Predicate<ItemStack>> EXTRA_TOOLS = new CopyOnWriteArrayList<>();
 
     private StructureBuildTools() {}
 
@@ -28,7 +30,13 @@ public final class StructureBuildTools {
      * @param tool predicate matching the addon's builder item stacks
      */
     public static void register(@NotNull Predicate<ItemStack> tool) {
-        EXTRA_TOOLS.add(tool);
+        Objects.requireNonNull(tool, "StructureBuildTools predicate must not be null");
+        EXTRA_TOOLS.addIfAbsent(tool);
+    }
+
+    public static boolean unregister(@NotNull Predicate<ItemStack> tool) {
+        Objects.requireNonNull(tool, "StructureBuildTools predicate must not be null");
+        return EXTRA_TOOLS.removeIf(existing -> existing == tool);
     }
 
     /**
@@ -40,8 +48,13 @@ public final class StructureBuildTools {
             return false;
         }
         for (Predicate<ItemStack> tool : EXTRA_TOOLS) {
-            if (tool.test(stack)) {
-                return true;
+            try {
+                if (tool.test(stack)) {
+                    return true;
+                }
+            } catch (RuntimeException e) {
+                GTLog.logger.error("StructureBuildTools predicate {} threw for stack {}",
+                        tool.getClass().getName(), stack, e);
             }
         }
         return false;

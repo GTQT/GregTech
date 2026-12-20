@@ -67,7 +67,7 @@ final class StructureOperationContext {
 
     static boolean supportsSnapshotMatch(@NotNull MultiPiecePattern pattern) {
         for (StructurePiece piece : pattern.getPieceList()) {
-            if (piece.isConditional()) {
+            if (piece.isConditional() || !piece.hasSnapshotChecker()) {
                 return false;
             }
             for (IStructureElement<?>[][] layer : piece.getTemplate().getElements()) {

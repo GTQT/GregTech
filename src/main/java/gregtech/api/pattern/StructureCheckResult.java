@@ -8,7 +8,6 @@ import gregtech.api.pattern.element.StructureCheckState;
 
 import net.minecraft.util.math.BlockPos;
 
-import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -105,7 +104,7 @@ public final class StructureCheckResult {
         this.operationState = operationState.copy();
         this.metadata = metadata;
         this.error = error;
-        this.errorPos = errorPos;
+        this.errorPos = errorPos == null ? null : errorPos.toImmutable();
         this.errorMessage = errorMessage;
         this.failureTrace = failureTrace;
         this.tracePathOverride = tracePathOverride;
@@ -412,13 +411,15 @@ public final class StructureCheckResult {
     }
 
     public boolean usedActiveGraphFallback() {
-        return eligibilityPlan != null
-                && !eligibilityPlan.isEligible()
-                && "active-graph-fallback".equals(getTracePath());
+        return StructureRuntimeHelper.usedActiveGraphFallback(
+                eligibilityPlan != null,
+                eligibilityPlan != null && eligibilityPlan.isEligible(),
+                getTracePath());
     }
 
     public boolean usedIncrementalEvaluator() {
-        return incrementalCheckResult != null && "incremental".equals(getTracePath());
+        return StructureRuntimeHelper.usedIncrementalEvaluator(
+                incrementalCheckResult != null, getTracePath());
     }
 
     /**
@@ -492,10 +493,12 @@ public final class StructureCheckResult {
     @NotNull
     private StructureFailureTrace copyFailureTrace(@NotNull MultiblockControllerBase controller,
                                                   @NotNull StructureFailureTrace failure) {
+        StructureOrientation preserved = StructureOrientation.fromController(controller)
+                .withFlipped(failure.isFlipped());
         StructureFailureTrace.Builder builder =
-                new StructureFailureTrace.Builder(controller.getMetaName(), controller.getPos())
+                new StructureFailureTrace.Builder(controller.getMetaName(), controller.getPos().toImmutable())
                         .formed(controller.isStructureFormed())
-                        .orientation(StructureOrientation.fromController(controller))
+                        .orientation(preserved)
                         .path(getTracePath())
                         .operation(failure.getOperation())
                         .result(failure.getResult())
@@ -513,23 +516,11 @@ public final class StructureCheckResult {
     @Nullable
     private static String appendDetail(@Nullable String actual,
                                        @Nullable String detail) {
-        if (detail == null || detail.isEmpty()) {
-            return actual;
-        }
-        if (actual == null || actual.isEmpty()) {
-            return detail;
-        }
-        return actual + "; " + detail;
+        return StructureRuntimeHelper.appendDetail(actual, detail);
     }
 
     @NotNull
     private static StructureFailureTrace.Kind classifyError(@Nullable PatternError error) {
-        if (error instanceof CountLimitError) {
-            return StructureFailureTrace.Kind.COUNT_LIMIT;
-        }
-        if (error == null) {
-            return StructureFailureTrace.Kind.BLOCK_MISMATCH;
-        }
-        return StructureFailureTrace.Kind.BLOCK_MISMATCH;
+        return StructureRuntimeHelper.resolveDetectorFailureKind(error instanceof CountLimitError);
     }
 }

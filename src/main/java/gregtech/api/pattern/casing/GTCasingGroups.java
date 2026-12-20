@@ -51,7 +51,10 @@ public final class GTCasingGroups {
                     CasingTier.getCasingList(),
                     CasingTier.CasingTierEntry::getState,
                     CasingTier.CasingTierEntry::getTier,
-                    CasingTier.CasingTierEntry::getTranslationKey,
+                    entry -> {
+                        String key = entry.getTranslationKey();
+                        return key != null ? key : entry.getState().getBlock().getTranslationKey();
+                    },
                     CasingTier.CasingTierEntry::getPayload);
         }
         return machineCasings;

@@ -4,6 +4,7 @@ import gregtech.api.pattern.internal.PooledReference;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -26,8 +27,8 @@ public final class SoftReferenceHolder<T> {
 
     private final PooledReference<T> ref;
 
-    private SoftReferenceHolder(Supplier<T> factory) {
-        this.ref = new PooledReference<>(factory);
+    private SoftReferenceHolder(@NotNull Supplier<T> factory, boolean notifyPool) {
+        this.ref = new PooledReference<>(Objects.requireNonNull(factory, "factory must not be null"), notifyPool);
     }
 
     /**
@@ -39,7 +40,12 @@ public final class SoftReferenceHolder<T> {
      */
     @NotNull
     public static <T> SoftReferenceHolder<T> of(@NotNull Supplier<T> factory) {
-        return new SoftReferenceHolder<>(factory);
+        return new SoftReferenceHolder<>(factory, false);
+    }
+
+    @NotNull
+    static <T> SoftReferenceHolder<T> ofPooled(@NotNull Supplier<T> factory) {
+        return new SoftReferenceHolder<>(factory, true);
     }
 
     /**

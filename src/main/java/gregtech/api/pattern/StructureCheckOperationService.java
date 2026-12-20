@@ -18,9 +18,11 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -147,8 +149,10 @@ final class StructureCheckOperationService {
         boolean snapshotPrecheckFailed = false;
         boolean asynchronousSnapshotPrecheck = false;
         int snapshotPrecheckPositions = 0;
-        if (detachedPrecheck != null
-                && detachedPrecheck.getGraphGeneration() == baseline.getGeneration()) {
+        if (StructureCheckOperationHelper.isDetachedPrecheckApplicable(
+                detachedPrecheck != null,
+                detachedPrecheck == null ? 0L : detachedPrecheck.getGraphGeneration(),
+                baseline.getGeneration())) {
             snapshotPrecheckAttempted = true;
             snapshotPrecheckFailed = !detachedPrecheck.matchedBaseline();
             asynchronousSnapshotPrecheck = true;
@@ -195,7 +199,10 @@ final class StructureCheckOperationService {
         Set<String> staticClosure = plan.getGraph().dependentClosure(dirtyRoots);
         Set<String> externalDependencyRoots = externalDependencyRoots(
                 plan, baseline, request.getController());
-        LinkedHashSet<String> recheckPieces = new LinkedHashSet<>(dirtyRoots);
+        LinkedHashSet<String> knownPieces = new LinkedHashSet<>(plan.getGraph().getPieceNames());
+        LinkedHashSet<String> recheckPieces = new LinkedHashSet<>(
+                StructureCheckOperationHelper.filterKnownPieces(dirtyRoots, knownPieces));
+        LinkedHashSet<String> visitedRecheckPieces = new LinkedHashSet<>();
         LinkedHashSet<String> prunedPieces = new LinkedHashSet<>();
 
         PieceRuntimes candidateRuntimes = new PieceRuntimes(pattern);
@@ -206,6 +213,7 @@ final class StructureCheckOperationService {
         Map<String, BlockPos> pieceCenters = new HashMap<>();
         String lastActivePieceName = null;
         BlockPos lastActivePieceCenter = null;
+        int lastActivePieceDepth = 0;
         int cacheProbeAttempts = 0;
         int cacheProbeHits = 0;
         int cacheProbeMisses = 0;
@@ -214,7 +222,7 @@ final class StructureCheckOperationService {
             PieceEvaluationResult baselineResult = baseline.getResultTable().get(piece);
             if (baselineResult == null) {
                 StructureIncrementalCheckResult diagnostic = incrementalDiagnostic(
-                        dirtyRoots, staticClosure, prunedPieces, recheckPieces,
+                        dirtyRoots, staticClosure, prunedPieces, visitedRecheckPieces,
                         pattern, cacheProbeAttempts, cacheProbeHits, cacheProbeMisses,
                         snapshotPrecheckAttempted, snapshotPrecheckFailed,
                         asynchronousSnapshotPrecheck, snapshotPrecheckPositions);
@@ -230,14 +238,16 @@ final class StructureCheckOperationService {
                 if (baselineResult.isActive()) {
                     lastActivePieceName = piece.getName();
                     lastActivePieceCenter = baselineResult.getResolvedCenter();
+                    lastActivePieceDepth = activePieceDepth(pattern, piece);
                 }
                 continue;
             }
 
+            visitedRecheckPieces.add(piece.getName());
             PieceRuntime runtime = candidateRuntimes.get(piece);
             if (runtime == null) {
                 StructureIncrementalCheckResult diagnostic = incrementalDiagnostic(
-                        dirtyRoots, staticClosure, prunedPieces, recheckPieces,
+                        dirtyRoots, staticClosure, prunedPieces, visitedRecheckPieces,
                         pattern, cacheProbeAttempts, cacheProbeHits, cacheProbeMisses,
                         snapshotPrecheckAttempted, snapshotPrecheckFailed,
                         asynchronousSnapshotPrecheck, snapshotPrecheckPositions);
@@ -281,6 +291,7 @@ final class StructureCheckOperationService {
                 accumulatePriorFromResult(baselineResult, pieceRepeats, channelValues, pieceCenters);
                 lastActivePieceName = piece.getName();
                 lastActivePieceCenter = centerPos;
+                lastActivePieceDepth = activePieceDepth(pattern, piece);
                 propagateChangedAspects(plan.getGraph(), baselineResult, baselineResult,
                         recheckPieces, prunedPieces);
                 if (ConfigHolder.machines.debugStructureCheck) {
@@ -297,6 +308,7 @@ final class StructureCheckOperationService {
             pieceSession.beginPieceContribution(piece);
             lastActivePieceName = piece.getName();
             lastActivePieceCenter = centerPos;
+            lastActivePieceDepth = activePieceDepth(pattern, piece);
             if (ConfigHolder.machines.debugStructureCheck) {
                 GTLog.logger.debug(
                         "[StructureIncremental] checking piece={} center={} front={} up={} flipped={}",
@@ -352,7 +364,7 @@ final class StructureCheckOperationService {
                         pieceSession.copyOperationState().getAbilityCounts(),
                         activePieceDepth(pattern, piece));
                 StructureIncrementalCheckResult diagnostic = incrementalDiagnostic(
-                        dirtyRoots, staticClosure, prunedPieces, recheckPieces,
+                        dirtyRoots, staticClosure, prunedPieces, visitedRecheckPieces,
                         pattern, cacheProbeAttempts, cacheProbeHits, cacheProbeMisses,
                         snapshotPrecheckAttempted, snapshotPrecheckFailed,
                         asynchronousSnapshotPrecheck, snapshotPrecheckPositions);
@@ -389,16 +401,18 @@ final class StructureCheckOperationService {
         StructureAggregateFolder.Result aggregate =
                 StructureAggregateFolder.fold(pattern, completedTable, baseline);
         if (!aggregate.isMatched()) {
-            StructureFailureTrace.Kind kind = aggregate.getMissingAbilities().isEmpty()
-                    ? StructureFailureTrace.Kind.COUNT_LIMIT
-                    : StructureFailureTrace.Kind.MISSING_ABILITY;
+            StructureFailureTrace.Kind kind = StructureCheckOperationHelper.classifyAggregateFailure(
+                    aggregate.getMissingAbilities().isEmpty()) == StructureCheckOperationHelper.FAILURE_KIND_MISSING_ABILITY
+                    ? StructureFailureTrace.Kind.MISSING_ABILITY
+                    : StructureFailureTrace.Kind.COUNT_LIMIT;
             String message = aggregate.getErrorMessage() == null
                     ? "Incremental structure-wide validation failed"
                     : aggregate.getErrorMessage();
             StructureFailureTrace failure = incrementalAggregateFailureTrace(
                     request.getController(), request.requireControllerPos(), orientation,
                     message, kind, aggregate.getMissingAbilities(),
-                    aggregate.getAbilityCounts(), lastActivePieceName, lastActivePieceCenter);
+                    aggregate.getAbilityCounts(), lastActivePieceName, lastActivePieceCenter,
+                    lastActivePieceDepth);
             return incrementalFailure(
                     request, orientation, failure, message,
                     aggregate.getMissingAbilities(), aggregate.getAbilityCounts(),
@@ -431,9 +445,11 @@ final class StructureCheckOperationService {
             boolean snapshotPrecheckFailed,
             boolean asynchronousSnapshotPrecheck,
             int snapshotPrecheckPositions) {
+        int totalPieces = pattern.getPieceCount();
         return new StructureIncrementalCheckResult(
                 dirtyRoots, staticClosure, prunedPieces,
-                recheckPieces.size(), pattern.getPieceCount() - recheckPieces.size(),
+                recheckPieces.size(),
+                StructureCheckOperationHelper.computeReusedPieceCount(totalPieces, recheckPieces.size()),
                 cacheProbeAttempts, cacheProbeHits, cacheProbeMisses,
                 snapshotPrecheckAttempted, snapshotPrecheckFailed,
                 asynchronousSnapshotPrecheck, snapshotPrecheckPositions);
@@ -445,31 +461,8 @@ final class StructureCheckOperationService {
             @NotNull PieceEvaluationResult newSource,
             @NotNull Set<String> recheckPieces,
             @NotNull Set<String> prunedPieces) {
-        for (PieceDependencyGraph.Edge edge : graph.getOutgoingEdges(newSource.getPiece().getName())) {
-            if (recheckPieces.contains(edge.getTargetPiece())) {
-                continue;
-            }
-            if (edgeChanged(oldSource, newSource, edge)) {
-                recheckPieces.add(edge.getTargetPiece());
-                prunedPieces.remove(edge.getTargetPiece());
-            } else {
-                prunedPieces.add(edge.getTargetPiece());
-            }
-        }
-    }
-
-    private static boolean edgeChanged(@NotNull PieceEvaluationResult oldSource,
-                                       @NotNull PieceEvaluationResult newSource,
-                                       @NotNull PieceDependencyGraph.Edge edge) {
-        if (oldSource == newSource) {
-            return false;
-        }
-        for (PieceDependencyAspect aspect : edge.getAspects()) {
-            if (!oldSource.aspectEquals(newSource, aspect)) {
-                return true;
-            }
-        }
-        return false;
+        StructureCheckOperationHelper.propagateChangedAspects(
+                graph, oldSource, newSource, recheckPieces, prunedPieces);
     }
 
     @NotNull
@@ -482,23 +475,15 @@ final class StructureCheckOperationService {
             @NotNull Set<String> originalDirtyRoots,
             @NotNull Set<String> externalDependencyRoots,
             @NotNull PieceDependencyGraph graph) {
-        if (piece instanceof RepeatGroupPiece) {
-            return CacheProbeReuse.NOT_ATTEMPTED;
-        }
-        if (!originalDirtyRoots.contains(piece.getName())) {
-            return CacheProbeReuse.NOT_ATTEMPTED;
-        }
-        if (externalDependencyRoots.contains(piece.getName())) {
-            return CacheProbeReuse.NOT_ATTEMPTED;
-        }
-        if (!graph.getIncomingEdges(piece.getName()).isEmpty()) {
-            return CacheProbeReuse.NOT_ATTEMPTED;
-        }
-        if (!baselineResult.isActive()) {
-            return CacheProbeReuse.NOT_ATTEMPTED;
-        }
-        BlockPos baselineCenter = baselineResult.getResolvedCenter();
-        if (!currentCenter.equals(baselineCenter)) {
+        boolean eligible = StructureCheckOperationHelper.isEligibleForBaselineCacheProbe(
+                piece instanceof RepeatGroupPiece,
+                originalDirtyRoots.contains(piece.getName()),
+                externalDependencyRoots.contains(piece.getName()),
+                !graph.getIncomingEdges(piece.getName()).isEmpty(),
+                baselineResult.isActive(),
+                currentCenter,
+                baselineResult.getResolvedCenter());
+        if (!eligible) {
             return CacheProbeReuse.NOT_ATTEMPTED;
         }
         return runtime.probeCachedBlocks(request.requireWorld(), request.doRandomCheck())
@@ -561,8 +546,12 @@ final class StructureCheckOperationService {
             if (expected == null || expected.getBlockState() == null) {
                 continue;
             }
+            BlockPos pos = BlockPos.fromLong(posLong);
+            if (snapshot instanceof World world && !world.isBlockLoaded(pos, false)) {
+                return new SnapshotPrecheckDiagnostic(false, comparedPositions);
+            }
             comparedPositions++;
-            if (!expected.getBlockState().equals(snapshot.getBlockState(BlockPos.fromLong(posLong)))) {
+            if (!expected.getBlockState().equals(snapshot.getBlockState(pos))) {
                 return new SnapshotPrecheckDiagnostic(false, comparedPositions);
             }
         }
@@ -697,7 +686,8 @@ final class StructureCheckOperationService {
             @NotNull Map<MultiblockAbility<?>, Integer> missingAbilities,
             @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
             @Nullable String pieceName,
-            @Nullable BlockPos errorPos) {
+            @Nullable BlockPos errorPos,
+            int progressDepth) {
         return StructureFailureTrace.builderFor(controller, controllerPos, orientation)
                 .path("incremental")
                 .operation("CHECK")
@@ -706,7 +696,7 @@ final class StructureCheckOperationService {
                 .piece(pieceName == null ? "deferred" : pieceName)
                 .cell("requirements")
                 .errorPosition(errorPos)
-                .progressDepth(0)
+                .progressDepth(progressDepth)
                 .expected(kind == StructureFailureTrace.Kind.MISSING_ABILITY
                         ? "required abilities present"
                         : "requirements within declared limits")
@@ -718,8 +708,12 @@ final class StructureCheckOperationService {
 
     private static int activePieceDepth(@NotNull MultiPiecePattern pattern,
                                         @NotNull StructurePiece piece) {
-        int index = pattern.getPieceList().indexOf(piece);
-        return index < 0 ? 0 : index + 1;
+        List<StructurePiece> pieces = pattern.getPieceList();
+        List<String> names = new ArrayList<>(pieces.size());
+        for (StructurePiece candidate : pieces) {
+            names.add(candidate.getName());
+        }
+        return StructureCheckOperationHelper.activePieceDepth(names, piece.getName());
     }
 
     public void clearSingleCache() {

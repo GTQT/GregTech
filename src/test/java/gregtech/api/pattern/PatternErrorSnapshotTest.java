@@ -2,6 +2,7 @@ package gregtech.api.pattern;
 
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.pattern.element.StructureElementPreview;
+import gregtech.testutil.HeadlessServerWorld;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.math.BlockPos;
@@ -83,5 +84,39 @@ class PatternErrorSnapshotTest {
                         new CountLimitError(CountLimitError.Kind.MIN_GLOBAL, 1), Collections.emptyMap()));
         assertEquals(StructureFailureTrace.Kind.BLOCK_MISMATCH,
                 StructureFailureTrace.classifyError(new PatternError(), Collections.emptyMap()));
+    }
+
+    @Test
+    void unloadedWorldAndSetWorldStateNullClearSnapshotsSafely() {
+        HeadlessServerWorld unloaded = new HeadlessServerWorld();
+        BlockWorldState worldState = new BlockWorldState();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(4, 5, 6);
+        worldState.update(unloaded, pos, null);
+        PatternError error = new PatternError();
+        worldState.setError(error);
+        assertEquals(new BlockPos(4, 5, 6), error.getPos());
+        assertNull(error.getSnapshotBlockState());
+        assertNull(error.getSnapshotTileEntity());
+        error.setWorldState(null);
+        assertNull(error.getWorld());
+        assertNull(error.getPos());
+    }
+
+    @Test
+    void nullStreamCandidateGroupsDoNotThrow() {
+        StructureElementPreview.CandidateGroup nullStream = StructureElementPreview.CandidateGroup
+                .builder(() -> null)
+                .itemCandidates(() -> null)
+                .build();
+        StructureElementPreview preview = StructureElementPreview.builder()
+                .common(nullStream)
+                .build();
+        BlockWorldState ws = new BlockWorldState();
+        ws.updateFromBlockAccess(Mockito.mock(IBlockAccess.class), BlockPos.ORIGIN, null,
+                StructureElementPreviewEntry.of(preview, Collections.emptyList()));
+        PatternError error = new PatternError();
+        ws.setError(error);
+        assertTrue(error.getCandidates().isEmpty());
+        assertTrue(error.getRepresentatives().isEmpty());
     }
 }

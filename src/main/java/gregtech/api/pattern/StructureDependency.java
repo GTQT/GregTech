@@ -50,12 +50,13 @@ public final class StructureDependency {
             @NotNull String pieceName,
             @NotNull String reason,
             @NotNull Collection<PieceDependencyAspect> aspects) {
-        if (pieceName.isEmpty()) {
+        if (pieceName == null || pieceName.isEmpty()) {
             throw new IllegalArgumentException("Piece dependency name must be non-empty");
         }
         return new StructureDependency(
                 Kind.PIECE, pieceName, null,
-                aspectSet(aspects, PieceDependencyAspect.ANY_RESULT), reason);
+                aspectSet(aspects, PieceDependencyAspect.ANY_RESULT),
+                reason == null ? "" : reason);
     }
 
     @NotNull
@@ -78,9 +79,13 @@ public final class StructureDependency {
             @NotNull StructureExternalDependencyKey<?> key,
             @NotNull String reason,
             @NotNull Collection<PieceDependencyAspect> aspects) {
+        if (key == null) {
+            throw new IllegalArgumentException("External dependency key must not be null");
+        }
         return new StructureDependency(
                 Kind.EXTERNAL, null, key,
-                aspectSet(aspects, PieceDependencyAspect.CONTROLLER_STATE), reason);
+                aspectSet(aspects, PieceDependencyAspect.CONTROLLER_STATE),
+                reason == null ? "" : reason);
     }
 
     private StructureDependency(

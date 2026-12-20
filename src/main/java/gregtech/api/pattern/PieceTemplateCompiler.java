@@ -63,25 +63,8 @@ public final class PieceTemplateCompiler {
     public PieceTemplateCompiler(@NotNull RelativeDirection charDir,
                                  @NotNull RelativeDirection stringDir,
                                  @NotNull RelativeDirection aisleDir) {
+        StructureShapeGeometryHelper.validateOrthogonalDirections(charDir, stringDir, aisleDir);
         this.structureDir = new RelativeDirection[]{charDir, stringDir, aisleDir};
-        int flags = 0;
-        for (RelativeDirection relativeDirection : this.structureDir) {
-            switch (relativeDirection) {
-                case UP:
-                case DOWN:
-                    flags |= 0x1;
-                    break;
-                case LEFT:
-                case RIGHT:
-                    flags |= 0x2;
-                    break;
-                case FRONT:
-                case BACK:
-                    flags |= 0x4;
-                    break;
-            }
-        }
-        if (flags != 0x7) throw new IllegalArgumentException("Must have 3 different axes!");
         this.elementMap.put(' ', AnyElement.INSTANCE.compile());
     }
 
@@ -132,10 +115,10 @@ public final class PieceTemplateCompiler {
                         ", but was given one with a height of " + aisle.length + ")");
             } else {
                 for (String s : aisle) {
-                    if (s.length() != this.rowWidth) {
+                    if (s == null || s.length() != this.rowWidth) {
                         throw new IllegalArgumentException(
                                 "Not all rows in the given aisle are the correct width (expected " + this.rowWidth +
-                                        ", found one with " + s.length() + ")");
+                                        ", found one with " + (s == null ? "null" : s.length()) + ")");
                     }
 
                     for (char c0 : s.toCharArray()) {
@@ -162,8 +145,11 @@ public final class PieceTemplateCompiler {
      */
     @NotNull
     public PieceTemplateCompiler setRepeatable(int minRepeat, int maxRepeat) {
-        if (minRepeat > maxRepeat)
-            throw new IllegalArgumentException("Lower bound of repeat counting must smaller than upper bound!");
+        if (aisleRepetitions.isEmpty()) {
+            throw new IllegalStateException("setRepeatable requires a preceding aisle()");
+        }
+        if (minRepeat < 0 || minRepeat > maxRepeat)
+            throw new IllegalArgumentException("Lower bound of repeat counting must be >= 0 and <= upper bound!");
         aisleRepetitions.set(aisleRepetitions.size() - 1, new int[]{minRepeat, maxRepeat});
         return this;
     }
@@ -173,8 +159,11 @@ public final class PieceTemplateCompiler {
      */
     @NotNull
     public PieceTemplateCompiler setRepeatable(int minRepeat, int maxRepeat, @NotNull String channelName) {
-        if (minRepeat > maxRepeat)
-            throw new IllegalArgumentException("Lower bound of repeat counting must smaller than upper bound!");
+        if (aisleRepetitions.isEmpty()) {
+            throw new IllegalStateException("setRepeatable requires a preceding aisle()");
+        }
+        if (minRepeat < 0 || minRepeat > maxRepeat)
+            throw new IllegalArgumentException("Lower bound of repeat counting must be >= 0 and <= upper bound!");
         aisleRepetitions.set(aisleRepetitions.size() - 1, new int[]{minRepeat, maxRepeat});
         aisleChannelNames.set(aisleChannelNames.size() - 1, channelName);
         return this;
@@ -225,10 +214,17 @@ public final class PieceTemplateCompiler {
      */
     @NotNull
     public PieceTemplate buildPieceTemplate() {
+        return buildPieceTemplate((List<String>) null);
+    }
+
+    @NotNull
+    public PieceTemplate buildPieceTemplate(@Nullable List<String> structureDescription) {
         return new PieceTemplate(makeElementArray(), structureDir,
                 aisleRepetitions.toArray(new int[aisleRepetitions.size()][]),
                 aisleChannelNames.toArray(new String[aisleChannelNames.size()]),
-                null, null);
+                null,
+                (structureDescription == null || structureDescription.isEmpty())
+                        ? null : structureDescription);
     }
 
     /**
@@ -305,7 +301,7 @@ public final class PieceTemplateCompiler {
      */
     @NotNull
     public RelativeDirection[] getStructureDir() {
-        return structureDir;
+        return structureDir.clone();
     }
 
 }

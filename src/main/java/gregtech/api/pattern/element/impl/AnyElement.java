@@ -3,6 +3,7 @@ package gregtech.api.pattern.element.impl;
 import gregtech.api.pattern.StructureEvaluationContext;
 import gregtech.api.pattern.element.ITypedStructureElement;
 import gregtech.api.pattern.element.StructureElementCapability;
+import gregtech.api.pattern.element.StructureElementPreview;
 import gregtech.api.util.BlockInfo;
 
 import java.util.Set;
@@ -29,5 +30,10 @@ public class AnyElement implements ITypedStructureElement<Object> {
     @Override
     public BlockInfo[] getCandidates() {
         return new BlockInfo[0];
+    }
+
+    @Override
+    public StructureElementPreview getPreview() {
+        return StructureElementPreview.empty();
     }
 }

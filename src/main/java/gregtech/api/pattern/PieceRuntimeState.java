@@ -25,6 +25,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -123,19 +124,18 @@ public final class PieceRuntimeState {
                 || xOffset != cachedXOffset || yOffset != cachedYOffset || zOffset != cachedZOffset) {
             return false;
         }
-        if (!doRandomCheck || cache.size() < 512) {
-            for (Long2ObjectMap.Entry<BlockInfo> entry : cache.long2ObjectEntrySet()) {
-                if (!probeCacheEntry(world, entry.getLongKey(), entry.getValue())) {
-                    return false;
-                }
-            }
-            return true;
+        int cacheSize = cache.size();
+        if (!doRandomCheck || cacheSize < PieceRuntimeStateHelper.MIN_RANDOM_SAMPLE_CACHE_SIZE) {
+            return probeAllCacheEntries(world);
         }
 
-        int cacheSize = cache.size();
-        int sampleCount = (int) Math.ceil(cacheSize * ConfigHolder.machines.delayStructureCheckSample);
+        int sampleCount = PieceRuntimeStateHelper.computeSampleCount(
+                cacheSize, ConfigHolder.machines.delayStructureCheckSample);
+        if (sampleCount >= cacheSize) {
+            return probeAllCacheEntries(world);
+        }
         Iterator<Long2ObjectMap.Entry<BlockInfo>> iterator = cache.long2ObjectEntrySet().iterator();
-        int step = Math.max(1, cacheSize / sampleCount);
+        int step = PieceRuntimeStateHelper.computeSampleStep(cacheSize, sampleCount);
 
         while (iterator.hasNext() && sampleCount > 0) {
             int skip = ThreadLocalRandom.current().nextInt(step);
@@ -150,6 +150,15 @@ public final class PieceRuntimeState {
             }
             for (int i = 0; i < step - skip - 1 && iterator.hasNext(); i++) {
                 iterator.next();
+            }
+        }
+        return true;
+    }
+
+    private boolean probeAllCacheEntries(@NotNull World world) {
+        for (Long2ObjectMap.Entry<BlockInfo> entry : cache.long2ObjectEntrySet()) {
+            if (!probeCacheEntry(world, entry.getLongKey(), entry.getValue())) {
+                return false;
             }
         }
         return true;
@@ -224,12 +233,8 @@ public final class PieceRuntimeState {
     public boolean checkAxisBoundaryFastAtSnapshot(@NotNull IBlockAccess snap,
                                                    int axis,
                                                    @NotNull StructureCellTraversal traversal) {
-        int boundaryIndex = switch (axis) {
-            case 0 -> template.getXLength() - 1;
-            case 1 -> template.getYLength() - 1;
-            case 2 -> template.getZLength() - 1;
-            default -> -1;
-        };
+        int boundaryIndex = PieceRuntimeStateHelper.resolveAxisBoundaryIndex(
+                axis, template.getXLength(), template.getYLength(), template.getZLength());
         if (boundaryIndex < 0) {
             return false;
         }
@@ -244,6 +249,31 @@ public final class PieceRuntimeState {
                     worldState.updateFromBlockAccess(snap, cell.worldPos, session);
                     worldState.element = cell.element;
                     return checkElement(cell.element, session, StructureEvaluationContext.Operation.MATCH_SNAPSHOT);
+                });
+    }
+
+    public boolean checkAxisBoundaryFastAtWorld(@NotNull World world,
+                                                int axis,
+                                                @NotNull StructureCellTraversal traversal) {
+        int boundaryIndex = PieceRuntimeStateHelper.resolveAxisBoundaryIndex(
+                axis, template.getXLength(), template.getYLength(), template.getZLength());
+        if (boundaryIndex < 0) {
+            return false;
+        }
+        StructureMatchSession session = new StructureMatchSession();
+        this.missingAbilities = Collections.emptyMap();
+
+        return visitFixedStructureCellsWhere(
+                traversal.getCenterPos(), traversal.getOrientation(),
+                traversal.getXOffset(), traversal.getYOffset(), traversal.getZOffset(),
+                (x, y, z) -> (axis == 0 ? x : axis == 1 ? y : z) == boundaryIndex,
+                cell -> {
+                    if (!world.isBlockLoaded(cell.worldPos, false)) {
+                        return false;
+                    }
+                    worldState.update(world, cell.worldPos, session);
+                    worldState.element = cell.element;
+                    return checkElement(cell.element, session, StructureEvaluationContext.Operation.MATCH_WORLD);
                 });
     }
 
@@ -265,13 +295,15 @@ public final class PieceRuntimeState {
             return !failForMissingInternalSessionRequirements(internalSession);
         }
 
-        int[][] aisleRepetitions = template.getAisleRepetitions();
+        PieceTemplate.AisleDef[] aisles = template.getAisles();
+        int[] minRepeats = new int[aisles.length];
+        int[] maxRepeats = new int[aisles.length];
+        for (int i = 0; i < aisles.length; i++) {
+            minRepeats[i] = aisles[i].minRepeat();
+            maxRepeats[i] = aisles[i].maxRepeat();
+        }
         PieceTemplate.CenterOffset centerOffset = template.getCenterOffset();
-        int fingerLength = template.getZLength();
-        boolean findFirstAisle = false;
-        int minZ = -centerOffset.maxZ();
 
-        StructureMatchSession.Checkpoint initialCheckpoint = session.checkpoint();
         this.missingAbilities = Collections.emptyMap();
         if (updateCache) {
             cache.clear();
@@ -281,38 +313,67 @@ public final class PieceRuntimeState {
             this.cacheOffsetsRecorded = true;
         }
 
-        for (int c = 0, z = minZ++, r; c < fingerLength; c++) {
-            int validRepetitions = 0;
-            loop:
-            for (r = 0; (findFirstAisle ? r < aisleRepetitions[c][1] : z <= -centerOffset.minZ()); r++) {
-                if (!visitFixedStructureSlice(c, r, z, centerPos, orientation, xOffset, yOffset, zOffset,
-                        cell -> checkFixedStructureCell(cell, world, blockAccess, session, operation, updateCache))) {
-                    if (findFirstAisle) {
-                        if (r < aisleRepetitions[c][0]) {
-                            r = c = 0;
-                            z = minZ++;
-                            session.restoreTo(initialCheckpoint);
-                            findFirstAisle = false;
-                        }
-                    } else {
-                        z++;
+        boolean canBacktrack = centerOffset.minZ() != centerOffset.maxZ();
+        if (!canBacktrack) {
+            for (int i = 0; i < aisles.length; i++) {
+                if (minRepeats[i] < maxRepeats[i]) {
+                    canBacktrack = true;
+                    break;
+                }
+            }
+        }
+        boolean snapshotCache = updateCache && canBacktrack;
+
+        boolean matched = PieceRuntimeStateHelper.matchSlidingAisles(
+                minRepeats, maxRepeats, centerOffset.minZ(), centerOffset.maxZ(), formedRepetitionCount,
+                new PieceRuntimeStateHelper.SlidingAisleOps() {
+                    @Override
+                    public Object checkpoint() {
+                        return new SlidingCheckpoint(
+                                session.checkpoint(),
+                                snapshotCache ? new Long2ObjectOpenHashMap<>(cache) : null);
                     }
-                    continue loop;
-                }
-                findFirstAisle = true;
-                z++;
-                validRepetitions++;
+
+                    @Override
+                    public void restore(Object token) {
+                        SlidingCheckpoint cp = (SlidingCheckpoint) token;
+                        session.restoreTo(cp.sessionCheckpoint);
+                        if (snapshotCache && cp.cacheSnapshot != null) {
+                            cache.clear();
+                            cache.putAll(cp.cacheSnapshot);
+                        }
+                    }
+
+                    @Override
+                    public boolean matchSlice(int aisleIndex, int repetitionIndex, int z) {
+                        return visitFixedStructureSlice(aisleIndex, repetitionIndex, z, centerPos, orientation,
+                                xOffset, yOffset, zOffset,
+                                cell -> checkFixedStructureCell(cell, world, blockAccess, session, operation, updateCache));
+                    }
+                });
+        if (!matched) {
+            if (updateCache && !snapshotCache) {
+                cache.clear();
             }
-            if (validRepetitions < aisleRepetitions[c][0]) {
-                if (!worldState.hasError()) {
-                    worldState.setError(new PatternError());
-                }
-                return false;
+            if (!worldState.hasError()) {
+                worldState.setError(new PatternError());
             }
-            formedRepetitionCount[c] = validRepetitions;
+            return false;
         }
         worldState.setError(null);
         return true;
+    }
+
+    private static final class SlidingCheckpoint {
+        private final StructureMatchSession.Checkpoint sessionCheckpoint;
+        @Nullable
+        private final Long2ObjectMap<BlockInfo> cacheSnapshot;
+
+        private SlidingCheckpoint(@NotNull StructureMatchSession.Checkpoint sessionCheckpoint,
+                                  @Nullable Long2ObjectMap<BlockInfo> cacheSnapshot) {
+            this.sessionCheckpoint = sessionCheckpoint;
+            this.cacheSnapshot = cacheSnapshot;
+        }
     }
 
     private boolean checkFixedStructureCell(@NotNull FixedStructureCell cell,
@@ -366,17 +427,27 @@ public final class PieceRuntimeState {
         missingAbilities = validation.missingAbilities.isEmpty()
                 ? Collections.emptyMap()
                 : Collections.unmodifiableMap(new HashMap<>(validation.missingAbilities));
-        worldState.setError(validation.error == null
+        PatternError requirementError = validation.error == null
                 ? new PatternStringError(validation.errorMessage == null
                         ? "gregtech.multiblock.pattern.error.requirements"
                         : validation.errorMessage)
-                : validation.error);
+                : validation.error;
+        requirementError.setWorldState(null);
+        worldState.restoreError(requirementError);
         return true;
     }
 
     private void recordLiveCacheCell(@NotNull FixedStructureCell cell) {
         IBlockState blockState = worldState.getCachedBlockState();
-        if (blockState == null) return;
+        if (blockState == null && !worldState.tileEntityInitialized) {
+            return;
+        }
+        if (blockState == null) {
+            blockState = worldState.getBlockState();
+            if (blockState == null) {
+                return;
+            }
+        }
         TileEntity tileEntity = blockState.getBlock().hasTileEntity(blockState)
                 ? worldState.getTileEntity() : null;
         if (tileEntity instanceof IGregTechTileEntity gtte && !gtte.isValid()) {
@@ -394,7 +465,7 @@ public final class PieceRuntimeState {
         if (!cache.isEmpty()) {
             for (Long2ObjectMap.Entry<BlockInfo> entry : cache.long2ObjectEntrySet()) {
                 BlockPos pos = BlockPos.fromLong(entry.getLongKey());
-                if (pos.equals(centerPos) || (world != null && !world.isBlockLoaded(pos))) continue;
+                if (pos.equals(centerPos) || (world != null && !world.isBlockLoaded(pos, false))) continue;
                 if (entry.getValue().getBlockState().getBlock() != Blocks.AIR) {
                     blocks.put(pos, entry.getValue());
                 }
@@ -402,14 +473,14 @@ public final class PieceRuntimeState {
             return blocks;
         }
         PieceTemplate.AisleDef[] aisles = template.getAisles();
-        int[] repetitions = new int[aisles.length];
-        for (int c = 0; c < repetitions.length; c++) {
-            repetitions[c] = (formedRepetitionCount != null && c < formedRepetitionCount.length)
-                    ? formedRepetitionCount[c] : aisles[c].minRepeat();
+        int[] minRepeats = new int[aisles.length];
+        for (int c = 0; c < aisles.length; c++) {
+            minRepeats[c] = aisles[c].minRepeat();
         }
+        int[] repetitions = PieceRuntimeStateHelper.resolveFallbackRepetitions(formedRepetitionCount, minRepeats);
         visitFixedStructureCells(repetitions, centerPos, orientation, 0, 0, 0, (cell, layerCounts) -> {
             BlockPos pos = cell.worldPos;
-            if (pos.equals(centerPos) || world == null || !world.isBlockLoaded(pos)) return;
+            if (pos.equals(centerPos) || world == null || !world.isBlockLoaded(pos, false)) return;
             IBlockState blockState = world.getBlockState(pos);
             if (blockState.getBlock() != Blocks.AIR) {
                 blocks.put(pos, new BlockInfo(blockState, world.getTileEntity(pos)));
@@ -422,13 +493,13 @@ public final class PieceRuntimeState {
     public LongSet getFixedTemplateWorldPositions(@NotNull BlockPos centerPos,
                                                   @NotNull StructureOrientation orientation) {
         PieceTemplate.AisleDef[] aisles = template.getAisles();
-        int[] repetitions = new int[aisles.length];
+        int[] minRepeats = new int[aisles.length];
+        int[] maxRepeats = new int[aisles.length];
         for (int i = 0; i < aisles.length; i++) {
-            if (aisles[i].minRepeat() != aisles[i].maxRepeat()) {
-                throw new IllegalStateException("Cannot expand candidate positions for a repeatable template");
-            }
-            repetitions[i] = aisles[i].minRepeat();
+            minRepeats[i] = aisles[i].minRepeat();
+            maxRepeats[i] = aisles[i].maxRepeat();
         }
+        int[] repetitions = PieceRuntimeStateHelper.expandFixedRepetitions(minRepeats, maxRepeats);
         LongOpenHashSet positions = new LongOpenHashSet();
         visitFixedStructureCells(repetitions, centerPos, orientation, 0, 0, 0,
                 (cell, layerCounts) -> positions.add(cell.worldPos.toLong()));
@@ -447,8 +518,23 @@ public final class PieceRuntimeState {
                                                       @NotNull ItemStack triggerStack,
                                                       @Nullable Map<BlockPos, ItemStack> cellOverrides,
                                                       boolean useNetworkStock) {
+        return autoBuildAtWithResult(player, controllerBase, traversal, channelValues,
+                abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock, null);
+    }
+
+    @NotNull
+    StructureBuildResult autoBuildAtWithResult(@NotNull EntityPlayer player,
+                                               @NotNull MultiblockControllerBase controllerBase,
+                                               @NotNull StructureCellTraversal traversal,
+                                               @Nullable Map<String, Integer> channelValues,
+                                               @Nullable AbilityPlacementTracker abilityTracker,
+                                               @NotNull StructureEvaluationContext.Operation operation,
+                                               @NotNull ItemStack triggerStack,
+                                               @Nullable Map<BlockPos, ItemStack> cellOverrides,
+                                               boolean useNetworkStock,
+                                               @Nullable Object2IntOpenCustomHashMap<ItemStack> dryRunConsumed) {
         return PieceAutoBuilder.autoBuild(this, player, controllerBase, traversal, channelValues,
-                abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock);
+                abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock, dryRunConsumed);
     }
 
     @NotNull
@@ -487,28 +573,20 @@ public final class PieceRuntimeState {
 
     int[] calculateRepetitionsFromChannels(@Nullable Map<String, Integer> channelValues) {
         PieceTemplate.AisleDef[] aisles = template.getAisles();
-        int[] repetitions = new int[aisles.length];
+        int[] minRepeats = new int[aisles.length];
+        int[] maxRepeats = new int[aisles.length];
+        String[] channelNames = new String[aisles.length];
         for (int i = 0; i < aisles.length; i++) {
-            repetitions[i] = aisles[i].maxRepeat();
+            minRepeats[i] = aisles[i].minRepeat();
+            maxRepeats[i] = aisles[i].maxRepeat();
+            channelNames[i] = aisles[i].channelName();
         }
-        if (channelValues == null || channelValues.isEmpty()) {
-            return repetitions;
-        }
-        for (int i = 0; i < aisles.length; i++) {
-            if (aisles[i].minRepeat() == aisles[i].maxRepeat()) continue;
-            String channelName = aisles[i].channelName();
-            if (channelName != null && channelValues.containsKey(channelName)) {
-                repetitions[i] = resolveRepetitionValue(
-                        channelValues.get(channelName), aisles[i].minRepeat(), aisles[i].maxRepeat());
-            }
-        }
-        return repetitions;
+        return PieceRuntimeStateHelper.calculateRepetitionsFromChannels(
+                minRepeats, maxRepeats, channelNames, channelValues);
     }
 
     public static int resolveRepetitionValue(int value, int min, int max) {
-        if (value <= 0) return max;
-        if (value == 1) return min;
-        return Math.max(min, Math.min(max, value));
+        return PieceRuntimeStateHelper.resolveRepetitionValue(value, min, max);
     }
 
     void visitFixedStructureCells(@NotNull int[] repetitions, @NotNull BlockPos centerPos,
@@ -516,7 +594,9 @@ public final class PieceRuntimeState {
                                   int xOffset, int yOffset, int zOffset,
                                   @NotNull FixedStructureCellVisitor visitor) {
         int fingerLength = template.getZLength();
-        int z = -template.getCenterOffset().maxZ();
+        PieceTemplate.CenterOffset co = template.getCenterOffset();
+        int centerAisle = co.minZ() != co.maxZ() && co.z() >= 0 && co.z() < fingerLength ? co.z() : -1;
+        int z = PieceRuntimeStateHelper.computeWorldAnchoredStartZ(centerAisle, repetitions, co.maxZ());
         for (int c = 0; c < fingerLength; c++) {
             int repetitionCount = c < repetitions.length ? repetitions[c] : 0;
             for (int r = 0; r < repetitionCount; r++) {
@@ -741,14 +821,9 @@ public final class PieceRuntimeState {
             this.repetition = repetition.clone();
             this.channelValues = channelValues;
             this.previewOrientation = previewOrientation;
-            long total = 0L;
-            long cellsPerSlice = (long) palmLength * thumbLength;
-            for (int i = 0; i < fingerLength; i++) {
-                int reps = i < this.repetition.length ? this.repetition[i] : 0;
-                total += Math.max(0, reps) * cellsPerSlice;
-            }
-            this.totalCellCount = total;
-            this.complete = total == 0L;
+            this.totalCellCount = PieceRuntimeStateHelper.computeTotalPreviewCells(
+                    palmLength, thumbLength, fingerLength, this.repetition);
+            this.complete = PieceRuntimeStateHelper.isPreviewCursorComplete(0L, this.totalCellCount);
         }
 
         public int advance(int maximumCells, @NotNull PreviewCellConsumer consumer) {
@@ -781,6 +856,9 @@ public final class PieceRuntimeState {
                 advancePosition();
                 processed++;
                 processedCellCount++;
+                if (PieceRuntimeStateHelper.isPreviewCursorComplete(processedCellCount, totalCellCount)) {
+                    complete = true;
+                }
             }
             return processed;
         }
@@ -790,7 +868,7 @@ public final class PieceRuntimeState {
         public long getTotalCellCount() { return totalCellCount; }
 
         public float getProgress() {
-            return totalCellCount == 0L ? 1.0F : Math.min(1.0F, (float) processedCellCount / totalCellCount);
+            return PieceRuntimeStateHelper.computeProgress(processedCellCount, totalCellCount);
         }
 
         private void skipFinishedAisles() {

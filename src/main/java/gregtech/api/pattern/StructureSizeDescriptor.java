@@ -2,6 +2,7 @@ package gregtech.api.pattern;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -33,14 +34,17 @@ public final class StructureSizeDescriptor {
     private final int fingerMax;
 
     StructureSizeDescriptor(@NotNull List<PieceSize> pieceSizes) {
-        this.pieceSizes = Collections.unmodifiableList(Objects.requireNonNull(pieceSizes, "pieceSizes"));
+        Objects.requireNonNull(pieceSizes, "pieceSizes");
         if (pieceSizes.isEmpty()) {
             throw new IllegalArgumentException("pieceSizes must not be empty");
         }
+        List<PieceSize> copied = new ArrayList<>(pieceSizes.size());
         int pMin = 0, pMax = 0;
         int tMin = 0, tMax = 0;
-        int fMin = 0, fMax = 0;
+        long fMin = 0L, fMax = 0L;
         for (PieceSize ps : pieceSizes) {
+            Objects.requireNonNull(ps, "pieceSize entry must not be null");
+            copied.add(ps);
             pMin = Math.max(pMin, ps.palmMin);
             pMax = Math.max(pMax, ps.palmMax);
             tMin = Math.max(tMin, ps.thumbMin);
@@ -48,12 +52,13 @@ public final class StructureSizeDescriptor {
             fMin += ps.fingerMin;
             fMax += ps.fingerMax;
         }
+        this.pieceSizes = Collections.unmodifiableList(copied);
         this.palmMin = pMin;
         this.palmMax = pMax;
         this.thumbMin = tMin;
         this.thumbMax = tMax;
-        this.fingerMin = fMin;
-        this.fingerMax = fMax;
+        this.fingerMin = (int) Math.min(Integer.MAX_VALUE, fMin);
+        this.fingerMax = (int) Math.min(Integer.MAX_VALUE, fMax);
     }
 
     /**
@@ -155,6 +160,23 @@ public final class StructureSizeDescriptor {
         return min == max ? Integer.toString(min) : (min + ".." + max);
     }
 
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof StructureSizeDescriptor)) {
+            return false;
+        }
+        StructureSizeDescriptor other = (StructureSizeDescriptor) obj;
+        return pieceSizes.equals(other.pieceSizes);
+    }
+
+    @Override
+    public int hashCode() {
+        return pieceSizes.hashCode();
+    }
+
     /**
      * Per-piece pattern-local size ranges (palm x thumb x finger).
      */
@@ -177,6 +199,11 @@ public final class StructureSizeDescriptor {
                          int thumbMin, int thumbMax,
                          int fingerMin, int fingerMax) {
             this.pieceName = Objects.requireNonNull(pieceName, "pieceName");
+            if (palmMin < 0 || palmMax < palmMin
+                    || thumbMin < 0 || thumbMax < thumbMin
+                    || fingerMin < 0 || fingerMax < fingerMin) {
+                throw new IllegalArgumentException("Invalid PieceSize bounds for piece '" + pieceName + "'");
+            }
             this.palmMin = palmMin;
             this.palmMax = palmMax;
             this.thumbMin = thumbMin;
@@ -220,6 +247,36 @@ public final class StructureSizeDescriptor {
 
         public int getFingerMax() {
             return fingerMax;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof PieceSize)) {
+                return false;
+            }
+            PieceSize other = (PieceSize) obj;
+            return palmMin == other.palmMin
+                    && palmMax == other.palmMax
+                    && thumbMin == other.thumbMin
+                    && thumbMax == other.thumbMax
+                    && fingerMin == other.fingerMin
+                    && fingerMax == other.fingerMax
+                    && pieceName.equals(other.pieceName);
+        }
+
+        @Override
+        public int hashCode() {
+            int result = pieceName.hashCode();
+            result = 31 * result + palmMin;
+            result = 31 * result + palmMax;
+            result = 31 * result + thumbMin;
+            result = 31 * result + thumbMax;
+            result = 31 * result + fingerMin;
+            result = 31 * result + fingerMax;
+            return result;
         }
     }
 }

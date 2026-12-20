@@ -94,12 +94,8 @@ public final class StructureRuntimeDetectionContext<T extends MultiblockControll
             @NotNull RelativeDirection charDir,
             @NotNull RelativeDirection stringDir,
             @NotNull RelativeDirection aisleDir) {
-        BlockPos offset = RelativeDirection.setActualRelativeOffset(
-                x, y, z,
-                orientation.getStructureFront(), orientation.getUp(),
-                orientation.isFlipped(),
-                new RelativeDirection[] { charDir, stringDir, aisleDir });
-        return controllerPos.add(offset);
+        return StructureRuntimeHelper.resolveLocalPos(
+                controllerPos, orientation, x, y, z, charDir, stringDir, aisleDir);
     }
 
     /**
@@ -109,6 +105,10 @@ public final class StructureRuntimeDetectionContext<T extends MultiblockControll
     @SuppressWarnings("unchecked")
     public boolean match(@NotNull BlockPos pos, @NotNull IStructureElement<?> element) {
         BlockPos immutablePos = pos.toImmutable();
+        this.error = null;
+        this.failurePos = null;
+        this.expected = null;
+        this.actual = null;
         watchedPositions.add(immutablePos.toLong());
         IStructureElement<Object> typedElement =
                 (IStructureElement<Object>) element.compile();
@@ -149,7 +149,7 @@ public final class StructureRuntimeDetectionContext<T extends MultiblockControll
      * Include a cell that was validated directly by the detector.
      */
     public void includePosition(@NotNull BlockPos pos) {
-        long packed = pos.toLong();
+        long packed = pos.toImmutable().toLong();
         watchedPositions.add(packed);
         formedPositions.add(packed);
     }
@@ -160,6 +160,7 @@ public final class StructureRuntimeDetectionContext<T extends MultiblockControll
     public boolean fail(@NotNull BlockPos pos,
                         @NotNull String expected,
                         @NotNull String actual) {
+        this.error = null;
         this.failurePos = pos.toImmutable();
         this.expected = expected;
         this.actual = actual;
@@ -167,7 +168,9 @@ public final class StructureRuntimeDetectionContext<T extends MultiblockControll
     }
 
     public boolean failAgainstWorld(@NotNull BlockPos pos, @NotNull String expected) {
-        String actual = world.isBlockLoaded(pos, false) ? String.valueOf(world.getBlockState(pos)) : "unloaded";
+        String actual = StructureRuntimeHelper.formatWorldBlockState(
+                world.isBlockLoaded(pos, false),
+                world.isBlockLoaded(pos, false) ? world.getBlockState(pos) : null);
         return fail(pos, expected, actual);
     }
 

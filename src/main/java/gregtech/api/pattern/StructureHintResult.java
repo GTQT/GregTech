@@ -173,18 +173,13 @@ public final class StructureHintResult {
 
         @NotNull
         public Builder recordRenderOutcome(@NotNull StructureHintRenderResult outcome) {
-            switch (outcome.getOutcome()) {
-                case RENDERED:
-                    renderedCells++;
-                    break;
-                case SKIPPED:
-                    skippedRenderCells++;
-                    break;
-                case FAILED:
-                    failedRenderCells++;
-                    break;
-                default:
-                    break;
+            StructureHintRenderResult.Outcome kind = outcome.getOutcome();
+            if (kind == StructureHintRenderResult.Outcome.RENDERED) {
+                renderedCells++;
+            } else if (kind == StructureHintRenderResult.Outcome.SKIPPED) {
+                skippedRenderCells++;
+            } else if (kind == StructureHintRenderResult.Outcome.FAILED) {
+                failedRenderCells++;
             }
             return this;
         }

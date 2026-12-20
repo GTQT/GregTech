@@ -8,11 +8,14 @@ import gregtech.api.util.BlockInfo;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -31,7 +34,7 @@ public class BlockPredicateElement implements ITypedStructureElement<Object> {
 
     public BlockPredicateElement(@NotNull Predicate<IBlockState> predicate,
                                  @Nullable Supplier<BlockInfo[]> candidates) {
-        this.predicate = predicate;
+        this.predicate = Objects.requireNonNull(predicate, "predicate must not be null");
         this.candidates = candidates;
         this.preview = candidates == null
                 ? StructureElementPreview.empty()
@@ -50,7 +53,11 @@ public class BlockPredicateElement implements ITypedStructureElement<Object> {
 
     @Override
     public BlockInfo[] getCandidates() {
-        return candidates == null ? new BlockInfo[0] : candidates.get();
+        if (candidates == null) {
+            return new BlockInfo[0];
+        }
+        BlockInfo[] result = candidates.get();
+        return result == null ? new BlockInfo[0] : result.clone();
     }
 
     @NotNull
@@ -62,15 +69,39 @@ public class BlockPredicateElement implements ITypedStructureElement<Object> {
     @Override
     public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
                               @NotNull EntityPlayer player) {
+        return placeBlock(context, player, ItemStack.EMPTY);
+    }
+
+    @Override
+    public boolean placeBlock(@NotNull StructureEvaluationContext<Object> context,
+                              @NotNull EntityPlayer player,
+                              @NotNull ItemStack matchedStack) {
         World world = context.getWorld();
-        if (world == null) {
+        if (world == null || !world.isBlockLoaded(context.getPos(), false)) {
             return false;
         }
         BlockInfo[] infos = getCandidates();
-        if (infos.length == 0 || infos[0] == null || infos[0].getBlockState() == null) {
+        if (infos.length == 0) {
             return false;
         }
-        world.setBlockState(context.getPos(), infos[0].getBlockState());
-        return true;
+        IBlockState chosen = null;
+        for (BlockInfo info : infos) {
+            if (info == null || info.getBlockState() == null) {
+                continue;
+            }
+            if (chosen == null) {
+                chosen = info.getBlockState();
+            }
+            if (!matchedStack.isEmpty()) {
+                IBlockState st = info.getBlockState();
+                Item item = Item.getItemFromBlock(st.getBlock());
+                if (item != null && ItemStack.areItemsEqual(
+                        new ItemStack(item, 1, st.getBlock().damageDropped(st)), matchedStack)) {
+                    chosen = st;
+                    break;
+                }
+            }
+        }
+        return chosen != null && world.setBlockState(context.getPos(), chosen);
     }
 }

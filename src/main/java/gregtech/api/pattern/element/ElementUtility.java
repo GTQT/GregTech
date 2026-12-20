@@ -31,6 +31,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.ResourceLocation;
 
 import java.util.Collections;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -165,33 +166,36 @@ public final class ElementUtility {
 
     /** Create an output energy hatch element filtered by tier throughput. */
     public static IStructureElement ofEnergyOutput(int tier, boolean minimumThroughput) {
+        long targetVoltage = GTValues.V[StructureElementLogicHelper.validateTierIndex(tier, GTValues.V.length)];
         return ofMetaTileEntities(MultiblockAbility.REGISTRY
                 .getOrDefault(MultiblockAbility.OUTPUT_ENERGY, Collections.emptyList())
                 .stream()
+                .filter(Objects::nonNull)
                 .filter(mte -> {
                     IEnergyContainer container = mte.getCapability(
                             GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, null);
                     if (container == null) {
                         return false;
                     }
-                    long throughput = container.getOutputVoltage() * container.getOutputAmperage();
-                    return minimumThroughput
-                            ? throughput >= GTValues.V[tier]
-                            : container.getOutputVoltage() <= GTValues.V[tier];
+                    return StructureElementLogicHelper.matchesEnergyOutput(
+                            container.getOutputVoltage(),
+                            container.getOutputAmperage(),
+                            targetVoltage,
+                            minimumThroughput);
                 })
                 .toArray(MetaTileEntity[]::new));
     }
 
     /** Create an output laser hatch element filtered by hatch tier. */
     public static IStructureElement ofLaserOutput(int tier, boolean minimumTier) {
+        StructureElementLogicHelper.validateTierIndex(tier, GTValues.V.length);
         return ofMetaTileEntities(MultiblockAbility.REGISTRY
                 .getOrDefault(MultiblockAbility.OUTPUT_LASER, Collections.emptyList())
                 .stream()
+                .filter(Objects::nonNull)
                 .filter(mte -> mte instanceof ITieredMetaTileEntity)
-                .filter(mte -> {
-                    int hatchTier = ((ITieredMetaTileEntity) mte).getTier();
-                    return minimumTier ? hatchTier >= tier : hatchTier <= tier;
-                })
+                .filter(mte -> StructureElementLogicHelper.matchesLaserOutputTier(
+                        ((ITieredMetaTileEntity) mte).getTier(), tier, minimumTier))
                 .toArray(MetaTileEntity[]::new));
     }
 

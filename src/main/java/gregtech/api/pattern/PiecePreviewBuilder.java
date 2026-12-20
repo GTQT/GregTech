@@ -1,5 +1,6 @@
 package gregtech.api.pattern;
 
+import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntityHolder;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.pattern.element.IStructureElement;
@@ -10,6 +11,7 @@ import gregtech.api.util.ExteriorFacingBlockInfo;
 import gregtech.api.util.RelativeDirection;
 
 import net.minecraft.init.Blocks;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 
 import org.jetbrains.annotations.NotNull;
@@ -66,7 +68,7 @@ final class PiecePreviewBuilder {
         BlockInfo info = candidateIdx < 0 || infos.length == 0 ? BlockInfo.EMPTY : infos[candidateIdx];
         if (StructureOperationRequest.isNoHatch(channelValues)
                 && info.getTileEntity() instanceof IGregTechTileEntity) {
-            BlockInfo fallback = findNonHatchPreviewCandidate(preview, previewState, abilityTracker);
+            BlockInfo fallback = findNonHatchPreviewCandidate(preview, previewState, channelValues, abilityTracker);
             if (fallback != null) {
                 info = fallback;
             }
@@ -81,80 +83,84 @@ final class PiecePreviewBuilder {
             @NotNull PreviewTraversalState previewState,
             @Nullable Map<String, Integer> channelValues,
             @Nullable AbilityPlacementTracker abilityTracker) {
-        for (StructureElementPreview.CandidateGroup limit : preview.getLimited()) {
-            if (limit.getMinLayerCount() <= 0) continue;
-            if (!hasPreviewCandidate(limit, previewState.candidatesOf(limit), channelValues, abilityTracker)) continue;
-            int layer = cacheLayer.getOrDefault(limit, 0);
-            if (layer >= limit.getMinLayerCount()) continue;
-            cacheLayer.put(limit, layer + 1);
-            int global = previewState.cacheGlobal.getOrDefault(limit, 0);
-            if (global < limit.getPreviewCount()) {
-                previewState.cacheGlobal.put(limit, global + 1);
-            }
-            return limit;
+        List<StructureElementPreview.CandidateGroup> limited = preview.getLimited();
+        List<StructureElementPreview.CandidateGroup> common = preview.getCommon();
+        int limitedSize = limited.size();
+        int commonSize = common.size();
+        int[] lMinL = new int[limitedSize];
+        int[] lMaxL = new int[limitedSize];
+        int[] lMinG = new int[limitedSize];
+        int[] lMaxG = new int[limitedSize];
+        int[] lPrev = new int[limitedSize];
+        int[] lUsedL = new int[limitedSize];
+        int[] lUsedG = new int[limitedSize];
+        for (int i = 0; i < limitedSize; i++) {
+            StructureElementPreview.CandidateGroup g = limited.get(i);
+            lMinL[i] = g.getMinLayerCount();
+            lMaxL[i] = g.getMaxLayerCount();
+            lMinG[i] = g.getMinGlobalCount();
+            lMaxG[i] = g.getMaxGlobalCount();
+            lPrev[i] = g.getPreviewCount();
+            lUsedL[i] = cacheLayer.getOrDefault(g, 0);
+            lUsedG[i] = previewState.cacheGlobal.getOrDefault(g, 0);
         }
-        for (StructureElementPreview.CandidateGroup limit : preview.getLimited()) {
-            if (limit.getMinGlobalCount() == -1 && limit.getPreviewCount() == -1) continue;
-            if (!hasPreviewCandidate(limit, previewState.candidatesOf(limit), channelValues, abilityTracker)) continue;
-            int global = previewState.cacheGlobal.getOrDefault(limit, 0);
-            if (global < limit.getPreviewCount()
-                    || (limit.getMinGlobalCount() > 0 && global < limit.getMinGlobalCount())) {
-                previewState.cacheGlobal.put(limit, global + 1);
-                return limit;
-            }
+        int[] cPrev = new int[commonSize];
+        int[] cUsedG = new int[commonSize];
+        for (int i = 0; i < commonSize; i++) {
+            StructureElementPreview.CandidateGroup g = common.get(i);
+            cPrev[i] = g.getPreviewCount();
+            cUsedG[i] = previewState.cacheGlobal.getOrDefault(g, 0);
         }
-        for (StructureElementPreview.CandidateGroup common : preview.getCommon()) {
-            if (common.getPreviewCount() <= 0) continue;
-            if (!hasPreviewCandidate(common, previewState.candidatesOf(common), channelValues, abilityTracker)) continue;
-            int global = previewState.cacheGlobal.getOrDefault(common, 0);
-            if (global >= common.getPreviewCount()) continue;
-            previewState.cacheGlobal.put(common, global + 1);
-            return common;
+        int picked = StructurePreviewHelper.pickPreviewGroup(
+                limitedSize, commonSize,
+                lMinL, lMaxL, lMinG, lMaxG, lPrev, lUsedL, lUsedG,
+                cPrev, cUsedG,
+                i -> hasPreviewCandidate(limited.get(i),
+                        previewState.candidatesOf(limited.get(i)), channelValues, abilityTracker),
+                i -> hasPreviewCandidate(common.get(i),
+                        previewState.candidatesOf(common.get(i)), channelValues, abilityTracker));
+        if (picked < 0) {
+            return null;
         }
-        for (StructureElementPreview.CandidateGroup common : preview.getCommon()) {
-            if (common.getPreviewCount() == -1
-                    && hasPreviewCandidate(common, previewState.candidatesOf(common), channelValues, abilityTracker)) {
-                return common;
-            }
+        if (picked < limitedSize) {
+            StructureElementPreview.CandidateGroup chosen = limited.get(picked);
+            cacheLayer.put(chosen, lUsedL[picked]);
+            previewState.cacheGlobal.put(chosen, lUsedG[picked]);
+            return chosen;
         }
-        for (StructureElementPreview.CandidateGroup limit : preview.getLimited()) {
-            if (limit.getPreviewCount() != -1) continue;
-            if (!hasPreviewCandidate(limit, previewState.candidatesOf(limit), channelValues, abilityTracker)) continue;
-            if (limit.getMaxGlobalCount() != -1 || limit.getMaxLayerCount() != -1) {
-                int global = previewState.cacheGlobal.getOrDefault(limit, 0);
-                if (limit.getMaxGlobalCount() != -1 && global < limit.getMaxGlobalCount()) {
-                    previewState.cacheGlobal.put(limit, global + 1);
-                } else {
-                    int layer = cacheLayer.getOrDefault(limit, 0);
-                    if (limit.getMaxLayerCount() != -1 && layer < limit.getMaxLayerCount()) {
-                        cacheLayer.put(limit, layer + 1);
-                    } else {
-                        continue;
-                    }
-                }
-            }
-            return limit;
-        }
-        return null;
+        StructureElementPreview.CandidateGroup chosen = common.get(picked - limitedSize);
+        previewState.cacheGlobal.put(chosen, cUsedG[picked - limitedSize]);
+        return chosen;
     }
 
     @Nullable
     private static BlockInfo findNonHatchPreviewCandidate(
             @NotNull StructureElementPreview preview,
             @NotNull PreviewTraversalState previewState,
+            @Nullable Map<String, Integer> channelValues,
             @Nullable AbilityPlacementTracker abilityTracker) {
-        BlockInfo fromCommon = firstNonHatchInGroups(preview.getCommon(), previewState, abilityTracker);
-        return fromCommon != null ? fromCommon : firstNonHatchInGroups(preview.getLimited(), previewState, abilityTracker);
+        BlockInfo fromCommon = firstNonHatchInGroups(preview.getCommon(), previewState, channelValues, abilityTracker);
+        return fromCommon != null
+                ? fromCommon
+                : firstNonHatchInGroups(preview.getLimited(), previewState, channelValues, abilityTracker);
     }
 
     @Nullable
     private static BlockInfo firstNonHatchInGroups(
             @NotNull List<StructureElementPreview.CandidateGroup> groups,
             @NotNull PreviewTraversalState previewState,
+            @Nullable Map<String, Integer> channelValues,
             @Nullable AbilityPlacementTracker abilityTracker) {
         for (StructureElementPreview.CandidateGroup group : groups) {
-            for (BlockInfo info : StructurePlacementDecision.filterPlaceable(
-                    previewState.candidatesOf(group), abilityTracker)) {
+            BlockInfo[] candidates = StructurePlacementDecision.filterPlaceable(
+                    previewState.candidatesOf(group), abilityTracker);
+            int preferred = StructurePlacementDecision.getPreferredChannelCandidateIndex(
+                    group, candidates, channelValues);
+            if (preferred >= 0 && preferred < candidates.length
+                    && !(candidates[preferred].getTileEntity() instanceof IGregTechTileEntity)) {
+                return candidates[preferred];
+            }
+            for (BlockInfo info : candidates) {
                 if (!(info.getTileEntity() instanceof IGregTechTileEntity)) {
                     return info;
                 }
@@ -166,19 +172,29 @@ final class PiecePreviewBuilder {
     @NotNull
     static BlockInfo copyPreviewTileEntity(@NotNull BlockInfo info) {
         if (info.getTileEntity() instanceof MetaTileEntityHolder sourceHolder) {
+            MetaTileEntity sourceMte = sourceHolder.getMetaTileEntity();
+            if (sourceMte == null) {
+                return info;
+            }
+            EnumFacing previousFacing = sourceMte.getFrontFacing();
             MetaTileEntityHolder holder = new MetaTileEntityHolder();
-            holder.setMetaTileEntity(sourceHolder.getMetaTileEntity());
-            holder.getMetaTileEntity().onPlacement();
+            holder.setMetaTileEntity(sourceMte);
+            MetaTileEntity copied = holder.getMetaTileEntity();
+            if (copied == null) {
+                return info;
+            }
+            copied.onPlacement();
             if (info instanceof ExteriorFacingBlockInfo) {
-                return new ExteriorFacingBlockInfo(
-                        holder.getMetaTileEntity().getBlock().getDefaultState(), holder);
+                return new ExteriorFacingBlockInfo(copied.getBlock().getDefaultState(), holder);
             }
             if (info instanceof ExplicitFrontFacingBlockInfo explicitInfo) {
                 return new ExplicitFrontFacingBlockInfo(
-                        holder.getMetaTileEntity().getBlock().getDefaultState(), holder,
-                        explicitInfo::getFrontFacing);
+                        copied.getBlock().getDefaultState(), holder, explicitInfo::getFrontFacing);
             }
-            return new BlockInfo(holder.getMetaTileEntity().getBlock().getDefaultState(), holder);
+            if (previousFacing != null && copied.isValidFrontFacing(previousFacing)) {
+                copied.setFrontFacing(previousFacing);
+            }
+            return new BlockInfo(copied.getBlock().getDefaultState(), holder);
         }
         return info;
     }
@@ -209,10 +225,8 @@ final class PiecePreviewBuilder {
                                                    @NotNull int[] repetition,
                                                    @NotNull StructureOrientation orientation) {
         PieceTemplate.CenterOffset centerOffset = template.getCenterOffset();
-        int finger = -centerOffset.maxZ();
-        for (int i = 0; i < centerOffset.z() && i < repetition.length; i++) {
-            finger += repetition[i];
-        }
+        int finger = StructurePreviewHelper.calculatePreviewCenterFinger(
+                centerOffset.z(), centerOffset.maxZ(), repetition);
         return RelativeDirection.setActualRelativeOffset(
                 0, 0, finger,
                 orientation.getStructureFront(), orientation.getUp(),
@@ -239,14 +253,17 @@ final class PiecePreviewBuilder {
 
         void record(@NotNull BlockPos pos, @NotNull BlockInfo info,
                     @NotNull StructureElementPreviewEntry previewEntry) {
-            blocks.put(pos, info);
-            previewEntries.put(pos, previewEntry);
-            minX = Math.min(pos.getX(), minX);
-            minY = Math.min(pos.getY(), minY);
-            minZ = Math.min(pos.getZ(), minZ);
-            maxX = Math.max(pos.getX(), maxX);
-            maxY = Math.max(pos.getY(), maxY);
-            maxZ = Math.max(pos.getZ(), maxZ);
+            BlockPos immutable = pos.toImmutable();
+            blocks.put(immutable, info);
+            previewEntries.put(immutable, previewEntry);
+            int[] bounds = new int[]{minX, minY, minZ, maxX, maxY, maxZ};
+            StructurePreviewHelper.expandBounds(bounds, immutable.getX(), immutable.getY(), immutable.getZ());
+            minX = bounds[0];
+            minY = bounds[1];
+            minZ = bounds[2];
+            maxX = bounds[3];
+            maxY = bounds[4];
+            maxZ = bounds[5];
         }
 
         @NotNull

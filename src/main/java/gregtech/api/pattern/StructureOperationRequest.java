@@ -111,7 +111,7 @@ public final class StructureOperationRequest {
         this.kind = Objects.requireNonNull(kind, "kind");
         this.world = world;
         this.snapshot = snapshot;
-        this.controllerPos = controllerPos;
+        this.controllerPos = controllerPos == null ? null : controllerPos.toImmutable();
         this.orientation = orientation;
         this.controller = controller;
         this.player = player;
@@ -276,7 +276,8 @@ public final class StructureOperationRequest {
 
     private static int resolveToolingPieceIndex(@Nullable Map<String, Integer> channelValues) {
         if (channelValues == null) return 0;
-        return channelValues.getOrDefault(GTStructureChannels.STRUCTURE_PIECE.getName(), 0);
+        Integer value = channelValues.get(GTStructureChannels.STRUCTURE_PIECE.getName());
+        return value == null ? 0 : value;
     }
 
     @NotNull

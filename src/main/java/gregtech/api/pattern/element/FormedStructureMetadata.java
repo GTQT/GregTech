@@ -9,9 +9,11 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Per-instance metadata captured from a successful structure check.
@@ -35,10 +37,28 @@ public final class FormedStructureMetadata {
                                    @NotNull Map<String, Integer> channelValues,
                                    @NotNull Map<String, BlockPos> pieceCenters) {
         Map<String, int[]> repeatCopies = new HashMap<>();
-        pieceRepeats.forEach((name, repeats) -> repeatCopies.put(name, repeats.clone()));
+        pieceRepeats.forEach((name, repeats) -> {
+            Objects.requireNonNull(name, "pieceRepeats key must not be null");
+            Objects.requireNonNull(repeats, "pieceRepeats value must not be null for " + name);
+            repeatCopies.put(name, repeats.clone());
+        });
         this.pieceRepeats = Collections.unmodifiableMap(repeatCopies);
-        this.channelValues = Collections.unmodifiableMap(new HashMap<>(channelValues));
-        this.pieceCenters = Collections.unmodifiableMap(new HashMap<>(pieceCenters));
+
+        Map<String, Integer> valueCopies = new HashMap<>();
+        channelValues.forEach((name, value) -> {
+            Objects.requireNonNull(name, "channelValues key must not be null");
+            Objects.requireNonNull(value, "channelValues value must not be null for " + name);
+            valueCopies.put(name, value);
+        });
+        this.channelValues = Collections.unmodifiableMap(valueCopies);
+
+        Map<String, BlockPos> centerCopies = new HashMap<>();
+        pieceCenters.forEach((name, pos) -> {
+            Objects.requireNonNull(name, "pieceCenters key must not be null");
+            Objects.requireNonNull(pos, "pieceCenters value must not be null for " + name);
+            centerCopies.put(name, pos.toImmutable());
+        });
+        this.pieceCenters = Collections.unmodifiableMap(centerCopies);
     }
 
     public int getPieceRepeat(@NotNull String pieceName, int axisIndex) {
@@ -143,5 +163,33 @@ public final class FormedStructureMetadata {
             @NotNull Map<String, Integer> channelValues,
             @NotNull Map<String, BlockPos> pieceCenters) {
         return new FormedStructureMetadata(pieceRepeats, channelValues, pieceCenters);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof FormedStructureMetadata)) return false;
+        FormedStructureMetadata other = (FormedStructureMetadata) o;
+        if (pieceRepeats.size() != other.pieceRepeats.size()
+                || !channelValues.equals(other.channelValues)
+                || !pieceCenters.equals(other.pieceCenters)) {
+            return false;
+        }
+        for (Map.Entry<String, int[]> entry : pieceRepeats.entrySet()) {
+            int[] otherRepeats = other.pieceRepeats.get(entry.getKey());
+            if (otherRepeats == null || !Arrays.equals(entry.getValue(), otherRepeats)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public int hashCode() {
+        int repeatsHash = 0;
+        for (Map.Entry<String, int[]> entry : pieceRepeats.entrySet()) {
+            repeatsHash += Objects.hashCode(entry.getKey()) ^ Arrays.hashCode(entry.getValue());
+        }
+        return Objects.hash(repeatsHash, channelValues, pieceCenters);
     }
 }

@@ -2,6 +2,8 @@ package gregtech.api.pattern.casing;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
+
 /**
  * A simple immutable implementation of {@link StructureChannel}.
  * <p>
@@ -27,6 +29,9 @@ public class SimpleStructureChannel implements StructureChannel {
      * @param name the unique channel name (e.g. "heating_coil")
      */
     public SimpleStructureChannel(@NotNull String name) {
+        if (name == null || name.isEmpty()) {
+            throw new IllegalArgumentException("StructureChannel name must not be null or empty");
+        }
         this.name = name;
         this.tooltip = TOOLTIP_PREFIX + name;
     }
@@ -41,5 +46,18 @@ public class SimpleStructureChannel implements StructureChannel {
     @NotNull
     public String getDefaultTooltip() {
         return tooltip;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof SimpleStructureChannel)) return false;
+        SimpleStructureChannel other = (SimpleStructureChannel) o;
+        return name.equals(other.name) && tooltip.equals(other.tooltip);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(name, tooltip);
     }
 }

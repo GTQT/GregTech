@@ -248,14 +248,23 @@ public final class StructureCheckState {
     public Result check(@NotNull World world, @NotNull BlockPos controllerPos,
                         @NotNull StructureOrientation orientation,
                         @Nullable MultiblockControllerBase controller) {
-        Result result = checkOrientation(world, controllerPos, orientation.withFlipped(false), controller);
-        if (!result.success && orientation.allowsFlip()) {
+        boolean[] flipOrder = StructureCheckSelectionHelper.flipStatesToTry(
+                orientation.allowsFlip(), orientation.isFlipped());
+        Result result = checkOrientation(world, controllerPos, orientation.withFlipped(flipOrder[0]), controller);
+        if (!result.success && flipOrder.length > 1) {
+            BlockPos firstErrorPos = lastErrorPos;
+            String firstErrorMessage = lastErrorMessage;
             Result flippedResult =
-                    checkOrientation(world, controllerPos, orientation.withFlipped(true), controller);
+                    checkOrientation(world, controllerPos, orientation.withFlipped(flipOrder[1]), controller);
             if (!flippedResult.success) {
                 StructureFailureTrace selected = StructureFailureSelection.select(
                         result.failureTrace, flippedResult.failureTrace);
-                return selected == result.failureTrace ? result : flippedResult;
+                if (selected == result.failureTrace) {
+                    lastErrorPos = firstErrorPos;
+                    lastErrorMessage = firstErrorMessage;
+                    return result;
+                }
+                return flippedResult;
             }
             return flippedResult;
         }
@@ -266,6 +275,8 @@ public final class StructureCheckState {
     private Result checkOrientation(@NotNull World world, @NotNull BlockPos controllerPos,
                                     @NotNull StructureOrientation orientation,
                                     @Nullable MultiblockControllerBase controller) {
+        lastErrorPos = null;
+        lastErrorMessage = null;
         MultiPiecePattern pattern = definition.getCompiledPattern();
 
         // Per-check transient runtimes: StructureCheckState.check is called from the
@@ -321,7 +332,7 @@ public final class StructureCheckState {
                         world, controllerPos, orientation, prior, runtime, pieceSession);
                 if (!ok) {
                     pieceSession.discardPieceContribution(piece);
-                    lastErrorPos = controllerPos;
+                    lastErrorPos = controllerPos.toImmutable();
                     lastErrorMessage = "Repeatable piece '" + piece.getName() + "' failed pattern check";
                     StructureFailureTrace failure = createFailureTrace(
                             controller, controllerPos, orientation, piece.getName(), null,
@@ -359,7 +370,7 @@ public final class StructureCheckState {
                                         centerPos, orientation)));
                         continue;
                     }
-                    lastErrorPos = centerPos;
+                    lastErrorPos = centerPos.toImmutable();
                     lastErrorMessage = "Piece '" + piece.getName() + "' failed pattern check";
                     StructureFailureTrace failure = createFailureTrace(
                             controller, controllerPos, orientation, piece.getName(),
@@ -385,7 +396,7 @@ public final class StructureCheckState {
                 }
 
             }
-            pieceCenters.put(piece.getName(), centerPos);
+            pieceCenters.put(piece.getName(), centerPos.toImmutable());
             int[] resultRepetitions = piece instanceof RepeatGroupPiece
                     ? runtime.getLastFormedReps()
                     : runtime.getState().formedRepetitionCount;
@@ -406,10 +417,16 @@ public final class StructureCheckState {
         StructureResultTable completedTable = resultTable.build();
         StructureAggregateFolder.Result contributionAggregate =
                 StructureAggregateFolder.fold(pattern, completedTable);
-        if (!contributionAggregate.isMatched()) {
-            if (!contributionAggregate.getMissingAbilities().isEmpty()) {
+        int deferredCode = StructureCheckSelectionHelper.classifyDeferredFailureCode(
+                contributionAggregate.isMatched(), !contributionAggregate.getMissingAbilities().isEmpty());
+        if (deferredCode != StructureCheckSelectionHelper.DEFERRED_NONE) {
+            String message = StructureCheckSelectionHelper.resolveDeferredFailureMessage(
+                    deferredCode, contributionAggregate.getErrorMessage());
+            lastErrorPos = lastActivePieceCenter == null ? controllerPos.toImmutable() : lastActivePieceCenter.toImmutable();
+            lastErrorMessage = message;
+            if (deferredCode == StructureCheckSelectionHelper.DEFERRED_MISSING_ABILITY) {
                 StructureFailureTrace failure = createDeferredFailureTrace(
-                        controller, controllerPos, orientation, "Missing required multiblock abilities",
+                        controller, controllerPos, orientation, message,
                         StructureFailureTrace.Kind.MISSING_ABILITY,
                         pattern.getPieceList().size(), contributionAggregate.getMissingAbilities(),
                         contributionAggregate.getAbilityCounts(),
@@ -418,9 +435,6 @@ public final class StructureCheckState {
                         contributionAggregate.getMissingAbilities(), contributionAggregate.getAbilityCounts(),
                         failure, orientation.isFlipped(), completedTable, contributionAggregate);
             }
-            String message = contributionAggregate.getErrorMessage() == null
-                    ? "Structure-wide validation failed"
-                    : contributionAggregate.getErrorMessage();
             StructureFailureTrace failure = createDeferredFailureTrace(
                     controller, controllerPos, orientation, message,
                     StructureFailureTrace.Kind.COUNT_LIMIT,
@@ -445,11 +459,13 @@ public final class StructureCheckState {
             @NotNull BlockPos controllerPos,
             @NotNull StructureOrientation orientation,
             @Nullable MultiblockControllerBase controller) {
+        boolean[] flipOrder = StructureCheckSelectionHelper.flipStatesToTry(
+                orientation.allowsFlip(), orientation.isFlipped());
         StructureSnapshotResult result = checkSnapshotOrientation(
-                snapshot, controllerPos, orientation.withFlipped(false), controller);
-        if (!result.isMatched() && orientation.allowsFlip()) {
+                snapshot, controllerPos, orientation.withFlipped(flipOrder[0]), controller);
+        if (!result.isMatched() && flipOrder.length > 1) {
             StructureSnapshotResult flipped = checkSnapshotOrientation(
-                    snapshot, controllerPos, orientation.withFlipped(true), controller);
+                    snapshot, controllerPos, orientation.withFlipped(flipOrder[1]), controller);
             return StructureSnapshotResult.selectFailure(result, flipped);
         }
         return result;
@@ -461,36 +477,46 @@ public final class StructureCheckState {
             @NotNull BlockPos controllerPos,
             @NotNull StructureOrientation orientation,
             @Nullable MultiblockControllerBase controller) {
+        lastErrorPos = null;
+        lastErrorMessage = null;
         MultiPiecePattern pattern = definition.getCompiledPattern();
         PieceRuntimes transientRuntimes = new PieceRuntimes(pattern);
         StructureMatchSession session = pattern.createMatchSession();
         session.setControllerContext(controller);
+        StructureResultTable.Builder resultTable = StructureResultTable.builder(pattern);
         Map<String, int[]> pieceRepeats = new HashMap<>();
+        Map<String, Integer> channelValues = new HashMap<>();
         Map<String, BlockPos> pieceCenters = new HashMap<>();
         int progressDepth = 0;
 
         for (StructurePiece piece : pattern.getPieceList()) {
             FormedStructureMetadata prior = FormedStructureMetadata.fromCheckResult(
-                    new HashMap<>(pieceRepeats), Collections.emptyMap(),
+                    new HashMap<>(pieceRepeats), new HashMap<>(channelValues),
                     new HashMap<>(pieceCenters));
             StructureActivationContext<MultiblockControllerBase> activation =
                     new StructureActivationContext<>(
                             controller, null, controllerPos, prior, session);
             if (!piece.isActive(activation)) {
+                resultTable.add(PieceEvaluationResult.inactive(piece));
                 continue;
             }
 
             PieceRuntime runtime = transientRuntimes.get(piece);
-            BlockPos pieceCenter = piece.getCenterPos(controllerPos, orientation, prior);
+            BlockPos pieceCenter = piece.getCenterPos(controllerPos, orientation, prior).toImmutable();
             BlockPos checkOrigin = piece instanceof RepeatGroupPiece
                     ? controllerPos
                     : pieceCenter;
+            session.beginPieceContribution(piece);
             boolean matched = session.tryFork(pieceSession ->
                     piece.checkOnSnapshot(
                             snapshot, checkOrigin, orientation, prior, runtime, pieceSession));
             if (!matched) {
+                session.discardPieceContribution(piece);
                 if (piece.isOptional()) {
                     runtime.publishInactive();
+                    resultTable.add(PieceEvaluationResult.optionalUnmatched(
+                            piece, runtime.getState().getFixedTemplateWorldPositions(
+                                    pieceCenter, orientation)));
                     progressDepth++;
                     continue;
                 }
@@ -505,10 +531,18 @@ public final class StructureCheckState {
                 pieceRepeats.put(piece.getName(), repetitions.clone());
             }
             pieceCenters.put(piece.getName(), pieceCenter);
+            StructureContribution contribution = session.finishPieceContribution(piece);
+            contribution.collectChannelValues(channelValues);
+            resultTable.add(PieceEvaluationResult.activeMatchedWithRuntime(
+                    piece, pieceCenter, repetitions,
+                    runtime.getPositions(), runtime.getPositions(),
+                    runtime, contribution));
             progressDepth++;
         }
 
-        if (!session.validate(false).success) {
+        StructureAggregateFolder.Result aggregate =
+                StructureAggregateFolder.fold(pattern, resultTable.build());
+        if (!aggregate.isMatched() || !session.validate(false).success) {
             return StructureSnapshotResult.mismatch(
                     orientation.isFlipped(), "requirements", progressDepth);
         }
@@ -580,8 +614,7 @@ public final class StructureCheckState {
 
     private static int activePieceDepth(@NotNull MultiPiecePattern pattern,
                                         @NotNull StructurePiece piece) {
-        int index = pattern.getPieceList().indexOf(piece);
-        return index < 0 ? 0 : index + 1;
+        return StructureCheckSelectionHelper.activePieceDepth(pattern.getPieceList().indexOf(piece));
     }
 
     @Nullable

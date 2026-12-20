@@ -2,6 +2,7 @@ package gregtech.api.pattern;
 
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pattern.element.FormedStructureMetadata;
+import gregtech.api.pattern.element.StructureCheckSelectionHelper;
 import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.pattern.element.StructureElementCapability;
 
@@ -49,11 +50,13 @@ final class StructureSnapshotOperationService {
             @NotNull BlockPos controllerPos,
             @NotNull StructureOrientation orientation,
             @Nullable MultiblockControllerBase controller) {
+        boolean[] flipOrder = StructureCheckSelectionHelper.flipStatesToTry(
+                orientation.allowsFlip(), orientation.isFlipped());
         StructureSnapshotResult result = checkSnapshotTypedOrientation(
-                snapshot, controllerPos, orientation.withFlipped(false), controller);
-        if (!result.isMatched() && orientation.allowsFlip()) {
+                snapshot, controllerPos, orientation.withFlipped(flipOrder[0]), controller);
+        if (!result.isMatched() && flipOrder.length > 1) {
             StructureSnapshotResult flipped = checkSnapshotTypedOrientation(
-                    snapshot, controllerPos, orientation.withFlipped(true), controller);
+                    snapshot, controllerPos, orientation.withFlipped(flipOrder[1]), controller);
             return StructureSnapshotResult.selectFailure(result, flipped);
         }
         return result;

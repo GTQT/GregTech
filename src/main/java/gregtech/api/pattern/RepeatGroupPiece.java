@@ -4,6 +4,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pattern.element.FormedStructureMetadata;
 import gregtech.api.pattern.element.StructureCompiler;
 import gregtech.api.util.BlockInfo;
+import gregtech.api.util.ItemStackHashStrategy;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -15,11 +16,13 @@ import net.minecraft.world.World;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Compact representation of a multi-axis repeatable structure piece.
@@ -53,7 +56,6 @@ public class RepeatGroupPiece extends StructurePiece {
     private final int[] stepSizes;
     @Nullable
     private final String[] repeatChannelNames;
-    private final int[] centerOffset;
     private final StructureCompiler.SearchStrategy strategy;
 
     @FunctionalInterface
@@ -96,12 +98,24 @@ public class RepeatGroupPiece extends StructurePiece {
         // per-instance state (cache / lastSuccessReps / lastAggregatedContext) all
         // lives on the runtime and the piece itself stays stateless.
         super(name, tpl, offset, mode, cond, RepeatGroupPiece::checkOnSnapshotDispatch, toolingVisible);
-        this.repeatAxes = axes;
-        this.repeatRanges = ranges;
-        this.stepSizes = steps;
-        this.repeatChannelNames = channelNames;
-        this.centerOffset = centerOffset;
-        this.strategy = strategy;
+        Objects.requireNonNull(axes, "axes must not be null");
+        Objects.requireNonNull(ranges, "ranges must not be null");
+        Objects.requireNonNull(steps, "steps must not be null");
+        Objects.requireNonNull(centerOffset, "centerOffset must not be null");
+        RepeatGroupMathHelper.validateRepeatSpec(axes, ranges, steps, centerOffset);
+        this.repeatAxes = axes.clone();
+        this.repeatRanges = cloneRanges(ranges);
+        this.stepSizes = steps.clone();
+        this.repeatChannelNames = channelNames == null ? null : channelNames.clone();
+        this.strategy = Objects.requireNonNull(strategy, "strategy must not be null");
+    }
+
+    private static int[][] cloneRanges(@NotNull int[][] ranges) {
+        int[][] copy = new int[ranges.length][];
+        for (int i = 0; i < ranges.length; i++) {
+            copy[i] = ranges[i].clone();
+        }
+        return copy;
     }
 
     /**
@@ -222,9 +236,7 @@ public class RepeatGroupPiece extends StructurePiece {
                         preferredReps, rejectedReps);
                 break;
             case INDEPENDENT_1D:
-                // INDEPENDENT_1D still uses snapshot path for axis line checks
-                // (tensor product optimization doesn't benefit from World-level access)
-                ok = searchIndependent1D(world, pieceCenter, orientation, runtime, session,
+                ok = searchIndependent1DWorld(world, pieceCenter, orientation, runtime, session,
                         preferredReps, rejectedReps);
                 break;
             case NESTED_BACKTRACKING:
@@ -292,20 +304,56 @@ public class RepeatGroupPiece extends StructurePiece {
         return false;
     }
 
+    private boolean searchIndependent1DWorld(@NotNull World world, @NotNull BlockPos origin,
+                                             @NotNull StructureOrientation orientation,
+                                             @NotNull PieceRuntime runtime,
+                                             @NotNull StructureMatchSession session,
+                                             @Nullable int[] preferredReps,
+                                             @Nullable int[] rejectedReps) {
+        int[] reps = new int[repeatAxes.length];
+        for (int i = 0; i < repeatAxes.length; i++) {
+            reps[i] = repeatRanges[i][0];
+        }
+        for (int i = 0; i < repeatAxes.length; i++) {
+            reps[i] = searchAxisGreedyWorld(world, origin, i, reps, orientation, runtime, preferredReps);
+            if (reps[i] < 0) return false;
+        }
+        if (!sameReps(reps, rejectedReps)
+                && tryCheckAtRepeatsWorld(world, origin, orientation, reps, runtime, session)) {
+            runtime.cacheFormedReps(reps);
+            return true;
+        }
+        return backtrackAxesWorld(0, new int[repeatAxes.length],
+                world, origin, orientation, runtime, session, preferredReps, rejectedReps);
+    }
+
+    private int searchAxisGreedyWorld(@NotNull World world, @NotNull BlockPos origin,
+                                      int axisIdx, int[] partialReps,
+                                      @NotNull StructureOrientation orientation,
+                                      @NotNull PieceRuntime runtime,
+                                      @Nullable int[] preferredReps) {
+        for (int r : repeatCandidates(axisIdx, preferredReps)) {
+            partialReps[axisIdx] = r;
+            int[] local = RepeatGroupMathHelper.computeAxisBoundaryLocalOffset(
+                    repeatAxes[axisIdx], stepSizes[axisIdx], partialReps[axisIdx]);
+            if (runtime.getState().checkAxisBoundaryFastAtWorld(
+                    world, repeatAxes[axisIdx], traversal(origin, orientation, local))) {
+                return r;
+            }
+        }
+        return -1;
+    }
+
     /**
      * Try checking the piece at specific repeat counts using World.
-     * Delegates to the appropriate slice-checking method based on axis count.
      */
     private boolean tryCheckAtRepeatsWorld(@NotNull World world, @NotNull BlockPos origin,
                                             @NotNull StructureOrientation orientation,
                                             int[] reps,
                                             @NotNull PieceRuntime runtime,
                                             @NotNull StructureMatchSession session) {
-        return session.tryFork(candidate -> repeatAxes.length == 1
-                ? tryCheckAllSlicesWorld(
-                        world, origin, orientation, reps, runtime, candidate)
-                : tryCheckAllMultiAxisSlicesWorld(
-                        world, origin, orientation, reps, runtime, candidate));
+        return session.tryFork(candidate -> tryCheckAllSlicesWorld(
+                world, origin, orientation, reps, runtime, candidate));
     }
 
     /**
@@ -323,44 +371,6 @@ public class RepeatGroupPiece extends StructurePiece {
         // only thing added to each cell — baseOffset is absorbed by pieceCenter.
         BlockPos pieceCenter = origin;
 
-        LongSet allPositions = new LongOpenHashSet();
-
-        if (!visitRepeatOffsets(reps, local -> {
-            if (!state.checkPatternAtExact(
-                    world, traversal(pieceCenter, orientation, local), session)) {
-                return false;
-            }
-
-            Long2ObjectMap<BlockInfo> innerCache = state.cache;
-            if (!innerCache.isEmpty()) {
-                for (long posLong : innerCache.keySet()) {
-                    allPositions.add(posLong);
-                }
-            }
-            return true;
-        })) {
-            return false;
-        }
-
-        runtime.publishPositionSet(allPositions);
-        return true;
-    }
-
-    /**
-     * Check all slices of a multi-axis repeatable piece using World.
-     * Enumerates the cartesian product of all repeat axes, checking the base piece
-     * at each combination of offsets.
-     */
-    private boolean tryCheckAllMultiAxisSlicesWorld(@NotNull World world, @NotNull BlockPos origin,
-                                                       @NotNull StructureOrientation orientation,
-                                                       int[] reps,
-                                                       @NotNull PieceRuntime runtime,
-                                                       @NotNull StructureMatchSession session) {
-        PieceRuntimeState state = runtime.getState();
-        // Use getCenterPos so the piece's OffsetMode is applied to compute the world-space
-        // center; the cell loop's template-local slice step (set in `local` below) is the
-        // only thing added to each cell — baseOffset is absorbed by pieceCenter.
-        BlockPos pieceCenter = origin;
         LongSet allPositions = new LongOpenHashSet();
 
         if (!visitRepeatOffsets(reps, local -> {
@@ -468,8 +478,8 @@ public class RepeatGroupPiece extends StructurePiece {
         // as a template-local offset. setActualRelativeOffset therefore runs exactly once
         // per cell.
         BlockPos pieceCenter = origin;
-        int[] local = {0, 0, 0};
-        local[repeatAxes[axisIdx]] = stepSizes[axisIdx] * (partialReps[axisIdx] - 1);
+        int[] local = RepeatGroupMathHelper.computeAxisBoundaryLocalOffset(
+                repeatAxes[axisIdx], stepSizes[axisIdx], partialReps[axisIdx]);
         return runtime.getState().checkAxisBoundaryFastAtSnapshot(
                 snap, repeatAxes[axisIdx], traversal(pieceCenter, orientation, local));
     }
@@ -508,87 +518,22 @@ public class RepeatGroupPiece extends StructurePiece {
     }
 
     private static boolean sameReps(@NotNull int[] left, @Nullable int[] right) {
-        if (right == null || left.length != right.length) {
-            return false;
-        }
-        for (int i = 0; i < left.length; i++) {
-            if (left[i] != right[i]) {
-                return false;
-            }
-        }
-        return true;
+        return RepeatGroupMathHelper.sameReps(left, right);
     }
 
     @Nullable
     private int[] selectPreferredReps(@Nullable int[] priorReps,
                                       @NotNull PieceRuntime runtime) {
-        if (isUsablePreferredReps(priorReps)) {
-            return priorReps.clone();
-        }
-        int[] lastReps = runtime.getLastFormedReps();
-        return isUsablePreferredReps(lastReps) ? lastReps.clone() : null;
-    }
-
-    private boolean isUsablePreferredReps(@Nullable int[] reps) {
-        if (reps == null || reps.length != repeatAxes.length) {
-            return false;
-        }
-        for (int i = 0; i < reps.length; i++) {
-            if (reps[i] < repeatRanges[i][0] || reps[i] > repeatRanges[i][1]) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    @NotNull
-    int[] repeatCandidatesForTesting(int axisIdx, @Nullable int[] preferredReps) {
-        return repeatCandidates(axisIdx, preferredReps);
+        return RepeatGroupMathHelper.selectPreferredReps(
+                priorReps, runtime.getLastFormedReps(), repeatRanges);
     }
 
     @NotNull
     private int[] repeatCandidates(int axisIdx, @Nullable int[] preferredReps) {
-        int min = repeatRanges[axisIdx][0];
-        int max = repeatRanges[axisIdx][1];
-        int[] candidates = new int[max - min + 1];
-        boolean[] added = new boolean[candidates.length];
-        int count = 0;
-
-        if (preferredReps != null) {
-            int preferred = preferredReps[axisIdx];
-            int limit = Math.max(preferred - min, max - preferred);
-            for (int delta = 0; delta <= limit; delta++) {
-                if (delta == 0) {
-                    count = addRepeatCandidate(candidates, added, count, min, max, preferred);
-                } else {
-                    count = addRepeatCandidate(candidates, added, count, min, max, preferred + delta);
-                    count = addRepeatCandidate(candidates, added, count, min, max, preferred - delta);
-                }
-            }
-        }
-
-        for (int r = max; r >= min; r--) {
-            count = addRepeatCandidate(candidates, added, count, min, max, r);
-        }
-        return candidates;
-    }
-
-    private static int addRepeatCandidate(@NotNull int[] candidates,
-                                          @NotNull boolean[] added,
-                                          int count,
-                                          int min,
-                                          int max,
-                                          int value) {
-        if (value < min || value > max) {
-            return count;
-        }
-        int index = value - min;
-        if (added[index]) {
-            return count;
-        }
-        added[index] = true;
-        candidates[count] = value;
-        return count + 1;
+        Integer preferred = preferredReps != null && axisIdx < preferredReps.length
+                ? preferredReps[axisIdx] : null;
+        return RepeatGroupMathHelper.buildRepeatCandidates(
+                repeatRanges[axisIdx][0], repeatRanges[axisIdx][1], preferred);
     }
 
     /**
@@ -602,54 +547,12 @@ public class RepeatGroupPiece extends StructurePiece {
                                       int[] reps,
                                       @NotNull PieceRuntime runtime,
                                       @NotNull StructureMatchSession session) {
-        return session.tryFork(candidate -> repeatAxes.length == 1
-                ? tryCheckAllSlices(snap, origin, orientation, reps, runtime, candidate)
-                : tryCheckAllMultiAxisSlices(
-                        snap, origin, orientation, reps, runtime, candidate));
+        return session.tryFork(candidate -> tryCheckAllSlices(
+                snap, origin, orientation, reps, runtime, candidate));
     }
 
     /**
-     * Check all slices of a multi-axis repeatable piece.
-     * Enumerates the cartesian product of all repeat axes, checking the base piece
-     * at each combination of offsets. All slices must pass for the check to succeed.
-     */
-    private boolean tryCheckAllMultiAxisSlices(@NotNull IBlockAccess snap, @NotNull BlockPos origin,
-                                                  @NotNull StructureOrientation orientation,
-                                                  int[] reps,
-                                                  @NotNull PieceRuntime runtime,
-                                                  @NotNull StructureMatchSession session) {
-        PieceRuntimeState state = runtime.getState();
-        // Use getCenterPos so the piece's OffsetMode is applied to compute the world-space
-        // center; the cell loop's template-local slice step (set in `local` below) is the
-        // only thing added to each cell — baseOffset is absorbed by pieceCenter.
-        BlockPos pieceCenter = origin;
-        LongSet allPositions = new LongOpenHashSet();
-
-        if (!visitRepeatOffsets(reps, local -> {
-            if (!state.checkPatternAtSnapshotExact(
-                    snap, traversal(pieceCenter, orientation, local), session)) {
-                return false;
-            }
-
-            Long2ObjectMap<BlockInfo> innerCache = state.cache;
-            if (!innerCache.isEmpty()) {
-                for (long posLong : innerCache.keySet()) {
-                    allPositions.add(posLong);
-                }
-            }
-            return true;
-        })) {
-            return false;
-        }
-
-        runtime.publishPositionSet(allPositions);
-        return true;
-    }
-
-    /**
-     * Check each slice of a single-axis repeatable piece individually.
-     * Each slice is checked at its own offset along the repeat axis.
-     * All slices must pass for the check to succeed.
+     * Check each slice of a repeatable piece individually.
      */
     private boolean tryCheckAllSlices(@NotNull IBlockAccess snap, @NotNull BlockPos origin,
                                         @NotNull StructureOrientation orientation,
@@ -657,9 +560,6 @@ public class RepeatGroupPiece extends StructurePiece {
                                         @NotNull PieceRuntime runtime,
                                         @NotNull StructureMatchSession session) {
         PieceRuntimeState state = runtime.getState();
-        // Use getCenterPos so the piece's OffsetMode is applied to compute the world-space
-        // center; the cell loop's template-local slice step (set in `local` below) is the
-        // only thing added to each cell — baseOffset is absorbed by pieceCenter.
         BlockPos pieceCenter = origin;
 
         LongSet allPositions = new LongOpenHashSet();
@@ -683,23 +583,6 @@ public class RepeatGroupPiece extends StructurePiece {
 
         runtime.publishPositionSet(allPositions);
         return true;
-    }
-
-    /**
-     * Collect positions from the inner state cache into this piece's positions set.
-     */
-    private void collectSlicePositions(@NotNull BlockPos origin, @NotNull BlockPos pieceOrigin,
-                                       @NotNull PieceRuntime runtime) {
-        Long2ObjectMap<BlockInfo> innerCache = runtime.getState().cache;
-        if (!innerCache.isEmpty()) {
-            LongSet newPositions = new LongOpenHashSet();
-            BlockPos shift = pieceOrigin.subtract(origin);
-            for (long posLong : innerCache.keySet()) {
-                BlockPos pos = BlockPos.fromLong(posLong).add(shift);
-                newPositions.add(pos.toLong());
-            }
-            runtime.swapPositions(newPositions);
-        }
     }
 
     /**
@@ -794,20 +677,41 @@ public class RepeatGroupPiece extends StructurePiece {
                                                               @NotNull ItemStack triggerStack,
                                                               @Nullable Map<BlockPos, ItemStack> cellOverrides,
                                                               boolean useNetworkStock) {
+        return autoBuildAtRepeatedWithResult(player, controller, controllerOrigin, orientation, prior,
+                channelValues, runtime, abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock, null);
+    }
+
+    @NotNull
+    StructureBuildResult autoBuildAtRepeatedWithResult(@NotNull EntityPlayer player,
+                                                       @NotNull MultiblockControllerBase controller,
+                                                       @NotNull BlockPos controllerOrigin,
+                                                       @NotNull StructureOrientation orientation,
+                                                       @Nullable FormedStructureMetadata prior,
+                                                       @Nullable Map<String, Integer> channelValues,
+                                                       @NotNull PieceRuntime runtime,
+                                                       @NotNull AbilityPlacementTracker abilityTracker,
+                                                       @NotNull StructureEvaluationContext.Operation operation,
+                                                       @NotNull ItemStack triggerStack,
+                                                       @Nullable Map<BlockPos, ItemStack> cellOverrides,
+                                                       boolean useNetworkStock,
+                                                       @Nullable Object2IntOpenCustomHashMap<ItemStack> sharedDryRunConsumed) {
         int[] reps = resolveRepetitions(channelValues);
         PieceRuntimeState state = runtime.getState();
-        // Cache the actual repeat counts on the runtime so subsequent pieces
-        // (notably DynamicOffsetPieces anchored to this one) can read them via
-        // FormedStructureMetadata. Without this, the auto-build path cannot
-        // resolve the anchor's repeat count and the following piece falls
-        // back to its static baseOffset.
-        runtime.cacheFormedReps(reps);
+        if (operation.isBuild()) {
+            runtime.cacheFormedReps(reps);
+        }
+        Object2IntOpenCustomHashMap<ItemStack> dryRunConsumed = sharedDryRunConsumed;
+        if (dryRunConsumed == null && operation.isDryRun()) {
+            dryRunConsumed = new Object2IntOpenCustomHashMap<>(ItemStackHashStrategy.comparingAllButCount());
+        }
+        Object2IntOpenCustomHashMap<ItemStack> effectiveDryRunConsumed = dryRunConsumed;
         StructureBuildResult.Builder result = StructureBuildResult.builder();
         BlockPos pieceCenter = getCenterPos(controllerOrigin, orientation, prior);
         visitRepeatOffsets(reps, local -> {
             result.merge(state.autoBuildAtWithResult(player, controller,
                     traversal(pieceCenter, orientation, local),
-                    channelValues, abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock));
+                    channelValues, abilityTracker, operation, triggerStack, cellOverrides, useNetworkStock,
+                    effectiveDryRunConsumed));
             return true;
         });
         return result.build();
@@ -838,7 +742,6 @@ public class RepeatGroupPiece extends StructurePiece {
             @NotNull ItemStack triggerStack) {
         int[] reps = resolveRepetitions(channelValues);
         PieceRuntimeState state = runtime.getState();
-        runtime.cacheFormedReps(reps);
         StructureHintResult.Builder result = StructureHintResult.builder();
         BlockPos pieceCenter = getCenterPos(controllerOrigin, orientation, prior);
         visitRepeatOffsets(reps, local -> {
@@ -860,51 +763,14 @@ public class RepeatGroupPiece extends StructurePiece {
 
     boolean visitRepeatOffsets(@NotNull int[] reps,
                                @NotNull RepeatOffsetVisitor visitor) {
-        if (repeatAxes.length == 0) {
-            return visitor.visit(new int[] {0, 0, 0});
-        }
-
-        int[] currentIndices = new int[repeatAxes.length];
-        boolean hasMore = true;
-        while (hasMore) {
-            int[] local = {0, 0, 0};
-            for (int i = 0; i < repeatAxes.length; i++) {
-                local[repeatAxes[i]] += stepSizes[i] * currentIndices[i];
-            }
-            if (!visitor.visit(local)) {
-                return false;
-            }
-
-            hasMore = false;
-            for (int i = 0; i < repeatAxes.length; i++) {
-                currentIndices[i]++;
-                if (currentIndices[i] < reps[i]) {
-                    hasMore = true;
-                    break;
-                }
-                currentIndices[i] = 0;
-            }
-        }
-        return true;
+        return RepeatGroupMathHelper.visitRepeatOffsets(
+                repeatAxes, stepSizes, reps, visitor::visit);
     }
 
     @NotNull
-    private int[] resolveRepetitions(@Nullable Map<String, Integer> channelValues) {
-        int[] reps = new int[repeatAxes.length];
-        for (int i = 0; i < repeatAxes.length; i++) {
-            reps[i] = repeatRanges[i][1];
-        }
-        if (channelValues != null && repeatChannelNames != null) {
-            for (int i = 0; i < repeatChannelNames.length && i < repeatAxes.length; i++) {
-                String name = repeatChannelNames[i];
-                if (name != null && channelValues.containsKey(name)) {
-                    int val = channelValues.get(name);
-                    reps[i] = PieceRuntimeState.resolveRepetitionValue(
-                            val, repeatRanges[i][0], repeatRanges[i][1]);
-                }
-            }
-        }
-        return reps;
+    int[] resolveRepetitions(@Nullable Map<String, Integer> channelValues) {
+        return RepeatGroupMathHelper.resolveRepetitions(
+                repeatRanges, repeatChannelNames, channelValues);
     }
 
     /**
@@ -912,22 +778,22 @@ public class RepeatGroupPiece extends StructurePiece {
      */
     @Nullable
     public String[] getRepeatChannelNames() {
-        return repeatChannelNames;
+        return repeatChannelNames == null ? null : repeatChannelNames.clone();
     }
 
     /**
      * Get the repeat ranges [min, max] for each repeat axis.
      */
     public int[][] getRepeatRanges() {
-        return repeatRanges;
+        return cloneRanges(repeatRanges);
     }
 
     public int[] getRepeatAxes() {
-        return repeatAxes;
+        return repeatAxes.clone();
     }
 
     public int[] getStepSizes() {
-        return stepSizes;
+        return stepSizes.clone();
     }
 
     public StructureCompiler.SearchStrategy getSearchStrategy() {

@@ -29,8 +29,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -179,9 +181,7 @@ public class DeclarativePatternBuilder {
     }
 
     private static void validateExactRepeatCount(int exactCount) {
-        if (exactCount < 1) {
-            throw new IllegalArgumentException("Exact repeat count must be at least 1!");
-        }
+        DeclarativePatternHelper.validateExactRepeatCount(exactCount);
     }
 
     /**
@@ -193,6 +193,9 @@ public class DeclarativePatternBuilder {
      * @return this builder
      */
     public DeclarativePatternBuilder withAisleChannel(@NotNull String channelName) {
+        if (channelName == null || channelName.trim().isEmpty()) {
+            throw new IllegalArgumentException("Channel name must not be null or blank");
+        }
         if (currentPiece.aisles.isEmpty()) {
             throw new IllegalStateException("withAisleChannel requires a preceding aisle()");
         }
@@ -345,13 +348,13 @@ public class DeclarativePatternBuilder {
 
         int centerIndex = findCenterPieceIndex(activePieces);
         PieceDef centerPiece = activePieces.get(centerIndex);
-        registerSequencedPiece(builder, centerPiece, null, null, 1);
+        registerSequencedPiece(builder, centerPiece, null, null, 1, Vec3i.NULL_VECTOR);
 
         String anchorName = centerPiece.name;
         int[] anchorStep = pieceTraversalStep(centerPiece, 1);
         for (int i = centerIndex + 1; i < activePieces.size(); i++) {
             PieceDef piece = activePieces.get(i);
-            registerSequencedPiece(builder, piece, anchorName, anchorStep, 1);
+            registerSequencedPiece(builder, piece, anchorName, anchorStep, 1, Vec3i.NULL_VECTOR);
             if (piece.rawPattern == null) {
                 anchorName = piece.name;
                 anchorStep = pieceTraversalStep(piece, 1);
@@ -359,13 +362,31 @@ public class DeclarativePatternBuilder {
         }
 
         anchorName = centerPiece.name;
-        anchorStep = pieceTraversalStep(centerPiece, -1);
+        PieceDef anchorPiece = centerPiece;
         for (int i = centerIndex - 1; i >= 0; i--) {
             PieceDef piece = activePieces.get(i);
-            registerSequencedPiece(builder, piece, anchorName, anchorStep, -1);
+            int pieceDepth = piece.rawPattern != null
+                    ? piece.rawPattern.length
+                    : expandedAisleDepth(piece);
+            int[] backStep;
+            Vec3i backBaseOffset;
+            if (anchorPiece == centerPiece) {
+                int[] negUnit = DeclarativePatternHelper.computeTraversalStep(structureDir[2], pieceDepth, -1);
+                backBaseOffset = new Vec3i(negUnit[0], negUnit[1], negUnit[2]);
+                backStep = new int[]{0, 0, 0};
+            } else {
+                int anchorDepth = anchorPiece.rawPattern != null
+                        ? anchorPiece.rawPattern.length
+                        : expandedAisleDepth(anchorPiece);
+                int baseScalar = DeclarativePatternHelper.computeBackwardBaseOffset(anchorDepth, pieceDepth);
+                int[] baseVec = DeclarativePatternHelper.computeTraversalStep(structureDir[2], baseScalar, 1);
+                backBaseOffset = new Vec3i(baseVec[0], baseVec[1], baseVec[2]);
+                backStep = pieceTraversalStep(anchorPiece, -1);
+            }
+            registerSequencedPiece(builder, piece, anchorName, backStep, -1, backBaseOffset);
             if (piece.rawPattern == null) {
                 anchorName = piece.name;
-                anchorStep = pieceTraversalStep(piece, -1);
+                anchorPiece = piece;
             }
         }
 
@@ -412,63 +433,48 @@ public class DeclarativePatternBuilder {
                                         @NotNull PieceDef piece,
                                         @Nullable String anchorName,
                                         @Nullable int[] anchorStep,
-        int repeatDirection) {
+                                        int repeatDirection,
+                                        @NotNull Vec3i baseOffset) {
         if (piece.rawPattern != null) {
-            // Raw multi-axis pieces already carry an explicit controller-relative
-            // offset. Treating them as members of the linear aisle chain would
-            // apply both that offset and an implicit predecessor offset.
             registerMultiAxisPiece(builder, piece, null, null);
-        } else if (hasAisleRepeats(piece)) {
-            // Per-aisle repeat ranges require a PieceTemplate; route through
-            // PieceTemplateCompiler so the repeat info is preserved.
-            registerPieceWithAisleRepeats(builder, piece, anchorName, anchorStep);
+        } else if (hasAisleRepeats(piece) && !piece.repeatable
+                && (DeclarativePatternHelper.hasCustomCenterOffset(piece.centerOffset)
+                || hasVariableAisleRepeats(piece))) {
+            registerPieceWithAisleRepeats(builder, piece, anchorName, anchorStep, baseOffset);
         } else if (piece.repeatable) {
             convertFactoryToMultiAxisPiece(
-                    builder, piece, Vec3i.NULL_VECTOR, anchorName, anchorStep, repeatDirection);
+                    builder, piece, baseOffset, anchorName, anchorStep, repeatDirection);
         } else {
-            registerFactoryPiece(builder, piece, anchorName, anchorStep, Vec3i.NULL_VECTOR);
+            registerFactoryPiece(builder, piece, anchorName, anchorStep, baseOffset);
         }
     }
 
     private int[] pieceTraversalStep(@NotNull PieceDef piece, int direction) {
-        int depth = piece.rawPattern != null ? piece.rawPattern.length : piece.aisles.size();
-        Vec3i unit = aisleUnitVec(structureDir[2]);
-        return new int[]{
-                unit.getX() * depth * direction,
-                unit.getY() * depth * direction,
-                unit.getZ() * depth * direction
-        };
+        int depth = piece.rawPattern != null
+                ? piece.rawPattern.length
+                : expandedAisleDepth(piece);
+        return DeclarativePatternHelper.computeTraversalStep(structureDir[2], depth, direction);
     }
 
-    /**
-     * Convert a structure aisle direction into a unit vector in the (right, up, back)
-     * coordinate system used by {@link OffsetMode#RELATIVE} for piece base offsets.
-     * Positive values move in the matching (right, up, back) direction.
-     */
-    private static Vec3i aisleUnitVec(RelativeDirection dir) {
-        return switch (dir) {
-            case UP -> new Vec3i(0, 1, 0);
-            case DOWN -> new Vec3i(0, -1, 0);
-            case RIGHT -> new Vec3i(1, 0, 0);
-            case LEFT -> new Vec3i(-1, 0, 0);
-            case BACK -> new Vec3i(0, 0, 1);
-            case FRONT -> new Vec3i(0, 0, -1);
-        };
+    private static int expandedAisleDepth(@NotNull PieceDef piece) {
+        int[] counts = new int[piece.aisles.size()];
+        for (int i = 0; i < piece.aisles.size(); i++) {
+            AisleDef aisle = piece.aisles.get(i);
+            counts[i] = aisle.minRepeat == aisle.maxRepeat ? aisle.minRepeat : 1;
+        }
+        return DeclarativePatternHelper.computeExpandedDepth(counts);
     }
 
-    /**
-     * Flatten a list of {@link AisleDef} into a {@code String[][]} pattern matrix.
-     * The channel name on each aisle is intentionally not included here; callers
-     * that need the channel information (e.g. {@link #convertFactoryToMultiAxisPiece})
-     * read it directly from the {@link AisleDef} list.
-     */
     @NotNull
     private static String[][] flattenAisles(@NotNull List<AisleDef> aisles) {
-        String[][] pattern = new String[aisles.size()][];
-        for (int i = 0; i < aisles.size(); i++) {
-            pattern[i] = aisles.get(i).pattern;
+        List<String[]> expanded = new ArrayList<>();
+        for (AisleDef aisle : aisles) {
+            int count = aisle.minRepeat == aisle.maxRepeat ? aisle.minRepeat : 1;
+            for (int r = 0; r < count; r++) {
+                expanded.add(aisle.pattern);
+            }
         }
-        return pattern;
+        return expanded.toArray(new String[0][]);
     }
 
     /**
@@ -480,16 +486,15 @@ public class DeclarativePatternBuilder {
      * and {@link #registerFactoryPiece}.
      */
     private void addCharMappings(@NotNull String[][] pattern,
-                                 @NotNull PieceDef piece,
                                  @NotNull Function<Character, IStructureElement> resolver,
                                  @NotNull BiConsumer<Character, IStructureElement> target) {
+        Set<Character> mappedChars = new HashSet<>();
         for (String[] aisle : pattern) {
             for (String row : aisle) {
                 if (row == null) continue;
                 for (int i = 0; i < row.length(); i++) {
                     char c = row.charAt(i);
-                    if (!piece.mappedChars.contains(c)) {
-                        piece.mappedChars.add(c);
+                    if (mappedChars.add(c)) {
                         IStructureElement element = resolver.apply(c);
                         if (element != null) {
                             target.accept(c, element);
@@ -512,7 +517,7 @@ public class DeclarativePatternBuilder {
                 piece.name, piece.rawPattern, piece.offset);
 
         // Resolve and register every character used in the pattern
-        addCharMappings(piece.rawPattern, piece, this::resolveCharacterMap, rpb::where);
+        addCharMappings(piece.rawPattern, this::resolveCharacterMap, rpb::where);
 
         // Configure repeat axes
         if (piece.axes.length > 0) {
@@ -532,7 +537,7 @@ public class DeclarativePatternBuilder {
         if (piece.rawChannelNames != null) {
             rpb.channelNames(piece.rawChannelNames);
         }
-        if (piece.centerOffset[0] != 0 || piece.centerOffset[1] != 0 || piece.centerOffset[2] != 0) {
+        if (DeclarativePatternHelper.hasCustomCenterOffset(piece.centerOffset)) {
             rpb.centerOffset(piece.centerOffset[0], piece.centerOffset[1], piece.centerOffset[2]);
         }
         if (anchorName != null && anchorStep != null) {
@@ -593,29 +598,20 @@ public class DeclarativePatternBuilder {
         // Repeat along the aisle direction (axis 2)
         rpb.repeatAxes(2);
         rpb.repeatRange(piece.minRepeat, piece.maxRepeat);
-        // Step equals the intrinsic depth so there is no gap/overlap between repeats
-        rpb.stepSizes(piece.aisles.size() * repeatDirection);
+        rpb.stepSizes(pattern.length * repeatDirection);
 
-        // Build per-piece character → IStructureElement mappings
-        addCharMappings(pattern, piece, c -> buildPieceElement(c, piece), rpb::where);
+        addCharMappings(pattern, c -> buildPieceElement(c, piece), rpb::where);
 
-        // Propagate channel name if all aisles agree on one
-        String channel = null;
-        for (AisleDef ad : piece.aisles) {
-            if (ad.channelName != null) {
-                if (channel == null) {
-                    channel = ad.channelName;
-                } else if (!channel.equals(ad.channelName)) {
-                    channel = null;
-                    break;
-                }
-            }
+        String[] channelNames = new String[piece.aisles.size()];
+        for (int i = 0; i < piece.aisles.size(); i++) {
+            channelNames[i] = piece.aisles.get(i).channelName;
         }
+        String channel = DeclarativePatternHelper.resolveUniformAisleChannel(channelNames);
         if (channel != null) {
             rpb.channelNames(channel);
         }
 
-        if (piece.centerOffset[0] != 0 || piece.centerOffset[1] != 0 || piece.centerOffset[2] != 0) {
+        if (DeclarativePatternHelper.hasCustomCenterOffset(piece.centerOffset)) {
             rpb.centerOffset(piece.centerOffset[0], piece.centerOffset[1], piece.centerOffset[2]);
         }
         if (anchorName != null && anchorStep != null) {
@@ -643,9 +639,9 @@ public class DeclarativePatternBuilder {
         Vec3i baseOffset = anchorBaseOffset != null ? anchorBaseOffset : Vec3i.NULL_VECTOR;
         StructureDefinition.PieceBuilder<?> pb = builder.piece(piece.name, pattern, baseOffset);
 
-        addCharMappings(pattern, piece, c -> buildPieceElement(c, piece), pb::where);
+        addCharMappings(pattern, c -> buildPieceElement(c, piece), pb::where);
 
-        if (piece.centerOffset[0] != 0 || piece.centerOffset[1] != 0 || piece.centerOffset[2] != 0) {
+        if (DeclarativePatternHelper.hasCustomCenterOffset(piece.centerOffset)) {
             pb.centerOffset(piece.centerOffset[0], piece.centerOffset[1], piece.centerOffset[2]);
         }
 
@@ -668,6 +664,14 @@ public class DeclarativePatternBuilder {
         return false;
     }
 
+    private static boolean hasVariableAisleRepeats(@NotNull PieceDef piece) {
+        if (piece.rawPattern != null) return false;
+        for (AisleDef ad : piece.aisles) {
+            if (ad.minRepeat != ad.maxRepeat) return true;
+        }
+        return false;
+    }
+
     /**
      * Register a piece that contains per-aisle repeat ranges. The piece is
      * compiled into a {@link PieceTemplate} via {@link PieceTemplateCompiler}
@@ -680,7 +684,8 @@ public class DeclarativePatternBuilder {
     private void registerPieceWithAisleRepeats(@NotNull StructureDefinition.Builder<?> builder,
                                                @NotNull PieceDef piece,
                                                @Nullable String anchorName,
-                                               @Nullable int[] anchorStep) {
+                                               @Nullable int[] anchorStep,
+                                               @NotNull Vec3i baseOffset) {
         PieceTemplateCompiler compiler = new PieceTemplateCompiler(
                 structureDir[0], structureDir[1], structureDir[2]);
         for (AisleDef ad : piece.aisles) {
@@ -697,22 +702,17 @@ public class DeclarativePatternBuilder {
         // Wire up character → element mappings using the same resolution path
         // as registerFactoryPiece (casing counts, tiered slots, etc.).
         String[][] pattern = flattenAisles(piece.aisles);
-        addCharMappings(pattern, piece, c -> buildPieceElement(c, piece), (ch, el) -> {
-            // whereElement stores the canonical element directly
-            compiler.whereElement(ch, el);
-        });
+        addCharMappings(pattern, c -> buildPieceElement(c, piece), compiler::whereElement);
 
         PieceTemplate template;
-        if (piece.centerOffset[0] != 0
-                || piece.centerOffset[1] != 0
-                || piece.centerOffset[2] != 0) {
+        if (DeclarativePatternHelper.hasCustomCenterOffset(piece.centerOffset)) {
             template = compiler.buildPieceTemplate(piece.centerOffset);
         } else {
             template = compiler.buildPieceTemplate();
         }
 
         StructureDefinition.PieceBuilder<?> pb =
-                builder.pieceFromTemplate(piece.name, template, Vec3i.NULL_VECTOR,
+                builder.pieceFromTemplate(piece.name, template, baseOffset,
                         OffsetMode.RELATIVE, null);
 
         if (anchorName != null && anchorStep != null) {
@@ -754,9 +754,8 @@ public class DeclarativePatternBuilder {
     private IStructureElement buildCasingElement(@NotNull CasingSlotInfo info,
                                                   int totalCount,
                                                   boolean deferHatchMinimums) {
-        int maxHatches = info.hatches.stream().mapToInt(h -> h.maxCount).sum()
-                + info.customHatches.stream().mapToInt(h -> h.maxCount).sum();
-        int minCasings = Math.max(0, totalCount - maxHatches);
+        int minCasings = DeclarativePatternHelper.computeMinCasings(
+                totalCount, 0, collectMaxCounts(info.hatches, info.customHatches));
 
         List<IStructureElement> alternatives = new ArrayList<>();
         alternatives.add(new CasingElement(info.casing, minCasings));
@@ -783,9 +782,8 @@ public class DeclarativePatternBuilder {
     private IStructureElement buildTieredCasingElement(@NotNull TieredSlotInfo info,
                                                         int totalCount,
                                                         boolean deferHatchMinimums) {
-        int maxHatches = info.hatches.stream().mapToInt(h -> h.maxCount).sum()
-                + info.customHatches.stream().mapToInt(h -> h.maxCount).sum();
-        int minCasings = Math.max(Math.max(0, info.minCasings), totalCount - maxHatches);
+        int minCasings = DeclarativePatternHelper.computeMinCasings(
+                totalCount, info.minCasings, collectMaxCounts(info.hatches, info.customHatches));
         String channelName = info.channel != null
                 ? info.channel.getName() : info.group.getTierChannel();
 
@@ -817,24 +815,24 @@ public class DeclarativePatternBuilder {
         return count;
     }
 
-    private int countCharInPiece(@NotNull PieceDef piece, char symbol) {
-        int count = 0;
-        if (piece.rawPattern != null) {
-            for (String[] aisle : piece.rawPattern) {
-                for (String row : aisle) {
-                    if (row == null) continue;
-                    for (int i = 0; i < row.length(); i++) {
-                        if (row.charAt(i) == symbol) count++;
-                    }
-                }
-            }
+    private static int[] collectMaxCounts(@NotNull List<HatchInfo> hatches,
+                                          @NotNull List<CustomHatchInfo> customHatches) {
+        int[] maxCounts = new int[hatches.size() + customHatches.size()];
+        int idx = 0;
+        for (HatchInfo hatch : hatches) {
+            maxCounts[idx++] = hatch.maxCount;
         }
+        for (CustomHatchInfo customHatch : customHatches) {
+            maxCounts[idx++] = customHatch.maxCount;
+        }
+        return maxCounts;
+    }
+
+    private int countCharInPiece(@NotNull PieceDef piece, char symbol) {
+        int count = DeclarativePatternHelper.countSymbolInPattern(piece.rawPattern, symbol);
         for (AisleDef aisleDef : piece.aisles) {
-            for (String row : aisleDef.pattern) {
-                for (int i = 0; i < row.length(); i++) {
-                    if (row.charAt(i) == symbol) count++;
-                }
-            }
+            int multiplier = aisleDef.minRepeat == aisleDef.maxRepeat ? aisleDef.minRepeat : 1;
+            count += DeclarativePatternHelper.countSymbolInAisle(aisleDef.pattern, multiplier, symbol);
         }
         return count;
     }
@@ -878,9 +876,6 @@ public class DeclarativePatternBuilder {
         String[] rawChannelNames;
         // [x, y, z, minZ, maxZ] —— z 方向对齐用 maxZ，minZ/maxZ 为中心 aisle 之前的累计层数
         int[] centerOffset = {0, 0, 0, 0, 0};
-
-        // Characters already mapped for multi-axis piece (avoid duplicates)
-        final List<Character> mappedChars = new ArrayList<>();
 
         PieceDef(String name, boolean repeatable, int minRepeat, int maxRepeat) {
             this.name = name;
@@ -1054,9 +1049,13 @@ public class DeclarativePatternBuilder {
 
         /** Set the channel name for a repeatable aisle. */
         public PieceBuilder withAisleChannel(@NotNull String channelName) {
-            if (!piece.aisles.isEmpty()) {
-                piece.aisles.get(piece.aisles.size() - 1).channelName = channelName;
+            if (piece.aisles.isEmpty()) {
+                throw new IllegalStateException("withAisleChannel requires a preceding aisle()");
             }
+            if (channelName == null || channelName.trim().isEmpty()) {
+                throw new IllegalArgumentException("Channel name must not be null or blank");
+            }
+            piece.aisles.get(piece.aisles.size() - 1).channelName = channelName;
             return this;
         }
 
@@ -1107,12 +1106,7 @@ public class DeclarativePatternBuilder {
 
         /** Set the repeat ranges (flat: min0, max0, min1, max1, ...). */
         public MultiAxisPieceBuilder repeatRange(int... flatRanges) {
-            int count = flatRanges.length / 2;
-            piece.ranges = new int[count][2];
-            for (int i = 0; i < count; i++) {
-                piece.ranges[i][0] = flatRanges[i * 2];
-                piece.ranges[i][1] = flatRanges[i * 2 + 1];
-            }
+            piece.ranges = DeclarativePatternHelper.unpackFlatRepeatRanges(flatRanges);
             return this;
         }
 
@@ -1166,20 +1160,20 @@ public class DeclarativePatternBuilder {
 
         public CasingSlot hatch(@NotNull MultiblockAbility<?> ability, int minCount, int maxCount,
                                 @Nullable Supplier<? extends MetaTileEntity> defaultCandidate) {
-            if (maxCount == 0) return this;
+            if (!DeclarativePatternHelper.validateHatchCounts(minCount, maxCount)) return this;
             info.hatches.add(new HatchInfo(ability, minCount, maxCount, defaultCandidate));
             return this;
         }
 
         public CasingSlot hatch(@NotNull MultiblockAbility<?> ability, int minCount, int maxCount,
                                 int previewCount) {
-            if (maxCount == 0) return this;
+            if (!DeclarativePatternHelper.validateHatchCounts(minCount, maxCount)) return this;
             info.hatches.add(new HatchInfo(ability, minCount, maxCount, null, previewCount));
             return this;
         }
 
         public CasingSlot hatch(@NotNull MultiblockAbility<?> ability, int currentCount) {
-            if (currentCount == 0) return this;
+            if (!DeclarativePatternHelper.validateHatchCounts(currentCount, currentCount)) return this;
             info.hatches.add(new HatchInfo(ability, currentCount, currentCount));
             return this;
         }
@@ -1242,7 +1236,7 @@ public class DeclarativePatternBuilder {
         public CasingSlot energyIO(int minCount, int maxPerType) {
             optionalEnergyInput(maxPerType);
             optionalEnergyOutput(maxPerType);
-            int maxTotal = maxPerType < 0 ? -1 : maxPerType * 2;
+            int maxTotal = DeclarativePatternHelper.computeEnergyIoMaxTotal(maxPerType);
             parent.abilityGroup(MultiblockAbility.ENERGY_IO_GROUP, minCount, maxTotal,
                     MultiblockAbility.INPUT_ENERGY,
                     MultiblockAbility.OUTPUT_ENERGY);
@@ -1334,14 +1328,14 @@ public class DeclarativePatternBuilder {
         }
 
         public TieredCasingSlot hatch(@NotNull MultiblockAbility<?> ability, int minCount, int maxCount) {
-            if (maxCount == 0) return this;
+            if (!DeclarativePatternHelper.validateHatchCounts(minCount, maxCount)) return this;
             info.hatches.add(new HatchInfo(ability, minCount, maxCount));
             return this;
         }
 
         public TieredCasingSlot hatch(@NotNull MultiblockAbility<?> ability, int minCount, int maxCount,
                                       int previewCount) {
-            if (maxCount == 0) return this;
+            if (!DeclarativePatternHelper.validateHatchCounts(minCount, maxCount)) return this;
             info.hatches.add(new HatchInfo(ability, minCount, maxCount, null, previewCount));
             return this;
         }
