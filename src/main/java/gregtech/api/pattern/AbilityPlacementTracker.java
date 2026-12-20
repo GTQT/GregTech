@@ -169,8 +169,7 @@ public final class AbilityPlacementTracker {
     public List<AbilityGroupLimit> getEffectiveGroupLimits() {
         List<AbilityGroupLimit> effective = new ArrayList<>(groupLimits.size());
         for (AbilityGroupLimit groupLimit : groupLimits) {
-            effective.add(new AbilityGroupLimit(groupLimit.getDisplayAbility(), groupLimit.getMin(),
-                    effectiveMax(groupLimit), groupLimit.getAbilities()));
+            effective.add(groupLimit.withMax(effectiveMax(groupLimit)));
         }
         return Collections.unmodifiableList(effective);
     }

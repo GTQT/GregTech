@@ -137,7 +137,10 @@ public final class CountedElement implements IStructureElement<Object> {
                 StructureElementPreview.CandidateGroup.builder(this::getCandidates);
         if (delegateGroup != null) {
             group.channel(delegateGroup.getChannelName())
+                    .abilities(delegateGroup.getAbilities())
                     .defaultCandidate(delegateGroup.getDefaultCandidate())
+                    .candidateStates(() -> Stream.concat(preview.getCommon().stream(), preview.getLimited().stream())
+                            .flatMap(StructureElementPreview.CandidateGroup::getCandidateStates))
                     .itemCandidates(() -> Stream.concat(preview.getCommon().stream(), preview.getLimited().stream())
                             .flatMap(StructureElementPreview.CandidateGroup::getItemCandidates))
                     .tooltip(delegateGroup::getTooltip);

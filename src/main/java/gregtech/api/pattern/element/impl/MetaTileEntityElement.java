@@ -146,7 +146,10 @@ public class MetaTileEntityElement implements ITypedStructureElement<Object> {
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
         StructureElementPreview.CandidateGroup.Builder groupBuilder =
                 StructureElementPreview.CandidateGroup.builder(this::getCandidates)
-                        .itemCandidates(() -> Arrays.stream(candidates).map(MetaTileEntity::getStackForm));
+                        .tileCandidates(() -> Arrays.stream(candidates));
+        if (ability != null) {
+            groupBuilder.abilities(ability);
+        }
         if (hasCountConstraint()) {
             groupBuilder.global(minCount, maxCount);
         }

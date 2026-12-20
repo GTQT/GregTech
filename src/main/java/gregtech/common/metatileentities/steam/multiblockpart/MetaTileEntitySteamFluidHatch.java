@@ -23,6 +23,7 @@ import codechicken.lib.vec.Matrix4;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
 import java.util.List;
 
 public class MetaTileEntitySteamFluidHatch extends MetaTileEntityFluidHatch {
@@ -42,8 +43,20 @@ public class MetaTileEntitySteamFluidHatch extends MetaTileEntityFluidHatch {
     }
 
     @Override
+    public @NotNull List<MultiblockAbility<?>> getAbilities() {
+        return Collections.singletonList(getAbility());
+    }
+
+    @Override
+    public boolean hasGhostCircuitInventory() {
+        return false;
+    }
+
+    @Override
     public void registerAbilities(@NotNull AbilityInstances abilityInstances) {
-        abilityInstances.add(isExportHatch ? this.exportFluids : this.importFluids);
+        if (abilityInstances.isKey(getAbility())) {
+            abilityInstances.add(fluidTank);
+        }
     }
 
     @Override

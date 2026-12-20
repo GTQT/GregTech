@@ -43,7 +43,9 @@ public class MetaTileEntityHugeSteamFluidHatch extends MetaTileEntityMultiFluidH
 
     @Override
     public void registerAbilities(@NotNull AbilityInstances abilityInstances) {
-        abilityInstances.add(isExportHatch ? this.exportFluids : this.importFluids);
+        if (abilityInstances.isKey(getAbility())) {
+            super.registerAbilities(abilityInstances);
+        }
     }
 
     @Override

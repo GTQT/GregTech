@@ -55,4 +55,8 @@ public final class StructureElementPreviewEntry {
         return tooltip;
     }
 
+    @Nullable
+    public StructureElementPreview.CandidateGroup getSelectedGroup() {
+        return selectedGroup;
+    }
 }

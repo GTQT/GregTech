@@ -413,7 +413,16 @@ public final class StructureMatchSession {
             if (abilityCount != null) {
                 hasExplicitCount = true;
                 count += abilityCount;
-                explicitParts.addAll(operationState.getExplicitAbilityParts(ability));
+                Set<IMultiblockPart> recorded = operationState.getExplicitAbilityParts(ability);
+                if (groupLimit.hasExclusion()) {
+                    for (IMultiblockPart part : recorded) {
+                        if (part instanceof IMultiblockAbilityPart<?> abilityPart
+                                && groupLimit.excludes(abilityPart.getAbilities())) {
+                            count--;
+                        }
+                    }
+                }
+                explicitParts.addAll(recorded);
             }
         }
 

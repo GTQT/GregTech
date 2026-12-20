@@ -361,11 +361,16 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         drawCandidatesCard(mouseX, mouseY);
         drawTitleRow(mouseX, mouseY);
         drawSummaryLine();
+        boolean overPopup = (cellPopupVisible && inside(mouseX, mouseY, cellPopupX(), cellPopupY(),
+                cellPopupWidth(), cellPopupHeight())) ||
+                (candidatePopupVisible && inside(mouseX, mouseY, popupX(), popupY(),
+                        candidatePopupWidth(), candidatePopupHeight()));
+        if (overPopup) hoveredTooltip = null;
         drawCandidatePopup(mouseX, mouseY);
         drawCellPopup(mouseX, mouseY);
         drawHelpCard();
 
-        wrapper.updateHoverState(mc, mouseX, mouseY, isSceneHovered(mouseX, mouseY));
+        wrapper.updateHoverState(mc, mouseX, mouseY, !overPopup && isSceneHovered(mouseX, mouseY));
         drawTooltips(mouseX, mouseY);
     }
 
@@ -400,6 +405,8 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             return;
         }
         syncedRenderer = renderer;
+        int layer = wrapper.model.getLayerIndex();
+        if (layer >= 0) wrapper.setLayer(Math.min(layer, wrapper.scene.getMaxLayerIndex()));
         wrapper.camera.setFrameApplied(true);
         wrapper.applyDefaultCameraFraming();
         fitZoom = Math.max(2.5F, wrapper.camera.getZoom());
@@ -412,7 +419,8 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
                 !inside(mouseX, mouseY, mapX, mapY, mapSize, mapSize) &&
                 !(builderMode && inside(mouseX, mouseY, hatchX, hatchY, hatchWidth, hatchHeight)) &&
                 !(configVisible && inside(mouseX, mouseY, cfgX, cfgY, cfgWidth, cfgHeight)) &&
-                !inside(mouseX, mouseY, candX, candY, candWidth, CARD_HEADER + 24) &&
+                (wrapper.model.getCandidates().isEmpty() ||
+                        !inside(mouseX, mouseY, candX, candY, candWidth, CARD_HEADER + 24)) &&
                 !(helpVisible && inside(mouseX, mouseY, helpCardX(), helpCardY(),
                         helpCardWidth(), helpCardHeight()));
     }
@@ -670,36 +678,35 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         int height = CARD_HEADER + 24;
         drawCard(candX, candY, candWidth, height,
                 I18n.format("gregtech.multiblock.preview.fullscreen.candidates"));
+        int firstSlotX = candX + PADDING;
         if (candidates.size() == 1) {
             String text = I18n.format("gregtech.multiblock.preview.fullscreen.single_candidate");
             fontRenderer.drawString(fontRenderer.trimStringToWidth(text, candWidth - PADDING * 2 - 22),
                     candX + PADDING, candY + CARD_HEADER + 8, TEXT_SECONDARY, false);
-            int slotX = candX + candWidth - PADDING - 18;
-            int slotY = candY + CARD_HEADER + 3;
-            final int popupX = slotX + 9;
-            final int popupY = slotY + 20;
-            hit(slotX, slotY, 18, 18, () -> openCellPopupForSelection(popupX, popupY));
-            if (inside(mouseX, mouseY, slotX, slotY, 18, 18)) {
-                hoveredTooltip = Collections.singletonList(TextFormatting.GRAY
-                        + I18n.format("gregtech.multiblock.preview.fullscreen.candidate_pick"));
-            }
-            drawCandidateSlot(slotX, slotY, candidates.get(0));
-            return;
+            firstSlotX = candX + candWidth - PADDING - 18;
         }
         int slotY = candY + CARD_HEADER + 3;
         for (int i = 0; i < Math.min(7, candidates.size()); i++) {
-            int slotX = candX + PADDING + i * 20;
+            PreviewCandidate candidate = candidates.get(i);
+            int slotX = firstSlotX + i * 20;
             final int popupX = slotX + 9;
             final int popupY = slotY + 20;
             // A slot opens the per-cell picker instead of rewriting a structure-wide channel, which also works
             // for element groups without a channel name.
             hit(slotX, slotY, 18, 18, () -> openCellPopupForSelection(popupX, popupY));
             if (inside(mouseX, mouseY, slotX, slotY, 18, 18)) {
-                hoveredTooltip = Collections.singletonList(TextFormatting.GRAY
-                        + I18n.format("gregtech.multiblock.preview.fullscreen.candidate_pick"));
+                hoveredTooltip = candidateTooltip(candidate.getDisplayName(), candidate);
             }
-            drawCandidateSlot(slotX, slotY, candidates.get(i));
+            drawCandidateSlot(slotX, slotY, candidate);
         }
+    }
+
+    private static List<String> candidateTooltip(@NotNull String name, @NotNull PreviewCandidate candidate) {
+        List<String> lines = new ArrayList<>(candidate.getTooltip().size() + 2);
+        if (!name.isEmpty()) lines.add(name);
+        lines.addAll(candidate.getTooltip());
+        lines.add(I18n.format("gregtech.multiblock.preview.fullscreen.candidate_pick"));
+        return lines;
     }
 
     private void drawCandidateSlot(int x, int y, @NotNull PreviewCandidate candidate) {
@@ -768,10 +775,10 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             int cellY = y + CARD_HEADER + 2 + (i / columns) * 18;
             drawRect(cellX, cellY, cellX + 18, cellY + 18, SLOT_FILL);
             drawBorder(cellX, cellY, 18, 18, WINDOW_EDGE);
-            drawItemStack(candidateChoices.get(i).getStack(), cellX + 1, cellY + 1);
+            MultiblockInfoRecipeWrapper.CandidateChoice choice = candidateChoices.get(i);
+            drawItemStack(choice.getStack(), cellX + 1, cellY + 1);
             if (inside(mouseX, mouseY, cellX, cellY, 18, 18)) {
-                hoveredTooltip = Collections.singletonList(TextFormatting.GRAY
-                        + I18n.format("gregtech.multiblock.preview.fullscreen.candidate_pick"));
+                hoveredTooltip = candidateTooltip(choice.getStack().getDisplayName(), choice.getCandidate());
             }
         }
     }
@@ -880,7 +887,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private void drawCellPopup(int mouseX, int mouseY) {
-        if (!cellPopupVisible || cellChoices.isEmpty()) {
+        if (!cellPopupVisible || cellChoicePos == null || cellChoices.isEmpty()) {
             return;
         }
         clampCellScroll();
@@ -910,9 +917,14 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
                     drawItemStack(stack, px + 1, py + 1);
                 }
                 if (inside(mouseX, mouseY, px, py, 18, 18)) {
-                    hoveredTooltip = Collections.singletonList(TextFormatting.GRAY + (index == 0
-                            ? I18n.format("gregtech.multiblock.preview.fullscreen.cell_auto")
-                            : stack.getDisplayName()));
+                    if (index == 0) {
+                        hoveredTooltip = Collections.singletonList(
+                                I18n.format("gregtech.multiblock.preview.fullscreen.cell_auto"));
+                    } else {
+                        hoveredTooltip = new ArrayList<>();
+                        hoveredTooltip.add(stack.getDisplayName());
+                        hoveredTooltip.addAll(wrapper.model.previewTooltipFor(cellChoicePos, stack));
+                    }
                 }
             }
         }
@@ -1024,6 +1036,11 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             return;
         }
         for (MultiblockInfoRecipeWrapper.AbilityCountControl control : controls) {
+            if (inside(mouseX, mouseY, hatchX, rowY, hatchWidth, 9 + NODE_ROW)) {
+                hoveredTooltip = Collections.singletonList(I18n.format(
+                        "gregtech.multiblock.preview.fullscreen.ability_counts.tooltip",
+                        control.getMin(), control.getMax()));
+            }
             String label = fontRenderer.trimStringToWidth(I18n.format(control.getTranslationKey()),
                     CARD_CONTENT_WIDTH - 8);
             fontRenderer.drawString(label, hatchX + 4, rowY, TEXT_SECONDARY, false);

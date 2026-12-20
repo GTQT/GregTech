@@ -194,10 +194,10 @@ public final class PreviewSceneLoader {
         model.initializeMetadata();
         model.applyMinimumAbilityCounts();
         Map<String, Integer> channels = model.getChannelValues();
-        loadTask = new PreviewLoadTask(model.hasWorldController()
-                ? controller.beginIncrementalMultiPiecePreview(
-                        channels, StructureOrientation.fromController(controller), model.getCellOverrides())
-                : controller.beginIncrementalMultiPiecePreview(channels));
+        StructureOrientation orientation = model.hasWorldController()
+                ? StructureOrientation.fromController(controller) : null;
+        loadTask = new PreviewLoadTask(controller.beginIncrementalMultiPiecePreview(
+                channels, orientation, model.getCellOverrides()));
         GTLog.logger.debug("[JEIMultiblockPreview] started incremental loading controller={} channels={} ms={}",
                 controller.metaTileEntityId, new TreeMap<>(channels), (System.nanoTime() - start) / 1_000_000L);
     }
@@ -220,7 +220,8 @@ public final class PreviewSceneLoader {
         this.patterns = new MBPattern[] { task.pattern };
         this.previewRenderer = task.renderer;
         this.rendererContainsFullStructure = true;
-        model.onPreviewLoaded(task.previewEntries, task.abilityCounts, task.abilityGroupCounts);
+        model.onPreviewLoaded(task.previewBuild.getPattern(), task.previewEntries,
+                task.abilityCounts, task.abilityGroupCounts);
         GregTechAPI.addPatterns(controller.metaTileEntityId, patterns);
         loadTask = null;
         GTLog.logger.debug("[JEIMultiblockPreview] initialized controller={} channels={} blocks={} ms={}",
@@ -250,6 +251,7 @@ public final class PreviewSceneLoader {
 
     void releaseAll() {
         cancelLoading();
+        model.resetForReload();
         loadFailure = null;
         rendererContainsFullStructure = false;
         releasePatterns();

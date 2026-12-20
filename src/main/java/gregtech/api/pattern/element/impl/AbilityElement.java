@@ -174,7 +174,8 @@ public class AbilityElement implements ITypedStructureElement<Object> {
         StructureElementPreview.Builder builder = StructureElementPreview.builder();
         StructureElementPreview.CandidateGroup.Builder groupBuilder =
                 StructureElementPreview.CandidateGroup.builder(this::getCandidates)
-                        .itemCandidates(() -> registeredTiles().map(MetaTileEntity::getStackForm));
+                        .abilities(abilities)
+                        .tileCandidates(this::registeredTiles);
         boolean isLimited = hasCountConstraint() || minLayerCount > 0 || maxLayerCount >= 0;
         if (hasCountConstraint()) {
             groupBuilder.global(minCount, maxCount);

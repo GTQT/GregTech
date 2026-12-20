@@ -132,7 +132,7 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
             if (locked && lockedFluid != null) {
                 data.setTag("LockedFluid", lockedFluid.writeToNBT(new NBTTagCompound()));
             }
-        } else {
+        } else if (hasGhostCircuitInventory()) {
             this.circuitInventory.write(data);
         }
         return data;
@@ -152,7 +152,7 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
             this.locked = data.getBoolean("IsLocked");
             this.lockedFluid = this.locked ? FluidStack.loadFluidStackFromNBT(data.getCompoundTag("LockedFluid")) :
                     null;
-        } else {
+        } else if (hasGhostCircuitInventory()) {
             this.circuitInventory.read(data);
         }
     }
@@ -203,7 +203,8 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
             buf.writeBoolean(locked);
             NetworkUtils.writeFluidStack(buf, lockedFluid);
         } else {
-            buf.writeVarInt(this.circuitInventory.getCircuitValue());
+            buf.writeVarInt(hasGhostCircuitInventory() ? circuitInventory.getCircuitValue() :
+                    GhostCircuitItemStackHandler.NO_CONFIG);
         }
     }
 
@@ -330,7 +331,7 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
                         .background(GTGuiTextures.SLOT, GTGuiTextures.OUT_SLOT_OVERLAY)
                         .slot(new ModularSlot(exportItems, 0)
                                 .accessibility(false, true)))
-                .childIf(!isExportHatch, () -> new GhostCircuitSlotWidget()
+                .childIf(hasGhostCircuitInventory(), () -> new GhostCircuitSlotWidget()
                         .slot(circuitInventory, 0)
                         .background(GTGuiTextures.SLOT, GTGuiTextures.INT_CIRCUIT_OVERLAY)
                         .pos(124, 62))

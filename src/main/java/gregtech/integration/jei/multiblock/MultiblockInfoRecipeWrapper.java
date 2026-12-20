@@ -3,6 +3,7 @@ package gregtech.integration.jei.multiblock;
 import gregtech.api.gui.GuiTextures;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
+import gregtech.api.pattern.MultiPiecePattern;
 import gregtech.api.pattern.StructureElementPreviewEntry;
 import gregtech.api.pattern.casing.StructureChannel;
 import gregtech.api.pattern.element.StructureElementPreview;
@@ -226,6 +227,7 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
     }
 
     public void setLayer(int layer) {
+        if (layer != model.getLayerIndex()) clearSelection();
         this.nextLayerButton.displayString = "L:" + (layer == -1 ? "A" : Integer.toString(layer + 1));
         scene.applyLayer(layer, camera);
     }
@@ -504,7 +506,6 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
         for (Entry<GuiButton, Runnable> button : buttons.entrySet()) {
             if (button.getKey().mousePressed(minecraft, mouseX, mouseY)) {
                 button.getValue().run();
-                model.clearSelectedBlockOnly();
                 return true;
             }
         }
@@ -605,7 +606,8 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
         BlockPos pos = hit.getBlockPos();
         ItemStack stack = model.getPreviewBlockStack(renderer.world, pos, renderer.world.getBlockState(pos),
                 hit, minecraft.player);
-        model.setPreviewTips(model.previewTooltipFor(pos));
+        PreviewCandidate cycling = model.getCyclingCandidateAt(pos);
+        model.setPreviewTips(cycling != null ? cycling.getTooltip() : model.previewTooltipFor(pos, stack));
         if (!stack.isEmpty()) tooltipBlockStack = stack;
     }
 
@@ -712,6 +714,11 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
         }
 
         @NotNull
+        PreviewCandidate getCandidate() {
+            return candidate;
+        }
+
+        @NotNull
         public ItemStack getStack() {
             return stack;
         }
@@ -739,10 +746,11 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
         @SideOnly(Side.CLIENT)
         @NotNull
         static PreviewCandidate fromGroup(@NotNull StructureElementPreviewEntry entry,
-                                          @NotNull StructureElementPreview.CandidateGroup group) {
+                                          @NotNull StructureElementPreview.CandidateGroup group,
+                                          @Nullable MultiPiecePattern pattern) {
             BlockInfo[] infos = group.getCandidates();
-            List<String> tooltip = new ArrayList<>(StructurePreviewModel.localizeTooltip(entry.getTooltip()));
-            tooltip.addAll(StructurePreviewModel.localizeTooltip(group.getTooltip()));
+            List<String> tooltip = StructurePreviewModel.localizeTooltip(
+                    StructurePreviewModel.buildPreviewTooltipKeys(entry, group, pattern));
             return new PreviewCandidate(infos, StructurePreviewModel.itemCandidatesFrom(infos), tooltip,
                     displayNameOf(infos), group.getChannelName());
         }

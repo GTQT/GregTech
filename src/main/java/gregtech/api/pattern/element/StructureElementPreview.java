@@ -2,8 +2,10 @@ package gregtech.api.pattern.element;
 
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.util.BlockInfo;
 
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
@@ -12,6 +14,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -131,6 +134,10 @@ public final class StructureElementPreview {
         private final Supplier<BlockInfo[]> candidates;
         @Nullable
         private final Supplier<Stream<ItemStack>> itemCandidates;
+        @Nullable
+        private final Supplier<Stream<IBlockState>> candidateStates;
+        @NotNull
+        private final List<MultiblockAbility<?>> abilities;
         private final int minGlobalCount;
         private final int maxGlobalCount;
         private final int minLayerCount;
@@ -145,6 +152,8 @@ public final class StructureElementPreview {
 
         private CandidateGroup(@NotNull Supplier<BlockInfo[]> candidates,
                                @Nullable Supplier<Stream<ItemStack>> itemCandidates,
+                               @Nullable Supplier<Stream<IBlockState>> candidateStates,
+                               @NotNull List<MultiblockAbility<?>> abilities,
                                int minGlobalCount,
                                int maxGlobalCount,
                                int minLayerCount,
@@ -155,6 +164,8 @@ public final class StructureElementPreview {
                                @NotNull Supplier<List<String>> tooltip) {
             this.candidates = candidates;
             this.itemCandidates = itemCandidates;
+            this.candidateStates = candidateStates;
+            this.abilities = abilities;
             this.minGlobalCount = minGlobalCount;
             this.maxGlobalCount = maxGlobalCount;
             this.minLayerCount = minLayerCount;
@@ -192,6 +203,12 @@ public final class StructureElementPreview {
         }
 
         @NotNull
+        public Stream<IBlockState> getCandidateStates() {
+            if (candidateStates != null) return candidateStates.get();
+            return Arrays.stream(getCandidates()).filter(Objects::nonNull).map(BlockInfo::getBlockState);
+        }
+
+        @NotNull
         public Stream<ItemStack> getItemCandidates() {
             if (itemCandidates != null) {
                 return itemCandidates.get();
@@ -213,6 +230,11 @@ public final class StructureElementPreview {
             }
             return new ItemStack(Item.getItemFromBlock(info.getBlockState().getBlock()), 1,
                     info.getBlockState().getBlock().damageDropped(info.getBlockState()));
+        }
+
+        @NotNull
+        public List<MultiblockAbility<?>> getAbilities() {
+            return abilities;
         }
 
         public int getMinGlobalCount() {
@@ -253,14 +275,14 @@ public final class StructureElementPreview {
 
         @NotNull
         public CandidateGroup withChannel(@Nullable String channelName) {
-            return new CandidateGroup(candidates, itemCandidates, minGlobalCount, maxGlobalCount,
+            return new CandidateGroup(candidates, itemCandidates, candidateStates, abilities, minGlobalCount, maxGlobalCount,
                     minLayerCount, maxLayerCount, previewCount, channelName,
                     defaultCandidate, tooltip);
         }
 
         @NotNull
         public CandidateGroup withDefaultCandidate(@Nullable Supplier<? extends MetaTileEntity> defaultCandidate) {
-            return new CandidateGroup(candidates, itemCandidates, minGlobalCount, maxGlobalCount,
+            return new CandidateGroup(candidates, itemCandidates, candidateStates, abilities, minGlobalCount, maxGlobalCount,
                     minLayerCount, maxLayerCount, previewCount, channelName,
                     defaultCandidate, tooltip);
         }
@@ -270,7 +292,7 @@ public final class StructureElementPreview {
             if (additionalTooltip.isEmpty()) {
                 return this;
             }
-            return new CandidateGroup(candidates, itemCandidates, minGlobalCount, maxGlobalCount,
+            return new CandidateGroup(candidates, itemCandidates, candidateStates, abilities, minGlobalCount, maxGlobalCount,
                     minLayerCount, maxLayerCount, previewCount, channelName,
                     defaultCandidate, () -> {
                         List<String> merged = new ArrayList<>(getTooltip());
@@ -286,6 +308,8 @@ public final class StructureElementPreview {
             CandidateGroup other = (CandidateGroup) obj;
             return candidates == other.candidates
                     && itemCandidates == other.itemCandidates
+                    && candidateStates == other.candidateStates
+                    && abilities.equals(other.abilities)
                     && minGlobalCount == other.minGlobalCount
                     && maxGlobalCount == other.maxGlobalCount
                     && minLayerCount == other.minLayerCount
@@ -300,6 +324,8 @@ public final class StructureElementPreview {
         public int hashCode() {
             int result = System.identityHashCode(candidates);
             result = 31 * result + System.identityHashCode(itemCandidates);
+            result = 31 * result + System.identityHashCode(candidateStates);
+            result = 31 * result + abilities.hashCode();
             result = 31 * result + minGlobalCount;
             result = 31 * result + maxGlobalCount;
             result = 31 * result + minLayerCount;
@@ -317,6 +343,10 @@ public final class StructureElementPreview {
             private final Supplier<BlockInfo[]> candidates;
             @Nullable
             private Supplier<Stream<ItemStack>> itemCandidates;
+            @Nullable
+            private Supplier<Stream<IBlockState>> candidateStates;
+            @NotNull
+            private List<MultiblockAbility<?>> abilities = Collections.emptyList();
             private int minGlobalCount = -1;
             private int maxGlobalCount = -1;
             private int minLayerCount = -1;
@@ -334,8 +364,33 @@ public final class StructureElementPreview {
             }
 
             @NotNull
+            public Builder tileCandidates(@NotNull Supplier<Stream<MetaTileEntity>> tiles) {
+                this.itemCandidates = () -> tiles.get().map(MetaTileEntity::getStackForm);
+                this.candidateStates = () -> tiles.get().map(tile -> tile.getBlock().getDefaultState());
+                return this;
+            }
+
+            @NotNull
+            public Builder candidateStates(@NotNull Supplier<Stream<IBlockState>> states) {
+                this.candidateStates = states;
+                return this;
+            }
+
+            @NotNull
             public Builder itemCandidates(@NotNull Supplier<Stream<ItemStack>> itemCandidates) {
                 this.itemCandidates = itemCandidates;
+                return this;
+            }
+
+            @NotNull
+            public Builder abilities(@NotNull MultiblockAbility<?>... abilities) {
+                return abilities(Arrays.asList(abilities));
+            }
+
+            @NotNull
+            public Builder abilities(@NotNull Collection<MultiblockAbility<?>> abilities) {
+                this.abilities = abilities.isEmpty() ? Collections.emptyList() :
+                        Collections.unmodifiableList(new ArrayList<>(abilities));
                 return this;
             }
 
@@ -380,7 +435,8 @@ public final class StructureElementPreview {
             @NotNull
             public CandidateGroup build() {
                 Supplier<BlockInfo[]> candidateSupplier = candidates == null ? () -> new BlockInfo[0] : candidates;
-                return new CandidateGroup(candidateSupplier, itemCandidates, minGlobalCount, maxGlobalCount,
+                return new CandidateGroup(candidateSupplier, itemCandidates, candidateStates, abilities,
+                        minGlobalCount, maxGlobalCount,
                         minLayerCount, maxLayerCount, previewCount, channelName,
                         defaultCandidate, tooltip);
             }

@@ -13,6 +13,7 @@ import gregtech.api.pattern.StructureElementPreviewEntry;
 import gregtech.api.pattern.StructureRuntime;
 import gregtech.api.pattern.casing.StructureChannel;
 import gregtech.api.pattern.element.StructureElementPreview;
+import gregtech.api.pattern.element.StructureElementPreview.CandidateGroup;
 import gregtech.api.util.BlockInfo;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
@@ -22,6 +23,7 @@ import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.AbilityCo
 import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.CandidateChoice;
 import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.PreviewCandidate;
 
+import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.I18n;
@@ -40,6 +42,7 @@ import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import com.google.common.collect.Iterables;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenCustomHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenCustomHashSet;
 import org.jetbrains.annotations.NotNull;
@@ -49,6 +52,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -71,6 +75,7 @@ public final class StructurePreviewModel {
     private final List<PreviewCandidate> previewCandidates = new ArrayList<>();
     private final List<PreviewCandidate> cachedCandidateGroups = new ArrayList<>();
     private final List<BlockInfo> cachedCandidateBlocks = new ArrayList<>();
+    private final List<PreviewCandidate> cachedCandidateOwners = new ArrayList<>();
     private final Set<ItemStack> hiddenPreviewParts = new ObjectOpenCustomHashSet<>(ITEM_AND_DAMAGE);
     private final Map<String, Integer> channelValues = new HashMap<>();
     private final Map<BlockPos, ItemStack> cellOverrides = new HashMap<>();
@@ -79,6 +84,8 @@ public final class StructurePreviewModel {
     private final Set<BlockPos> partHighlightRed = new HashSet<>();
 
     private Map<BlockPos, StructureElementPreviewEntry> previewEntries = Collections.emptyMap();
+    @Nullable
+    private MultiPiecePattern previewPattern;
     @Nullable
     private BlockPos previewNormalizationOffset;
     private List<StructureChannel> supportedChannels = Collections.emptyList();
@@ -97,6 +104,10 @@ public final class StructurePreviewModel {
     private BlockPos selected;
     @Nullable
     private List<String> previewTips;
+    @Nullable
+    private BlockPos lastTooltipPos;
+    private ItemStack lastTooltipStack = ItemStack.EMPTY;
+    private List<String> lastTooltip = Collections.emptyList();
     private int candidateCycleIndex;
     private long lastCandidateCycleTime;
 
@@ -121,6 +132,7 @@ public final class StructurePreviewModel {
 
     @Nullable
     public MultiPiecePattern getMultiPiecePattern() {
+        if (previewPattern != null) return previewPattern;
         StructureRuntime runtime = controller.getOrCreateStructureRuntime();
         return runtime == null ? null : runtime.getMultiPiecePattern();
     }
@@ -187,14 +199,16 @@ public final class StructurePreviewModel {
     }
 
     void resetForReload() {
+        clearSelectionState();
+        previewPattern = null;
+        previewEntries = Collections.emptyMap();
         previewAbilityCounts = Collections.emptyMap();
         previewAbilityGroupCounts = Collections.emptyMap();
     }
 
     void resetForRegenerate() {
-        clearSelectionState();
+        resetForReload();
         clearPartHighlight();
-        previewEntries = Collections.emptyMap();
         previewNormalizationOffset = null;
         initializeMetadata();
     }
@@ -203,9 +217,12 @@ public final class StructurePreviewModel {
         this.previewNormalizationOffset = normalizationOffset;
     }
 
-    void onPreviewLoaded(@NotNull Map<BlockPos, StructureElementPreviewEntry> entries,
+    void onPreviewLoaded(@NotNull MultiPiecePattern pattern,
+                         @NotNull Map<BlockPos, StructureElementPreviewEntry> entries,
                          @NotNull Map<MultiblockAbility<?>, Integer> abilityCounts,
                          @NotNull Map<MultiblockAbility<?>, Integer> abilityGroupCounts) {
+        clearTooltipCache();
+        this.previewPattern = pattern;
         this.previewEntries = new HashMap<>(entries);
         this.previewAbilityCounts = abilityCounts;
         this.previewAbilityGroupCounts = abilityGroupCounts;
@@ -541,10 +558,6 @@ public final class StructurePreviewModel {
         return selected;
     }
 
-    void clearSelectedBlockOnly() {
-        this.selected = null;
-    }
-
     @NotNull
     public List<PreviewCandidate> getCandidates() {
         return previewCandidates;
@@ -560,8 +573,10 @@ public final class StructurePreviewModel {
     }
 
     void clearSelectionState() {
+        clearTooltipCache();
         cachedCandidateGroups.clear();
         cachedCandidateBlocks.clear();
+        cachedCandidateOwners.clear();
         selected = null;
         candidateCycleIndex = 0;
         lastCandidateCycleTime = 0L;
@@ -591,21 +606,34 @@ public final class StructurePreviewModel {
 
     @Nullable
     BlockInfo getCurrentCyclingCandidateBlock() {
-        if (previewCandidates.isEmpty()) return null;
+        int index = currentCandidateIndex();
+        return index < 0 ? null : cachedCandidateBlocks.get(index);
+    }
+
+    @Nullable
+    PreviewCandidate getCyclingCandidateAt(@NotNull BlockPos pos) {
+        if (!pos.equals(selected)) return null;
+        int index = currentCandidateIndex();
+        return index < 0 ? null : cachedCandidateOwners.get(index);
+    }
+
+    private int currentCandidateIndex() {
+        if (previewCandidates.isEmpty()) return -1;
         if (!cachedCandidateGroups.equals(previewCandidates)) {
             cachedCandidateGroups.clear();
             cachedCandidateGroups.addAll(previewCandidates);
             cachedCandidateBlocks.clear();
+            cachedCandidateOwners.clear();
             for (PreviewCandidate candidate : previewCandidates) {
                 for (BlockInfo info : candidate.getBlockCandidates()) {
                     if (info != null && info.getBlockState().getBlock() != Blocks.AIR) {
                         cachedCandidateBlocks.add(info);
+                        cachedCandidateOwners.add(candidate);
                     }
                 }
             }
         }
-        return cachedCandidateBlocks.isEmpty() ? null
-                : cachedCandidateBlocks.get(Math.floorMod(candidateCycleIndex, cachedCandidateBlocks.size()));
+        return cachedCandidateBlocks.isEmpty() ? -1 : Math.floorMod(candidateCycleIndex, cachedCandidateBlocks.size());
     }
 
     @NotNull
@@ -657,18 +685,123 @@ public final class StructurePreviewModel {
         return choices;
     }
 
+    private void clearTooltipCache() {
+        lastTooltipPos = null;
+        lastTooltipStack = ItemStack.EMPTY;
+        lastTooltip = Collections.emptyList();
+    }
+
     @SideOnly(Side.CLIENT)
     @NotNull
-    List<String> previewTooltipFor(@NotNull BlockPos pos) {
+    List<String> previewTooltipFor(@NotNull BlockPos pos, @NotNull ItemStack stack) {
+        if (pos.equals(lastTooltipPos) && ITEM_AND_DAMAGE.equals(stack, lastTooltipStack)) return lastTooltip;
         StructureElementPreviewEntry entry = previewEntries.get(pos);
-        if (entry != null && !entry.getTooltip().isEmpty()) {
-            return localizeTooltip(entry.getTooltip());
+        if (entry == null) {
+            if (GTLog.logger.isDebugEnabled()) {
+                GTLog.logger.debug("Missing typed JEI preview tooltip for {} at {} channels={}",
+                        controller.metaTileEntityId, pos, channelValues);
+            }
+            lastTooltip = Collections.emptyList();
+        } else {
+            CandidateGroup group = findMatchingGroup(entry, stack);
+            lastTooltip = localizeTooltip(buildPreviewTooltipKeys(entry, group, getMultiPiecePattern()));
         }
-        if (entry == null && GTLog.logger.isDebugEnabled()) {
-            GTLog.logger.debug("Missing typed JEI preview tooltip for {} at {} channels={}",
-                    controller.metaTileEntityId, pos, channelValues);
+        lastTooltipPos = pos.toImmutable();
+        lastTooltipStack = stack.copy();
+        return lastTooltip;
+    }
+
+    @Nullable
+    static CandidateGroup findMatchingGroup(@NotNull StructureElementPreviewEntry entry, @NotNull ItemStack stack) {
+        if (stack.isEmpty()) return null;
+        CandidateGroup selected = entry.getSelectedGroup();
+        if (selected != null && matchesStack(selected, stack)) return selected;
+        for (CandidateGroup group : entry.getPreview().getLimited()) {
+            if (group != selected && matchesStack(group, stack)) return group;
         }
-        return Collections.emptyList();
+        for (CandidateGroup group : entry.getPreview().getCommon()) {
+            if (group != selected && matchesStack(group, stack)) return group;
+        }
+        return null;
+    }
+
+    private static boolean matchesStack(@NotNull CandidateGroup group, @NotNull ItemStack stack) {
+        return group.getItemCandidates().anyMatch(candidate -> ITEM_AND_DAMAGE.equals(candidate, stack));
+    }
+
+    @NotNull
+    public static List<String> buildPreviewTooltipKeys(@NotNull StructureElementPreviewEntry entry,
+                                                       @Nullable CandidateGroup group,
+                                                       @Nullable MultiPiecePattern pattern) {
+        Set<String> keys = new LinkedHashSet<>(entry.getTooltip());
+        if (group != null) {
+            keys.addAll(group.getTooltip());
+            appendCountLimits(keys, group, pattern);
+        }
+        appendCellHints(keys, entry.getPreview());
+        return new ArrayList<>(keys);
+    }
+
+    private static void appendCountLimits(Set<String> keys, CandidateGroup group, @Nullable MultiPiecePattern pattern) {
+        int min = group.getMinGlobalCount();
+        int max = group.getMaxGlobalCount();
+        List<MultiblockAbility<?>> abilities = group.getAbilities();
+        if (pattern != null && !abilities.isEmpty()) {
+            if (abilities.size() == 1) {
+                int[] limit = pattern.getAbilityLimits().get(abilities.get(0));
+                if (limit != null) {
+                    min = Math.max(min, limit[0]);
+                    max = stricterMaximum(max, limit[1]);
+                }
+            }
+            for (AbilityGroupLimit limit : pattern.getAbilityGroupLimits()) {
+                if (abilities.containsAll(limit.getAbilities()) && limit.getAbilities().containsAll(abilities)) {
+                    min = Math.max(min, limit.getMin());
+                    max = stricterMaximum(max, limit.getMax());
+                }
+            }
+        }
+        if (min == max && max >= 0) {
+            keys.add("gregtech.multiblock.pattern.error.limited_exact " + min);
+        } else if (min > 0 && min < max) {
+            keys.add("gregtech.multiblock.pattern.error.limited_within " + min + " " + max);
+        } else {
+            if (min > 0) keys.add("gregtech.multiblock.pattern.error.limited.1 " + min);
+            if (max >= 0) keys.add("gregtech.multiblock.pattern.error.limited.0 " + max);
+        }
+        if (group.getMinLayerCount() > 0) {
+            keys.add("gregtech.multiblock.pattern.error.limited.3 " + group.getMinLayerCount());
+        }
+        if (group.getMaxLayerCount() >= 0) {
+            keys.add("gregtech.multiblock.pattern.error.limited.2 " + group.getMaxLayerCount());
+        }
+    }
+
+    private static int stricterMaximum(int first, int second) {
+        return first < 0 ? second : second < 0 ? first : Math.min(first, second);
+    }
+
+    private static void appendCellHints(Set<String> keys, StructureElementPreview preview) {
+        int nonAirGroups = 0;
+        boolean air = false;
+        for (CandidateGroup group : Iterables.concat(preview.getLimited(), preview.getCommon())) {
+            boolean nonAir = false;
+            var states = group.getCandidateStates().iterator();
+            while (states.hasNext()) {
+                IBlockState state = states.next();
+                if (state == null) continue;
+                if (state.getBlock() == Blocks.AIR || (Blocks.AIR == null && state.getMaterial() == Material.AIR)) {
+                    air = true;
+                } else {
+                    nonAir = true;
+                }
+                if (air && nonAir) break;
+            }
+            if (nonAir) nonAirGroups++;
+            if (nonAirGroups > 1 && air) break;
+        }
+        if (nonAirGroups == 1) keys.add("gregtech.multiblock.pattern.single");
+        if (air) keys.add("gregtech.multiblock.pattern.replaceable_air");
     }
 
     @SideOnly(Side.CLIENT)
@@ -677,8 +810,9 @@ public final class StructurePreviewModel {
         StructureElementPreviewEntry entry = previewEntries.get(pos);
         if (entry != null && !entry.getPreview().isEmpty()) {
             List<PreviewCandidate> candidates = new ArrayList<>();
-            appendPreviewCandidates(candidates, entry, entry.getPreview().getCommon());
-            appendPreviewCandidates(candidates, entry, entry.getPreview().getLimited());
+            MultiPiecePattern pattern = getMultiPiecePattern();
+            appendPreviewCandidates(candidates, entry, entry.getPreview().getCommon(), pattern);
+            appendPreviewCandidates(candidates, entry, entry.getPreview().getLimited(), pattern);
             if (!candidates.isEmpty()) return candidates;
         }
         if (GTLog.logger.isDebugEnabled()) {
@@ -691,9 +825,10 @@ public final class StructurePreviewModel {
     @SideOnly(Side.CLIENT)
     private static void appendPreviewCandidates(@NotNull List<PreviewCandidate> out,
                                                 @NotNull StructureElementPreviewEntry entry,
-                                                @NotNull List<StructureElementPreview.CandidateGroup> groups) {
-        for (StructureElementPreview.CandidateGroup group : groups) {
-            PreviewCandidate candidate = PreviewCandidate.fromGroup(entry, group);
+                                                @NotNull List<CandidateGroup> groups,
+                                                @Nullable MultiPiecePattern pattern) {
+        for (CandidateGroup group : groups) {
+            PreviewCandidate candidate = PreviewCandidate.fromGroup(entry, group, pattern);
             if (candidate.hasCandidates()) out.add(candidate);
         }
     }

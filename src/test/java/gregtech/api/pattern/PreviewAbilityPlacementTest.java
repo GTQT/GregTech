@@ -10,9 +10,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static gregtech.api.metatileentity.multiblock.MultiblockAbility.EXPORT_FLUIDS;
+import static gregtech.api.metatileentity.multiblock.MultiblockAbility.EXPORT_ITEMS;
 import static gregtech.api.metatileentity.multiblock.MultiblockAbility.IMPORT_FLUIDS;
 import static gregtech.api.metatileentity.multiblock.MultiblockAbility.IMPORT_ITEMS;
+import static gregtech.api.metatileentity.multiblock.MultiblockAbility.STEAM_IMPORT_ITEMS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -58,6 +62,23 @@ class PreviewAbilityPlacementTest {
         tracker.adjustAbilities(selected.abilities, 1);
         assertEquals(2, tracker.getAbilityCounts().size());
         assertNull(tracker.selectHatch(Hatch.values(), hatch -> hatch.abilities));
+    }
+
+    @Test
+    void fluidHatchCircuitDoesNotConsumeAnExcludedBusSlotAfterPreviewClamping() {
+        AbilityGroupLimit group = new AbilityGroupLimit(STEAM_IMPORT_ITEMS, 0, 4,
+                Arrays.asList(STEAM_IMPORT_ITEMS, IMPORT_ITEMS), Hatch.COMBINED.abilities);
+        var caps = Collections.singletonMap(AbilityPlacementTracker.channelKey(STEAM_IMPORT_ITEMS), 1);
+        var tracker = new AbilityPlacementTracker(Collections.emptyMap(), Collections.singletonList(group), caps);
+        tracker.adjustAbilities(Hatch.COMBINED.abilities, 1);
+        assertTrue(tracker.getGroupCounts().isEmpty());
+        tracker.adjustAbilities(Collections.singletonList(STEAM_IMPORT_ITEMS), 1);
+        assertSame(Hatch.COMBINED, tracker.selectHatch(Hatch.values(), hatch -> hatch.abilities));
+        AbilityGroupLimit effective = tracker.getEffectiveGroupLimits().get(0);
+        assertEquals(1, effective.getMax());
+        assertFalse(effective.matchesAny(Hatch.COMBINED.abilities));
+        assertTrue(effective.matchesAny(Collections.singletonList(IMPORT_ITEMS)));
+        assertTrue(effective.matchesAny(Arrays.asList(IMPORT_FLUIDS, IMPORT_ITEMS, EXPORT_FLUIDS, EXPORT_ITEMS)));
     }
 
     @Test
