@@ -118,6 +118,7 @@ public class KeyUtil {
 
     @NotNull
     public static IKey fluid(TextFormatting formatting, FluidStack fluid) {
+        if (fluid == null) return IKey.EMPTY;
         return fluid(fluid.getFluid(), fluid).style(formatting);
     }
 
@@ -163,17 +164,7 @@ public class KeyUtil {
         key.color(() -> {
             int multiplier = GTUtility.getButtonIncrementValue();
             args[1] = multiplier;
-
-            if (multiplier < 10) {
-                key.scale(1.0f);
-            } else if (multiplier < 100) {
-                key.scale(0.8f);
-            } else if (multiplier < 1000) {
-                key.scale(0.6f);
-            } else {
-                key.scale(0.5f);
-            }
-
+            key.scale(GTUtilityMath.computeMultiplierKeyScale(multiplier));
             return -1;
         });
 

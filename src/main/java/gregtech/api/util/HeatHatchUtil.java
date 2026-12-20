@@ -168,7 +168,11 @@ public final class HeatHatchUtil {
             long stored = hatch.getHeatStored();
             if (stored > 0L) {
                 active.add(hatch);
-                totalStored += stored;
+                if (Long.MAX_VALUE - totalStored < stored) {
+                    totalStored = Long.MAX_VALUE;
+                } else {
+                    totalStored += stored;
+                }
             }
         }
         if (totalStored <= 0L) return 0L;
@@ -183,7 +187,7 @@ public final class HeatHatchUtil {
                     iterator.remove();
                     continue;
                 }
-                long actual = -hatch.changeHeat(-Math.min(share, remaining));
+                long actual = -hatch.changeHeat(-Math.min(Math.min(share, stored), remaining));
                 if (actual <= 0L) {
                     iterator.remove();
                     continue;

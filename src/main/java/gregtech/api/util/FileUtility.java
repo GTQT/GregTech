@@ -2,21 +2,35 @@ package gregtech.api.util;
 
 import gregtech.api.worldgen.config.WorldGenRegistry;
 
-import com.google.gson.*;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import com.google.gson.stream.JsonReader;
 import org.apache.commons.io.IOUtils;
 
-import java.io.*;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Reader;
+import java.io.Writer;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
 import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -24,7 +38,6 @@ public class FileUtility {
 
     public static final JsonParser jsonParser = new JsonParser();
     public static final Gson gson = new GsonBuilder().setPrettyPrinting().create();
-    private static final Pattern UNDERSCORE_REGEX = Pattern.compile("_");
 
     private FileUtility() {}
 
@@ -44,8 +57,8 @@ public class FileUtility {
      * @return {@code JsonObject} if extraction succeeds; otherwise {@code null}
      */
     public static JsonObject tryExtractFromFile(Path filePath) {
-        try (InputStream fileStream = Files.newInputStream(filePath)) {
-            InputStreamReader streamReader = new InputStreamReader(fileStream);
+        try (InputStream fileStream = Files.newInputStream(filePath);
+             InputStreamReader streamReader = new InputStreamReader(fileStream, StandardCharsets.UTF_8)) {
             return jsonParser.parse(streamReader).getAsJsonObject();
         } catch (IOException exception) {
             GTLog.logger.error("Failed to read file on path {}", filePath, exception);
@@ -59,12 +72,10 @@ public class FileUtility {
     }
 
     public static JsonElement loadJson(File file) {
-        try {
-            if (!file.isFile()) return null;
-            Reader reader = new InputStreamReader(Files.newInputStream(file.toPath()), StandardCharsets.UTF_8);
-            JsonElement json = jsonParser.parse(new JsonReader(reader));
-            reader.close();
-            return json;
+        if (!file.isFile()) return null;
+        try (Reader reader = new InputStreamReader(Files.newInputStream(file.toPath()), StandardCharsets.UTF_8);
+             JsonReader jsonReader = new JsonReader(reader)) {
+            return jsonParser.parse(jsonReader);
         } catch (Exception e) {
             GTLog.logger.error("Failed to read file on path {}", file, e);
         }
@@ -73,14 +84,14 @@ public class FileUtility {
 
     public static boolean saveJson(File file, JsonElement element) {
         try {
-            if (!file.getParentFile().isDirectory()) {
-                if (!file.getParentFile().mkdirs()) {
-                    GTLog.logger.error("Failed to create file dirs on path {}", file);
-                }
+            File parent = file.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                GTLog.logger.error("Failed to create file dirs on path {}", file);
+                return false;
             }
-            Writer writer = new OutputStreamWriter(Files.newOutputStream(file.toPath()), StandardCharsets.UTF_8);
-            writer.write(gson.toJson(element));
-            writer.close();
+            try (Writer writer = new OutputStreamWriter(Files.newOutputStream(file.toPath()), StandardCharsets.UTF_8)) {
+                writer.write(gson.toJson(element));
+            }
             return true;
         } catch (Exception e) {
             GTLog.logger.error("Failed to save file on path {}", file, e);
@@ -144,23 +155,7 @@ public class FileUtility {
      * @return A String of the File name at the end of the file path
      */
     public static String trimFileName(String name) {
-        // this method is passed deposit names, which need to be converted first
-        name = slashToNativeSep(name);
-
-        // Remove the leading "folderName\"
-        String[] tempName = name.split(Matcher.quoteReplacement(File.separator));
-        // Take the last entry in case of nested folders
-        String newName = tempName[tempName.length - 1];
-        // Remove the ".json"
-        tempName = newName.split("\\.");
-        // Take the first entry
-        newName = tempName[0];
-        // Replace all "_" with a space
-        newName = UNDERSCORE_REGEX.matcher(newName).replaceAll(" ");
-        // Capitalize the first letter
-        newName = newName.substring(0, 1).toUpperCase() + newName.substring(1);
-
-        return newName;
+        return FilePathHelper.trimFileName(name);
     }
 
     /**
@@ -169,7 +164,7 @@ public class FileUtility {
      * Useful for converting paths to consistent strings across operating systems
      */
     public static String nativeSepToSlash(String path) {
-        return path.replace(File.separatorChar, '/');
+        return FilePathHelper.nativeSepToSlash(path);
     }
 
     /**
@@ -178,6 +173,6 @@ public class FileUtility {
      * Useful for allowing paths converted with {@link FileUtility#nativeSepToSlash(String)} to be used for file i/o
      */
     public static String slashToNativeSep(String path) {
-        return path.replace('/', File.separatorChar);
+        return FilePathHelper.slashToNativeSep(path);
     }
 }

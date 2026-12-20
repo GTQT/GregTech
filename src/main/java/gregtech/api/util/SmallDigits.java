@@ -4,25 +4,25 @@ import org.jetbrains.annotations.NotNull;
 
 public final class SmallDigits {
 
-    @SuppressWarnings("UnnecessaryUnicodeEscape")
     private static final int SMALL_DOWN_NUMBER_BASE = '\u2080';
-    @SuppressWarnings("UnnecessaryUnicodeEscape")
-    private static final int SMALL_UP_NUMBER_BASE = '\u2080';
+    private static final char[] SMALL_UP_DIGITS = {
+            '\u2070', '\u00B9', '\u00B2', '\u00B3', '\u2074',
+            '\u2075', '\u2076', '\u2077', '\u2078', '\u2079'
+    };
     private static final int NUMBER_BASE = '0';
-    @SuppressWarnings("UnnecessaryUnicodeEscape")
     private static final int FORMATTING_SYMBOL = '\u00a7';
 
     private SmallDigits() {}
 
     public static @NotNull String toSmallUpNumbers(String string) {
-        return convert(string, SMALL_UP_NUMBER_BASE);
+        return convert(string, true);
     }
 
     public static @NotNull String toSmallDownNumbers(String string) {
-        return convert(string, SMALL_DOWN_NUMBER_BASE);
+        return convert(string, false);
     }
 
-    private static @NotNull String convert(@NotNull String string, int base) {
+    private static @NotNull String convert(@NotNull String string, boolean superscript) {
         char[] chars = string.toCharArray();
         boolean hasPrefix = false;
         boolean hasFormat = false;
@@ -43,9 +43,10 @@ public final class SmallDigits {
                 continue;
             }
 
-            if (Character.isDigit(c)) {
+            if (c >= '0' && c <= '9') {
                 if (!hasPrefix) {
-                    chars[i] = convertToBase(c, base);
+                    int digit = c - NUMBER_BASE;
+                    chars[i] = superscript ? SMALL_UP_DIGITS[digit] : (char) (SMALL_DOWN_NUMBER_BASE + digit);
                 }
             } else {
                 // reset prefix as soon as a non-digit is encountered
@@ -53,9 +54,5 @@ public final class SmallDigits {
             }
         }
         return new String(chars);
-    }
-
-    private static char convertToBase(char c, int base) {
-        return (char) (base + (c - NUMBER_BASE));
     }
 }

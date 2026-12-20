@@ -91,11 +91,7 @@ public final class GTStringUtils {
      */
     @NotNull
     public static String ticksToElapsedTime(int ticks) {
-        int seconds = ticks / 20;
-        int minutes = seconds / 60;
-        seconds = seconds % 60;
-        // noinspection StringConcatenationMissingWhitespace
-        return seconds < 10 ? minutes + ":0" + seconds : minutes + ":" + seconds;
+        return GTUtilityMath.ticksToElapsedTime(ticks);
     }
 
     /**

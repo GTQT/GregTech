@@ -39,10 +39,10 @@ public class PositionedRect {
     }
 
     public boolean intersects(PositionedRect other) {
-        return intersects(other.position) ||
-                intersects(other.position.add(other.size)) ||
-                intersects(other.position.add(new Size(other.size.width, 0))) ||
-                intersects(other.position.add(new Size(0, other.size.height)));
+        return position.x <= other.position.x + other.size.width &&
+                position.x + size.width >= other.position.x &&
+                position.y <= other.position.y + other.size.height &&
+                position.y + size.height >= other.position.y;
     }
 
     @Override

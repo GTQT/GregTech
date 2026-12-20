@@ -80,14 +80,12 @@ public class OverlayedItemHandler {
         if (rawLimit <= 0) {
             return 0;
         }
-        if (stack.getMaxStackSize() <= 1) {
-            return Math.min(rawLimit, 1);
-        }
+        int limit = stack.getMaxStackSize() <= 1 ? Math.min(rawLimit, 1) : rawLimit;
         int origCount = slot.getOriginalCount();
-        if (origCount >= rawLimit) {
-            return rawLimit;
+        if (origCount >= limit) {
+            return limit;
         }
-        int probeCount = rawLimit - origCount;
+        int probeCount = limit - origCount;
         ItemStack simRemaining = overlayedHandler.insertItem(slotIndex, GTUtility.copy(probeCount, stack), true);
         int accepted = Math.max(0, probeCount - simRemaining.getCount());
         return origCount + accepted;

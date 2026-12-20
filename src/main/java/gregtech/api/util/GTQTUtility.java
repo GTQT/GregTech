@@ -41,7 +41,7 @@ public class GTQTUtility {
     }
     public static boolean isFluidTankListEmpty(FluidTankList inventory) {
         for (int slot = 0; slot < inventory.getTanks(); slot++) {
-            if (inventory.getTankAt(slot).getFluid()!=null) return false;
+            if (!GTUtility.isEmpty(inventory.getTankAt(slot).getFluid())) return false;
         }
 
         return true;

@@ -1,5 +1,7 @@
 package gregtech.api.util;
 
+import java.math.BigInteger;
+
 public class RedstoneUtil {
 
     /**
@@ -58,7 +60,19 @@ public class RedstoneUtil {
      * @throws ArithmeticException when max is 0
      */
     public static int computeRedstoneValue(long current, long max, boolean isInverted) throws ArithmeticException {
-        int outputAmount = (int) (15 * current / max);
+        if (max == 0) {
+            throw new ArithmeticException("/ by zero");
+        }
+        int outputAmount;
+        long safeLimit = Long.MAX_VALUE / 15L;
+        if (current >= -safeLimit && current <= safeLimit) {
+            outputAmount = (int) (15L * current / max);
+        } else {
+            outputAmount = BigInteger.valueOf(current)
+                    .multiply(BigInteger.valueOf(15L))
+                    .divide(BigInteger.valueOf(max))
+                    .intValue();
+        }
 
         if (isInverted) {
             outputAmount = 15 - outputAmount;

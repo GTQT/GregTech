@@ -2,7 +2,7 @@ package gregtech.api.util;
 
 import org.apache.commons.lang3.tuple.Pair;
 
-import java.awt.*;
+import java.awt.Color;
 
 public class GradientUtil {
 
@@ -14,10 +14,8 @@ public class GradientUtil {
         float[] downshade = new float[3];
         System.arraycopy(hsl, 0, upshade, 0, 3);
         System.arraycopy(hsl, 0, downshade, 0, 3);
-        upshade[2] = upshade[2] + luminanceDifference;
-        if (upshade[2] > 100.0F) upshade[2] = 100.0F;
-        downshade[2] = downshade[2] - luminanceDifference;
-        if (downshade[2] < 0.0F) downshade[2] = 0.0F;
+        upshade[2] = Math.max(0.0F, Math.min(100.0F, upshade[2] + luminanceDifference));
+        downshade[2] = Math.max(0.0F, Math.min(100.0F, downshade[2] - luminanceDifference));
         Color upshadeRgb = toRGB(upshade);
         Color downshadeRgb = toRGB(downshade);
         return Pair.of(downshadeRgb, upshadeRgb);
@@ -72,7 +70,7 @@ public class GradientUtil {
 
     public static Color toRGB(float h, float s, float l) {
         // Formula needs all values between 0 - 1
-        h = h % 360.0F;
+        h = ((h % 360.0F) + 360.0F) % 360.0F;
         h /= 360.0F;
         s /= 100.0F;
         l /= 100.0F;

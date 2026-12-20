@@ -512,12 +512,11 @@ public final class VirtualEnderRegistry {
                 return;
             }
 
-            boolean intervalReady = this.tickCount - this.lastSaveSubmitTick >= MIN_SUBMIT_INTERVAL_TICKS;
-            boolean metadataDue = intervalReady && this.firstUnsavedMetadataTick >= 0L && (
-                    this.tickCount - this.lastMetadataChangeTick >= METADATA_DEBOUNCE_TICKS ||
-                            this.tickCount - this.firstUnsavedMetadataTick >= METADATA_MAX_WAIT_TICKS);
-            boolean contentDue = intervalReady && this.firstUnsavedContentTick >= 0L &&
-                    (this.tickCount - this.firstUnsavedContentTick >= CONTENT_MAX_WAIT_TICKS);
+            boolean metadataDue = VirtualRegistryPolicy.isMetadataFlushDue(
+                    this.tickCount, this.lastSaveSubmitTick,
+                    this.firstUnsavedMetadataTick, this.lastMetadataChangeTick);
+            boolean contentDue = VirtualRegistryPolicy.isContentFlushDue(
+                    this.tickCount, this.lastSaveSubmitTick, this.firstUnsavedContentTick);
 
             if (metadataDue || contentDue) {
                 submitSnapshotIfIdle(false);
@@ -641,8 +640,7 @@ public final class VirtualEnderRegistry {
             synchronized (ioLock) {
                 this.lastWriteFailed = true;
                 this.consecutiveFailures++;
-                long shift = Math.min(this.consecutiveFailures - 1, 4);
-                long backoff = Math.min(1200L, 100L << shift);
+                long backoff = VirtualRegistryPolicy.computeFailureBackoffTicks(this.consecutiveFailures);
                 this.retryNotBeforeTick = this.tickCount + backoff;
                 this.writeInFlight = false;
                 this.inFlightFuture = null;
