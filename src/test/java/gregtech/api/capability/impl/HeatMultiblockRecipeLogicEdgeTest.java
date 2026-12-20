@@ -70,6 +70,7 @@ class HeatMultiblockRecipeLogicEdgeTest {
         logic.setupRecipe(mv);
         assertEquals(873, logic.recipeTemperature);
         ctrl.temperature = 1800;
+        ctrl.heatStored = 100L;
         RecipePropertyStorageImpl props = new RecipePropertyStorageImpl();
         props.store(TemperatureProperty.getInstance(), 1800);
         assertTrue(logic.checkRecipe(RecipeUnitTestFixtures.recipe(Collections.emptyList(), 20, 16, props)));
@@ -118,7 +119,7 @@ class HeatMultiblockRecipeLogicEdgeTest {
             StubHeatCtrl ctrl = new StubHeatCtrl();
             HeatMultiblockRecipeLogic logic = new HeatMultiblockRecipeLogic(ctrl);
             logic.progressTime = 1;
-            logic.maxProgressTime = 2;
+            logic.maxProgressTime = 10;
             logic.canRecipeProgress = true;
             logic.recipeHeat = 10;
             ctrl.heatStored = 100L;
@@ -127,12 +128,13 @@ class HeatMultiblockRecipeLogicEdgeTest {
             ctrl.heatStored = 0L;
             logic.progressTime = 5;
             logic.updateRecipeProgress();
-            assertEquals(1, logic.progressTime);
+            assertEquals(5, logic.progressTime);
+            assertTrue(logic.isPaused());
             NBTTagCompound tag = logic.serializeNBT();
             logic.completeRecipe();
             assertEquals(0, logic.progressTime);
             logic.deserializeNBT(tag);
-            assertEquals(1, logic.progressTime);
+            assertEquals(5, logic.progressTime);
             logic.invalidate();
             assertEquals(0, logic.progressTime);
         } finally {

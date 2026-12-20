@@ -1,8 +1,6 @@
 package gregtech.api.capability.impl;
 
-/**
- * Pure, class-initializer-free math and validation helpers for {@link AbstractRecipeLogic}.
- */
+/** Pure, class-initializer-free math and validation helpers for {@link AbstractRecipeLogic}. */
 public final class RecipeLogicMath {
 
     private RecipeLogicMath() {}
@@ -47,9 +45,7 @@ public final class RecipeLogicMath {
         return left < Long.MAX_VALUE / right ? Long.MAX_VALUE : left * right;
     }
 
-    /**
-     * Returns {@code true} iff {@code 0 <= stored + delta <= capacity} holds without {@code long} overflow.
-     */
+    /** Returns {@code true} iff {@code 0 <= stored + delta <= capacity} holds without {@code long} overflow. */
     public static boolean canApplyEnergyDelta(long stored, long capacity, long delta) {
         if (capacity < 0L) {
             return false;
@@ -64,10 +60,7 @@ public final class RecipeLogicMath {
         return stored >= drain && stored - drain <= capacity;
     }
 
-    /**
-     * Overflow-free energy start check for both consuming and generating recipes.
-     * Negative {@code eut} is always treated as generation, and positive {@code eut} respects {@code consumesEnergy}.
-     */
+    /** Negative EU/t always generates energy. Positive EU/t follows {@code consumesEnergy}. */
     public static boolean hasEnoughPower(long stored, long capacity, long eut, boolean consumesEnergy) {
         if (eut >= 0L) {
             return consumesEnergy ? stored >= eut : canFitGeneration(stored, capacity, eut);

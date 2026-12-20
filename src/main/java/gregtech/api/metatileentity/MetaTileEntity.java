@@ -32,6 +32,9 @@ import gregtech.api.mui.factory.MetaTileEntityGuiFactory;
 import gregtech.api.mui.widget.PlayerInventoryLogo;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.mui.widget.side.SideOverviewPage;
+import gregtech.api.pipenet.PipeNet;
+import gregtech.api.pipenet.block.BlockPipe;
+import gregtech.api.pipenet.tile.IPipeTile;
 import gregtech.api.pipenet.tile.TileEntityPipeBase;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.util.GTLog;
@@ -104,6 +107,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArraySet;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
@@ -119,7 +123,13 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import static gregtech.api.capability.GregtechDataCodes.*;
+import static gregtech.api.capability.GregtechDataCodes.COVER_ATTACHED_MTE;
+import static gregtech.api.capability.GregtechDataCodes.COVER_REMOVED_MTE;
+import static gregtech.api.capability.GregtechDataCodes.SYNC_MTE_TRAITS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_COVER_DATA_MTE;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_FRONT_FACING;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_PAINTING_COLOR;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_SOUND_MUFFLED;
 
 public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, IVoidable, IPollution, IGuiHolder<PosGuiData> {
 
@@ -734,13 +744,22 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
      */
     public final boolean onToolClick(EntityPlayer playerIn, @NotNull Set<String> toolClasses, EnumHand hand,
                                      CuboidRayTraceResult hitResult) {
-        // GT6 Connection: Relay tool clicks to neighboring blocks when sneaking
-        if (tryRelayToolClick(playerIn, toolClasses, hand, hitResult)) {
-            return true;
-        }
+        return onToolClickResult(playerIn, toolClasses, hand, hitResult) == EnumActionResult.SUCCESS;
+    }
 
-        // the side hit from the machine grid
+    public final EnumActionResult onToolClickResult(EntityPlayer playerIn, @NotNull Set<String> toolClasses,
+                                                   EnumHand hand, CuboidRayTraceResult hitResult) {
         EnumFacing gridSideHit = CoverRayTracer.determineGridSideHit(hitResult);
+        if (playerIn != null && playerIn.isSneaking() && gridSideHit != null) {
+            EnumActionResult relay = tryRelayToolClick(playerIn, toolClasses, hand, hitResult, gridSideHit);
+            if (relay != EnumActionResult.PASS) return relay;
+        }
+        return useToolOnMachine(playerIn, toolClasses, hand, hitResult, gridSideHit) ?
+                EnumActionResult.SUCCESS : EnumActionResult.PASS;
+    }
+
+    private boolean useToolOnMachine(EntityPlayer playerIn, Set<String> toolClasses, EnumHand hand,
+                                     CuboidRayTraceResult hitResult, @Nullable EnumFacing gridSideHit) {
         Cover cover = gridSideHit == null ? null : getCoverAtSide(gridSideHit);
 
         // Prioritize covers where they apply (Screwdriver, Soft Mallet)
@@ -769,102 +788,31 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         return false;
     }
 
-    /**
-     * GT6 Connection: Relay tool clicks to neighboring blocks when the player is sneaking.
-     * <p>
-     * - Screwdriver: relay to neighbor's cover<br>
-     * - Wrench: relay to neighbor fluid/item pipe<br>
-     * - Wirecutter: relay to neighbor cable
-     *
-     * @return true if the relay was handled (normal tool processing should be skipped)
-     */
-    private boolean tryRelayToolClick(EntityPlayer playerIn, Set<String> toolClasses, EnumHand hand,
-                                      CuboidRayTraceResult hitResult) {
-        if (playerIn == null || !playerIn.isSneaking()) {
-            return false;
-        }
+    private EnumActionResult tryRelayToolClick(EntityPlayer playerIn, Set<String> toolClasses, EnumHand hand,
+                                               CuboidRayTraceResult hitResult, EnumFacing side) {
+        World world = getWorld();
+        if (world == null || TaskScheduler.isPreviewWorld(world.getClass())) return EnumActionResult.PASS;
+        BlockPos neighborPos = getPos().offset(side);
+        if (!world.isBlockLoaded(neighborPos, false)) return EnumActionResult.PASS;
+        TileEntity te = world.getTileEntity(neighborPos);
+        if (te == null) return EnumActionResult.PASS;
 
-        // Fast exit: non-screwdriver relay does not apply to pipe/cable MTEs (they have their own handling)
-        String thisName = this.getClass().getSimpleName();
-        if (!toolClasses.contains(ToolClasses.SCREWDRIVER)) {
-            if (thisName.equals("TileEntityCable") ||
-                    thisName.equals("TileEntityFluidPipeTickable") ||
-                    thisName.equals("TileEntityItemPipeTickable")) {
-                return false;
-            }
-        }
-
-        // Detect grid side hit
-        EnumFacing gridSideHit = CoverRayTracer.determineGridSideHit(hitResult);
-        if (gridSideHit == null) return false;
-
-        // Locate neighbor
-        BlockPos neighbourPos = getPos().offset(gridSideHit);
-        TileEntity te = getWorld().getTileEntity(neighbourPos);
-        if (te == null) return false;
-
-        String neighbourName = te.getClass().getSimpleName();
-        EnumFacing neighbourSide = gridSideHit.getOpposite();
-        boolean handled = false;
-
-        // --- Cover Relay (Screwdriver) ---
+        EnumFacing arm = side.getOpposite();
         if (toolClasses.contains(ToolClasses.SCREWDRIVER)) {
-            CoverHolder holder = te.getCapability(GregtechTileCapabilities.CAPABILITY_COVER_HOLDER, neighbourSide);
-            if (holder != null) {
-                Cover cover = holder.getCoverAtSide(neighbourSide);
-                if (cover != null) {
-                    handled = cover.onScrewdriverClick(playerIn, hand, hitResult) == EnumActionResult.SUCCESS;
-                }
+            CoverHolder covers = te.getCapability(GregtechTileCapabilities.CAPABILITY_COVER_HOLDER, arm);
+            Cover cover = covers == null ? null : covers.getCoverAtSide(arm);
+            if (cover != null && cover.onScrewdriverClick(playerIn, hand, hitResult) == EnumActionResult.SUCCESS) {
+                return EnumActionResult.SUCCESS;
             }
         }
-
-        // --- Pipe Relay (Wrench) ---
-        if (!handled && toolClasses.contains(ToolClasses.WRENCH)) {
-            if (neighbourName.equals("TileEntityFluidPipeTickable") ||
-                    neighbourName.equals("TileEntityItemPipeTickable")) {
-                if (te instanceof IGregTechTileEntity) {
-                    MetaTileEntity neighbourMTE = ((IGregTechTileEntity) te).getMetaTileEntity();
-                    if (neighbourMTE != null) {
-                        EnumFacing originalSide = hitResult.sideHit;
-                        hitResult.sideHit = neighbourSide;
-                        handled = neighbourMTE.onWrenchClick(playerIn, hand, neighbourSide, hitResult);
-                        hitResult.sideHit = originalSide;
-                    }
-                } else if (te instanceof TileEntityPipeBase) {
-                    handled = toggleConnection((TileEntityPipeBase<?, ?>) te, neighbourSide);
-                }
-            }
+        if (!(te instanceof TileEntityPipeBase<?, ?> pipe)) return EnumActionResult.PASS;
+        BlockPipe<?, ?, ?> block = pipe.getPipeBlock();
+        if (block == null || !block.isPipeTool(playerIn.getHeldItem(hand))) return EnumActionResult.PASS;
+        if (!world.isRemote) {
+            if (!BlockPipe.toggleConnection(pipe, arm, playerIn)) return EnumActionResult.FAIL;
+            pipe.notifyBlockUpdate();
         }
-
-        // --- Wire/Cable Relay (Wirecutter) ---
-        if (!handled && toolClasses.contains(ToolClasses.WIRE_CUTTER)) {
-            if (neighbourName.equals("TileEntityCable")) {
-                if (te instanceof IGregTechTileEntity) {
-                    MetaTileEntity neighbourMTE = ((IGregTechTileEntity) te).getMetaTileEntity();
-                    if (neighbourMTE != null) {
-                        EnumFacing originalSide = hitResult.sideHit;
-                        hitResult.sideHit = neighbourSide;
-                        handled = neighbourMTE.onToolClick(playerIn, toolClasses, hand, hitResult);
-                        hitResult.sideHit = originalSide;
-                    }
-                } else if (te instanceof TileEntityPipeBase) {
-                    handled = toggleConnection((TileEntityPipeBase<?, ?>) te, neighbourSide);
-                }
-            }
-        }
-
-        return handled;
-    }
-
-    /**
-     * Toggle a pipe/cable connection on the given side.
-     */
-    private boolean toggleConnection(TileEntityPipeBase<?, ?> pipe, EnumFacing side) {
-        boolean isConnected = pipe.isConnected(side);
-        pipe.setConnection(side, !isConnected, true);
-        getWorld().notifyBlockUpdate(pipe.getPos(), getWorld().getBlockState(pipe.getPos()),
-                getWorld().getBlockState(pipe.getPos()), 3);
-        return true;
+        return EnumActionResult.SUCCESS;
     }
 
     /**
@@ -880,6 +828,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
                 return false;
             }
             setFrontFacing(wrenchSide);
+            showManualConnectHint(playerIn);
             scheduleRenderUpdate();
             return true;
         }
@@ -987,6 +936,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         covers.put(side, cover);
         if (!getWorld().isRemote) {
             CoverSaveHandler.writeCoverPlacement(this, COVER_ATTACHED_MTE, side, cover);
+            notifyPipeEndpointChanged(side);
         }
         notifyBlockUpdate();
         markDirty();
@@ -1015,6 +965,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         dropCover(side);
         covers.remove(side);
         writeCustomData(COVER_REMOVED_MTE, buffer -> buffer.writeByte(side.getIndex()));
+        notifyPipeEndpointChanged(side);
         notifyBlockUpdate();
         markDirty();
     }
@@ -1031,7 +982,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
 
     public void onLoad() {
         World world = getWorld();
-        if (world == null || world.isRemote) return;
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
         // Reading redstone here would happen while the chunk is still being loaded, so defer the initial
         // read to the next tick when all neighbours are safely available.
         TaskScheduler.scheduleTask(world, () -> {
@@ -1684,13 +1635,95 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
 
     public void setFrontFacing(EnumFacing frontFacing) {
         Preconditions.checkNotNull(frontFacing, "frontFacing");
+        EnumFacing previousFacing = this.frontFacing;
         this.frontFacing = frontFacing;
-        if (getWorld() != null && !getWorld().isRemote) {
+        World world = getWorld();
+        if (world != null && !world.isRemote) {
+            for (MTETrait mteTrait : this.mteTraits.values()) {
+                mteTrait.onFrontFacingSet(frontFacing);
+            }
+            if (previousFacing != frontFacing) {
+                if (ConfigHolder.machines.gt6StylePipesCables && !TaskScheduler.isPreviewWorld(world.getClass())) {
+                    disconnectInvalidPipeArms(world);
+                }
+                notifyPipeEndpointChanged();
+            }
             notifyBlockUpdate();
             markDirty();
             writeCustomData(UPDATE_FRONT_FACING, buf -> buf.writeByte(frontFacing.getIndex()));
-            for (MTETrait mteTrait : this.mteTraits.values()) {
-                mteTrait.onFrontFacingSet(frontFacing);
+        }
+    }
+
+    public boolean hasFixedDirectionalPipePort(@NotNull BlockPipe<?, ?, ?> pipeBlock) {
+        return false;
+    }
+
+    public @Nullable EnumFacing getDirectionalPipePortFacing(@NotNull BlockPipe<?, ?, ?> pipeBlock) {
+        return hasFixedDirectionalPipePort(pipeBlock) ? getFrontFacing() : null;
+    }
+
+    public void notifyPipeEndpointChanged() {
+        notifyPipeEndpointChanged(null);
+    }
+
+    public void notifyPipeEndpointChanged(@Nullable EnumFacing side) {
+        notifyPipeEndpointsChanged(side == null ? EnumFacing.VALUES : new EnumFacing[] { side });
+    }
+
+    final void notifyPipeEndpointsChanged(EnumFacing... sides) {
+        World world = getWorld();
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
+        Set<PipeNet<?>> refreshed = new ReferenceOpenHashSet<>(sides.length);
+        for (EnumFacing side : sides) {
+            IPipeTile<?, ?> pipe = getLoadedPipe(world, side);
+            if (pipe == null) continue;
+            pipe.onNeighborChanged(side.getOpposite());
+            BlockPipe<?, ?, ?> block = pipe.getPipeBlock();
+            if (block == null) continue;
+            PipeNet<?> net = block.getWorldPipeNet(world).getNetFromPos(pipe.getPipePos());
+            if (net != null && refreshed.add(net)) net.onPipeConnectionsUpdate();
+        }
+    }
+
+    private @Nullable IPipeTile<?, ?> getLoadedPipe(World world, EnumFacing side) {
+        BlockPos pos = getPos();
+        if (pos == null) return null;
+        BlockPos neighbor = pos.offset(side);
+        if (!world.isBlockLoaded(neighbor, false)) return null;
+        return world.getTileEntity(neighbor) instanceof IPipeTile<?, ?> pipe ? pipe : null;
+    }
+
+    private void disconnectInvalidPipeArms(World world) {
+        for (EnumFacing side : EnumFacing.VALUES) {
+            IPipeTile<?, ?> pipe = getLoadedPipe(world, side);
+            if (pipe == null) continue;
+            BlockPipe<?, ?, ?> block = pipe.getPipeBlock();
+            if (block == null || !hasFixedDirectionalPipePort(block)) continue;
+            EnumFacing arm = side.getOpposite();
+            pipe.onNeighborChanged(arm);
+            if (pipe.isConnected(arm) && !pipe.canConnectToNeighbor(arm)) {
+                pipe.setConnection(arm, false, false);
+                pipe.notifyBlockUpdate();
+            }
+        }
+    }
+
+    private void showManualConnectHint(EntityPlayer player) {
+        World world = getWorld();
+        if (world == null || world.isRemote || !ConfigHolder.machines.gt6StylePipesCables ||
+                TaskScheduler.isPreviewWorld(world.getClass())) return;
+        for (EnumFacing side : EnumFacing.VALUES) {
+            IPipeTile<?, ?> pipe = getLoadedPipe(world, side);
+            if (pipe == null) continue;
+            BlockPipe<?, ?, ?> block = pipe.getPipeBlock();
+            if (block == null || !hasFixedDirectionalPipePort(block) || side != getDirectionalPipePortFacing(block)) {
+                continue;
+            }
+            EnumFacing arm = side.getOpposite();
+            if (!pipe.isConnected(arm) && pipe.canConnectToNeighbor(arm)) {
+                player.sendStatusMessage(new TextComponentTranslation("gregtech.machine.pipe_port.aligned_manual_connect"),
+                        true);
+                return;
             }
         }
     }

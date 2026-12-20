@@ -76,7 +76,10 @@ public class MetaTileEntityAccelerateHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setCurrentPercentage(int percentage) {
-        this.currentPercentage = HatchTierConfigMath.clampPercentage(percentage, this.minPercentage);
+        int value = HatchTierConfigMath.clampPercentage(percentage, this.minPercentage);
+        if (this.currentPercentage == value) return;
+        this.currentPercentage = value;
+        markDirty();
     }
 
     @Override

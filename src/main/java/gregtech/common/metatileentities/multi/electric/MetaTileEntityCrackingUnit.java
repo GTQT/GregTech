@@ -59,7 +59,7 @@ public class MetaTileEntityCrackingUnit extends RecipeMapMultiblockController {
                             .buildStructureDefinition()
     );
 
-    public static final int MAX_COIL_DISCOUNT_TIER = 8;
+    public static final int MAX_COIL_DISCOUNT_TIER = MultiblockOverclockHelper.MAX_COIL_DISCOUNT_TIER;
 
     private int coilTier;
 
@@ -69,23 +69,15 @@ public class MetaTileEntityCrackingUnit extends RecipeMapMultiblockController {
     }
 
     public static int getCoilEnergyPercent(int coilTier) {
-        return 100 - 10 * Math.max(0, Math.min(coilTier, MAX_COIL_DISCOUNT_TIER));
+        return (int) MultiblockOverclockHelper.computeCrackingEnergyPercent(coilTier);
     }
 
     public static long applyCoilEnergyDiscount(long eut, int coilTier) {
-        if (eut <= 0L || coilTier <= 0) {
-            return eut;
-        }
-        int percent = getCoilEnergyPercent(coilTier);
-        long scaled = (eut / 100L) * percent + (eut % 100L) * percent / 100L;
-        long minimum = (eut / 5L) + (eut % 5L == 0L ? 0L : 1L);
-        return Math.max(1L, Math.max(scaled, minimum));
+        return MultiblockOverclockHelper.scaleCrackingEUt(eut, coilTier);
     }
 
     public static void applyCoilEnergyDiscount(@NotNull OCResult ocResult, int coilTier) {
-        if (coilTier <= 0) {
-            return;
-        }
+        if (coilTier <= 0) return;
         ocResult.setEut(applyCoilEnergyDiscount(ocResult.eut(), coilTier));
         if (ocResult.parallelEUt() > 0L) {
             ocResult.setParallelEUt(applyCoilEnergyDiscount(ocResult.parallelEUt(), coilTier));
@@ -201,10 +193,7 @@ public class MetaTileEntityCrackingUnit extends RecipeMapMultiblockController {
             super.modifyOverclockPost(ocResult, storage);
 
             int coilTier = ((MetaTileEntityCrackingUnit) metaTileEntity).getCoilTier();
-            if (coilTier <= 0)
-                return;
-
-            ocResult.setEut(MultiblockOverclockHelper.scaleCrackingEUt(ocResult.eut(), coilTier));
+            applyCoilEnergyDiscount(ocResult, coilTier);
         }
     }
 }

@@ -88,6 +88,14 @@ class CrackingUnitEnergyDiscountTest {
 
     @Test
     void ocResultOverloadDiscountsEutAndPositiveParallelEutOnly() {
+        OCResult single = new OCResult();
+        single.init(120L, 80);
+        MetaTileEntityCrackingUnit.applyCoilEnergyDiscount(single, 8);
+        assertEquals(24L, single.eut());
+        assertEquals(24L, single.parallelEUt());
+        assertEquals(80, single.duration());
+        assertEquals(0, single.parallel());
+
         OCResult subTick = new OCResult();
         subTick.init(120L, 1, 2, 480L);
         MetaTileEntityCrackingUnit.applyCoilEnergyDiscount(subTick, 10);

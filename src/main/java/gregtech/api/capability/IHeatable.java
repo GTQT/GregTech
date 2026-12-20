@@ -12,6 +12,11 @@ public interface IHeatable {
      */
     long transferHeat(long heatToTransfer, int sourceTemperature);
 
+    // A successful branch may coexist with a rejected one. Never relay an earlier caller's warning.
+    default int getLastTransferOverheatLimit() {
+        return 0;
+    }
+
     /**
      * 改变当前存储的热量
      *

@@ -3,6 +3,7 @@ package gregtech.api.pipenet.tile;
 import gregtech.api.cover.Cover;
 import gregtech.api.cover.CoverHolder;
 import gregtech.api.cover.CoverSaveHandler;
+import gregtech.api.pipenet.PipeNet;
 import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.TaskScheduler;
@@ -24,7 +25,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.EnumMap;
 import java.util.function.Consumer;
 
-import static gregtech.api.capability.GregtechDataCodes.*;
+import static gregtech.api.capability.GregtechDataCodes.COVER_ATTACHED_PIPE;
+import static gregtech.api.capability.GregtechDataCodes.COVER_REMOVED_PIPE;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_COVER_DATA_PIPE;
 
 public class PipeCoverableImplementation implements CoverHolder {
 
@@ -50,7 +53,9 @@ public class PipeCoverableImplementation implements CoverHolder {
 
     @Override
     public final void addCover(@NotNull EnumFacing side, @NotNull Cover cover) {
-        if (cover instanceof ITickable && !holder.supportsTicking()) {
+        World world = getWorld();
+        boolean preview = world == null || TaskScheduler.isPreviewWorld(world.getClass());
+        if (!preview && cover instanceof ITickable && !holder.supportsTicking()) {
             IPipeTile<?, ?> newHolderTile = holder.setSupportsTicking();
             newHolderTile.getCoverableImplementation().addCover(side, cover);
             holder = newHolderTile;
@@ -58,12 +63,11 @@ public class PipeCoverableImplementation implements CoverHolder {
         }
         // we checked before if the side already has a cover
         this.covers.put(side, cover);
-        if (!getWorld().isRemote) {
+        if (preview) return;
+        if (!world.isRemote) {
             // do not sync or handle logic on client side
             CoverSaveHandler.writeCoverPlacement(this, COVER_ATTACHED_PIPE, side, cover);
-            if (cover.shouldAutoConnectToPipes()) {
-                holder.setConnection(side, true, false);
-            }
+            updateCoverConnection(side, cover, true);
         }
 
         holder.notifyBlockUpdate();
@@ -75,14 +79,36 @@ public class PipeCoverableImplementation implements CoverHolder {
         Cover cover = getCoverAtSide(side);
         if (cover == null) return;
 
+        World world = getWorld();
+        if (world == null || TaskScheduler.isPreviewWorld(world.getClass())) {
+            covers.remove(side);
+            return;
+        }
         dropCover(side);
         covers.remove(side);
         writeCustomData(COVER_REMOVED_PIPE, buffer -> buffer.writeByte(side.getIndex()));
-        if (cover.shouldAutoConnectToPipes()) {
-            holder.setConnection(side, false, false);
-        }
+        updateCoverConnection(side, cover, false);
         holder.notifyBlockUpdate();
         holder.markAsDirty();
+    }
+
+    private void updateCoverConnection(EnumFacing side, Cover cover, boolean attached) {
+        if (cover.shouldAutoConnectToPipes()) {
+            boolean previous = holder.isConnected(side);
+            holder.setConnection(side, attached, false);
+            // A changed connection already invalidated the routes via WorldPipeNet.updateBlockedConnections.
+            if (holder.isConnected(side) != previous) return;
+        }
+        notifyPipeEndpointChanged();
+    }
+
+    public void notifyPipeEndpointChanged() {
+        World world = getWorld();
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
+        BlockPipe<?, ?, ?> block = holder.getPipeBlock();
+        if (block == null) return;
+        PipeNet<?> net = block.getWorldPipeNet(world).getNetFromPos(getPos());
+        if (net != null) net.onPipeConnectionsUpdate();
     }
 
     @SuppressWarnings("unchecked")
@@ -94,7 +120,7 @@ public class PipeCoverableImplementation implements CoverHolder {
 
     public void onLoad() {
         World world = getWorld();
-        if (world == null || world.isRemote) return;
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
         // Reading redstone here would happen while the chunk is still being loaded, so defer the initial
         // read to the next tick when all neighbours are safely available.
         TaskScheduler.scheduleTask(world, () -> {

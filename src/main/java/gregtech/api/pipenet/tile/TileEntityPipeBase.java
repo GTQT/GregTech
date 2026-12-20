@@ -10,6 +10,7 @@ import gregtech.api.pipenet.WorldPipeNet;
 import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.api.pipenet.block.IPipeType;
 import gregtech.api.unification.material.Material;
+import gregtech.api.util.TaskScheduler;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
@@ -32,7 +33,12 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
 
-import static gregtech.api.capability.GregtechDataCodes.*;
+import static gregtech.api.capability.GregtechDataCodes.SYNC_COVER_IMPLEMENTATION;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_BLOCKED_CONNECTIONS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_CONNECTIONS;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_FRAME_MATERIAL;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_INSULATION_COLOR;
+import static gregtech.api.capability.GregtechDataCodes.UPDATE_PIPE_TYPE;
 
 public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipeType<NodeDataType>,
         NodeDataType> extends NeighborCacheTileEntityBase implements IPipeTile<PipeType, NodeDataType> {
@@ -62,7 +68,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
     @Override
     public void transferDataFrom(IPipeTile<PipeType, NodeDataType> tileEntity) {
         this.pipeType = tileEntity.getPipeType();
-        this.paintingColor = tileEntity.getPaintingColor();
+        this.paintingColor = tileEntity.isPainted() ? tileEntity.getPaintingColor() : PipeTopologyMath.UNPAINTED_COLOR;
         this.connections = tileEntity.getConnections();
         if (tileEntity instanceof SyncedTileEntityBase pipeBase) {
             addPacketsFrom(pipeBase);
@@ -521,7 +527,7 @@ public abstract class TileEntityPipeBase<PipeType extends Enum<PipeType> & IPipe
     @Override
     public void onChunkUnload() {
         super.onChunkUnload();
-        if (!world.isRemote) {
+        if (world != null && !world.isRemote && !TaskScheduler.isPreviewWorld(world.getClass())) {
             WorldPipeNet<?, ?> worldPipeNet = getPipeBlock().getWorldPipeNet(getWorld());
             PipeNet<?> net = worldPipeNet.getNetFromPos(pos);
             if (net != null) {

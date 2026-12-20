@@ -836,6 +836,7 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
                     .name(String.format("col:%s_item_group", isOutputs ? "output" : "input"));
             int width = grid.getItemGridWidth();
             int height = grid.getItemGridHeight();
+            int count = grid.getItemCount();
 
             SlotGroup slotGroup = new SlotGroup(isOutputs ? "output_items" : "input_items", width, 1, !isOutputs);
             for (int i = 0; i < height; i++) {
@@ -844,7 +845,9 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
                         .coverChildren()
                         .name("row:item_" + i);
                 for (int j = 0; j < width; j++) {
-                    row.child(makeItemSlot(slotGroup, (i * height) + j, grid.getItemHandler(), isOutputs));
+                    int index = i * width + j;
+                    if (index >= count) break;
+                    row.child(makeItemSlot(slotGroup, index, grid.getItemHandler(), isOutputs));
                 }
                 col.child(row);
             }
@@ -859,6 +862,7 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
 
             int width = grid.getFluidGridWidth();
             int height = grid.getFluidGridHeight();
+            int count = grid.getFluidCount();
 
             for (int i = 0; i < height; i++) {
                 Flow row = Flow.row()
@@ -866,7 +870,9 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
                         .coverChildren()
                         .name("row:fluid_" + i);
                 for (int j = 0; j < width; j++) {
-                    row.child(makeFluidSlot((i * height) + j, grid.getFluidHandler(), isOutputs));
+                    int index = i * width + j;
+                    if (index >= count) break;
+                    row.child(makeFluidSlot(index, grid.getFluidHandler(), isOutputs));
                 }
                 col.child(row);
             }

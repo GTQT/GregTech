@@ -448,16 +448,32 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     }
 
     public void setOutputFacing(EnumFacing outputFacing) {
-        this.outputFacingItems = outputFacing;
-        this.outputFacingFluids = outputFacing;
-        if (!getWorld().isRemote) {
-            notifyBlockUpdate();
-            writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
-                buf.writeByte(facingIndex(outputFacingItems));
-                buf.writeByte(facingIndex(outputFacingFluids));
-            });
-            markDirty();
+        setOutputFacings(outputFacing, outputFacing);
+    }
+
+    private void setOutputFacings(@Nullable EnumFacing items, @Nullable EnumFacing fluids) {
+        if (outputFacingItems == items && outputFacingFluids == fluids) return;
+        EnumFacing previousItems = getOutputFacingItems();
+        EnumFacing previousFluids = getOutputFacingFluids();
+        outputFacingItems = items;
+        outputFacingFluids = fluids;
+        if (getWorld() == null || getWorld().isRemote) return;
+
+        EnumFacing newItems = getOutputFacingItems();
+        EnumFacing newFluids = getOutputFacingFluids();
+        if (previousItems != newItems && previousFluids != newFluids) {
+            notifyPipeEndpointsChanged(previousItems, previousFluids, newItems, newFluids);
+        } else if (previousItems != newItems) {
+            notifyPipeEndpointsChanged(previousItems, newItems);
+        } else if (previousFluids != newFluids) {
+            notifyPipeEndpointsChanged(previousFluids, newFluids);
         }
+        notifyBlockUpdate();
+        writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
+            buf.writeByte(facingIndex(outputFacingItems));
+            buf.writeByte(facingIndex(outputFacingFluids));
+        });
+        markDirty();
     }
 
     public EnumFacing getOutputFacingItems() {
@@ -470,15 +486,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     }
 
     public void setOutputFacingItems(EnumFacing outputFacing) {
-        this.outputFacingItems = outputFacing;
-        if (!getWorld().isRemote) {
-            notifyBlockUpdate();
-            writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
-                buf.writeByte(facingIndex(outputFacingItems));
-                buf.writeByte(facingIndex(outputFacingFluids));
-            });
-            markDirty();
-        }
+        setOutputFacings(outputFacing, outputFacingFluids);
     }
 
     public EnumFacing getOutputFacingFluids() {
@@ -499,15 +507,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     }
 
     public void setOutputFacingFluids(EnumFacing outputFacing) {
-        this.outputFacingFluids = outputFacing;
-        if (!getWorld().isRemote) {
-            notifyBlockUpdate();
-            writeCustomData(UPDATE_OUTPUT_FACING, buf -> {
-                buf.writeByte(facingIndex(outputFacingItems));
-                buf.writeByte(facingIndex(outputFacingFluids));
-            });
-            markDirty();
-        }
+        setOutputFacings(outputFacingItems, outputFacing);
     }
 
     public boolean isAutoOutputItems() {
@@ -559,8 +559,10 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     }
 
     public void setAllowInputFromOutputSideItems(boolean allowInputFromOutputSide) {
+        if (this.allowInputFromOutputSideItems == allowInputFromOutputSide) return;
         this.allowInputFromOutputSideItems = allowInputFromOutputSide;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
+            notifyPipeEndpointChanged(getOutputFacingItems());
             markDirty();
         }
     }
@@ -570,8 +572,10 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     }
 
     public void setAllowInputFromOutputSideFluids(boolean allowInputFromOutputSide) {
+        if (this.allowInputFromOutputSideFluids == allowInputFromOutputSide) return;
         this.allowInputFromOutputSideFluids = allowInputFromOutputSide;
-        if (!getWorld().isRemote) {
+        if (getWorld() != null && !getWorld().isRemote) {
+            notifyPipeEndpointChanged(getOutputFacingFluids());
             markDirty();
         }
     }
@@ -811,6 +815,7 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
         String key = this.metaTileEntityId.getPath().split("\\.")[0];

@@ -428,19 +428,15 @@ public class ToolEventHandlers {
                             AbstractSprayBehavior.isSprayCan(mainHand) || AbstractSprayBehavior.isSprayCan(offHand))) {
                 return true;
             } else {
-                Set<String> mainToolClasses = mainHand.getItem().getToolClasses(mainHand);
-                Set<String> offToolClasses = offHand.getItem().getToolClasses(offHand);
-                if (mainToolClasses.stream().anyMatch(s -> pipe.isToolEffective(s, state)) ||
-                        offToolClasses.stream().anyMatch(s -> pipe.isToolEffective(s, state)))
-                    return true;
+                if (pipe.isPipeTool(mainHand) || pipe.isPipeTool(offHand)) return true;
 
                 BooleanSupplier hasCover;
                 Predicate<CoverDefinition> canCover;
                 if (tile instanceof IPipeTile<?, ?>pipeTile) {
                     final boolean hasAnyCover = pipeTile.getCoverableImplementation().hasAnyCover();
                     if (hasAnyCover) {
-                        if (mainToolClasses.contains(ToolClasses.SCREWDRIVER)) return true;
-                        if (offToolClasses.contains(ToolClasses.SCREWDRIVER)) return true;
+                        if (ToolHelper.isTool(mainHand, ToolClasses.SCREWDRIVER) ||
+                                ToolHelper.isTool(offHand, ToolClasses.SCREWDRIVER)) return true;
                     }
                     hasCover = () -> hasAnyCover;
 

@@ -54,6 +54,11 @@ public interface IPipeTile<PipeType extends Enum<PipeType> & IPipeType<NodeDataT
 
     boolean isConnected(EnumFacing side);
 
+    default boolean canConnectToNeighbor(EnumFacing side) {
+        BlockPipe<PipeType, NodeDataType, ?> block = getPipeBlock();
+        return block != null && block.canConnect(this, side);
+    }
+
     void setConnection(EnumFacing side, boolean connected, boolean fromNeighbor);
 
     // if a face is blocked it will still render as connected, but it won't be able to receive stuff from that direction

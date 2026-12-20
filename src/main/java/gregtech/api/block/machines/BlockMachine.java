@@ -43,6 +43,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.BlockRenderLayer;
+import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumBlockRenderType;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
@@ -400,10 +401,16 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
 
         // try to click with a tool first
         Set<String> toolClasses = itemStack.getItem().getToolClasses(itemStack);
-        if (!toolClasses.isEmpty() && metaTileEntity.onToolClick(playerIn, toolClasses, hand, rayTraceResult)) {
-            ToolHelper.damageItem(itemStack, playerIn);
-            ToolHelper.playToolSound(itemStack, playerIn);
-            return true;
+        if (!toolClasses.isEmpty()) {
+            EnumActionResult result = metaTileEntity.onToolClickResult(playerIn, toolClasses, hand, rayTraceResult);
+            if (result == EnumActionResult.FAIL) return true;
+            if (result == EnumActionResult.SUCCESS) {
+                if (!worldIn.isRemote) {
+                    ToolHelper.damageItem(itemStack, playerIn);
+                    ToolHelper.playToolSound(itemStack, playerIn);
+                }
+                return true;
+            }
         }
 
         // then try to click with normal right hand

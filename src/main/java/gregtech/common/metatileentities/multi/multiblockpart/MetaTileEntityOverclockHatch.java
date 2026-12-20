@@ -76,7 +76,10 @@ public class MetaTileEntityOverclockHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setCurrentDivisor(int divisor) {
-        this.currentDivisor = HatchTierConfigMath.clampDivisor(divisor, this.maxDivisor);
+        int value = HatchTierConfigMath.clampDivisor(divisor, this.maxDivisor);
+        if (this.currentDivisor == value) return;
+        this.currentDivisor = value;
+        markDirty();
     }
 
     @Override

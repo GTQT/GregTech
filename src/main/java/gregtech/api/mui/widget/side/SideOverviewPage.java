@@ -3,6 +3,7 @@ package gregtech.api.mui.widget.side;
 import gregtech.api.capability.IActiveOutputSide;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTGuiTextures;
+import gregtech.common.ConfigHolder;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -90,7 +91,8 @@ public final class SideOverviewPage {
             root.sizeRel(1f);
         }
 
-        Widget<?> scene = this.world != null && this.world.isRemote ? createScene() : new Widget<>();
+        boolean showScene = this.world != null && this.world.isRemote && ConfigHolder.client.enableMachineWorldPreview;
+        Widget<?> scene = showScene ? createScene() : new Widget<>();
         scene.name("side_overview_scene").pos(4, 4);
         root.child(new SceneBox(scene, this.bottomReserve));
 

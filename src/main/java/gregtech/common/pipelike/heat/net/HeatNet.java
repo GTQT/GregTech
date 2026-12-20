@@ -15,14 +15,16 @@ import net.minecraft.world.World;
 
 import com.google.common.math.LongMath;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 热导管道网络。
@@ -70,9 +72,24 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
     private long lastFluxOutputPerSec;
 
     private boolean ticking = false;
+    private boolean transferring;
+    private final Set<TileEntityHeatConductor> transferSegments = Collections.newSetFromMap(new IdentityHashMap<>());
 
     protected HeatNet(WorldPipeNet<HeatConductorProperties, HeatNet> world) {
         super(world);
+    }
+
+    // A target can re-enter through another face before the shared segments have been charged.
+    @Nullable
+    Set<TileEntityHeatConductor> beginTransfer() {
+        if (transferring) return null;
+        transferring = true;
+        return transferSegments;
+    }
+
+    void endTransfer() {
+        transferSegments.clear();
+        transferring = false;
     }
 
     // ===== 温度 =====
@@ -201,20 +218,11 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
         return world == null ? -1L : world.getTotalWorldTime();
     }
 
-    /**
-     * 把网络温度推给网内所有管道（渲染发光、TOP、超温判断都读这个值）。
-     * <p>
-     * 注意两点：
-     * <ul>
-     *     <li>遍历的是节点副本 —— 管道超温会在 {@code setTemperature} 里炸掉自己，从而改动节点集合；</li>
-     *     <li>先判断区块是否加载 —— {@code World#getTileEntity} 会把未加载的区块读进来。</li>
-     * </ul>
-     */
     private void notifyPipesOfTemperatureChange() {
         World world = getWorldData();
         if (world == null || world.isRemote) return;
 
-        for (BlockPos pos : new ArrayList<>(getAllNodes().keySet())) {
+        for (BlockPos pos : getAllNodes().keySet()) {
             if (!world.isBlockLoaded(pos)) continue;
             TileEntity tile = world.getTileEntity(pos);
             if (tile instanceof TileEntityHeatConductor pipe && !pipe.isInvalid()) {

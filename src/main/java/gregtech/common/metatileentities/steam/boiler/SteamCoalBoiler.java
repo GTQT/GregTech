@@ -6,25 +6,36 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.recipes.ModHandler;
 import gregtech.api.recipes.category.ICategoryOverride;
+import gregtech.api.util.LocalizationUtils;
 import gregtech.client.renderer.texture.Textures;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntityFurnace;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.World;
 import net.minecraftforge.fluids.FluidUtil;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
+import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
-import com.cleanroommc.modularui.value.sync.DoubleSyncValue;
+import com.cleanroommc.modularui.value.sync.LongSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widgets.ProgressWidget;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.Locale;
 
 public class SteamCoalBoiler extends SteamBoiler implements ICategoryOverride {
+
+    private static final int STANDARD_COAL_BURN_TIME = 1_600;
 
     public SteamCoalBoiler(ResourceLocation metaTileEntityId, boolean isHighPressure) {
         super(metaTileEntityId, isHighPressure, Textures.COAL_BOILER_OVERLAY);
@@ -87,8 +98,26 @@ public class SteamCoalBoiler extends SteamBoiler implements ICategoryOverride {
         };
     }
 
+    @SideOnly(Side.CLIENT)
+    @Override
+    public void addInformation(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
+        super.addInformation(stack, world, tooltip, advanced);
+        long coalTicks = fuelDurationTicks(STANDARD_COAL_BURN_TIME);
+        tooltip.add(LocalizationUtils.format("gregtech.machine.steam_boiler_coal.duration",
+                coalTicks / STANDARD_COAL_BURN_TIME, coalTicks / 20L));
+        tooltip.add(LocalizationUtils.format("gregtech.machine.steam_boiler_coal.full_tank"));
+    }
+
+    private static String formatSeconds(long ticks) {
+        return String.format(Locale.ROOT, "%.1f", ticks / 20.0);
+    }
+
     @Override
     public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager panelSyncManager, UISettings settings) {
+        LongSyncValue remaining = new LongSyncValue(this::getRemainingFuelTicks);
+        LongSyncValue total = new LongSyncValue(this::getTotalFuelTicks);
+        panelSyncManager.syncValue("fuel_ticks_remaining", remaining);
+        panelSyncManager.syncValue("fuel_ticks_total", total);
         return super.buildUI(guiData, panelSyncManager, settings)
                 .child(new ItemSlot()
                         .slot(this.importItems, 0)
@@ -98,7 +127,11 @@ public class SteamCoalBoiler extends SteamBoiler implements ICategoryOverride {
                                 .accessibility(false, true))
                         .pos(115, 26))
                 .child(new ProgressWidget()
-                        .value(new DoubleSyncValue(this::getFuelLeftPercent))
+                        .progress(() -> total.getLongValue() == 0L ? 0.0 :
+                                (double) remaining.getLongValue() / total.getLongValue())
+                        .tooltipAutoUpdate(true)
+                        .tooltipBuilder(tooltip -> tooltip.addLine(IKey.lang("gregtech.gui.boiler.burn_time",
+                                formatSeconds(remaining.getLongValue()), formatSeconds(total.getLongValue()))))
                         .pos(115, 44)
                         .size(18)
                         .texture(isHighPressure ?

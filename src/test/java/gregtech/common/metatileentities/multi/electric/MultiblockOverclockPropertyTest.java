@@ -24,27 +24,27 @@ class MultiblockOverclockPropertyTest {
     }
 
     @Property
-    void crackingPercentStaysWithinZeroToHundred(@ForAll int coilTier) {
+    void crackingPercentStaysWithinTwentyToHundred(@ForAll int coilTier) {
         long percent = MultiblockOverclockHelper.computeCrackingEnergyPercent(coilTier);
-        assertTrue(percent >= 0L);
+        assertTrue(percent >= 20L);
         assertTrue(percent <= 100L);
         if (coilTier <= 0) {
             assertEquals(100L, percent);
-        } else if (coilTier >= 10) {
-            assertEquals(0L, percent);
+        } else if (coilTier >= 8) {
+            assertEquals(20L, percent);
         } else {
             assertEquals(100L - 10L * coilTier, percent);
         }
     }
 
     @Property
-    void scaledPositiveEUtNeverFallsBelowOne(
+    void scaledPositiveEUtRespectsMachineMinimums(
             @ForAll @LongRange(min = 1L, max = 1_000_000_000_000L) long eut,
             @ForAll int factorParam) {
         long pyro = MultiblockOverclockHelper.scaleLargePyrolyserEUt(eut, factorParam);
         long crack = MultiblockOverclockHelper.scaleCrackingEUt(eut, factorParam);
         assertTrue(pyro >= 1L);
-        assertTrue(crack >= 1L);
+        assertTrue(crack >= (eut + 4L) / 5L);
         assertTrue(pyro <= eut);
         assertTrue(crack <= eut);
     }

@@ -74,7 +74,6 @@ class SurfaceRockPopulatorTest {
         netherField.setAccessible(true);
         netherField.setBoolean(world.provider, true); // getActualHeight() == 128
 
-        // y == 20 rejected
         world.setBlockState(new BlockPos(10, 19, 10), Blocks.STONE.getDefaultState(), 16);
         world.setBlockState(new BlockPos(10, 20, 10), Blocks.WATER.getDefaultState(), 16);
         pop.generateSurfaceRock(world, new BlockPos(10, 0, 10));
@@ -87,7 +86,6 @@ class SurfaceRockPopulatorTest {
         pop.generateSurfaceRock(world, new BlockPos(11, 0, 10));
         assertEquals(Blocks.LEAVES.getDefaultState(), world.getBlockState(new BlockPos(11, 21, 10)));
 
-        // y == 128 rejected by >= actualHeight
         world.setBlockState(new BlockPos(12, 127, 10), Blocks.STONE.getDefaultState(), 16);
         world.setBlockState(new BlockPos(12, 145, 10), Blocks.LEAVES.getDefaultState(), 16);
         pop.generateSurfaceRock(world, new BlockPos(12, 0, 10));

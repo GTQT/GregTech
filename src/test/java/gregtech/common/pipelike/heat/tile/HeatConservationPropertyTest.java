@@ -86,17 +86,13 @@ class HeatConservationPropertyTest {
     }
 
     @Property
-    void operatingTemperatureNeverExceedsLimitAndNeverExplodesAtOrBelowLimit(
+    @SuppressWarnings("deprecation")
+    void operatingTemperatureNeverExceedsLimitOrExplodes(
             @ForAll @IntRange(min = 300, max = 10000) int maxTemp,
             @ForAll @IntRange(min = 0, max = 15000) int rawTemp) {
         int clamped = HeatTransferMath.clampOperatingTemperature(rawTemp, maxTemp);
         assertTrue(clamped >= HeatTransferMath.AMBIENT_TEMPERATURE);
         assertTrue(clamped <= maxTemp);
-        if (rawTemp <= maxTemp) {
-            assertFalse(HeatTransferMath.shouldOverheatExplode(rawTemp, maxTemp));
-        }
-        if (rawTemp >= maxTemp * HeatTransferMath.OVERHEAT_EXPLODE_FACTOR) {
-            assertTrue(HeatTransferMath.shouldOverheatExplode(rawTemp, maxTemp));
-        }
+        assertFalse(HeatTransferMath.shouldOverheatExplode(rawTemp, maxTemp));
     }
 }

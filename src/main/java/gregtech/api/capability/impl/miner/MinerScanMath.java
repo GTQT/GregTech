@@ -1,9 +1,6 @@
 package gregtech.api.capability.impl.miner;
 
-/**
- * Pure, side-independent math and parsing helpers for block miners.
- * Kept free of class initialization side effects and Minecraft/GregTech references.
- */
+/** Keep scan arithmetic and config parsing independent of Minecraft class initialization. */
 public final class MinerScanMath {
 
     private static final int CHUNK_LENGTH = 16;
@@ -11,10 +8,7 @@ public final class MinerScanMath {
 
     private MinerScanMath() {}
 
-    /**
-     * Computes the starting block coordinate of the chunk offset {@code radius / 16} chunks below
-     * the chunk containing {@code originBlockCoord}, without forcing chunk loads.
-     */
+    /** Starts {@code radius / 16} chunks before the origin chunk without loading chunks. */
     public static int chunkOriginCoord(int originBlockCoord, int radius) {
         int safeRadius = Math.max(0, radius);
         int originChunk = originBlockCoord >> 4;
@@ -27,10 +21,7 @@ public final class MinerScanMath {
         return ((int) startChunk) << 4;
     }
 
-    /**
-     * Extracts the {@code domain:path} block registry ID from a miner replacement config string,
-     * returning {@code null} when missing or malformed.
-     */
+    /** Returns the block registry ID or {@code null} for a malformed spec. */
     public static String parseBlockSpecId(String spec) {
         if (spec == null || spec.isEmpty()) {
             return null;
@@ -47,10 +38,7 @@ public final class MinerScanMath {
         return spec.substring(0, pathEnd);
     }
 
-    /**
-     * Extracts an optional block metadata value in {@code [0, 15]} from a {@code domain:path:meta} spec.
-     * Returns {@code -1} when omitted, empty, non-numeric, or out of range.
-     */
+    /** Returns metadata in {@code [0, 15]} or {@code -1} for absent or invalid metadata. */
     public static int parseBlockSpecMeta(String spec) {
         if (spec == null || spec.isEmpty()) {
             return -1;
@@ -76,25 +64,16 @@ public final class MinerScanMath {
         }
     }
 
-    /**
-     * Returns whether a miner should mine a queued block on {@code timer} for {@code speed} ticks per block.
-     */
     public static boolean canMineThisTick(long timer, int speed) {
         return speed > 0 && timer % speed == 0L;
     }
 
-    /**
-     * Returns whether {@code (x, z)} lies inside the square scan window starting at {@code (startX, startZ)}.
-     */
     public static boolean shouldScanCell(int x, int z, int startX, int startZ, int radius) {
         long safeSpan = 2L * Math.max(0, radius);
         return x >= startX && z >= startZ && x <= (long) startX + safeSpan && z <= (long) startZ + safeSpan;
     }
 
-    /**
-     * Advances the X cursor one step matching {@link MinerLogic}'s scan order without {@code int} wraparound.
-     * Wraps {@link Integer#MAX_VALUE} back to {@code startX} so scans never stall on a single row.
-     */
+    /** Wrap at {@link Integer#MAX_VALUE} to avoid stalling on one row. */
     public static int nextCursorX(int x, int z, int startX, int startZ, int radius) {
         long safeSpan = 2L * Math.max(0, radius);
         if (z > (long) startZ + safeSpan) {
@@ -106,10 +85,7 @@ public final class MinerScanMath {
         return startX;
     }
 
-    /**
-     * Advances the Z cursor one step matching {@link MinerLogic}'s scan order without {@code int} wraparound.
-     * Wraps {@link Integer#MAX_VALUE} back to {@code startZ} so scans never stall on a single layer.
-     */
+    /** Wrap at {@link Integer#MAX_VALUE} to avoid stalling on one layer. */
     public static int nextCursorZ(int x, int z, int startX, int startZ, int radius) {
         long safeSpan = 2L * Math.max(0, radius);
         if (z > (long) startZ + safeSpan) {
@@ -121,9 +97,6 @@ public final class MinerScanMath {
         return z;
     }
 
-    /**
-     * Advances the Y cursor one step matching {@link MinerLogic}'s scan order without {@code int} underflow.
-     */
     public static int nextCursorY(int x, int y, int z, int startX, int startZ, int radius) {
         long safeSpan = 2L * Math.max(0, radius);
         boolean wrapZ = z > (long) startZ + safeSpan ||
@@ -134,9 +107,6 @@ public final class MinerScanMath {
         return y;
     }
 
-    /**
-     * Computes {@code base + base * bonus} clamped to {@code [0, Integer.MAX_VALUE]}.
-     */
     public static int clampedDropCount(int base, int bonus) {
         if (base <= 0) {
             return 0;

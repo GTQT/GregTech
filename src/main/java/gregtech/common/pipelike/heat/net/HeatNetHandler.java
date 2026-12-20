@@ -1,6 +1,9 @@
 package gregtech.common.pipelike.heat.net;
 
 import gregtech.api.capability.IHeatable;
+import gregtech.api.capability.impl.RecipeFailureCode;
+import gregtech.api.heat.IThermalEndpoint;
+import gregtech.api.heat.OverheatWarning;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.common.pipelike.heat.tile.HeatTransferMath;
@@ -9,8 +12,11 @@ import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.world.World;
 
-import java.util.List;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 管道某一面暴露出去的 {@link IHeatable}。
@@ -22,7 +28,9 @@ import java.util.Objects;
 public class HeatNetHandler implements IHeatable {
 
     private HeatNet net;
-    private boolean transfer;
+    private RecipeFailureCode lastTransferFailure = RecipeFailureCode.NONE;
+    private final OverheatWarning overheatWarning = new OverheatWarning();
+    private int lastTransferOverheatLimit;
     private final TileEntityHeatConductor conductor;
     private final EnumFacing facing;
 
@@ -55,43 +63,53 @@ public class HeatNetHandler implements IHeatable {
      */
     @Override
     public long transferHeat(long heatToTransfer, int sourceTemperature) {
-        if (net == null || transfer || facing == null || heatToTransfer <= 0) return 0;
-
+        lastTransferOverheatLimit = 0;
+        HeatNet network = net;
+        if (network == null || facing == null || heatToTransfer <= 0 || conductor.isInvalid()) return 0;
         World world = conductor.getWorld();
         if (world == null || world.isRemote) return 0;
 
-        // 有热量真的流进来，才说明这个方向接着一个热源
-        net.reportHeatSource(conductor.getPos(), sourceTemperature);
-
-        List<HeatRoutePath> routes = net.getNetData(conductor.getPos());
-        if (routes.isEmpty()) return 0;
-
-        // 预算 = min(上游给的热量, 这根管子本 tick 剩余额度)
-        // 额度记在 TileEntity 上、同一个 tick 内所有面共用，所以接 6 个面也不会变成 6 倍吞吐。
-        long budget = Math.min(heatToTransfer, conductor.getRemainingTransferBudget());
-        if (budget <= 0) return 0;
-
+        Set<TileEntityHeatConductor> segments = network.beginTransfer();
+        if (segments == null) return 0;
+        lastTransferFailure = RecipeFailureCode.NONE;
+        int rejectedLimit = 0;
+        long budget = heatToTransfer;
         long delivered = 0L;
         long consumed = 0L;
-        transfer = true;
         try {
-            for (HeatRoutePath path : routes) {
+            long tick = world.getTotalWorldTime();
+            for (HeatRoutePath path : network.getNetData(conductor.getPos())) {
                 if (budget <= 0) break;
+                if (path.getTargetPipe() == null || path.getTargetPipe().isInvalid()) continue;
+                if (facing == path.getTargetFacing() &&
+                        GTUtility.arePosEqual(conductor.getPos(), path.getTargetPipePos())) continue;
 
-                if (GTUtility.arePosEqual(conductor.getPos(), path.getTargetPipePos()) &&
-                        facing == path.getTargetFacing()) {
-                    continue;
-                }
-
+                if (!collectSegments(path, segments)) continue;
                 IHeatable target = path.getHandler();
                 if (target == null || !target.canAcceptHeat()) continue;
 
-                float efficiency = path.getEfficiency();
-                if (efficiency <= 0.0f) continue;
-
-                long routeBudget = Math.min(budget, path.getMinHeatTransfer());
+                TileEntityHeatConductor blocked = firstOverheatedSegment(path, sourceTemperature);
+                if (blocked != null) {
+                    rejectedLimit = blocked.getNodeData().getMaxTemperature();
+                    lastTransferFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
+                    blocked.getOverheatWarning().record(sourceTemperature, rejectedLimit, tick, false);
+                    continue;
+                }
+                long routeBudget = routeBudget(path, segments, budget);
                 if (routeBudget <= 0) continue;
 
+                int targetLimit = target.getMaxTemperature();
+                if (targetLimit > 0 && sourceTemperature > targetLimit) {
+                    rejectedLimit = targetLimit;
+                    lastTransferFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
+                    if (target instanceof IThermalEndpoint endpoint) {
+                        OverheatWarning warning = endpoint.getOverheatWarning();
+                        if (warning != null) warning.record(sourceTemperature, targetLimit, tick, false);
+                    }
+                    continue;
+                }
+
+                float efficiency = path.getEfficiency();
                 long offered = HeatTransferMath.computeOfferedHeat(routeBudget, efficiency);
                 if (offered <= 0) continue;
 
@@ -105,19 +123,68 @@ public class HeatNetHandler implements IHeatable {
 
                 long spent = HeatTransferMath.computeSourceHeatConsumed(accepted, routeBudget, efficiency);
 
+                for (TileEntityHeatConductor segment : segments) {
+                    segment.consumeTransferBudget(spent);
+                }
                 budget -= spent;
                 consumed += spent;
                 delivered += accepted;
             }
+
+            if (consumed > 0 && delivered > 0) {
+                lastTransferFailure = RecipeFailureCode.NONE;
+                network.addHeatInput(consumed);
+                network.addHeatOutput(delivered);
+                network.reportHeatSource(conductor.getPos(), sourceTemperature);
+            }
+            if (rejectedLimit > 0) overheatWarning.record(sourceTemperature, rejectedLimit, tick, true);
+            lastTransferOverheatLimit = rejectedLimit;
+            return consumed;
         } finally {
-            transfer = false;
+            network.endTransfer();
         }
+    }
 
-        conductor.consumeTransferBudget(consumed);
-        net.addHeatInput(consumed);
-        net.addHeatOutput(delivered);
+    private boolean collectSegments(HeatRoutePath path, Set<TileEntityHeatConductor> segments) {
+        segments.clear();
+        segments.add(conductor);
+        for (TileEntityHeatConductor segment : path.getPath()) {
+            if (segment == null || segment.isInvalid()) return false;
+            segments.add(segment);
+        }
+        return true;
+    }
 
-        return consumed;
+    @Nullable
+    private TileEntityHeatConductor firstOverheatedSegment(HeatRoutePath path, int sourceTemperature) {
+        if (sourceTemperature > conductor.getNodeData().getMaxTemperature()) return conductor;
+        for (TileEntityHeatConductor segment : path.getPath()) {
+            if (segment != conductor && sourceTemperature > segment.getNodeData().getMaxTemperature()) return segment;
+        }
+        return null;
+    }
+
+    private long routeBudget(HeatRoutePath path, Set<TileEntityHeatConductor> segments, long budget) {
+        long remaining = Math.min(budget, path.getMinHeatTransfer());
+        for (TileEntityHeatConductor segment : segments) {
+            remaining = Math.min(remaining, segment.getRemainingTransferBudget());
+        }
+        if (remaining <= 0) lastTransferFailure = RecipeFailureCode.PIPE_THROTTLED;
+        return remaining;
+    }
+
+    @Override
+    public int getLastTransferOverheatLimit() {
+        return lastTransferOverheatLimit;
+    }
+
+    public OverheatWarning getOverheatWarning() {
+        return overheatWarning;
+    }
+
+    @NotNull
+    public RecipeFailureCode getLastTransferFailure() {
+        return lastTransferFailure;
     }
 
     /** 管道不储能，所以恒为 0。 */
@@ -157,7 +224,6 @@ public class HeatNetHandler implements IHeatable {
 
     @Override
     public boolean canAcceptHeat() {
-        // 管道是传输介质：上限由材料温度决定（超了会炸管），但"能不能接热"永远为真。
         // 这里不能返回 temperature < maxTemperature —— 管道温度等于网络温度，
         // 一旦网络温度被热源顶到材料上限，管道就会开始拒收，热源 20 tick 后过期、
         // 网络降温、又能收热，形成周期性的"断续供热"。

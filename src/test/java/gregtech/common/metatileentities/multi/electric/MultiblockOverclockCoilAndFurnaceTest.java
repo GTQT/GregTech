@@ -121,15 +121,20 @@ class MultiblockOverclockCoilAndFurnaceTest {
         assertEquals(100L, MultiblockOverclockHelper.computeCrackingEnergyPercent(0));
         assertEquals(90L, MultiblockOverclockHelper.computeCrackingEnergyPercent(1));
         assertEquals(50L, MultiblockOverclockHelper.computeCrackingEnergyPercent(5));
-        assertEquals(0L, MultiblockOverclockHelper.computeCrackingEnergyPercent(10));
-        assertEquals(0L, MultiblockOverclockHelper.computeCrackingEnergyPercent(Integer.MAX_VALUE));
+        assertEquals(30L, MultiblockOverclockHelper.computeCrackingEnergyPercent(7));
+        assertEquals(20L, MultiblockOverclockHelper.computeCrackingEnergyPercent(8));
+        assertEquals(20L, MultiblockOverclockHelper.computeCrackingEnergyPercent(10));
+        assertEquals(20L, MultiblockOverclockHelper.computeCrackingEnergyPercent(Integer.MAX_VALUE));
         assertEquals(100L, MultiblockOverclockHelper.scaleCrackingEUt(100L, -1));
         assertEquals(100L, MultiblockOverclockHelper.scaleCrackingEUt(100L, 0));
         assertEquals(0L, MultiblockOverclockHelper.scaleCrackingEUt(0L, 3));
         assertEquals(-10L, MultiblockOverclockHelper.scaleCrackingEUt(-10L, 3));
         assertEquals(90L, MultiblockOverclockHelper.scaleCrackingEUt(100L, 1));
         assertEquals(50L, MultiblockOverclockHelper.scaleCrackingEUt(100L, 5));
-        assertEquals(1L, MultiblockOverclockHelper.scaleCrackingEUt(100L, 10));
-        assertEquals(1L, MultiblockOverclockHelper.scaleCrackingEUt(100L, 15));
+        assertEquals(48L, MultiblockOverclockHelper.scaleCrackingEUt(240L, 8));
+        assertEquals(20L, MultiblockOverclockHelper.scaleCrackingEUt(100L, 10));
+        assertEquals(2L, MultiblockOverclockHelper.scaleCrackingEUt(6L, 15));
+        assertEquals(Long.MAX_VALUE / 5L + 1L,
+                MultiblockOverclockHelper.scaleCrackingEUt(Long.MAX_VALUE, Integer.MAX_VALUE));
     }
 }

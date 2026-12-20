@@ -2,9 +2,11 @@ package gregtech.common.pipelike.heat.tile;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
+import gregtech.api.heat.OverheatWarning;
 import gregtech.api.metatileentity.IDataInfoProvider;
 import gregtech.api.pipenet.block.material.TileEntityMaterialPipeBase;
 import gregtech.api.unification.material.properties.HeatConductorProperties;
+import gregtech.api.util.TaskScheduler;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.common.pipelike.heat.HeatConductorType;
 import gregtech.common.pipelike.heat.net.HeatNet;
@@ -37,9 +39,6 @@ import static gregtech.api.capability.GregtechDataCodes.CONDUCTOR_TEMPERATURE;
  * 管道不存储热量，温度完全由 {@link HeatNet} 广播决定（全网共享一个温度）。
  * 因此这里<b>不需要</b>给自己挂 {@code TaskScheduler} 任务：网络的过期与广播由
  * {@link HeatNet} 用"整个网络一个任务"的方式驱动。
- * <p>
- * 超温规则与 {@code HeatContainerHandler} 保持一致：超过材料上限的 20% 以内只是封顶
- * （烧红但撑得住），超过才炸管。
  */
 public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatConductorType, HeatConductorProperties>
         implements IDataInfoProvider {
@@ -49,6 +48,11 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     private HeatNetHandler defaultHandler;
     private WeakReference<HeatNet> currentHeatNet = new WeakReference<>(null);
     private int temperature = HeatNet.AMBIENT_TEMPERATURE;
+    private final OverheatWarning overheatWarning = new OverheatWarning();
+
+    public OverheatWarning getOverheatWarning() {
+        return overheatWarning;
+    }
 
     @Override
     public Class<HeatConductorType> getPipeTypeClass() {
@@ -74,7 +78,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     @Override
     public void onLoad() {
         super.onLoad();
-        if (!world.isRemote) {
+        if (world != null && !world.isRemote && !TaskScheduler.isPreviewWorld(world.getClass())) {
             // 区块重新加载时把网络当前温度捡回来
             syncNetworkTemperature();
         }
@@ -126,51 +130,32 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
         }
     }
 
-    /**
-     * 设置管道温度（由网络广播调用）。
-     * <p>
-     * 这是管道唯一的"温度入口"，超温判定也放在这里 —— 早期版本把它放在一个
-     * 常驻的 {@code TaskScheduler} 任务里，那个任务在温度介于室温和 0.8 倍上限之间时
-     * 永远返回 true（永不结束），并且强引用 TileEntity，区块卸载后既泄漏内存又重复注册。
-     */
     public void setTemperature(int temperature) {
-        int normalized = Math.max(getDefaultTemp(), temperature);
-        int maxTemperature = getNodeData().getMaxTemperature();
-        if (HeatTransferMath.shouldOverheatExplode(normalized, maxTemperature)) {
-            overheat();
-            return;
-        }
-        temperature = HeatTransferMath.clampOperatingTemperature(normalized, maxTemperature);
-
-        if (this.temperature == temperature) return;
-        this.temperature = temperature;
-        final int syncedTemperature = temperature;
-
-        World world = getWorld();
-        if (world == null) return;
-
-        world.checkLight(pos);
-        if (!world.isRemote) {
-            writeCustomData(CONDUCTOR_TEMPERATURE, buf -> buf.writeVarInt(syncedTemperature));
+        int normalized = HeatTransferMath.clampOperatingTemperature(Math.max(getDefaultTemp(), temperature),
+                getNodeData().getMaxTemperature());
+        if (this.temperature == normalized) return;
+        boolean lightChanged = applyTemperature(normalized);
+        if (world != null && !world.isRemote) {
+            if (lightChanged || normalized == getDefaultTemp()) {
+                writeCustomData(CONDUCTOR_TEMPERATURE, buf -> buf.writeVarInt(normalized));
+            }
             markDirty();
         }
     }
 
-    private void overheat() {
-        World world = getWorld();
-        if (world == null || world.isRemote) return;
-
-        world.createExplosion(null, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 2.0f, true);
-        if (!isInvalid()) {
-            world.setBlockToAir(pos);
-        }
+    private boolean applyTemperature(int temperature) {
+        boolean lightChanged = HeatTransferMath.computeLightValue(this.temperature) !=
+                HeatTransferMath.computeLightValue(temperature);
+        this.temperature = temperature;
+        if (lightChanged && world != null) world.checkLight(pos);
+        return lightChanged;
     }
 
     @Nullable
     @Override
     public <T> T getCapabilityInternal(Capability<T> capability, @Nullable EnumFacing facing) {
         if (capability == GregtechCapabilities.CAPABILITY_HEAT_CONTAINER) {
-            if (world.isRemote)
+            if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass()))
                 return GregtechCapabilities.CAPABILITY_HEAT_CONTAINER.cast(clientCapability);
             if (handlers.isEmpty())
                 initHandlers();
@@ -195,7 +180,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     }
 
     private HeatNet getHeatNet() {
-        if (world == null || world.isRemote)
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass()))
             return null;
         HeatNet currentHeatNet = this.currentHeatNet.get();
         if (currentHeatNet != null && currentHeatNet.isValid() &&
@@ -218,19 +203,13 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
 
     @Override
     public int getDefaultPaintingColor() {
-        return 0x8B0000; // 深红色
+        return 0x404040;
     }
 
     @Override
     public void receiveCustomData(int discriminator, PacketBuffer buf) {
         if (discriminator == CONDUCTOR_TEMPERATURE) {
-            int newTemp = buf.readVarInt();
-            if (this.temperature != newTemp) {
-                this.temperature = newTemp;
-                if (world != null) {
-                    world.checkLight(pos);
-                }
-            }
+            applyTemperature(buf.readVarInt());
         } else {
             super.receiveCustomData(discriminator, buf);
         }

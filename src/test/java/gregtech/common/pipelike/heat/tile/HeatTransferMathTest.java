@@ -4,16 +4,16 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HeatTransferMathTest {
 
     @Test
-    void evaluatesOverheatExplosionMarginAndOperatingTemperatureClamp() {
+    @SuppressWarnings("deprecation")
+    void clampsOperatingTemperatureWithoutExploding() {
         assertFalse(HeatTransferMath.shouldOverheatExplode(1000, 1000));
         assertFalse(HeatTransferMath.shouldOverheatExplode(1199, 1000));
-        assertTrue(HeatTransferMath.shouldOverheatExplode(1200, 1000));
-        assertTrue(HeatTransferMath.shouldOverheatExplode(1500, 1000));
+        assertFalse(HeatTransferMath.shouldOverheatExplode(1200, 1000));
+        assertFalse(HeatTransferMath.shouldOverheatExplode(1500, 1000));
         assertFalse(HeatTransferMath.shouldOverheatExplode(0, 0));
 
         assertEquals(293, HeatTransferMath.clampOperatingTemperature(100, 1000));
@@ -64,6 +64,10 @@ class HeatTransferMathTest {
     void computesConductorBlockLightLevelBoundaries() {
         assertEquals(0, HeatTransferMath.computeLightValue(293));
         assertEquals(0, HeatTransferMath.computeLightValue(500));
+        assertEquals(0, HeatTransferMath.computeLightValue(599));
+        assertEquals(1, HeatTransferMath.computeLightValue(600));
+        assertEquals(1, HeatTransferMath.computeLightValue(699));
+        assertEquals(2, HeatTransferMath.computeLightValue(700));
         assertEquals(5, HeatTransferMath.computeLightValue(1000));
         assertEquals(14, HeatTransferMath.computeLightValue(1999));
         assertEquals(15, HeatTransferMath.computeLightValue(2000));

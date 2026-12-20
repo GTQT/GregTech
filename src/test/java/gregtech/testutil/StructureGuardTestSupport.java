@@ -30,6 +30,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.ITextComponent;
 import net.minecraft.world.GameType;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProviderSurface;
@@ -133,6 +134,7 @@ public final class StructureGuardTestSupport {
 
     public static final class TestPlayer extends EntityPlayer {
         private final boolean spectator, creative;
+        public ITextComponent lastActionBar;
         private TestPlayer(World world, boolean spectator, boolean creative, boolean allowEdit) {
             super(world, new GameProfile(UUID.randomUUID(), "guard_tester"));
             this.spectator = spectator;
@@ -142,6 +144,7 @@ public final class StructureGuardTestSupport {
         }
         @Override public boolean isSpectator() { return spectator; }
         @Override public boolean isCreative() { return creative; }
+        @Override public void sendStatusMessage(ITextComponent text, boolean bar) { if (bar) lastActionBar = text; }
     }
 
     public static final class TestAbilityPart extends MetaTileEntity implements IMultiblockAbilityPart<Object> {
