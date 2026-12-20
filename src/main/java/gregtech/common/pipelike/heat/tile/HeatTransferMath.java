@@ -3,12 +3,14 @@ package gregtech.common.pipelike.heat.tile;
 public final class HeatTransferMath {
 
     public static final int AMBIENT_TEMPERATURE = 293;
+    @Deprecated
     public static final float OVERHEAT_EXPLODE_FACTOR = 1.2f;
 
     private HeatTransferMath() {}
 
+    @Deprecated
     public static boolean shouldOverheatExplode(int temperature, int maxTemperature) {
-        return temperature > maxTemperature && temperature >= maxTemperature * OVERHEAT_EXPLODE_FACTOR;
+        return false;
     }
 
     public static int clampOperatingTemperature(int temperature, int maxTemperature) {

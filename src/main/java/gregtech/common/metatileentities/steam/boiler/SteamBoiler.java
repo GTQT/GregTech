@@ -40,7 +40,7 @@ import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
-import net.minecraft.world.WorldServer;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -78,6 +78,7 @@ import static gregtech.api.capability.GregtechDataCodes.IS_WORKING;
 
 public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoProvider {
 
+    private static final int FUEL_INTERVAL = 12;
     private static final Pattern STRING_SUBSTITUTION_PATTERN = Pattern.compile("%s", Pattern.LITERAL);
 
     private static final EnumFacing[] STEAM_PUSH_DIRECTIONS = ArrayUtils.add(EnumFacing.HORIZONTALS, EnumFacing.UP);
@@ -93,6 +94,7 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
     protected FluidTank steamFluidTank;
     private int fuelBurnTimeLeft;
     private int fuelMaxBurnTime;
+    private int ignitionPhase;
     private int currentTemperature;
     private boolean hasNoWater;
     private int timeBeforeCoolingDown;
@@ -173,6 +175,8 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
         super.readFromNBT(data);
         this.fuelBurnTimeLeft = data.getInteger("FuelBurnTimeLeft");
         this.fuelMaxBurnTime = data.getInteger("FuelMaxBurnTime");
+        // A reloaded holder has a new tick offset, so only the nominal batch duration is known.
+        this.ignitionPhase = 0;
         this.currentTemperature = data.getInteger("CurrentTemperature");
         this.hasNoWater = data.getBoolean("HasNoWater");
         this.containerInventory.deserializeNBT(data.getCompoundTag("ContainerInventory"));
@@ -205,6 +209,7 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
     public void setFuelMaxBurnTime(int fuelMaxBurnTime) {
         this.fuelMaxBurnTime = fuelMaxBurnTime;
         this.fuelBurnTimeLeft = fuelMaxBurnTime;
+        this.ignitionPhase = (int) Math.floorMod(getOffsetTimer(), (long) FUEL_INTERVAL);
         if (!getWorld().isRemote) {
             markDirty();
         }
@@ -241,13 +246,14 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
         }
     }
 
-    private void updateCurrentTemperature() {
+    void updateCurrentTemperature() {
         if (fuelMaxBurnTime > 0) {
-            if (getOffsetTimer() % 12 == 0) {
-                if (fuelBurnTimeLeft % 2 == 0 && currentTemperature < getMaxTemperate())
+            if (getOffsetTimer() % FUEL_INTERVAL == 0) {
+                if ((isHighPressure || fuelBurnTimeLeft % 2 == 0) && currentTemperature < getMaxTemperate())
                     currentTemperature++;
-                fuelBurnTimeLeft -= isHighPressure ? 2 : 1;
+                fuelBurnTimeLeft -= fuelPerInterval();
                 if (fuelBurnTimeLeft <= 0) {
+                    this.fuelBurnTimeLeft = 0;
                     this.fuelMaxBurnTime = 0;
                     this.timeBeforeCoolingDown = getCooldownInterval();
                     // boiler has no fuel now, so queue burning state update
@@ -274,41 +280,20 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
         return !hasNoWater;
     }
 
-    private void generateSteam() {
-        if (currentTemperature >= 100) {
-            int fillAmount = getTotalSteamOutput();
-            boolean hasDrainedWater = waterFluidTank.drain(1, true) != null;
-            int filledSteam = 0;
-            if (hasDrainedWater) {
-                filledSteam = steamFluidTank.fill(Materials.Steam.getFluid(fillAmount), true);
+    FluidStack getSteam(int amount) {
+        return Materials.Steam.getFluid(amount);
+    }
+
+    void generateSteam() {
+        int space = steamFluidTank.getCapacity() - steamFluidTank.getFluidAmount();
+        int output = Math.min(space, getTotalSteamOutput());
+        if (output > 0 && waterFluidTank.getFluidAmount() > 0) {
+            FluidStack batch = getSteam(output);
+            if (steamFluidTank.fill(batch, false) > 0 && waterFluidTank.drain(1, true) != null) {
+                steamFluidTank.fill(batch, true);
             }
-            if (this.hasNoWater && hasDrainedWater) {
-                doExplosion(2.0f);
-            } else this.hasNoWater = !hasDrainedWater;
-            if (filledSteam == 0 && hasDrainedWater) {
-                final float x = getPos().getX() + 0.5F;
-                final float y = getPos().getY() + 0.5F;
-                final float z = getPos().getZ() + 0.5F;
-
-                ((WorldServer) getWorld()).spawnParticle(EnumParticleTypes.CLOUD,
-                        x + getFrontFacing().getXOffset() * 0.6,
-                        y + getFrontFacing().getYOffset() * 0.6,
-                        z + getFrontFacing().getZOffset() * 0.6,
-                        7 + GTValues.RNG.nextInt(3),
-                        getFrontFacing().getXOffset() / 2.0,
-                        getFrontFacing().getYOffset() / 2.0,
-                        getFrontFacing().getZOffset() / 2.0, 0.1);
-
-                if (ConfigHolder.machines.machineSounds && !this.isMuffled()) {
-                    getWorld().playSound(null, x, y, z, SoundEvents.BLOCK_LAVA_EXTINGUISH, SoundCategory.BLOCKS, 1.0f,
-                            1.0f);
-                }
-
-                steamFluidTank.drain(4000, true);
-            }
-        } else {
-            this.hasNoWater = waterFluidTank.getFluidAmount() == 0;
         }
+        this.hasNoWater = waterFluidTank.getFluidAmount() == 0;
     }
 
     protected abstract void tryConsumeNewFuel();
@@ -323,6 +308,26 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
 
     public double getTemperaturePercent() {
         return currentTemperature / (getMaxTemperate() * 1.0);
+    }
+
+    private int fuelPerInterval() {
+        return isHighPressure ? 2 : 1;
+    }
+
+    long fuelDurationTicks(int burnTime) {
+        int rate = fuelPerInterval();
+        return (burnTime + (long) rate - 1) / rate * FUEL_INTERVAL;
+    }
+
+    long getTotalFuelTicks() {
+        return fuelMaxBurnTime <= 0 ? 0L : fuelDurationTicks(fuelMaxBurnTime) - ignitionPhase;
+    }
+
+    long getRemainingFuelTicks() {
+        if (fuelBurnTimeLeft <= 0) return 0L;
+        // The holder advances its timer after updating the boiler, before the UI samples it.
+        long elapsed = Math.floorMod(getOffsetTimer() - 1L, (long) FUEL_INTERVAL);
+        return fuelDurationTicks(fuelBurnTimeLeft) - elapsed;
     }
 
     public double getFuelLeftPercent() {
@@ -442,6 +447,7 @@ public abstract class SteamBoiler extends MetaTileEntity implements IDataInfoPro
         return IDrawable.of(base, overlay);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         tooltip.add(String.format("%s %s",

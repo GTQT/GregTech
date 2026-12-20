@@ -1,11 +1,14 @@
 package gregtech.integration.theoneprobe.provider;
 
+import gregtech.api.heat.OverheatWarning;
 import gregtech.api.unification.material.properties.HeatConductorProperties;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 import gregtech.integration.theoneprobe.handler.TextColor;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.common.Mod;
 
@@ -32,6 +35,13 @@ public class HeatPipeInfoProvider implements IProbeInfoProvider {
         if (world.getTileEntity(iProbeHitData.getPos()) instanceof TileEntityHeatConductor heatPipe) {
             // 获取热导属性
             HeatConductorProperties properties = heatPipe.getNodeData();
+            OverheatWarning warning = heatPipe.getOverheatWarning();
+            if (warning.isActive(world.getTotalWorldTime())) {
+                TextComponentTranslation text = new TextComponentTranslation("gregtech.top.heat_pipe.overheat",
+                        warning.getSourceTemperature(), warning.getLimitTemperature());
+                text.getStyle().setColor(TextFormatting.RED);
+                iProbeInfo.text(text);
+            }
 
             // 当前温度和最大温度
             int currentTemp = heatPipe.getTemperature();

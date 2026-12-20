@@ -153,6 +153,24 @@ public final class RecipeFailure {
                 return "温度过低，配方需求至少 " + args.get(0) + "K 温度";
             case LOW_HEAT:
                 return "热量不足，配方需求至少 " + args.get(0) + " HU/t 热量";
+            case LOW_HEAT_FLUX:
+                return "供热速率不足，当前 " + args.get(0) + " HU/t，需要 " + args.get(1) + " HU/t";
+            case PIPE_THROTTLED:
+                return "已达管道流量上限 " + args.get(0) + " HU/t";
+            case PIPE_TEMP_MISMATCH:
+                return "源温 " + args.get(0) + " K 超过管道或接收仓耐温上限 " + args.get(1) + " K，已安全阻断传热";
+            case THERMAL_DERATED:
+                return "热力系统已降载（" + args.get(0) + "）";
+            case LOW_PRESSURE:
+                return "当前压力 " + args.get(0) + " 低于最低需求压力 " + args.get(1);
+            case HIGH_PRESSURE:
+                return "当前压力 " + args.get(0) + " 超过最高允许压力 " + args.get(1);
+            case VACUUM_PUMPING:
+                return "正在抽真空，目标压力 " + args.get(0) + "，预计还需 " + args.get(1) + " 秒";
+            case EXCESS_DEAD_VOLUME:
+                return "死容积占比过高，当前为 " + args.get(0) + "%";
+            case PRESSURE_LIMIT:
+                return "预计压力 " + args.get(0) + " 超过耐压上限 " + args.get(1);
             default:
                 return code.getLegacyMessage();
         }

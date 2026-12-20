@@ -2,6 +2,8 @@ package gregtech.api.capability.impl;
 
 import gregtech.api.GTValues;
 import gregtech.api.capability.IHeatable;
+import gregtech.api.capability.IMultipleTankHandler;
+import gregtech.api.heat.HeatAllocation;
 import gregtech.api.metatileentity.multiblock.HeatMultiblockController;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.logic.OCParams;
@@ -12,6 +14,7 @@ import gregtech.api.recipes.properties.impl.TemperatureProperty;
 import gregtech.api.util.GTUtility;
 
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.items.IItemHandlerModifiable;
 
 import org.jetbrains.annotations.MustBeInvokedByOverriders;
 import org.jetbrains.annotations.NotNull;
@@ -22,11 +25,9 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
 
     int recipeHeat;
     int recipeTemperature;
+    protected int recipeOperatingTemperature;
+    private boolean preparingRecipe;
     HeatMultiblockController metaTileEntity;
-
-    /**
-     * 热量系统有两个参数 热量：每tick消耗的能量，计算时，如果有多个热源仓，则所有热源仓均扣除相应的热量 温度：热源的温度，相当于启动条件，参与计算超频，每高200k，耗时*0.9一次 注意：热量温度二者之间没有任何关联
-     */
 
     public HeatMultiblockRecipeLogic(HeatMultiblockController tileEntity) {
         super(tileEntity);
@@ -67,10 +68,7 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
 
     @Override
     public long getMaximumOverclockVoltage() {
-        //每高出273K 200K相当于一级电压
-        //273K -> ULV
-        //473K -> LV
-        return this.getMaxVoltage();
+        return getMaxVoltage();
     }
 
     @Override
@@ -78,33 +76,113 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         return recipeHeat;
     }
 
-    @MustBeInvokedByOverriders
-    protected void setupRecipe(@NotNull Recipe recipe) {
-        super.setupRecipe(recipe);
+    @Override
+    public boolean usesParallelScheduler() {
+        // Scheduler slots bypass prepareRecipe and have no individual heat or temperature lock.
+        return false;
+    }
 
-        if (recipeEUt != 0) {
-            recipeHeat = SpecializedRecipeLogicMath.clampRecipeHeat(recipeEUt);
-            recipeTemperature = Math.max(473 + 200 * GTUtility.getTierByVoltage(recipeEUt), 373);
-        } else {
-            //最低写7，对应ULV
-            recipeHeat = recipe.getProperty(HeatProperty.getInstance(), 7);
-            //起码100° 373k
-            recipeTemperature = recipe.getProperty(TemperatureProperty.getInstance(), 373);
+    private static int heatPerTick(Recipe recipe) {
+        // HeatRecipeBuilder uses EUt=1 for lookup even when an explicit heat demand is present.
+        int fallback = SpecializedRecipeLogicMath.clampRecipeHeat(recipe.getEUt());
+        return recipe.getProperty(HeatProperty.getInstance(), fallback);
+    }
+
+    private static int requiredTemperature(Recipe recipe) {
+        int fallback = recipe.getEUt() == 0 ? 373 : 473 + 200 * GTUtility.getTierByVoltage(recipe.getEUt());
+        return recipe.getProperty(TemperatureProperty.getInstance(), fallback);
+    }
+
+    private boolean checkTemperature(int required) {
+        if (metaTileEntity.getTemperature() >= required) return true;
+        setRecipeFailure(RecipeFailureCode.LOW_TEMPERATURE, required);
+        return false;
+    }
+
+    @Override
+    public boolean checkRecipe(@NotNull Recipe recipe) {
+        int required = requiredTemperature(recipe);
+        if (!checkTemperature(required)) return false;
+        long perTick = appendEfficiency(heatPerTick(recipe));
+        if (consumesHeat() && perTick > 0 && metaTileEntity.getUsableHeat(required) < perTick) {
+            setRecipeFailure(RecipeFailureCode.LOW_HEAT, perTick);
+            return false;
+        }
+        return super.checkRecipe(recipe);
+    }
+
+    private int qualifiedTemperature(int required, long perTick, int duration) {
+        if (!consumesHeat() || perTick <= 0) return required;
+        int ticks = Math.min(HeatAllocation.DEFAULT_RESERVE_TICKS, Math.max(1, duration));
+        if (!HeatAllocation.hasStartupReserve(metaTileEntity.getUsableHeat(required), perTick, ticks)) return 0;
+        return metaTileEntity.getQualifiedOperatingTemperature(required, perTick * ticks);
+    }
+
+    @Override
+    public boolean prepareRecipe(Recipe recipe, IItemHandlerModifiable inputs, IMultipleTankHandler fluids) {
+        // Lock the funded temperature before overclocking and input consumption.
+        int required = requiredTemperature(recipe);
+        if (!checkTemperature(required)) return false;
+        int heat = heatPerTick(recipe);
+        long perTick = appendEfficiency(heat);
+        int operating = qualifiedTemperature(required, perTick, recipe.getDuration());
+        if (operating == 0 && consumesHeat() && perTick > 0) {
+            setRecipeFailure(RecipeFailureCode.LOW_HEAT, perTick);
+            return false;
+        }
+        recipeHeat = heat;
+        recipeTemperature = required;
+        recipeOperatingTemperature = operating;
+        preparingRecipe = true;
+        boolean started = false;
+        try {
+            started = super.prepareRecipe(recipe, inputs, fluids);
+            if (!started && getRecipeFailure().getCode() == RecipeFailureCode.LOW_HEAT) {
+                setRecipeFailure(RecipeFailureCode.LOW_HEAT, appendEfficiency(recipeHeat));
+            }
+            return started;
+        } finally {
+            preparingRecipe = false;
+            if (!started) clearHeatRequirements();
         }
     }
 
+    @Override
+    protected boolean hasEnoughPower(long eut, int duration) {
+        long perTick = appendEfficiency(recipeHeat);
+        return !consumesHeat() || perTick <= 0 || HeatAllocation.hasStartupReserve(
+                metaTileEntity.getUsableHeat(recipeOperatingTemperature), perTick, duration);
+    }
+
+    @Override
+    @MustBeInvokedByOverriders
+    protected void setupRecipe(@NotNull Recipe recipe) {
+        if (!preparingRecipe) {
+            recipeHeat = heatPerTick(recipe);
+            recipeTemperature = requiredTemperature(recipe);
+            recipeOperatingTemperature = Math.max(recipeTemperature,
+                    qualifiedTemperature(recipeTemperature, appendEfficiency(recipeHeat), recipe.getDuration()));
+        }
+        super.setupRecipe(recipe);
+    }
+
+    private void clearHeatRequirements() {
+        recipeHeat = 0;
+        recipeTemperature = 0;
+        recipeOperatingTemperature = 0;
+    }
+
+    @Override
     @MustBeInvokedByOverriders
     protected void completeRecipe() {
         super.completeRecipe();
-        recipeHeat = 0;
-        recipeTemperature = 0;
+        clearHeatRequirements();
     }
 
     @Override
     public void invalidate() {
         super.invalidate();
-        recipeHeat = 0;
-        recipeTemperature = 0;
+        clearHeatRequirements();
     }
 
     @NotNull
@@ -113,6 +191,7 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         NBTTagCompound tag = super.serializeNBT();
         tag.setInteger("recipeHeat", recipeHeat);
         tag.setInteger("recipeTemperature", recipeTemperature);
+        tag.setInteger("recipeOperatingTemperature", recipeOperatingTemperature);
         return tag;
     }
 
@@ -121,6 +200,8 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         super.deserializeNBT(compound);
         recipeHeat = compound.getInteger("recipeHeat");
         recipeTemperature = compound.getInteger("recipeTemperature");
+        recipeOperatingTemperature = compound.hasKey("recipeOperatingTemperature") ?
+                compound.getInteger("recipeOperatingTemperature") : recipeTemperature;
     }
 
     @Override
@@ -129,57 +210,38 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
     }
 
     @Override
-    public boolean checkRecipe(@NotNull Recipe recipe) {
-        int requiredTemperature = recipe.getProperty(TemperatureProperty.getInstance(), 0);
-        if (metaTileEntity.getTemperature() >= requiredTemperature)
-            return super.checkRecipe(recipe);
-        setRecipeFailure(RecipeFailureCode.LOW_TEMPERATURE, requiredTemperature);
-        return false;
-    }
-
-    /**
-     * Update the current running recipe's progress
-     * <p>
-     * Also handles consuming running heat by default
-     * </p>
-     */
-    @Override
     protected void updateRecipeProgress() {
-        if (canRecipeProgress && drawHeat(recipeHeat, true)) {
-            clearRecipeFailure();
-            drawHeat(recipeHeat, false);
-            // as recipe starts with progress on 1 this has to be > only not => to compensate for it
-            if (++progressTime > maxProgressTime) {
-                completeRecipe();
-            }
-        } else if (recipeHeat > 0) {
-            if (canRecipeProgress) {
-                setRecipeFailure(RecipeFailureCode.LOW_HEAT, appendEfficiency(recipeHeat));
-            }
-            decreaseProgress();
+        if (!canRecipeProgress) {
+            isPaused = true;
+            return;
         }
+        if (!drawHeat(recipeHeat, false)) {
+            isPaused = true;
+            setRecipeFailure(RecipeFailureCode.LOW_HEAT, appendEfficiency(recipeHeat));
+            return;
+        }
+        isPaused = false;
+        clearRecipeFailure();
+        advanceRecipeProgress();
     }
 
-    /**
-     * Draw heat from the heat container
-     *
-     * @param recipeHeat the EUt to remove
-     * @param simulate   whether to simulate heat extraction or not
-     * @return true if the heat can/was drained, otherwise false
-     */
     protected boolean drawHeat(long recipeHeat, boolean simulate) {
-        recipeHeat = appendEfficiency(recipeHeat);
-        // this should be the ONLY time eut is negative!
-        if (consumesHeat()) recipeHeat = recipeHeat == Long.MIN_VALUE ? Long.MIN_VALUE : -recipeHeat;
-        if (SpecializedRecipeLogicMath.canApplyHeatDelta(metaTileEntity.getHeatStored(),
-                metaTileEntity.getHeatCapacity(), recipeHeat)) {
-            if (!simulate) metaTileEntity.changeHeat(recipeHeat);
-            return true;
+        if (recipeHeat == Long.MIN_VALUE) return false;
+        long effectiveHeat = appendEfficiency(recipeHeat);
+        if (effectiveHeat == Long.MIN_VALUE) return false;
+        if (effectiveHeat == 0) return true;
+        if (consumesHeat() && effectiveHeat > 0) {
+            int activeTemp = Math.max(recipeTemperature, recipeOperatingTemperature);
+            return metaTileEntity.consumeQualifiedHeat(effectiveHeat, activeTemp, simulate);
         }
-        return false;
+        long produced = Math.abs(effectiveHeat);
+        if (!SpecializedRecipeLogicMath.canApplyHeatDelta(metaTileEntity.getHeatStored(),
+                metaTileEntity.getHeatCapacity(), produced)) return false;
+        if (!simulate) metaTileEntity.changeHeat(produced);
+        return true;
     }
 
-    private boolean consumesHeat() {
+    protected boolean consumesHeat() {
         return true;
     }
 
@@ -187,35 +249,30 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
     protected void modifyOverclockPost(@NotNull OCResult ocResult, @NotNull RecipePropertyStorage storage) {
         super.modifyOverclockPost(ocResult, storage);
 
-        // 每高出配方温度200k，耗时*90%一次
-        int currentTemperature = getTemperature();
         int targetTemperature = storage.contains(TemperatureProperty.getInstance()) ?
                 storage.get(TemperatureProperty.getInstance(), 0) : recipeTemperature;
-
-        if (currentTemperature > targetTemperature) {
-            int excessTemperature = currentTemperature - targetTemperature;
-            int bonusCount = excessTemperature / 200; // 每高出200K计算一次加成
-
-            double multiplier = Math.pow(0.9, bonusCount);
-            int newDuration = Math.max(1, (int) (ocResult.duration() * multiplier));
-
-            ocResult.setDuration(newDuration);
+        int bonusCount = (operatingTemperature() - targetTemperature) / 200;
+        if (bonusCount > 0) {
+            ocResult.setDuration(Math.max(1, (int) (ocResult.duration() * Math.pow(0.9, bonusCount))));
         }
     }
 
     public int getTemperature() {
-        if (!metaTileEntity.isStructureFormed()) return 293;
-        List<IHeatable> heatable = metaTileEntity.getHeatHatch();
-        if (heatable == null) return 293;
-        return heatable
-                .stream()
-                .mapToInt(IHeatable::getTemperature)
-                .max()
-                .orElse(293);
+        if (!metaTileEntity.isStructureFormed()) return HeatContainerHandler.AMBIENT_TEMPERATURE;
+        List<IHeatable> hatches = metaTileEntity.getHeatHatch();
+        if (hatches == null || hatches.isEmpty()) return metaTileEntity.getTemperature();
+        int hottest = hatches.get(0).getTemperature();
+        for (int i = 1; i < hatches.size(); i++) {
+            hottest = Math.max(hottest, hatches.get(i).getTemperature());
+        }
+        return hottest;
+    }
+
+    private int operatingTemperature() {
+        return recipeOperatingTemperature > 0 ? recipeOperatingTemperature : getTemperature();
     }
 
     public int calculateBousCount() {
-        // 每高出200K计算一次加成，钳制在有效电压等级范围内
-        return SpecializedRecipeLogicMath.clampHeatBonusTier(getTemperature(), GTValues.V.length - 1);
+        return SpecializedRecipeLogicMath.clampHeatBonusTier(operatingTemperature(), GTValues.V.length - 1);
     }
 }

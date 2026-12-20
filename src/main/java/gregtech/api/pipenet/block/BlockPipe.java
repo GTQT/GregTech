@@ -45,6 +45,7 @@ import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
@@ -440,11 +441,8 @@ public abstract class BlockPipe<PipeType extends Enum<PipeType> & IPipeType<Node
                     pipeTile.setFaceBlocked(coverSide, !isBlocked);
                     ToolHelper.playToolSound(stack, entityPlayer);
                 } else {
-                    boolean isOpen = pipeTile.isConnected(coverSide);
-                    pipeTile.setConnection(coverSide, !isOpen, false);
-                    if (isOpen != pipeTile.isConnected(coverSide)) {
-                        ToolHelper.playToolSound(stack, entityPlayer);
-                    }
+                    if (!toggleConnection(pipeTile, coverSide, entityPlayer)) return EnumActionResult.SUCCESS;
+                    ToolHelper.playToolSound(stack, entityPlayer);
                 }
                 ToolHelper.damageItem(stack, entityPlayer);
                 return EnumActionResult.SUCCESS;
@@ -453,6 +451,28 @@ public abstract class BlockPipe<PipeType extends Enum<PipeType> & IPipeType<Node
             return EnumActionResult.SUCCESS;
         }
         return EnumActionResult.PASS;
+    }
+
+    public static boolean toggleConnection(IPipeTile<?, ?> pipe, EnumFacing side, EntityPlayer player) {
+        boolean open = pipe.isConnected(side);
+        if (!open && isWrongPortSide(pipe, side)) {
+            player.sendStatusMessage(new TextComponentTranslation("gregtech.machine.pipe_port.wrong_side"), true);
+            return false;
+        }
+        pipe.setConnection(side, !open, false);
+        return open != pipe.isConnected(side);
+    }
+
+    private static boolean isWrongPortSide(IPipeTile<?, ?> pipe, EnumFacing side) {
+        if (pipe.getCoverableImplementation().getCoverAtSide(side) != null) return false;
+        World world = pipe.getPipeWorld();
+        BlockPos neighbor = pipe.getPipePos().offset(side);
+        if (!world.isBlockLoaded(neighbor, false)) return false;
+        MetaTileEntity machine = getMetaTileEntity(world, neighbor);
+        BlockPipe<?, ?, ?> block = pipe.getPipeBlock();
+        if (machine == null || block == null || !machine.hasFixedDirectionalPipePort(block)) return false;
+        pipe.onNeighborChanged(side);
+        return !pipe.canConnectToNeighbor(side);
     }
 
     public boolean isPipeTool(@NotNull ItemStack stack) {

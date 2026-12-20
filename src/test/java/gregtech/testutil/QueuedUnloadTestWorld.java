@@ -35,6 +35,7 @@ public final class QueuedUnloadTestWorld extends World {
 
     public final ChunkProviderServer serverChunks;
     public boolean forbidClientWorldGetTileEntity;
+    public int lightChecks;
     private final Set<Long> clientLoadedChunks = new HashSet<>();
     private final Map<BlockPos, IBlockState> states = new HashMap<>();
     private ImmutableSetMultimap<ChunkPos, Ticket> persistentChunks = ImmutableSetMultimap.of();
@@ -67,6 +68,12 @@ public final class QueuedUnloadTestWorld extends World {
             throw new AssertionError("Client getController must not call World.getTileEntity");
         }
         return super.getTileEntity(pos);
+    }
+
+    @Override
+    public boolean checkLight(BlockPos pos) {
+        lightChecks++;
+        return super.checkLight(pos);
     }
 
     @Override

@@ -64,6 +64,22 @@ class TileEntityPipeBaseTest {
     }
 
     @Test
+    void transferDistinguishesAnUnpaintedPipeFromExplicitDefaultPaint() {
+        TestPipeTile source = new TestPipeTile();
+        TestPipeTile copy = new TestPipeTile();
+        copy.transferDataFrom(source);
+        assertFalse(copy.isPainted());
+        assertFalse(copy.writeToNBT(new NBTTagCompound()).hasKey("InsulationColor"));
+
+        source.setWorld(new TrackingWorld(true));
+        source.setPaintingColor(source.getDefaultPaintingColor());
+        copy.transferDataFrom(source);
+        assertTrue(copy.isPainted());
+        NBTTagCompound saved = copy.writeToNBT(new NBTTagCompound());
+        assertEquals(source.getDefaultPaintingColor(), saved.getInteger("InsulationColor"));
+    }
+
+    @Test
     void nbtReadWriteHandlesLegacyConnectionsPositionAndBlockedFaces() {
         TestPipeTile tile = new TestPipeTile();
         NBTTagCompound legacy = new NBTTagCompound();

@@ -9,6 +9,8 @@ import gregtech.api.recipes.machines.RecipeMapFurnace;
  */
 public final class MultiblockOverclockHelper {
 
+    static final int MAX_COIL_DISCOUNT_TIER = GTValues.UV;
+
     private MultiblockOverclockHelper() {}
 
     public static int computeBlastTemperature(int coilTemperature, int floorVoltageTier) {
@@ -77,17 +79,18 @@ public final class MultiblockOverclockHelper {
     }
 
     public static long computeCrackingEnergyPercent(int coilTier) {
-        if (coilTier <= 0) {
-            return 100L;
-        }
-        return Math.max(0L, 100L - 10L * coilTier);
+        return 100L - 10L * Math.max(0, Math.min(coilTier, MAX_COIL_DISCOUNT_TIER));
     }
 
     public static long scaleCrackingEUt(long eut, int coilTier) {
         if (coilTier <= 0 || eut <= 0L) {
             return eut;
         }
-        return Math.max(1L, (long) (eut * (1.0 - coilTier * 0.1)));
+        long percent = computeCrackingEnergyPercent(coilTier);
+        // Split the product to avoid overflow and round the 20% minimum up to a whole EU.
+        long scaled = (eut / 100L) * percent + (eut % 100L) * percent / 100L;
+        long minimum = eut / 5L + (eut % 5L == 0L ? 0L : 1L);
+        return Math.max(scaled, minimum);
     }
 
     public static int computeProcessingArrayOCs(boolean allowOverclocking, int recipeTier,

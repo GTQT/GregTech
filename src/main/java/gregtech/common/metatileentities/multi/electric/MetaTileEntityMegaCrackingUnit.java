@@ -187,10 +187,7 @@ public class MetaTileEntityMegaCrackingUnit extends GCYMRecipeMapMultiblockContr
             super.modifyOverclockPost(ocResult, storage);
 
             int coilTier = ((MetaTileEntityMegaCrackingUnit) metaTileEntity).getCoilTier();
-            if (coilTier <= 0)
-                return;
-
-            ocResult.setEut(MultiblockOverclockHelper.scaleCrackingEUt(ocResult.eut(), coilTier));
+            MetaTileEntityCrackingUnit.applyCoilEnergyDiscount(ocResult, coilTier);
         }
     }
 }

@@ -76,7 +76,10 @@ public class MetaTileEntityParallelHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setCurrentParallel(int parallelAmount) {
-        this.currentParallel = HatchTierConfigMath.clampParallel(parallelAmount, this.maxParallel);
+        int value = HatchTierConfigMath.clampParallel(parallelAmount, this.maxParallel);
+        if (this.currentParallel == value) return;
+        this.currentParallel = value;
+        markDirty();
     }
 
     @Override

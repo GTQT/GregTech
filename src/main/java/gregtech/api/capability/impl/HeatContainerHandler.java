@@ -2,25 +2,26 @@ package gregtech.api.capability.impl;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
+import gregtech.api.heat.IThermalEndpoint;
+import gregtech.api.heat.OverheatWarning;
 import gregtech.api.metatileentity.MTETrait;
 import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.util.GTUtility;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Predicate;
 
-public class HeatContainerHandler extends MTETrait implements IHeatable {
+public class HeatContainerHandler extends MTETrait implements IHeatable, IThermalEndpoint {
 
     /** 环境温度（K）。任何温度都不会低于它。 */
-    public static final int AMBIENT_TEMPERATURE = 293;
-    /** 超过最大温度的这个倍数才真正爆炸，余量以内只封顶。 */
-    private static final double OVERHEAT_EXPLODE_FACTOR = 1.2D;
+    public static final int AMBIENT_TEMPERATURE = EnergyContainerMath.DEFAULT_AMBIENT_TEMPERATURE;
 
     protected long maxHeatCapacity;
     protected int maxTemperature;
@@ -38,6 +39,11 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
     protected long heatOutputPerSec = 0;
 
     private int currentTemperature = AMBIENT_TEMPERATURE;
+    private RecipeFailureCode lastThermalFailure = RecipeFailureCode.NONE;
+    private int lastOverheatAttemptTemperature;
+    private int lastTransferOverheatLimit;
+    private final OverheatWarning overheatWarning = new OverheatWarning();
+    private long lastFlowResetTick = Long.MIN_VALUE;
 
     protected long inputHeatFlowThisTick = 0;
     protected long outputHeatFlowThisTick = 0;
@@ -45,8 +51,8 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
     public HeatContainerHandler(MetaTileEntity tileEntity, long maxHeatCapacity, int maxTemperature,
                                 long maxInputHeatFlow, long maxOutputHeatFlow) {
         super(tileEntity);
-        this.maxHeatCapacity = maxHeatCapacity;
-        this.maxTemperature = maxTemperature;
+        this.maxHeatCapacity = Math.max(0L, maxHeatCapacity);
+        this.maxTemperature = EnergyContainerMath.ambientTemperature(maxTemperature);
         this.maxInputHeatFlow = maxInputHeatFlow;
         this.maxOutputHeatFlow = maxOutputHeatFlow;
     }
@@ -115,9 +121,10 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
         this.maxHeatCapacity = Math.max(0L, compound.getLong("MaxHeatCapacity"));
-        this.heatStored = EnergyContainerMath.clampStored(compound.getLong("HeatStored"), this.maxHeatCapacity);
-        this.maxTemperature = compound.getInteger("MaxTemperature");
-        this.currentTemperature = Math.max(AMBIENT_TEMPERATURE, compound.getInteger("Temperature"));
+        this.heatStored = EnergyContainerMath.clampStored(compound.getLong("HeatStored"), maxHeatCapacity);
+        this.maxTemperature = EnergyContainerMath.ambientTemperature(compound.getInteger("MaxTemperature"));
+        this.currentTemperature = isEmptyReceiver() ? AMBIENT_TEMPERATURE :
+                Math.min(maxTemperature, Math.max(AMBIENT_TEMPERATURE, compound.getInteger("Temperature")));
     }
 
     @Override
@@ -125,9 +132,42 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
         return this.heatStored;
     }
 
+    @Override
+    public long getUsableHeat(int requiredTemperature) {
+        return getTemperature() >= requiredTemperature ? getHeatStored() : 0L;
+    }
+
+    @Override
+    public long tryConsumeHeat(long amount, int requiredTemperature, boolean simulate) {
+        if (amount <= 0 || getUsableHeat(requiredTemperature) < amount) return 0L;
+        if (!simulate) setHeatStored(getHeatStored() - amount);
+        return amount;
+    }
+
+    @NotNull
+    @Override
+    public RecipeFailureCode getLastThermalFailure() {
+        return lastThermalFailure;
+    }
+
+    @Override
+    public int getLastTransferOverheatLimit() {
+        return lastTransferOverheatLimit;
+    }
+
+    @Override
+    public @NotNull OverheatWarning getOverheatWarning() {
+        return overheatWarning;
+    }
+
+    private boolean isEmptyReceiver() {
+        return heatStored == 0 && maxInputHeatFlow > 0 && maxOutputHeatFlow == 0;
+    }
+
     public void setHeatStored(long heatStored) {
         long oldHeatStored = this.heatStored;
-        this.heatStored = Math.max(0, Math.min(heatStored, maxHeatCapacity));
+        this.heatStored = EnergyContainerMath.clampStored(heatStored, maxHeatCapacity);
+        if (isEmptyReceiver()) setTemperature(AMBIENT_TEMPERATURE);
 
         if (this.heatStored > oldHeatStored) {
             heatInputPerSec += this.heatStored - oldHeatStored;
@@ -136,12 +176,19 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
         }
     }
 
-    @Override
-    public void update() {
+    private void resetTickFlows(@Nullable World world) {
+        long now = world == null ? Long.MIN_VALUE : world.getTotalWorldTime();
+        if (world != null && lastFlowResetTick == now) return;
+        lastFlowResetTick = now;
         inputHeatFlowThisTick = 0;
         outputHeatFlowThisTick = 0;
+    }
 
-        if (metaTileEntity.getWorld().isRemote) return;
+    @Override
+    public void update() {
+        World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
+        resetTickFlows(world);
+        if (world == null || world.isRemote) return;
 
         if (metaTileEntity.getOffsetTimer() % 20 == 0) {
             lastHeatInputPerSec = heatInputPerSec;
@@ -153,7 +200,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
         if (getHeatStored() > 0 && getMaxOutputHeatFlow() > 0) {
             // 预算同时受"存量"和"本 tick 剩余输出额度"限制
             long budget = Math.min(getHeatStored(),
-                    Math.max(0L, getMaxOutputHeatFlow() - outputHeatFlowThisTick));
+                    EnergyContainerMath.availableSpace(outputHeatFlowThisTick, getMaxOutputHeatFlow()));
 
             for (EnumFacing side : EnumFacing.VALUES) {
                 if (budget <= 0) break;
@@ -170,7 +217,12 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
                 long offered = Math.min(budget, getMaxOutputHeatFlow());
                 if (offered <= 0) break;
 
-                long accepted = heatable.transferHeat(offered, getTemperature());
+                int sourceTemperature = getTemperature();
+                long accepted = heatable.transferHeat(offered, sourceTemperature);
+                int limit = heatable.getLastTransferOverheatLimit();
+                if (limit > 0 && sourceTemperature > limit) {
+                    overheatWarning.record(sourceTemperature, limit, world.getTotalWorldTime(), true);
+                }
                 if (accepted <= 0) continue;
 
                 budget -= accepted;
@@ -183,18 +235,24 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
 
     @Override
     public long transferHeat(long heatToTransfer, int sourceTemperature) {
-        if (heatToTransfer <= 0 || !canAcceptHeat()) return 0;
+        lastTransferOverheatLimit = 0;
+        if (heatToTransfer <= 0) return 0L;
+        World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
+        if (sourceTemperature > maxTemperature) {
+            handleOverheat(sourceTemperature);
+            lastTransferOverheatLimit = maxTemperature;
+            overheatWarning.record(sourceTemperature, maxTemperature, world == null ? 0L : world.getTotalWorldTime(), false);
+            return 0L;
+        }
+        if (!canAcceptHeat()) return 0L;
 
+        if (world != null) resetTickFlows(world);
         long availableSpace = EnergyContainerMath.availableSpace(heatStored, maxHeatCapacity);
         long availableInput = EnergyContainerMath.availableSpace(inputHeatFlowThisTick, getMaxInputHeatFlow());
 
         long heatToAccept = Math.min(Math.min(heatToTransfer, availableSpace), availableInput);
         if (heatToAccept <= 0) return 0;
 
-        // 热量守恒的混合温度：
-        // 旧实现直接 setTemperature(sourceTemperature)，1 HU 的 2000K 就能把 1000K 上限的仓室炸掉，
-        // 而且下面那个加权平均分支因为前面 return 了永远走不到。
-        // 改成按"已有热量 x 已有温度 + 新增热量 x 热源温度"加权，温度随累积热量平滑逼近热源温度。
         long storedBefore = heatStored;
         int temperatureBefore = getTemperature();
         long newStored = EnergyContainerMath.saturatingAdd(storedBefore, heatToAccept);
@@ -204,6 +262,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
         setHeatStored(newStored);
         inputHeatFlowThisTick += heatToAccept;
         setTemperature((int) Math.round(mixed));
+        lastThermalFailure = RecipeFailureCode.NONE;
 
         return heatToAccept;
     }
@@ -247,33 +306,12 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
 
     @Override
     public void setTemperature(int temperature) {
-        int effectiveMax = EnergyContainerMath.ambientTemperature(maxTemperature);
-        if (metaTileEntity == null || metaTileEntity.getWorld() == null) {
-            this.currentTemperature = Math.max(AMBIENT_TEMPERATURE, Math.min(temperature, effectiveMax));
-            return;
-        }
-
-        if (temperature < AMBIENT_TEMPERATURE) {
-            temperature = AMBIENT_TEMPERATURE;
-        }
-
-        if (temperature > effectiveMax) {
-            if (temperature >= (double) effectiveMax * OVERHEAT_EXPLODE_FACTOR) {
-                handleOverheat(temperature);
-                return;
-            }
-            // 超过上限但在 20% 余量以内：封顶，烧红但不炸
-            temperature = effectiveMax;
-        }
-
-        if (this.currentTemperature != temperature) {
-            this.currentTemperature = temperature;
-
-            // 标记数据已更改
-            if (!metaTileEntity.getWorld().isRemote) {
-                metaTileEntity.markDirty();
-            }
-        }
+        if (temperature > maxTemperature) handleOverheat(temperature);
+        int clamped = Math.min(maxTemperature, Math.max(AMBIENT_TEMPERATURE, temperature));
+        if (currentTemperature == clamped) return;
+        currentTemperature = clamped;
+        World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
+        if (world != null && !world.isRemote) metaTileEntity.markDirty();
     }
 
     @Override
@@ -283,22 +321,17 @@ public class HeatContainerHandler extends MTETrait implements IHeatable {
 
     @Override
     public void setMaxTemperature(int maxTemperature) {
-        this.maxTemperature = maxTemperature;
-
-        // 如果当前温度超过新的最大温度，触发过热
-        if (currentTemperature > maxTemperature) {
-            handleOverheat(currentTemperature);
-        }
+        this.maxTemperature = EnergyContainerMath.ambientTemperature(maxTemperature);
+        setTemperature(currentTemperature);
     }
 
     protected void handleOverheat(int temperature) {
-        // 只在真正超出安全余量时爆炸；余量以内的封顶由 setTemperature 处理。
-        // 这里再判一次是因为 setMaxTemperature（下调上限）也会走到这里。
-        if (temperature < (double) maxTemperature * OVERHEAT_EXPLODE_FACTOR) {
-            return;
-        }
-        metaTileEntity.doExplosion(GTUtility.getExplosionPower(
-                (int) ((temperature - maxTemperature) / 100.0f)));
+        lastThermalFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
+        lastOverheatAttemptTemperature = temperature;
+    }
+
+    public int getLastOverheatAttemptTemperature() {
+        return lastOverheatAttemptTemperature;
     }
 
     public long getHeatCanBeInserted() {

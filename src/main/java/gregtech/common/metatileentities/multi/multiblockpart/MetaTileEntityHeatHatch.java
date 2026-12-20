@@ -8,8 +8,10 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.AbilityInstances;
 import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.pipenet.block.BlockPipe;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
+import gregtech.common.pipelike.heat.BlockHeatConductor;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
@@ -17,6 +19,8 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
@@ -44,6 +48,7 @@ public class MetaTileEntityHeatHatch extends MetaTileEntityMultiblockPart implem
         } else {
             this.heatable = HeatContainerHandler.receiverContainer(this, GTValues.V[tier] * 64L, (tier + 1) * 200 + 273,
                     GTValues.V[tier] * 20);
+            ((HeatContainerHandler) this.heatable).setSideInputCondition(s -> s == getFrontFacing());
         }
     }
 
@@ -53,6 +58,7 @@ public class MetaTileEntityHeatHatch extends MetaTileEntityMultiblockPart implem
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline) {
         super.renderMetaTileEntity(renderState, translation, pipeline);
         if (shouldRenderOverlay()) {
@@ -60,6 +66,7 @@ public class MetaTileEntityHeatHatch extends MetaTileEntityMultiblockPart implem
         }
     }
 
+    @SideOnly(Side.CLIENT)
     @NotNull
     private SimpleOverlayRenderer getOverlay() {
         if (isExportHatch) {
@@ -85,17 +92,20 @@ public class MetaTileEntityHeatHatch extends MetaTileEntityMultiblockPart implem
     }
 
     @Override
+    public boolean hasFixedDirectionalPipePort(@NotNull BlockPipe<?, ?, ?> pipeBlock) {
+        return pipeBlock instanceof BlockHeatConductor;
+    }
+
+    @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
-        // 热仓是多方块部件，只有正面才是对外的那个面。
-        // 早期实现忽略了 side，热导管道可以从结构的任意一面接进来
-        // （BlockHeatConductor.canPipeConnectToBlock 只看 capability 是否存在）。
-        if (capability == CAPABILITY_HEAT_CONTAINER && (side == null || side == getFrontFacing())) {
-            return CAPABILITY_HEAT_CONTAINER.cast(heatable);
+        if (capability == CAPABILITY_HEAT_CONTAINER) {
+            return side == null || side == getFrontFacing() ? CAPABILITY_HEAT_CONTAINER.cast(heatable) : null;
         }
         return super.getCapability(capability, side);
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);

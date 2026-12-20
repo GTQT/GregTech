@@ -2,6 +2,7 @@ package gregtech.common.pipelike.heat.net;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
+import gregtech.api.cover.Cover;
 import gregtech.api.pipenet.PipeNetWalker;
 import gregtech.common.pipelike.heat.tile.HeatTransferMath;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
@@ -63,6 +64,17 @@ public class HeatNetWalker extends PipeNetWalker<TileEntityHeatConductor> {
                 pipeTile.getNodeData().getHeatTransfer());
     }
 
+    private static boolean canPass(TileEntityHeatConductor pipe, EnumFacing side) {
+        Cover cover = pipe.getCoverableImplementation().getCoverAtSide(side);
+        return cover == null || cover.canPipePassThrough();
+    }
+
+    @Override
+    protected boolean isValidPipe(TileEntityHeatConductor currentPipe, TileEntityHeatConductor neighbourPipe,
+                                  BlockPos pipePos, EnumFacing faceToNeighbour) {
+        return canPass(currentPipe, faceToNeighbour) && canPass(neighbourPipe, faceToNeighbour.getOpposite());
+    }
+
     @Override
     protected void checkNeighbour(TileEntityHeatConductor pipeTile, BlockPos pipePos, EnumFacing faceToNeighbour,
                                   @Nullable TileEntity neighbourTile) {
@@ -75,7 +87,7 @@ public class HeatNetWalker extends PipeNetWalker<TileEntityHeatConductor> {
         if (neighbourTile instanceof TileEntityHeatConductor) {
             return;
         }
-        if (neighbourTile != null) {
+        if (neighbourTile != null && canPass(pipeTile, faceToNeighbour)) {
             IHeatable heatable = neighbourTile.getCapability(GregtechCapabilities.CAPABILITY_HEAT_CONTAINER,
                     faceToNeighbour.getOpposite());
             if (heatable != null) {

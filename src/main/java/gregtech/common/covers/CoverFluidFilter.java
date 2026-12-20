@@ -26,6 +26,8 @@ import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -70,8 +72,10 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
     }
 
     public void setFilterMode(FluidFilterMode filterMode) {
+        if (this.filterMode == filterMode) return;
         this.filterMode = filterMode;
-        this.getCoverableView().markDirty();
+        notifyPipeEndpointChanged();
+        markDirty();
     }
 
     @Override
@@ -192,6 +196,7 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
                         .child(getFilter().createWidgets(guiSyncManager)));
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderCover(@NotNull CCRenderState renderState, @NotNull Matrix4 translation,
                             IVertexOperation[] pipeline, @NotNull Cuboid6 plateBox, @NotNull BlockRenderLayer layer) {
@@ -223,6 +228,7 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
     @Override
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
+        FluidFilterMode previous = filterMode;
         this.filterMode = FluidFilterMode.VALUES[tagCompound.getInteger("FilterMode")];
         if (tagCompound.hasKey("IsBlacklist")) {
             this.fluidFilterContainer.setFilterStack(getDefinition().getDropItemStack());
@@ -232,6 +238,7 @@ public class CoverFluidFilter extends CoverBase implements CoverWithUI {
             this.fluidFilterContainer.deserializeNBT(tagCompound.getCompoundTag("Filter"));
         }
         this.allowFlow = tagCompound.getBoolean("allowFlow");
+        if (previous != filterMode) notifyPipeEndpointChanged();
     }
 
     private class FluidHandlerFiltered extends FluidHandlerDelegate {

@@ -52,7 +52,7 @@ public class CableRenderer extends PipeRenderer {
                 GTUtility.convertRGBtoOpaqueRGBA_CL(material.getMaterialRGB()));
         ColourMultiplier insulationColor = new ColourMultiplier(GTUtility.convertRGBtoOpaqueRGBA_CL(0x404040));
         if (pipeTile != null) {
-            if (pipeTile.getPaintingColor() != pipeTile.getDefaultPaintingColor()) {
+            if (pipeTile.isPainted()) {
                 wireColor.colour = GTUtility.convertRGBtoOpaqueRGBA_CL(pipeTile.getPaintingColor());
             }
             insulationColor.colour = GTUtility.convertRGBtoOpaqueRGBA_CL(pipeTile.getPaintingColor());

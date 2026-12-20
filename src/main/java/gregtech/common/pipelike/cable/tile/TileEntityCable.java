@@ -94,10 +94,9 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
     @Override
     public void onLoad() {
         super.onLoad();
-        if (!world.isRemote) {
-            setTemperature(temperature);
-            scheduleTemperatureTick();
-        }
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
+        setTemperature(temperature);
+        scheduleTemperatureTick();
     }
 
     /**
@@ -110,7 +109,7 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
      * {@code isTicking}，于是随后的 {@code applyHeat} 会再排一个任务 —— 同一根电缆可以并发跑好几个。
      */
     private void scheduleTemperatureTick() {
-        if (isTicking || world == null || world.isRemote) return;
+        if (isTicking || world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
         if (!CableThermalMath.shouldTickTemperature(temperature, heatQueue)) return;
 
         isTicking = true;
@@ -287,8 +286,7 @@ public class TileEntityCable extends TileEntityMaterialPipeBase<Insulation, Wire
     }
 
     private EnergyNet getEnergyNet() {
-        if (world == null || world.isRemote)
-            return null;
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return null;
         EnergyNet currentEnergyNet = this.currentEnergyNet.get();
         if (currentEnergyNet != null && currentEnergyNet.isValid() &&
                 currentEnergyNet.containsNode(getPos()))

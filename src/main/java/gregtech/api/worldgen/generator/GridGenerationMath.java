@@ -2,9 +2,7 @@ package gregtech.api.worldgen.generator;
 
 import java.util.Random;
 
-/**
- * Pure, {@code <clinit>}-free math and packing helpers extracted from {@link CachedGridEntry}.
- */
+/** Grid calculations without {@link CachedGridEntry} initialization. */
 public final class GridGenerationMath {
 
     /** Lean ore placement probability at the inner box surface. */
@@ -18,9 +16,7 @@ public final class GridGenerationMath {
         return (long) chunkX << 32 | chunkZ & 0xFFFFFFFFL;
     }
 
-    /**
-     * Returns corner index {@code 0..3} for {@code (0,0), (15,0), (0,15), (15,15)} closest to the grid center.
-     */
+    /** Corner order is (0,0), (15,0), (0,15), (15,15). */
     public static int findOptimalCornerIndex(int gridX, int gridZ, int chunkX, int chunkZ,
                                              int gridSizeX, int gridSizeZ) {
         int gridCenterX = (gridX * gridSizeX + gridSizeX / 2) * 16 + 7;
@@ -74,9 +70,7 @@ public final class GridGenerationMath {
         return gridCoord * gridSizeBlocks + offset;
     }
 
-    /**
-     * Computes {@code [minimumHeight, maximumHeight]} for vein placement, or {@code null} when empty.
-     */
+    /** Computes {@code [minimumHeight, maximumHeight]} for vein placement, or {@code null} when empty. */
     public static int[] computeVeinHeightRange(int minLimit, int maxLimit, int topHeightOffset,
                                                int maxBottomHeight, int minY) {
         int maximumHeight = Math.min(maxBottomHeight, maxLimit - topHeightOffset);
@@ -94,10 +88,7 @@ public final class GridGenerationMath {
         return dx <= outerHalfX + 16 && dz <= outerHalfZ + 16;
     }
 
-    /**
-     * Computes lean ore probability for non-negative axis distances from the vein center.
-     * Returns {@code -1.0} when inside the inner box or when any outer half-extent is non-positive.
-     */
+    /** Returns -1 inside the inner box or for nonpositive outer half-extents. */
     public static double computeLeanOreProbability(int ddx, int ddy, int ddz,
                                                    int outerHalfX, int outerHalfY, int outerHalfZ) {
         if (outerHalfX <= 0 || outerHalfY <= 0 || outerHalfZ <= 0) {

@@ -15,6 +15,8 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
 import codechicken.lib.render.CCRenderState;
@@ -32,6 +34,7 @@ public class CoverShutter extends CoverBase implements IControllable {
         super(definition, coverableView, attachedSide);
     }
 
+    @SideOnly(Side.CLIENT)
     @Override
     public void renderCover(@NotNull CCRenderState renderState, @NotNull Matrix4 translation,
                             IVertexOperation[] pipeline, @NotNull Cuboid6 plateBox, @NotNull BlockRenderLayer layer) {
@@ -76,8 +79,7 @@ public class CoverShutter extends CoverBase implements IControllable {
     @Override
     public @NotNull EnumActionResult onSoftMalletClick(@NotNull EntityPlayer playerIn, @NotNull EnumHand hand,
                                                        @NotNull CuboidRayTraceResult hitResult) {
-        this.isWorkingAllowed = !this.isWorkingAllowed;
-        markDirty();
+        setWorkingEnabled(!isWorkingAllowed);
         if (!playerIn.world.isRemote) {
             playerIn.sendMessage(new TextComponentTranslation(isWorkingEnabled() ?
                     "cover.shutter.message.enabled" : "cover.shutter.message.disabled"));
@@ -94,6 +96,7 @@ public class CoverShutter extends CoverBase implements IControllable {
     public void setWorkingEnabled(boolean isActivationAllowed) {
         if (this.isWorkingAllowed != isActivationAllowed) {
             this.isWorkingAllowed = isActivationAllowed;
+            notifyPipeEndpointChanged();
             markDirty();
         }
     }
@@ -107,6 +110,8 @@ public class CoverShutter extends CoverBase implements IControllable {
     @Override
     public void readFromNBT(@NotNull NBTTagCompound tagCompound) {
         super.readFromNBT(tagCompound);
+        boolean previous = isWorkingAllowed;
         isWorkingAllowed = tagCompound.getBoolean("WorkingAllowed");
+        if (previous != isWorkingAllowed) notifyPipeEndpointChanged();
     }
 }
