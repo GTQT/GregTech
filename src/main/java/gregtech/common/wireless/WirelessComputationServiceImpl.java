@@ -55,10 +55,17 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
     }
 
     @SubscribeEvent
+    public void onWorldSave(WorldEvent.Save event) {
+        World world = event.getWorld();
+        if (world.isRemote || world.provider.getDimension() != 0 || savedData == null) return;
+        savedData.flushAndSaveToDisk();
+    }
+
+    @SubscribeEvent
     public void onWorldUnload(WorldEvent.Unload event) {
         World world = event.getWorld();
         if (world.isRemote || world.provider.getDimension() != 0) return;
-        if (savedData != null) savedData.flushDirtyNetworks();
+        if (savedData != null) savedData.flushAndSaveToDisk();
         savedData = null;
         serverTick = 0L;
         cleanupTimer = 0L;
@@ -68,7 +75,7 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
 
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || savedData == null) return;
+        if (event.phase != TickEvent.Phase.END || savedData == null || savedData.isCorruptProtected()) return;
         serverTick++;
         boolean anyDirty = false;
         for (Map.Entry<UUID, WirelessComputationNetwork> entry : savedData.getAllNetworks().entrySet()) {
@@ -114,7 +121,8 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
         WirelessComputationNetwork network = getNetwork(actor, true, false);
         if (network == null) return -1;
         WirelessComputationChannel channel = network.createChannel(name);
-        savedData.markDirty();
+        network.checkAndClearDirty();
+        markSavedDataDirty();
         return channel.getChannelId();
     }
 
@@ -124,7 +132,7 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
         if (network == null || !network.renameChannel(channelId, name)) return false;
         WirelessComputationChannel channel = network.getChannel(channelId);
         if (channel != null) channel.checkAndClearDirty();
-        savedData.markDirty();
+        markSavedDataDirty();
         return true;
     }
 
@@ -132,7 +140,8 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
     public boolean deleteChannel(UUID actor, int channelId) {
         WirelessComputationNetwork network = getNetwork(actor, false);
         if (network == null || !network.deleteChannel(channelId)) return false;
-        savedData.markDirty();
+        network.checkAndClearDirty();
+        markSavedDataDirty();
         return true;
     }
 
@@ -164,7 +173,7 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
 
     public boolean unregisterProviderFromNetwork(UUID networkId, int channelId, String key,
                                                  IOpticalComputationProvider expectedProvider) {
-        if (savedData == null || networkId == null) return false;
+        if (savedData == null || savedData.isCorruptProtected() || networkId == null) return false;
         WirelessComputationNetwork network = savedData.getNetwork(networkId);
         if (network == null) return false;
         WirelessComputationChannel channel = network.getChannel(channelId);
@@ -187,16 +196,20 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
     }
 
     private WirelessComputationNetwork getNetwork(UUID actor, boolean create, boolean markDirtyOnCreate) {
-        if (savedData == null) return null;
+        if (savedData == null || savedData.isCorruptProtected()) return null;
         UUID networkId = WirelessTeamResolver.resolveNetworkId(actor);
         if (networkId == null) return null;
         WirelessComputationNetwork existing = savedData.getNetwork(networkId);
         if (existing != null || !create) return existing;
         WirelessComputationNetwork created = savedData.getOrCreateNetwork(networkId, "Wireless Network");
         if (markDirtyOnCreate) {
-            savedData.markDirty();
+            markSavedDataDirty();
         }
         return created;
+    }
+
+    private void markSavedDataDirty() {
+        if (!savedData.isDirty()) savedData.markDirty();
     }
 
     private static WirelessComputationView toView(WirelessComputationNetwork network,

@@ -48,6 +48,9 @@ public class CommandWirelessCleanup extends CommandBase {
         if (savedData == null) {
             throw new CommandException("Wireless energy data is not loaded.");
         }
+        if (savedData.isCorruptProtected()) {
+            throw new CommandException("Wireless energy data is corrupt-protected; refusing to modify networks.");
+        }
 
         int totalRemoved = 0;
         List<UUID> emptyNetworks = new ArrayList<>();

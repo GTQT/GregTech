@@ -1,5 +1,6 @@
 package gregtech.common.command.wireless;
 
+import gregtech.common.wireless.WirelessEnergySavedData;
 import gregtech.common.wireless.WirelessTeamResolver;
 
 import net.minecraft.command.CommandBase;
@@ -43,6 +44,13 @@ public class CommandWirelessLeave extends CommandBase {
                         @NotNull String[] args) throws CommandException {
         if (args.length < 1) {
             throw new CommandException("Usage: " + getUsage(sender));
+        }
+        WirelessEnergySavedData savedData = WirelessEnergySavedData.getInstance();
+        if (savedData == null) {
+            throw new CommandException("Wireless energy data is not loaded.");
+        }
+        if (savedData.isCorruptProtected()) {
+            throw new CommandException("Wireless energy data is corrupt-protected; refusing to modify overrides.");
         }
 
         EntityPlayerMP player = getPlayer(server, sender, args[0]);

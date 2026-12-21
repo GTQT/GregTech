@@ -44,10 +44,17 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
     }
 
     @SubscribeEvent
+    public void onWorldSave(WorldEvent.Save event) {
+        World world = event.getWorld();
+        if (world.isRemote || world.provider.getDimension() != 0 || savedData == null) return;
+        savedData.flushAndSaveToDisk();
+    }
+
+    @SubscribeEvent
     public void onWorldUnload(WorldEvent.Unload event) {
         World world = event.getWorld();
         if (world.isRemote || world.provider.getDimension() != 0) return;
-        if (savedData != null) savedData.flushDirtyNetworks();
+        if (savedData != null) savedData.flushAndSaveToDisk();
         savedData = null;
         WirelessEnergySavedData.clearInstance();
         WirelessTeamResolver.clearOverrides();
@@ -56,7 +63,7 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
 
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || savedData == null) return;
+        if (event.phase != TickEvent.Phase.END || savedData == null || savedData.isCorruptProtected()) return;
         boolean anyDirty = false;
         for (Map.Entry<UUID, WirelessEnergyNetwork> entry : savedData.getAllNetworks().entrySet()) {
             WirelessEnergyNetwork network = entry.getValue();
@@ -243,7 +250,7 @@ public class WirelessEnergyServiceImpl implements WirelessEnergyService {
     }
 
     private WirelessEnergyNetwork getNetwork(UUID actor, boolean create) {
-        if (savedData == null) return null;
+        if (savedData == null || savedData.isCorruptProtected()) return null;
         UUID networkId = WirelessTeamResolver.resolveNetworkId(actor);
         if (networkId == null) return null;
         return create ? savedData.getOrCreateNetwork(networkId, "Wireless Network") : savedData.getNetwork(networkId);

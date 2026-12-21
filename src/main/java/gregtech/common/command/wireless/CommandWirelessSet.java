@@ -76,6 +76,9 @@ public class CommandWirelessSet extends CommandBase {
         if (savedData == null) {
             throw new CommandException("Wireless energy data is not loaded.");
         }
+        if (savedData.isCorruptProtected()) {
+            throw new CommandException("Wireless energy data is corrupt-protected; refusing to modify networks.");
+        }
 
         WirelessEnergyNetwork network = savedData.getOrCreateNetwork(networkId, "Wireless Network");
         BigInteger oldStored = network.getStored();
