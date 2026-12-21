@@ -1,10 +1,6 @@
 package gregtech.common.pipelike.fluidpipe.net;
 
-import gregtech.api.GregTechAPI;
-import gregtech.api.unification.material.MarkerMaterials;
-import gregtech.api.unification.material.Material;
-import gregtech.api.unification.material.Materials;
-import gregtech.api.unification.material.registry.MarkerMaterialRegistry;
+import gregtech.api.modules.IModuleManager;
 import gregtech.common.pipelike.fluidpipe.tile.TileEntityFluidPipeTickable;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
@@ -31,25 +27,20 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 class PipeTankListTest {
 
-    private static MarkerMaterialRegistry prevMarkerRegistry;
-    private static Material prevStone;
+    private static IModuleManager prevModuleManager;
     private static Fluid water;
     private static Fluid oil;
 
     @BeforeAll
     static void registerFluids() {
-        prevMarkerRegistry = GregTechAPI.markerMaterialRegistry;
-        if (GregTechAPI.markerMaterialRegistry == null) GregTechAPI.markerMaterialRegistry = MarkerMaterialRegistry.getInstance();
-        prevStone = Materials.Stone;
-        if (Materials.Stone == null) Materials.Stone = MarkerMaterials.Empty;
+        prevModuleManager = RecipeUnitTestFixtures.initHeadless();
         water = RecipeUnitTestFixtures.testFluid("gt_unit_pipe_tank_water");
         oil = RecipeUnitTestFixtures.testFluid("gt_unit_pipe_tank_oil");
     }
 
     @AfterAll
     static void restoreStatics() {
-        Materials.Stone = prevStone;
-        GregTechAPI.markerMaterialRegistry = prevMarkerRegistry;
+        RecipeUnitTestFixtures.restoreModuleManager(prevModuleManager);
     }
 
     private static RecordingFluidPipe createPipe(int capacity, boolean blocked) {

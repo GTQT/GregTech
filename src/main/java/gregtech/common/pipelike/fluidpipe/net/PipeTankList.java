@@ -1,5 +1,7 @@
 package gregtech.common.pipelike.fluidpipe.net;
 
+import gregtech.common.pipelike.fluidpipe.tile.FluidPipeDirtyTracker;
+import gregtech.common.pipelike.fluidpipe.tile.PipeFluidTank;
 import gregtech.common.pipelike.fluidpipe.tile.TileEntityFluidPipe;
 import gregtech.common.pipelike.fluidpipe.tile.TileEntityFluidPipeTickable;
 
@@ -69,21 +71,28 @@ public class PipeTankList implements IFluidHandler, Iterable<FluidTank> {
         FluidStack currentFluid = tank.getFluid();
 
         if (currentFluid == null || currentFluid.amount <= 0) {
-            FluidStack newFluid = resource.copy();
-            int toAdd = Math.min(pipe.getCapacityPerTank(), newFluid.amount);
-            newFluid.amount = toAdd;
-            if (doFill) {
+            int toAdd = Math.min(pipe.getCapacityPerTank(), resource.amount);
+            if (toAdd <= 0) {
+                return 0;
+            }
+            if (FluidPipeDirtyTracker.shouldMarkDirtyForFill(doFill, toAdd)) {
+                FluidStack newFluid = resource.copy();
+                newFluid.amount = toAdd;
                 tank.setFluid(newFluid);
                 pipe.receivedFrom(facing);
+                if (!(tank instanceof PipeFluidTank)) {
+                    pipe.markFluidDirty();
+                }
                 pipe.checkAndDestroy(newFluid);
             }
             return toAdd;
         }
         int toAdd = Math.min(tank.getCapacity() - currentFluid.amount, resource.amount);
         if (toAdd > 0) {
-            if (doFill) {
+            if (FluidPipeDirtyTracker.shouldMarkDirtyForFill(doFill, toAdd)) {
                 currentFluid.amount += toAdd;
                 pipe.receivedFrom(facing);
+                pipe.markFluidDirty();
                 pipe.checkAndDestroy(currentFluid);
             }
             return toAdd;
@@ -95,10 +104,16 @@ public class PipeTankList implements IFluidHandler, Iterable<FluidTank> {
     @Nullable
     @Override
     public FluidStack drain(int maxDrain, boolean doDrain) {
-        if (maxDrain <= 0) return null;
+        if (tanks == null || maxDrain <= 0) return null;
         for (FluidTank tank : tanks) {
             FluidStack drained = tank.drain(maxDrain, doDrain);
-            if (drained != null) return drained;
+            if (drained != null && drained.amount > 0) {
+                if (FluidPipeDirtyTracker.shouldMarkDirtyForDrain(doDrain, drained) &&
+                        !(tank instanceof PipeFluidTank)) {
+                    pipe.markFluidDirty();
+                }
+                return drained;
+            }
         }
         return null;
     }
@@ -106,11 +121,17 @@ public class PipeTankList implements IFluidHandler, Iterable<FluidTank> {
     @Nullable
     @Override
     public FluidStack drain(FluidStack fluidStack, boolean doDrain) {
-        if (fluidStack == null || fluidStack.amount <= 0) return null;
+        if (tanks == null || fluidStack == null || fluidStack.amount <= 0) return null;
         fluidStack = fluidStack.copy();
         for (FluidTank tank : tanks) {
             FluidStack drained = tank.drain(fluidStack, doDrain);
-            if (drained != null) return drained;
+            if (drained != null && drained.amount > 0) {
+                if (FluidPipeDirtyTracker.shouldMarkDirtyForDrain(doDrain, drained) &&
+                        !(tank instanceof PipeFluidTank)) {
+                    pipe.markFluidDirty();
+                }
+                return drained;
+            }
         }
         return null;
     }

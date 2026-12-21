@@ -5,6 +5,7 @@ import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.cover.Cover;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.metatileentity.IDataInfoProvider;
+import gregtech.api.metatileentity.interfaces.NeighborCacheExtension;
 import gregtech.api.util.EntityDamageUtil;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.common.covers.CoverPump;
@@ -20,10 +21,13 @@ import net.minecraft.util.EnumParticleTypes;
 import net.minecraft.util.ITickable;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.Style;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
+import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
@@ -45,6 +49,8 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
     private FluidTank[] fluidTanks;
     private long timer = 0L;
     private final int offset = GTValues.RNG.nextInt(20);
+    private final FluidPipeDirtyTracker<Chunk> dirtyTracker = new FluidPipeDirtyTracker<>();
+    private final FluidPipeDirtyTracker.ChunkSink<Chunk> chunkSink = new PipeChunkSink();
 
     public long getOffsetTimer() {
         return timer + offset;
@@ -74,20 +80,35 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
 
             boolean shouldDistribute = (oldLastReceivedFrom == lastReceivedFrom);
             int tanks = getNodeData().getTanks();
-            for (int i = 0, j = GTValues.RNG.nextInt(tanks); i < tanks; i++) {
-                int index = (i + j) % tanks;
-                FluidTank tank = getFluidTanks()[index];
-                FluidStack fluid = tank.getFluid();
-                if (fluid == null)
-                    continue;
-                if (fluid.amount <= 0) {
-                    tank.setFluid(null);
-                    continue;
-                }
+            boolean fluidDistributed = false;
+            if (shouldDistribute) {
+                dirtyTracker.beginBatch();
+            }
+            try {
+                for (int i = 0, j = GTValues.RNG.nextInt(tanks); i < tanks; i++) {
+                    int index = (i + j) % tanks;
+                    FluidTank tank = getFluidTanks()[index];
+                    FluidStack fluid = tank.getFluid();
+                    if (fluid == null)
+                        continue;
+                    if (fluid.amount <= 0) {
+                        tank.setFluid(null);
+                        continue;
+                    }
 
+                    if (shouldDistribute) {
+                        if (distributeFluid(tank, fluid) > 0) {
+                            fluidDistributed = true;
+                        }
+                        lastReceivedFrom = 0;
+                    }
+                }
+            } finally {
+                if (fluidDistributed) {
+                    markFluidDirty();
+                }
                 if (shouldDistribute) {
-                    distributeFluid(tank, fluid);
-                    lastReceivedFrom = 0;
+                    flushFluidDirtyBatch();
                 }
             }
             oldLastReceivedFrom = lastReceivedFrom;
@@ -99,11 +120,11 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
         return true;
     }
 
-    private void distributeFluid(FluidTank tank, FluidStack fluid) {
+    private int distributeFluid(FluidTank tank, FluidStack fluid) {
         // Tank, From, Amount to receive
         List<FluidTransaction> tanks = new ArrayList<>();
         int budget = Math.min(getCapacityPerTank() / 2, fluid.amount);
-        if (budget <= 0) return;
+        if (budget <= 0) return 0;
         long availableCapacity = 0;
 
         for (byte i = 0, j = (byte) GTValues.RNG.nextInt(6); i < 6; i++) {
@@ -154,10 +175,24 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
         }
 
         int remaining = budget;
-        for (FluidTransaction transaction : tanks) {
-            int share = FluidPipeTransfer.share(transaction.amount, availableCapacity, budget, remaining);
-            remaining -= FluidPipeTransfer.move(transaction.pipeTank, transaction.target, tank, fluid, share, pos);
-            if (remaining <= 0) break;
+        PipeFluidTank pipeTank = tank instanceof PipeFluidTank ? (PipeFluidTank) tank : null;
+        boolean prevSuppress = pipeTank != null && pipeTank.setSuppressNotification(true);
+        boolean completedNormally = false;
+        try {
+            for (FluidTransaction transaction : tanks) {
+                int share = FluidPipeTransfer.share(transaction.amount, availableCapacity, budget, remaining);
+                remaining -= FluidPipeTransfer.move(transaction.pipeTank, transaction.target, tank, fluid, share, pos);
+                if (remaining <= 0) break;
+            }
+            completedNormally = true;
+            return budget - remaining;
+        } finally {
+            if (pipeTank != null) {
+                pipeTank.setSuppressNotification(prevSuppress);
+            }
+            if (!completedNormally && FluidPipeDirtyTracker.shouldMarkDirtyForDrain(true, budget - remaining)) {
+                markFluidDirty();
+            }
         }
     }
 
@@ -181,6 +216,7 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
 
     public void destroyPipe(FluidStack stack, boolean isBurning, boolean isLeaking, boolean isCorroding,
                             boolean isShattering, boolean isMelting) {
+        int beforeAmount = stack == null ? 0 : stack.amount;
         // prevent the sound from spamming when filled from anything not a pipe
         if (getOffsetTimer() % 10 == 0) {
             world.playSound(null, pos, SoundEvents.BLOCK_LAVA_EXTINGUISH, SoundCategory.BLOCKS, 1.0F, 1.0F);
@@ -269,6 +305,62 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
                 world.setBlockToAir(pos);
             }
         }
+
+        if (stack != null && FluidPipeDirtyTracker.hasAmountChanged(beforeAmount, stack.amount)) {
+            markFluidDirty();
+        }
+    }
+
+    public void markFluidDirty() {
+        World currentWorld = world;
+        BlockPos currentPos = pos;
+        dirtyTracker.markDirty(
+                currentWorld != null,
+                currentWorld != null && currentWorld.isRemote,
+                currentPos != null,
+                isInvalid(),
+                currentPos == null ? 0 : currentPos.getX(),
+                currentPos == null ? 0 : currentPos.getZ(),
+                currentWorld != null && currentWorld.getChunkProvider() != null,
+                chunkSink);
+    }
+
+    private void flushFluidDirtyBatch() {
+        World currentWorld = world;
+        BlockPos currentPos = pos;
+        dirtyTracker.endBatch(
+                currentWorld != null,
+                currentWorld != null && currentWorld.isRemote,
+                currentPos != null,
+                isInvalid(),
+                currentPos == null ? 0 : currentPos.getX(),
+                currentPos == null ? 0 : currentPos.getZ(),
+                currentWorld != null && currentWorld.getChunkProvider() != null,
+                chunkSink);
+    }
+
+    @Override
+    public void setWorld(@NotNull World worldIn) {
+        super.setWorld(worldIn);
+        dirtyTracker.clearCache();
+    }
+
+    @Override
+    public void setPos(@NotNull BlockPos posIn) {
+        super.setPos(posIn);
+        dirtyTracker.clearCache();
+    }
+
+    @Override
+    public void invalidate() {
+        super.invalidate();
+        dirtyTracker.clearCache();
+    }
+
+    @Override
+    public void onChunkUnload() {
+        super.onChunkUnload();
+        dirtyTracker.clearCache();
     }
 
     private IFluidHandler getFluidHandlerAt(EnumFacing facing, EnumFacing oppositeSide) {
@@ -296,7 +388,7 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
     private void createTanksList() {
         fluidTanks = new FluidTank[getNodeData().getTanks()];
         for (int i = 0; i < getNodeData().getTanks(); i++) {
-            fluidTanks[i] = new FluidTank(getCapacityPerTank());
+            fluidTanks[i] = new PipeFluidTank(getCapacityPerTank(), this::markFluidDirty);
         }
         pipeTankList = new PipeTankList(this, null, fluidTanks);
         for (EnumFacing facing : EnumFacing.VALUES) {
@@ -354,12 +446,19 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
     @Override
     public void readFromNBT(@NotNull NBTTagCompound nbt) {
         super.readFromNBT(nbt);
+        readFluidsFromNBT(nbt);
+    }
+
+    void readFluidsFromNBT(@NotNull NBTTagCompound nbt) {
         NBTTagList list = (NBTTagList) nbt.getTag("Fluids");
         createTanksList();
-        for (int i = 0; i < list.tagCount(); i++) {
+        if (list == null) {
+            return;
+        }
+        for (int i = 0; i < list.tagCount() && i < fluidTanks.length; i++) {
             NBTTagCompound tag = list.getCompoundTagAt(i);
             if (!tag.getBoolean("isNull")) {
-                fluidTanks[i].setFluid(FluidStack.loadFluidStackFromNBT(tag));
+                ((PipeFluidTank) fluidTanks[i]).setFluidSilent(FluidStack.loadFluidStackFromNBT(tag));
             }
         }
     }
@@ -392,6 +491,30 @@ public class TileEntityFluidPipeTickable extends TileEntityFluidPipe implements 
                 list.add(new TextComponentTranslation("behavior.tricorder.tanks_empty"));
         }
         return list;
+    }
+
+    private final class PipeChunkSink implements FluidPipeDirtyTracker.ChunkSink<Chunk> {
+
+        @Nullable
+        @Override
+        public Chunk getLoadedChunk(int chunkX, int chunkZ) {
+            return NeighborCacheExtension.getLoadedChunk(world, chunkX, chunkZ);
+        }
+
+        @Override
+        public boolean isChunkValid(@NotNull Chunk chunk, int chunkX, int chunkZ) {
+            return chunk.isLoaded() && chunk.getWorld() == world && chunk.x == chunkX && chunk.z == chunkZ;
+        }
+
+        @Override
+        public void markChunkDirty(@NotNull Chunk chunk) {
+            chunk.markDirty();
+        }
+
+        @Override
+        public void markFallbackDirty() {
+            world.markChunkDirty(pos, TileEntityFluidPipeTickable.this);
+        }
     }
 
     private static class FluidTransaction {
