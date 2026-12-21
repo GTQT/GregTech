@@ -59,13 +59,13 @@ public abstract class BlockGregWoodSlab extends BlockSlab {
     @NotNull
     @Override
     public String getTranslationKey(int meta) {
-        return super.getTranslationKey() + "." + blockTypeFromMeta(meta).getName();
+        return WoodBlockHelper.slabTranslationKey(super.getTranslationKey(), meta);
     }
 
     @NotNull
     @Override
     public BlockGregPlanks.BlockType getTypeForItem(ItemStack stack) {
-        return blockTypeFromMeta(stack.getMetadata());
+        return WoodBlockHelper.slabBlockTypeFromMeta(stack.getMetadata());
     }
 
     @Override
@@ -73,10 +73,6 @@ public abstract class BlockGregWoodSlab extends BlockSlab {
         for (BlockGregPlanks.BlockType type : BlockGregPlanks.BlockType.values()) {
             items.add(new ItemStack(this, 1, type.ordinal()));
         }
-    }
-
-    private static BlockGregPlanks.BlockType blockTypeFromMeta(int meta) {
-        return (meta & 1) != 0 ? BlockGregPlanks.BlockType.TREATED_PLANK : BlockGregPlanks.BlockType.RUBBER_PLANK;
     }
 
     public static class Half extends BlockGregWoodSlab {
@@ -97,17 +93,13 @@ public abstract class BlockGregWoodSlab extends BlockSlab {
         @Override
         public IBlockState getStateFromMeta(int meta) {
             return this.getDefaultState()
-                    .withProperty(VARIANT, blockTypeFromMeta(meta))
-                    .withProperty(HALF, (meta & 8) == 0 ? EnumBlockHalf.BOTTOM : EnumBlockHalf.TOP);
+                    .withProperty(VARIANT, WoodBlockHelper.slabBlockTypeFromMeta(meta))
+                    .withProperty(HALF, WoodBlockHelper.slabHalfFromMeta(meta));
         }
 
         @Override
         public int getMetaFromState(IBlockState state) {
-            int i = state.getValue(VARIANT).ordinal();
-            if (state.getValue(HALF) == EnumBlockHalf.TOP) {
-                i |= 8;
-            }
-            return i;
+            return WoodBlockHelper.encodeHalfSlabMeta(state.getValue(VARIANT), state.getValue(HALF));
         }
 
         @NotNull
@@ -139,12 +131,12 @@ public abstract class BlockGregWoodSlab extends BlockSlab {
         @SuppressWarnings("deprecation")
         @Override
         public IBlockState getStateFromMeta(int meta) {
-            return this.getDefaultState().withProperty(VARIANT, blockTypeFromMeta(meta));
+            return this.getDefaultState().withProperty(VARIANT, WoodBlockHelper.slabBlockTypeFromMeta(meta));
         }
 
         @Override
         public int getMetaFromState(IBlockState state) {
-            return state.getValue(VARIANT).ordinal();
+            return WoodBlockHelper.encodeDoubleSlabMeta(state.getValue(VARIANT));
         }
 
         @NotNull

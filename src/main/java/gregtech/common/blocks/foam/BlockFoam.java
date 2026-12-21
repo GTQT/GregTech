@@ -35,7 +35,7 @@ public class BlockFoam extends BlockColored {
 
     public BlockFoam(boolean isReinforced) {
         super(Material.SAND);
-        setTranslationKey(isReinforced ? "gt.reinforced_foam" : "gt.foam");
+        setTranslationKey(FoamBlockHelper.foamTranslationKey(isReinforced));
         setSoundType(SoundType.SNOW);
         setResistance(0.3f);
         setHardness(0.5f);
@@ -49,11 +49,12 @@ public class BlockFoam extends BlockColored {
                                     EntityPlayer playerIn, @NotNull EnumHand hand, @NotNull EnumFacing facing,
                                     float hitX, float hitY, float hitZ) {
         ItemStack stackInHand = playerIn.getHeldItem(hand);
-        if (!stackInHand.isEmpty() && OreDictUnifier.hasOreDictionary(stackInHand, "sand")) {
+        if (!stackInHand.isEmpty() && OreDictUnifier.hasOreDictionary(stackInHand, FoamBlockHelper.SAND_ORE_DICT)) {
             worldIn.setBlockState(pos, getPetrifiedBlock(state));
             worldIn.playSound(playerIn, pos, SoundEvents.BLOCK_SAND_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
-            if (!playerIn.capabilities.isCreativeMode)
+            if (FoamBlockHelper.shouldConsumeSand(playerIn.capabilities.isCreativeMode)) {
                 stackInHand.shrink(1);
+            }
             return true;
         }
         return false;
@@ -61,8 +62,9 @@ public class BlockFoam extends BlockColored {
 
     @Override
     public void randomTick(World worldIn, @NotNull BlockPos pos, @NotNull IBlockState state, Random random) {
-        int lightLevel = (worldIn.canSeeSky(pos) && worldIn.isDaytime()) ? 16 : worldIn.getLight(pos);
-        if (random.nextInt(20 - lightLevel) == 0) {
+        int lightLevel = (worldIn.canSeeSky(pos) && worldIn.isDaytime()) ?
+                FoamBlockHelper.SKY_DAYTIME_LIGHT_LEVEL : worldIn.getLight(pos);
+        if (FoamBlockHelper.shouldPetrifyOnRoll(random.nextInt(FoamBlockHelper.petrificationRollBound(lightLevel)))) {
             worldIn.setBlockState(pos, getPetrifiedBlock(state));
         }
     }

@@ -7,6 +7,8 @@ public class GTBlockMaterials {
 
     public static final Material POWDERBARREL = new PowderbarrelMaterial();
 
+    private GTBlockMaterials() {}
+
     private static class PowderbarrelMaterial extends Material {
 
         public PowderbarrelMaterial() {

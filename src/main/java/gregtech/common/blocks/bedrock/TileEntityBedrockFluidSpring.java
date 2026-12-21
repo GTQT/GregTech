@@ -3,6 +3,7 @@ package gregtech.common.blocks.bedrock;
 import gregtech.api.metatileentity.TickableTileEntityBase;
 import gregtech.api.worldgen.bedrockFluids.BedrockFluidVeinHandler;
 
+import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.math.BlockPos;
@@ -22,41 +23,46 @@ import org.jetbrains.annotations.NotNull;
 public class TileEntityBedrockFluidSpring extends TickableTileEntityBase {
 
     /** 喷射间隔下限，对应 25 秒 */
-    public static final int MIN_INTERVAL = 500;
+    public static final int MIN_INTERVAL = BedrockFluidSpringHelper.MIN_INTERVAL;
     /** 喷射间隔上限，对应 40 秒 */
-    public static final int MAX_INTERVAL = 800;
+    public static final int MAX_INTERVAL = BedrockFluidSpringHelper.MAX_INTERVAL;
 
-    private int ticksUntilEruption = MIN_INTERVAL + 200;
+    private int ticksUntilEruption = BedrockFluidSpringHelper.INITIAL_INTERVAL;
     private int timer = 0;
 
     @Override
     public void update() {
         super.update();
-        if (world == null || world.isRemote) return;
+        if (!BedrockFluidSpringHelper.shouldTick(world != null, world != null && world.isRemote)) return;
 
-        timer++;
-        if (timer < ticksUntilEruption) return;
+        timer = BedrockFluidSpringHelper.advanceTimer(timer);
+        if (!BedrockFluidSpringHelper.isEruptionReady(timer, ticksUntilEruption)) return;
         timer = 0;
-        ticksUntilEruption = MIN_INTERVAL + world.rand.nextInt(MAX_INTERVAL - MIN_INTERVAL + 1);
+        ticksUntilEruption = BedrockFluidSpringHelper.computeNextInterval(
+                world.rand.nextInt(BedrockFluidSpringHelper.INTERVAL_SPAN));
 
         erupt();
     }
 
     private void erupt() {
-        int chunkX = pos.getX() >> 4;
-        int chunkZ = pos.getZ() >> 4;
+        int chunkX = BedrockFluidSpringHelper.chunkCoordFromBlock(pos.getX());
+        int chunkZ = BedrockFluidSpringHelper.chunkCoordFromBlock(pos.getZ());
 
         // 联动枯竭：矿脉操作数归零后停喷
-        if (BedrockFluidVeinHandler.getOperationsRemaining(world, chunkX, chunkZ) <= 0) return;
+        if (!BedrockFluidSpringHelper.hasRemainingOperations(
+                BedrockFluidVeinHandler.getOperationsRemaining(world, chunkX, chunkZ))) {
+            return;
+        }
 
         Fluid fluid = BedrockFluidVeinHandler.getFluidInChunk(world, chunkX, chunkZ);
-        if (fluid == null) return;
+        Block fluidBlock = fluid != null ? fluid.getBlock() : null;
+        if (!BedrockFluidSpringHelper.canEruptFluid(fluid != null, fluidBlock != null)) return;
 
         BlockPos eruptPos = pos.up();
         // 上方被阻挡则不生成
         if (!world.isAirBlock(eruptPos)) return;
 
-        world.setBlockState(eruptPos, fluid.getBlock().getDefaultState(), 3);
+        world.setBlockState(eruptPos, fluidBlock.getDefaultState(), 3);
 
         // 每次生成实体流体算进基岩流体的损耗
         BedrockFluidVeinHandler.depleteVein(world, chunkX, chunkZ, 0, false);
@@ -76,15 +82,14 @@ public class TileEntityBedrockFluidSpring extends TickableTileEntityBase {
     @Override
     public void readFromNBT(@NotNull NBTTagCompound compound) {
         super.readFromNBT(compound);
-        this.timer = compound.getInteger("Timer");
-        this.ticksUntilEruption = compound.getInteger("TicksUntilEruption");
+        this.timer = BedrockFluidSpringHelper.readTimerFromNbt(compound);
+        this.ticksUntilEruption = BedrockFluidSpringHelper.readTicksUntilEruptionFromNbt(compound);
     }
 
     @Override
     public @NotNull NBTTagCompound writeToNBT(@NotNull NBTTagCompound compound) {
         super.writeToNBT(compound);
-        compound.setInteger("Timer", timer);
-        compound.setInteger("TicksUntilEruption", ticksUntilEruption);
+        BedrockFluidSpringHelper.writeStateToNbt(compound, timer, ticksUntilEruption);
         return compound;
     }
 

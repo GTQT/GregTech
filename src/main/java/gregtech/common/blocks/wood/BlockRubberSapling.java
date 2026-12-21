@@ -51,8 +51,10 @@ public class BlockRubberSapling extends BlockBush implements IGrowable {
             }
 
             // longer than the vanilla growth requirement
-            if (worldIn.getLightFromNeighbors(pos.up()) >= 9 && rand.nextInt(30) == 0) {
-                if (state.getValue(STAGE) == 0) {
+            if (WoodBlockHelper.hasEnoughLightForSaplingGrowth(worldIn.getLightFromNeighbors(pos.up())) &&
+                    WoodBlockHelper.passesSaplingGrowthRoll(
+                            rand.nextInt(WoodBlockHelper.SAPLING_GROWTH_CHANCE_BOUND))) {
+                if (WoodBlockHelper.shouldAdvanceSaplingStageOnly(state.getValue(STAGE))) {
                     worldIn.setBlockState(pos, state.cycleProperty(STAGE), 4);
                 } else {
                     this.grow(worldIn, rand, pos, state);
@@ -65,12 +67,12 @@ public class BlockRubberSapling extends BlockBush implements IGrowable {
     @NotNull
     @SuppressWarnings("deprecation")
     public IBlockState getStateFromMeta(int meta) {
-        return this.getDefaultState().withProperty(STAGE, (meta & 8) >> 3);
+        return this.getDefaultState().withProperty(STAGE, WoodBlockHelper.saplingStageFromMeta(meta));
     }
 
     @Override
     public int getMetaFromState(@NotNull IBlockState state) {
-        return state.getValue(STAGE) << 3;
+        return WoodBlockHelper.encodeSaplingMeta(state.getValue(STAGE));
     }
 
     @Override
