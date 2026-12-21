@@ -34,7 +34,7 @@ public class ItemBlockHeatConductor extends ItemBlockMaterialPipe<HeatConductorT
 
         tooltip.add(I18n.format("gregtech.heat_conductor.max_temperature", properties.getMaxTemperature()));
         tooltip.add(I18n.format("gregtech.heat_conductor.heat_transfer", properties.getHeatTransfer()));
-        tooltip.add(I18n.format("gregtech.heat_conductor.heat_loss", properties.getHeatLossPerBlock()));
+        tooltip.add(I18n.format("gregtech.heat_conductor.heat_loss", properties.getHeatLossPerBlock() * 100.0f));
 
         if (TooltipHelper.isShiftDown()) {
             tooltip.add(I18n.format("gregtech.tool_action.wrench.connect"));

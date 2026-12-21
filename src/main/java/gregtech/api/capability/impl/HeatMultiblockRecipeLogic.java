@@ -27,6 +27,10 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
     int recipeTemperature;
     protected int recipeOperatingTemperature;
     private boolean preparingRecipe;
+    private int durationOcTier;
+    private int parallelBaseTier;
+    private int durationBeforeBonus;
+    private int durationAfterBonus;
     HeatMultiblockController metaTileEntity;
 
     public HeatMultiblockRecipeLogic(HeatMultiblockController tileEntity) {
@@ -62,8 +66,31 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
     @Override
     protected void runOverclockingLogic(OCParams ocParams, OCResult ocResult, RecipePropertyStorage propertyStorage,
                                         long maxVoltage) {
+        parallelBaseTier = Math.max(GTValues.LV, GTUtility.getOCTierByVoltage(ocParams.eut()));
         ocParams.setEut(1L);
         super.runOverclockingLogic(ocParams, ocResult, propertyStorage, maxVoltage);
+        durationOcTier = 0;
+        double ticks = ocParams.duration();
+        for (int i = 0; i < ocParams.ocAmount() && (int) ticks > ocResult.duration(); i++) {
+            ticks *= getOverclockingDurationFactor();
+            durationOcTier = parallelBaseTier + 1;
+            if (ticks < 1) break;
+            parallelBaseTier++;
+        }
+    }
+
+    private int minimumOperatingTemperature(int required, int qualified) {
+        int tier = durationOcTier;
+        int parallel = getOcResult().parallel();
+        // Sub-tick parallelism may be capped after the OC pass by the actual input and output limits.
+        if (parallelBaseTier > 0 && parallel > 1) {
+            tier = parallelBaseTier;
+            for (double count = 1; count < parallel && tier < GTValues.V.length - 1;
+                 count /= getOverclockingDurationFactor()) {
+                tier++;
+            }
+        }
+        return HeatAllocation.minimumOperatingTempK(required, qualified, tier, durationBeforeBonus, durationAfterBonus);
     }
 
     @Override
@@ -120,7 +147,6 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
 
     @Override
     public boolean prepareRecipe(Recipe recipe, IItemHandlerModifiable inputs, IMultipleTankHandler fluids) {
-        // Lock the funded temperature before overclocking and input consumption.
         int required = requiredTemperature(recipe);
         if (!checkTemperature(required)) return false;
         int heat = heatPerTick(recipe);
@@ -133,6 +159,7 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         recipeHeat = heat;
         recipeTemperature = required;
         recipeOperatingTemperature = operating;
+        durationOcTier = parallelBaseTier = 0;
         preparingRecipe = true;
         boolean started = false;
         try {
@@ -149,6 +176,9 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
 
     @Override
     protected boolean hasEnoughPower(long eut, int duration) {
+        if (preparingRecipe) {
+            recipeOperatingTemperature = minimumOperatingTemperature(recipeTemperature, recipeOperatingTemperature);
+        }
         long perTick = appendEfficiency(recipeHeat);
         return !consumesHeat() || perTick <= 0 || HeatAllocation.hasStartupReserve(
                 metaTileEntity.getUsableHeat(recipeOperatingTemperature), perTick, duration);
@@ -160,8 +190,8 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         if (!preparingRecipe) {
             recipeHeat = heatPerTick(recipe);
             recipeTemperature = requiredTemperature(recipe);
-            recipeOperatingTemperature = Math.max(recipeTemperature,
-                    qualifiedTemperature(recipeTemperature, appendEfficiency(recipeHeat), recipe.getDuration()));
+            int qualified = qualifiedTemperature(recipeTemperature, appendEfficiency(recipeHeat), recipe.getDuration());
+            recipeOperatingTemperature = minimumOperatingTemperature(recipeTemperature, qualified);
         }
         super.setupRecipe(recipe);
     }
@@ -170,6 +200,9 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         recipeHeat = 0;
         recipeTemperature = 0;
         recipeOperatingTemperature = 0;
+        durationOcTier = parallelBaseTier = 0;
+        durationBeforeBonus = 0;
+        durationAfterBonus = 0;
     }
 
     @Override
@@ -200,8 +233,8 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         super.deserializeNBT(compound);
         recipeHeat = compound.getInteger("recipeHeat");
         recipeTemperature = compound.getInteger("recipeTemperature");
-        recipeOperatingTemperature = compound.hasKey("recipeOperatingTemperature") ?
-                compound.getInteger("recipeOperatingTemperature") : recipeTemperature;
+        recipeOperatingTemperature = HeatAllocation.restoredOperatingTempK(recipeTemperature,
+                compound.getInteger("recipeOperatingTemperature"));
     }
 
     @Override
@@ -252,9 +285,11 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         int targetTemperature = storage.contains(TemperatureProperty.getInstance()) ?
                 storage.get(TemperatureProperty.getInstance(), 0) : recipeTemperature;
         int bonusCount = (operatingTemperature() - targetTemperature) / 200;
+        durationBeforeBonus = ocResult.duration();
         if (bonusCount > 0) {
             ocResult.setDuration(Math.max(1, (int) (ocResult.duration() * Math.pow(0.9, bonusCount))));
         }
+        durationAfterBonus = ocResult.duration();
     }
 
     public int getTemperature() {
@@ -274,5 +309,9 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
 
     public int calculateBousCount() {
         return SpecializedRecipeLogicMath.clampHeatBonusTier(operatingTemperature(), GTValues.V.length - 1);
+    }
+
+    public int getRecipeRequiredTemperature() {
+        return Math.max(recipeTemperature, recipeOperatingTemperature);
     }
 }

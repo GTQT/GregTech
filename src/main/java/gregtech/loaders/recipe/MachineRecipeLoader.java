@@ -16,6 +16,7 @@ import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.unification.stack.MaterialStack;
 import gregtech.api.unification.stack.UnificationEntry;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.Mods;
 import gregtech.api.util.recipeUtility;
 import gregtech.common.ConfigHolder;
 import gregtech.common.blocks.BlockAsphalt;
@@ -523,6 +524,17 @@ public class MachineRecipeLoader {
                 .outputs(MetaItems.COVER_SHUTTER.getStackForm(2))
                 .EUt(16).duration(100)
                 .buildAndRegister();
+
+        if (!Loader.isModLoaded(Mods.Names.GTQT_CORE)) {
+            RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
+                    .inputs(MetaItems.COVER_SHUTTER.getStackForm())
+                    .input(OrePrefix.plate, Materials.Copper, 2)
+                    .input(OrePrefix.springSmall, Materials.Steel, 2)
+                    .circuitMeta(2)
+                    .outputs(MetaItems.COVER_HEAT_REGULATOR.getStackForm())
+                    .EUt(16).duration(100)
+                    .buildAndRegister();
+        }
 
         FluidStack solder = SolderingAlloy.getFluid(L / 2);
 

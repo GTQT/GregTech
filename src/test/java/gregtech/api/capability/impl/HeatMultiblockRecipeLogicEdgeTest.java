@@ -8,6 +8,7 @@ import gregtech.api.metatileentity.multiblock.HeatMultiblockController;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.recipes.Recipe;
+import gregtech.api.recipes.ingredients.GTRecipeItemInput;
 import gregtech.api.recipes.logic.OCParams;
 import gregtech.api.recipes.logic.OCResult;
 import gregtech.api.recipes.properties.RecipePropertyStorageImpl;
@@ -21,8 +22,11 @@ import gregtech.common.ConfigHolder;
 import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.RecipeUnitTestFixtures;
 
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.items.ItemStackHandler;
 
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterAll;
@@ -58,6 +62,31 @@ class HeatMultiblockRecipeLogicEdgeTest {
     static void restoreMarker() {
         Materials.Stone = prevStone;
         GregTechAPI.markerMaterialRegistry = prevRegistry;
+    }
+
+    @Test
+    void onlyAnActualOverclockLocksTheMvThresholdAboveTheRecipeMinimum() {
+        StubHeatCtrl ctrl = new StubHeatCtrl();
+        ctrl.formed = true;
+        ctrl.temperature = 946;
+        ctrl.heatStored = 100;
+        HeatMultiblockRecipeLogic logic = new HeatMultiblockRecipeLogic(ctrl);
+        RecipePropertyStorageImpl props = new RecipePropertyStorageImpl();
+        props.store(TemperatureProperty.getInstance(), 773);
+        Recipe recipe = RecipeUnitTestFixtures.recipe(Collections.singletonList(
+                new GTRecipeItemInput(new ItemStack(Items.IRON_INGOT))), 100, 1, props);
+        ItemStackHandler inputs = new ItemStackHandler(1);
+        inputs.setStackInSlot(0, new ItemStack(Items.IRON_INGOT));
+        logic.setAllowOverclocking(true);
+        assertTrue(logic.prepareRecipe(recipe, inputs, new FluidTankList(false)));
+        assertTrue(logic.getMaxProgress() < 100);
+        assertEquals(873, logic.recipeOperatingTemperature);
+        logic.invalidate();
+        inputs.setStackInSlot(0, new ItemStack(Items.IRON_INGOT));
+        logic.setAllowOverclocking(false);
+        assertTrue(logic.prepareRecipe(recipe, inputs, new FluidTankList(false)));
+        assertEquals(100, logic.getMaxProgress());
+        assertEquals(773, logic.recipeOperatingTemperature);
     }
 
     @Test

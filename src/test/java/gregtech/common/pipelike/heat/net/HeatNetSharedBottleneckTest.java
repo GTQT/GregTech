@@ -49,8 +49,8 @@ class HeatNetSharedBottleneckTest {
     void branchesSpendTheSharedBudgetIncludingLossesAndChargeTheEntryOnlyOnce() {
         TestConductor entry = pipe(0, 1200, 500);
         TestConductor thin = pipe(1, 1200, 100);
-        TestConductor north = pipe(2, 1200, 200);
-        TestConductor east = pipe(3, 1200, 200);
+        TestConductor north = pipe(2, 1200, 200, 0.25f);
+        TestConductor east = pipe(3, 1200, 200, 0.5f);
         IHeatable first = sink(1200, 30);
         IHeatable second = sink(1200, 100);
         HeatNetHandler handler = handler(entry,
@@ -163,8 +163,8 @@ class HeatNetSharedBottleneckTest {
         assertEquals(RecipeFailureCode.NONE, other.getLastTransferFailure());
     }
 
-    private TestConductor pipe(int x, int limit, int flow) {
-        TestConductor pipe = new TestConductor(limit, flow, 0);
+    private TestConductor pipe(int x, int limit, int flow, float... loss) {
+        TestConductor pipe = new TestConductor(limit, flow, loss.length == 0 ? 0 : loss[0]);
         world.putTile(new BlockPos(x, 64, 0), pipe);
         return pipe;
     }

@@ -4,6 +4,7 @@ import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.common.pipelike.heat.net.HeatNet;
 import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.LongDistanceTestWorld;
 
@@ -102,13 +103,11 @@ class HeatContainerHandlerTest {
         HeatContainerHandler lowCap = HeatContainerHandler.receiverContainer(mte, 1000L, 200, 100L);
         assertEquals(293, lowCap.getMaxTemperature());
         assertEquals(1L, lowCap.transferHeat(1L, 293));
-
         HeatContainerHandler handler = HeatContainerHandler.receiverContainer(mte, 1000L, 1000, 100L);
         handler.setTemperature(100);
         assertEquals(293, handler.getTemperature());
         handler.setTemperature(1150);
         assertEquals(1000, handler.getTemperature());
-        assertEquals(0, mte.explosions);
         handler.setTemperature(1200);
         assertEquals(1000, handler.getTemperature());
         assertEquals(0, mte.explosions);
@@ -136,7 +135,6 @@ class HeatContainerHandlerTest {
         when(neighbor.transferHeat(80L, 600)).thenReturn(60L);
         world.putTile(pos.offset(EnumFacing.NORTH),
                 new LongDistanceTestWorld.CapTile<>(GregtechCapabilities.CAPABILITY_HEAT_CONTAINER, neighbor), true);
-
         HeatContainerHandler emitter = HeatContainerHandler.emitterContainer(mte, 500L, 1000, 80L);
         emitter.setSideOutputCondition(side -> side == EnumFacing.NORTH);
         emitter.setSideInputCondition(side -> side == EnumFacing.SOUTH);
@@ -144,6 +142,7 @@ class HeatContainerHandlerTest {
         emitter.setTemperature(600);
         mte.timer = 1L;
         emitter.update();
+        HeatNet.settleWorld(world);
         assertEquals(40L, emitter.getHeatStored());
         assertEquals(0L, emitter.getOutputPerSec());
         mte.timer = 20L;
@@ -170,6 +169,7 @@ class HeatContainerHandlerTest {
         source.setHeatStored(80);
         source.setTemperature(873);
         source.update();
+        HeatNet.settleWorld(world);
         assertEquals(80L, source.getHeatStored());
         assertTrue(source.getOverheatWarning().isOutput());
         assertEquals(673, source.getOverheatWarning().getLimitTemperature());
@@ -178,14 +178,14 @@ class HeatContainerHandlerTest {
         world.getWorldInfo().setWorldTotalTime(11L);
         source.setTemperature(473);
         source.update();
+        HeatNet.settleWorld(world);
         assertEquals(80L, sink.getHeatStored());
         assertTrue(source.getOverheatWarning().isActive(49));
         assertFalse(source.getOverheatWarning().isActive(50));
     }
 
     private static final class StubMte extends MetaTileEntity {
-        int explosions;
-        int dirtyCalls;
+        int explosions, dirtyCalls;
         long timer = 1L;
         StubMte() { super(new ResourceLocation("gregtech", "test_heat_handler_mte")); }
         @Override public void markDirty() { dirtyCalls++; }

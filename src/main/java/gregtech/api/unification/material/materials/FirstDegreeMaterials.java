@@ -305,6 +305,7 @@ public class FirstDegreeMaterials {
                         .enchantment(Enchantments.BANE_OF_ARTHROPODS, 3)
                         .enchantment(Enchantments.EFFICIENCY, 1).build())
                 .rotorStats(7.0f, 3.0f, 512)
+                .heatConductorProperties(1550, 100, 0.008f)
                 .build();
 
         Kanthal = Material.builder(288, gregtechId("kanthal"))
@@ -615,6 +616,7 @@ public class FirstDegreeMaterials {
                 .rotorStats(6.0f, 3.0f, 512)
                 .fluidPipeProperties(1855, 50, true)
                 .cableProperties(V[EV], 2, 2)
+                .heatConductorProperties(1350, 120, 0.015f)
                 .blast(b -> b.temp(1000).blastStats(VA[MV], 800)) // no gas tier for steel
                 .build();
 

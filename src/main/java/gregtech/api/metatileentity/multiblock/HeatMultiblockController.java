@@ -3,14 +3,20 @@ package gregtech.api.metatileentity.multiblock;
 import gregtech.api.capability.IHeatMachine;
 import gregtech.api.capability.IHeatable;
 import gregtech.api.capability.impl.FluidTankList;
+import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.api.capability.impl.HeatMultiblockRecipeLogic;
 import gregtech.api.capability.impl.ItemHandlerList;
+import gregtech.api.heat.IHeatPriorityProvider;
+import gregtech.api.heat.IHeatTrendSource;
 import gregtech.api.heat.IThermalEndpoint;
 import gregtech.api.heat.OverheatWarning;
+import gregtech.api.heat.ThermalPriority;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.api.metatileentity.multiblock.ui.TemplateBarBuilder;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuiTheme;
+import gregtech.api.mui.widget.HeatTrendPanel;
+import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.util.HeatHatchUtil;
 import gregtech.api.util.KeyUtil;
@@ -32,8 +38,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
 
-public abstract class HeatMultiblockController extends RecipeMapMultiblockController implements ProgressBarMultiblock,
-                                                                                                IHeatMachine {
+public abstract class HeatMultiblockController extends RecipeMapMultiblockController
+        implements ProgressBarMultiblock, IHeatMachine, IHeatPriorityProvider, IHeatTrendSource {
+
+    @Override
+    public ThermalPriority getThermalPriority() {
+        return isStructureFormed() && recipeMapWorkable != null && recipeMapWorkable.getProgress() > 0 ?
+                ThermalPriority.ACTIVE_PROCESS : ThermalPriority.PREHEAT_READY;
+    }
 
     List<IHeatable> heatHatch = null;
 
@@ -80,22 +92,7 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
     }
 
     private long getHatchOverheatTemperatures() {
-        if (!isStructureFormed()) return 0L;
-        List<IHeatable> hatches = getHeatHatch();
-        if (hatches == null || hatches.isEmpty()) return 0L;
-        long tick = getWorld() == null ? 0L : getWorld().getTotalWorldTime();
-        OverheatWarning latest = null;
-        for (IHeatable hatch : hatches) {
-            if (!(hatch instanceof IThermalEndpoint endpoint)) continue;
-            OverheatWarning warning = endpoint.getOverheatWarning();
-            if (warning != null && warning.isActive(tick) &&
-                    (latest == null || warning.getTriggerTick() > latest.getTriggerTick())) {
-                latest = warning;
-            }
-        }
-        // Send one atomic pair so a change of hatch cannot mix readings from two different transfers.
-        return latest == null ? 0L : ((long) latest.getSourceTemperature() << 32) |
-                (latest.getLimitTemperature() & 0xFFFFFFFFL);
+        return isStructureFormed() ? HeatHatchUtil.packActiveOverheat(getHeatHatch(), getTrendWorldTick()) : 0L;
     }
 
     private static IKey overheatText(long temperatures) {
@@ -230,5 +227,73 @@ public abstract class HeatMultiblockController extends RecipeMapMultiblockContro
     @Override
     public boolean getIsWeatherOrTerrainResistant() {
         return true;
+    }
+
+    @Override
+    protected void registerSidePanelButtons(@NotNull SidePanel sidePanel) {
+        super.registerSidePanelButtons(sidePanel);
+        sidePanel.add(HeatTrendPanel.createButton(sidePanel.getSyncManager(), getStackForm(), this));
+    }
+
+    @Override
+    public long getTrendWorldTick() {
+        return getWorld() == null ? 0L : getWorld().getTotalWorldTime();
+    }
+
+    @Override
+    public int getTrendTemperatureK() {
+        return isStructureFormed() ? getTemperature() : HeatContainerHandler.AMBIENT_TEMPERATURE;
+    }
+
+    @Override
+    public int getTrendRequiredTemperatureK() {
+        if (!isStructureFormed()) return 0;
+        return recipeMapWorkable instanceof HeatMultiblockRecipeLogic heatLogic ?
+                heatLogic.getRecipeRequiredTemperature() : 0;
+    }
+
+    @Override
+    public int getTrendMaxTemperatureK() {
+        return isStructureFormed() ? HeatHatchUtil.getTrendMaxTemperatureK(getHeatHatch(), getTrendWorldTick()) :
+                HeatContainerHandler.AMBIENT_TEMPERATURE;
+    }
+
+    @Override
+    public int getTrendOverheatAttemptK() {
+        return isStructureFormed() ? HeatHatchUtil.getTrendOverheatAttemptK(getHeatHatch(), getTrendWorldTick()) : 0;
+    }
+
+    @Override
+    public long getTrendStoredHu() {
+        return isStructureFormed() ? getHeatStored() : 0L;
+    }
+
+    @Override
+    public long getTrendCapacityHu() {
+        return isStructureFormed() ? getHeatCapacity() : 0L;
+    }
+
+    @Override
+    public long getTrendInputHuPerTick() {
+        if (!isStructureFormed()) return 0L;
+        List<IHeatable> hatches = getHeatHatch();
+        if (hatches == null || hatches.isEmpty()) return 0L;
+        long sumPerSec = 0L;
+        for (IHeatable hatch : hatches) {
+            if (hatch != null) sumPerSec += hatch.getInputPerSec();
+        }
+        return Math.round(sumPerSec / 20.0);
+    }
+
+    @Override
+    public long getTrendOutputHuPerTick() {
+        if (!isStructureFormed()) return 0L;
+        List<IHeatable> hatches = getHeatHatch();
+        if (hatches == null || hatches.isEmpty()) return 0L;
+        long sumPerSec = 0L;
+        for (IHeatable hatch : hatches) {
+            if (hatch != null) sumPerSec += hatch.getOutputPerSec();
+        }
+        return Math.round(sumPerSec / 20.0);
     }
 }

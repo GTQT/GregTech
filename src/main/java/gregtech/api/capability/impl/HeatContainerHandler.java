@@ -2,10 +2,17 @@ package gregtech.api.capability.impl;
 
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
+import gregtech.api.heat.IHeatPriorityProvider;
+import gregtech.api.heat.IHeatRegulatorCover;
 import gregtech.api.heat.IThermalEndpoint;
 import gregtech.api.heat.OverheatWarning;
+import gregtech.api.heat.SensibleHeatLedger;
+import gregtech.api.heat.ThermalPriority;
 import gregtech.api.metatileentity.MTETrait;
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.util.TaskScheduler;
+import gregtech.common.pipelike.heat.net.HeatNet;
+import gregtech.common.pipelike.heat.net.HeatNetHandler;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -18,7 +25,18 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Predicate;
 
-public class HeatContainerHandler extends MTETrait implements IHeatable, IThermalEndpoint {
+public class HeatContainerHandler extends MTETrait implements IHeatable, IThermalEndpoint, IHeatPriorityProvider {
+
+    private static final int THERMAL_VERSION = 2;
+    private SensibleHeatLedger ledger;
+    private double conductance;
+    private double platformRate;
+    private double inputFraction;
+    private double outputFraction;
+    private double receivedThisTick;
+    private double sentThisTick;
+    private IHeatRegulatorCover inputMeter;
+    private double prepaidInput;
 
     /** 环境温度（K）。任何温度都不会低于它。 */
     public static final int AMBIENT_TEMPERATURE = EnergyContainerMath.DEFAULT_AMBIENT_TEMPERATURE;
@@ -67,6 +85,60 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         return new HeatContainerHandler(tileEntity, maxHeatCapacity, maxTemperature, maxInputHeatFlow, 0L);
     }
 
+    public HeatContainerHandler enableSensibleHeat(double conductanceHuPerTickK) {
+        return enableSensibleHeat(conductanceHuPerTickK, maxOutputHeatFlow);
+    }
+
+    public HeatContainerHandler enableSensibleHeat(double conductanceHuPerTickK, double platformRateHuPerTick) {
+        if (!Double.isFinite(platformRateHuPerTick) || platformRateHuPerTick < 0 ||
+                !Double.isFinite(conductanceHuPerTickK) || conductanceHuPerTickK < 0 ||
+                (maxOutputHeatFlow > 0 && conductanceHuPerTickK == 0)) {
+            throw new IllegalArgumentException("Invalid heat conductance");
+        }
+        if (ledger != null) throw new IllegalStateException("Heat ledger already initialized");
+        conductance = conductanceHuPerTickK;
+        platformRate = Math.min(maxOutputHeatFlow, platformRateHuPerTick);
+        ledger = new SensibleHeatLedger(maxHeatCapacity, maxTemperature);
+        ledger.restore(heatStored, 0);
+        return this;
+    }
+
+    @Override
+    @Nullable
+    public SensibleHeatLedger getSensibleHeatLedger() {
+        return ledger;
+    }
+
+    public double getPlatformRate() {
+        return platformRate;
+    }
+
+    public double getConductance() {
+        return conductance;
+    }
+
+    @Override
+    public ThermalPriority getThermalPriority() {
+        return metaTileEntity instanceof IHeatPriorityProvider provider ?
+                provider.getThermalPriority() : ThermalPriority.PREHEAT_READY;
+    }
+
+    @Override
+    public int getHeatWeight() {
+        return metaTileEntity instanceof IHeatPriorityProvider provider ? provider.getHeatWeight() : 1;
+    }
+
+    @Override
+    public double getHeatDemandHu() {
+        return metaTileEntity instanceof IHeatPriorityProvider provider ?
+                provider.getHeatDemandHu() : Double.POSITIVE_INFINITY;
+    }
+
+    @Nullable
+    public IHeatRegulatorCover getRegulator(EnumFacing side) {
+        return metaTileEntity.getCoverAtSide(side) instanceof IHeatRegulatorCover cover ? cover : null;
+    }
+
     public long getMaxInputHeatFlow() {
         return maxInputHeatFlow;
     }
@@ -111,8 +183,13 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     @Override
     public NBTTagCompound serializeNBT() {
         NBTTagCompound compound = new NBTTagCompound();
-        compound.setLong("HeatStored", heatStored);
-        compound.setInteger("Temperature", currentTemperature);
+        compound.setLong("HeatStored", getHeatStored());
+        compound.setInteger("Temperature", getTemperature());
+        if (ledger != null) {
+            compound.setInteger("ThermalModelVersion", THERMAL_VERSION);
+            compound.setDouble("EnthalpyHu", ledger.storedHu());
+            compound.setDouble("HeatCompensationHu", ledger.compensationHu());
+        }
         compound.setInteger("MaxTemperature", maxTemperature);
         compound.setLong("MaxHeatCapacity", maxHeatCapacity);
         return compound;
@@ -120,6 +197,19 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
+        if (ledger != null) {
+            int version = compound.getInteger("ThermalModelVersion");
+            if (version > THERMAL_VERSION || version == THERMAL_VERSION && !compound.hasKey("EnthalpyHu", 6)) {
+                throw new IllegalStateException("Incompatible thermal model " + version);
+            }
+            if (version == THERMAL_VERSION) {
+                ledger.restore(compound.getDouble("EnthalpyHu"), compound.getDouble("HeatCompensationHu"));
+            } else {
+                ledger.restore(EnergyContainerMath.clampStored(compound.getLong("HeatStored"), maxHeatCapacity), 0);
+            }
+            heatStored = (long) ledger.storedHu();
+            return;
+        }
         this.maxHeatCapacity = Math.max(0L, compound.getLong("MaxHeatCapacity"));
         this.heatStored = EnergyContainerMath.clampStored(compound.getLong("HeatStored"), maxHeatCapacity);
         this.maxTemperature = EnergyContainerMath.ambientTemperature(compound.getInteger("MaxTemperature"));
@@ -134,14 +224,44 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public long getUsableHeat(int requiredTemperature) {
+        if (ledger != null) return (long) ledger.usableHeatHu(requiredTemperature);
         return getTemperature() >= requiredTemperature ? getHeatStored() : 0L;
     }
 
     @Override
     public long tryConsumeHeat(long amount, int requiredTemperature, boolean simulate) {
+        if (ledger != null) return (long) tryConsumeHeatExact(amount, requiredTemperature, simulate);
         if (amount <= 0 || getUsableHeat(requiredTemperature) < amount) return 0L;
         if (!simulate) setHeatStored(getHeatStored() - amount);
         return amount;
+    }
+
+    @Override
+    public double tryConsumeHeatExact(double amount, int requiredTemperature, boolean simulate) {
+        if (ledger == null) return IThermalEndpoint.super.tryConsumeHeatExact(amount, requiredTemperature, simulate);
+        if (!(amount > 0) || ledger.usableHeatHu(requiredTemperature) < amount) return 0;
+        return simulate ? amount : -changeHeatExact(-amount);
+    }
+
+    public double changeHeatExact(double amount) {
+        if (ledger == null) throw new IllegalStateException("Not a sensible heat container");
+        double delta = ledger.change(amount);
+        if (delta == 0) return 0;
+        heatStored = (long) ledger.storedHu();
+        if (delta > 0) {
+            inputFraction += delta;
+            heatInputPerSec += (long) inputFraction;
+            inputFraction -= (long) inputFraction;
+        } else {
+            outputFraction -= delta;
+            heatOutputPerSec += (long) outputFraction;
+            outputFraction -= (long) outputFraction;
+        }
+        World world = metaTileEntity.getWorld();
+        if (world != null && !world.isRemote && !TaskScheduler.isPreviewWorld(world.getClass())) {
+            metaTileEntity.markDirty();
+        }
+        return delta;
     }
 
     @NotNull
@@ -165,6 +285,13 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     }
 
     public void setHeatStored(long heatStored) {
+        if (ledger != null) {
+            long next = EnergyContainerMath.clampStored(heatStored, maxHeatCapacity);
+            changeHeatExact(next - ledger.storedHu());
+            ledger.restore(next, 0);
+            this.heatStored = next;
+            return;
+        }
         long oldHeatStored = this.heatStored;
         this.heatStored = EnergyContainerMath.clampStored(heatStored, maxHeatCapacity);
         if (isEmptyReceiver()) setTemperature(AMBIENT_TEMPERATURE);
@@ -180,6 +307,10 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         long now = world == null ? Long.MIN_VALUE : world.getTotalWorldTime();
         if (world != null && lastFlowResetTick == now) return;
         lastFlowResetTick = now;
+        receivedThisTick = 0;
+        inputMeter = null;
+        prepaidInput = 0;
+        sentThisTick = 0;
         inputHeatFlowThisTick = 0;
         outputHeatFlowThisTick = 0;
     }
@@ -188,7 +319,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     public void update() {
         World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
         resetTickFlows(world);
-        if (world == null || world.isRemote) return;
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
 
         if (metaTileEntity.getOffsetTimer() % 20 == 0) {
             lastHeatInputPerSec = heatInputPerSec;
@@ -197,54 +328,29 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
             heatOutputPerSec = 0;
         }
 
-        if (getHeatStored() > 0 && getMaxOutputHeatFlow() > 0) {
-            // 预算同时受"存量"和"本 tick 剩余输出额度"限制
-            long budget = Math.min(getHeatStored(),
-                    EnergyContainerMath.availableSpace(outputHeatFlowThisTick, getMaxOutputHeatFlow()));
-
-            for (EnumFacing side : EnumFacing.VALUES) {
-                if (budget <= 0) break;
-                if (!canOutputHeat(side)) continue;
-
-                TileEntity tileEntity = metaTileEntity.getNeighbor(side);
-                EnumFacing oppositeSide = side.getOpposite();
-                if (tileEntity == null) continue;
-
-                IHeatable heatable = tileEntity.getCapability(
-                        GregtechCapabilities.CAPABILITY_HEAT_CONTAINER, oppositeSide);
-                if (heatable == null || !heatable.canAcceptHeat()) continue;
-
-                long offered = Math.min(budget, getMaxOutputHeatFlow());
-                if (offered <= 0) break;
-
-                int sourceTemperature = getTemperature();
-                long accepted = heatable.transferHeat(offered, sourceTemperature);
-                int limit = heatable.getLastTransferOverheatLimit();
-                if (limit > 0 && sourceTemperature > limit) {
-                    overheatWarning.record(sourceTemperature, limit, world.getTotalWorldTime(), true);
-                }
-                if (accepted <= 0) continue;
-
-                budget -= accepted;
-                outputHeatFlowThisTick += accepted;
-
-                setHeatStored(getHeatStored() - accepted);
-            }
+        if (getMaxOutputHeatFlow() > 0 && (ledger != null || getHeatStored() > 0)) {
+            HeatNet.enqueueSource(world, this);
         }
     }
 
     @Override
     public long transferHeat(long heatToTransfer, int sourceTemperature) {
+        return receiveWholeHeat(heatToTransfer, sourceTemperature, Integer.MAX_VALUE);
+    }
+
+    private long receiveWholeHeat(long heatToTransfer, int sourceTemperature, int targetLimitK) {
         lastTransferOverheatLimit = 0;
         if (heatToTransfer <= 0) return 0L;
+        if (ledger != null) {
+            double allowed = receiveHeat(heatToTransfer, sourceTemperature, targetLimitK, true);
+            return allowed < 1 ? 0 : (long) receiveHeat((long) allowed, sourceTemperature, targetLimitK, false);
+        }
         World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
         if (sourceTemperature > maxTemperature) {
-            handleOverheat(sourceTemperature);
-            lastTransferOverheatLimit = maxTemperature;
-            overheatWarning.record(sourceTemperature, maxTemperature, world == null ? 0L : world.getTotalWorldTime(), false);
+            rejectOverheat(sourceTemperature, world == null ? 0L : world.getTotalWorldTime());
             return 0L;
         }
-        if (!canAcceptHeat()) return 0L;
+        if (!canAcceptHeat() || sourceTemperature > targetLimitK) return 0L;
 
         if (world != null) resetTickFlows(world);
         long availableSpace = EnergyContainerMath.availableSpace(heatStored, maxHeatCapacity);
@@ -267,6 +373,77 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         return heatToAccept;
     }
 
+    public double inputBudget() {
+        World world = metaTileEntity.getWorld();
+        if (world != null) resetTickFlows(world);
+        return Math.max(0, Math.min(ledger.remainingHu(), maxInputHeatFlow - receivedThisTick));
+    }
+
+    public double outputBudget() {
+        if (ledger == null) {
+            return Math.min(getHeatStored(),
+                    EnergyContainerMath.availableSpace(outputHeatFlowThisTick, getMaxOutputHeatFlow()));
+        }
+        return Math.min(ledger.storedHu(), Math.max(0, maxOutputHeatFlow - sentThisTick));
+    }
+
+    public void debitOutput(double spent) {
+        if (ledger == null) {
+            long whole = (long) Math.rint(spent);
+            if (whole <= 0 || Math.abs(spent - whole) > 1e-9 || whole > outputBudget()) {
+                throw new IllegalStateException("Thermal source exceeded its reserved heat");
+            }
+            outputHeatFlowThisTick += whole;
+            setHeatStored(getHeatStored() - whole);
+            return;
+        }
+        if (!(spent >= 0) || spent > outputBudget() || changeHeatExact(-spent) != -spent) {
+            throw new IllegalStateException("Thermal source exceeded its reserved heat");
+        }
+        sentThisTick += spent;
+    }
+
+    public double receiveHeat(double offered, double sourceK, int limitK, boolean simulate) {
+        if (ledger == null || !Double.isFinite(sourceK) || !(offered > 0)) return 0;
+        World world = metaTileEntity.getWorld();
+        long tick = world == null ? 0 : world.getTotalWorldTime();
+        int warningK = (int) Math.ceil(sourceK);
+        if (sourceK > maxTemperature) {
+            rejectOverheat(warningK, tick);
+            return 0;
+        }
+        if (!canAcceptHeat()) return 0;
+        if (world != null) resetTickFlows(world);
+        IHeatRegulatorCover cover = getRegulator(metaTileEntity.getFrontFacing());
+        if (cover != null) limitK = Math.min(limitK, cover.getMaxAllowedTargetTempK());
+        double ceiling = SensibleHeatLedger.maximumHu(ledger.spec(), Math.min(sourceK, limitK));
+        double room = Math.min(ledger.remainingHu(), ceiling - ledger.storedHu());
+        double accepted = Math.min(offered, Math.min(room, maxInputHeatFlow - receivedThisTick));
+        if (!(accepted > 0)) return 0;
+        double credit = inputMeter == cover ? prepaidInput : 0;
+        if (cover != null && accepted > credit) {
+            long request = (long) Math.ceil(accepted - credit);
+            long allowedQuota = HeatNetHandler.filter(cover, request, warningK, tick, true);
+            accepted = Math.min(accepted, credit + allowedQuota);
+            while (accepted > 0 && (accepted > credit + allowedQuota || (accepted - credit) > allowedQuota)) {
+                accepted = Math.nextDown(accepted);
+            }
+        }
+        if (simulate || accepted == 0) return accepted;
+        if (cover != null) {
+            double unpaid = accepted - credit;
+            long charge = Math.max(0L, (long) Math.ceil(unpaid));
+            HeatNetHandler.filter(cover, charge, warningK, tick, false);
+            prepaidInput = charge - unpaid;
+            inputMeter = cover;
+        }
+        double actual = changeHeatExact(accepted);
+        receivedThisTick += actual;
+        lastThermalFailure = RecipeFailureCode.NONE;
+        lastTransferOverheatLimit = 0;
+        return actual;
+    }
+
     @Override
     public long getHeatCapacity() {
         return this.maxHeatCapacity;
@@ -275,6 +452,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     @Override
     public boolean canAcceptHeat() {
         // 只能进不能出的容器（如热输出仓）不应该报告"可以接受热量"
+        if (ledger != null) return maxInputHeatFlow > 0 && ledger.remainingHu() > 0;
         return maxInputHeatFlow > 0 && heatStored < maxHeatCapacity && currentTemperature <= maxTemperature;
     }
 
@@ -284,7 +462,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public boolean canOutputHeat() {
-        return getMaxOutputHeatFlow() > 0 && heatStored > 0;
+        return getMaxOutputHeatFlow() > 0 && (ledger == null ? heatStored > 0 : ledger.storedHu() > 0);
     }
 
     public boolean canOutputHeat(EnumFacing side) {
@@ -293,6 +471,10 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public long changeHeat(long heatToAdd) {
+        if (ledger != null) {
+            long delta = Math.max(-getHeatStored(), Math.min(heatToAdd, (long) ledger.remainingHu()));
+            return (long) changeHeatExact(delta);
+        }
         long oldHeatStored = getHeatStored();
         long newHeatStored = EnergyContainerMath.computeHeatAfterChange(oldHeatStored, heatToAdd, maxHeatCapacity);
         setHeatStored(newHeatStored);
@@ -301,12 +483,13 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public int getTemperature() {
-        return this.currentTemperature;
+        return ledger == null ? this.currentTemperature : (int) ledger.temperatureK();
     }
 
     @Override
     public void setTemperature(int temperature) {
         if (temperature > maxTemperature) handleOverheat(temperature);
+        if (ledger != null) return;
         int clamped = Math.min(maxTemperature, Math.max(AMBIENT_TEMPERATURE, temperature));
         if (currentTemperature == clamped) return;
         currentTemperature = clamped;
@@ -321,8 +504,22 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public void setMaxTemperature(int maxTemperature) {
-        this.maxTemperature = EnergyContainerMath.ambientTemperature(maxTemperature);
+        int rating = EnergyContainerMath.ambientTemperature(maxTemperature);
+        if (ledger != null) {
+            if (rating <= AMBIENT_TEMPERATURE) throw new IllegalArgumentException("Invalid sensible heat rating");
+            if (ledger.temperatureK() > rating) handleOverheat((int) Math.ceil(ledger.temperatureK()));
+            SensibleHeatLedger replacement = new SensibleHeatLedger(maxHeatCapacity, rating);
+            replacement.restore(ledger.storedHu(), ledger.compensationHu());
+            ledger = replacement;
+        }
+        this.maxTemperature = rating;
         setTemperature(currentTemperature);
+    }
+
+    public void rejectOverheat(int temperature, long tick) {
+        handleOverheat(temperature);
+        lastTransferOverheatLimit = maxTemperature;
+        overheatWarning.record(temperature, maxTemperature, tick, false);
     }
 
     protected void handleOverheat(int temperature) {
@@ -335,6 +532,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     }
 
     public long getHeatCanBeInserted() {
+        if (ledger != null) return (long) ledger.remainingHu();
         return EnergyContainerMath.availableSpace(heatStored, maxHeatCapacity);
     }
 

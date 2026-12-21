@@ -13,6 +13,8 @@ import com.cleanroommc.modularui.widgets.layout.Flow;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -43,6 +45,7 @@ public final class SidePanel {
     private final Flow content;
     /** 限高 + 滚动的外层容器。 */
     private final ButtonList column;
+    private final boolean attachedToExisting;
 
     public SidePanel(@NotNull PosGuiData guiData, @NotNull PanelSyncManager syncManager) {
         this.guiData = guiData;
@@ -54,7 +57,7 @@ public final class SidePanel {
                 .reverseLayout(true)
                 .childPadding(2)
                 .crossAxisAlignment(Alignment.CrossAxis.CENTER);
-        this.column = new ButtonList()
+        this.column = new ButtonList(this.content)
                 .name("side_panel")
                 .width(22)
                 // 上限 = 主面板高度；wrapTight 让内容更短时收缩到内容高度，避免面板矮时留一条空壳。
@@ -68,6 +71,35 @@ public final class SidePanel {
                 .background(GTGuiTextures.BACKGROUND_POPUP)
                 .scrollDirection(new VerticalScrollData())
                 .child(this.content);
+        this.attachedToExisting = false;
+    }
+
+    private SidePanel(@NotNull PosGuiData guiData, @NotNull PanelSyncManager syncManager, @NotNull ButtonList existing) {
+        this.guiData = guiData;
+        this.syncManager = syncManager;
+        this.content = existing.content;
+        this.column = existing;
+        this.attachedToExisting = true;
+    }
+
+    /**
+     * 若主面板上已经挂有侧边栏（例如多方块 {@code MultiblockUIFactory} 先建好的那一列），直接复用同一列，
+     * 避免二次挂载在相同位置叠出两列互相遮挡的按钮。
+     */
+    public static @NotNull SidePanel resolve(@NotNull PosGuiData guiData,
+                                             @NotNull PanelSyncManager syncManager,
+                                             @NotNull ModularPanel mainPanel) {
+        ButtonList existing = findExistingColumn(mainPanel);
+        return existing != null ? new SidePanel(guiData, syncManager, existing) : new SidePanel(guiData, syncManager);
+    }
+
+    private static @Nullable ButtonList findExistingColumn(@NotNull ModularPanel mainPanel) {
+        for (IWidget child : mainPanel.getChildren()) {
+            if (child instanceof ButtonList buttonList) {
+                return buttonList;
+            }
+        }
+        return null;
     }
 
     /** 打开界面的玩家/坐标信息，覆盖板入口按钮需要。 */
@@ -121,13 +153,30 @@ public final class SidePanel {
         return this.content.getChildren().isEmpty();
     }
 
-    /** 挂到主面板上；列是空的时候什么也不做。 */
+    /** 挂到主面板上；列是空的时候什么也不做；若主面板已有侧边栏则把新按钮并入同一列。 */
     public void attachTo(@NotNull ModularPanel mainPanel) {
-        if (!isEmpty()) {
-            mainPanel.child(this.column);
+        if (this.attachedToExisting || isEmpty()) {
+            return;
         }
+        ButtonList existing = findExistingColumn(mainPanel);
+        if (existing != null && existing != this.column) {
+            List<IWidget> pending = new ArrayList<>(this.content.getChildren());
+            this.content.removeAll();
+            for (IWidget button : pending) {
+                existing.content.child(button);
+            }
+            return;
+        }
+        mainPanel.child(this.column);
     }
 
     /** {@link ListWidget} 的自引用泛型需要一个具体子类，省得在字段上写通配符。 */
-    private static final class ButtonList extends ListWidget<IWidget, ButtonList> {}
+    private static final class ButtonList extends ListWidget<IWidget, ButtonList> {
+
+        final Flow content;
+
+        ButtonList(@NotNull Flow content) {
+            this.content = content;
+        }
+    }
 }

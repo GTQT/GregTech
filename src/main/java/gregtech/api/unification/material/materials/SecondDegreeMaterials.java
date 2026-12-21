@@ -128,6 +128,7 @@ public class SecondDegreeMaterials {
                 .rotorStats(8.0f, 4.0f, 2560)
                 .fluidPipeProperties(3587, 225, true, true, false, false)
                 .cableProperties(V[IV], 3, 2)
+                .heatConductorProperties(2200, 400, 0.010f)
                 .blast(b -> b
                         .temp(4000, GasTier.MID)
                         .blastStats(VA[EV], 1000)

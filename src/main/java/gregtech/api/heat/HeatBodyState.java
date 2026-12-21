@@ -16,6 +16,11 @@ public final class HeatBodyState {
     }
 
     static double temperatureAt(HeatBodySpec spec, double hu) {
+        if (spec.workingReserveHu > 0) {
+            if (hu >= spec.maxEnthalpyHu - spec.workingReserveHu) return spec.maxTemperature;
+            return Math.min(Math.nextDown((double) spec.maxTemperature),
+                    spec.ambientTemperature + hu / spec.sensibleCapacity);
+        }
         if (!spec.hasPhaseChange || hu < spec.meltStartHu) {
             return spec.ambientTemperature + hu / spec.sensibleCapacity;
         }
@@ -35,6 +40,9 @@ public final class HeatBodyState {
         }
         if (targetTempK <= spec.minTemperature) return spec.minEnthalpyHu;
         if (targetTempK > spec.maxTemperature) return Double.POSITIVE_INFINITY;
+        if (spec.workingReserveHu > 0 && targetTempK == spec.maxTemperature) {
+            return spec.maxEnthalpyHu - spec.workingReserveHu;
+        }
         // At the melting point the entire latent inventory can be withdrawn isothermally.
         if (spec.hasPhaseChange && targetTempK > spec.meltingTemperature) {
             return spec.meltEndHu + (targetTempK - spec.meltingTemperature) * spec.liquidCapacity;

@@ -29,7 +29,7 @@ public final class HeatPhysicsKernel {
     public static double computeEquilibriumTransfer(HeatBodySpec specA, HeatBodyState stateA,
                                                     HeatBodySpec specB, HeatBodyState stateB) {
         double deltaK = stateA.temperatureK(specA) - stateB.temperatureK(specB);
-        return limitTransfer(specA, stateA, specB, stateB, deltaK, Double.POSITIVE_INFINITY);
+        return limitTransfer(specA, stateA.enthalpyHu, specB, stateB.enthalpyHu, deltaK, Double.POSITIVE_INFINITY);
     }
 
     public static double stepConduction(HeatBodySpec specA, HeatBodyState stateA,
@@ -40,44 +40,74 @@ public final class HeatPhysicsKernel {
             throw new IllegalArgumentException("Conductance and timestep must be finite and non-negative");
         }
         double deltaK = stateA.temperatureK(specA) - stateB.temperatureK(specB);
-        return limitTransfer(specA, stateA, specB, stateB, deltaK, conductanceHuPerTickK * dtTicks * deltaK);
+        return limitTransfer(specA, stateA.enthalpyHu, specB, stateB.enthalpyHu, deltaK,
+                conductanceHuPerTickK * dtTicks * deltaK);
     }
 
-    private static double limitTransfer(HeatBodySpec specA, HeatBodyState stateA,
-                                        HeatBodySpec specB, HeatBodyState stateB, double deltaK, double requestedHu) {
+    public static double conductionLimit(HeatBodySpec source, double sourceHu, HeatBodySpec target, double targetHu,
+                                         double conductance, double flowLimit) {
+        if (!Double.isFinite(sourceHu) || !Double.isFinite(targetHu) || !Double.isFinite(conductance) ||
+                conductance < 0 || !(flowLimit >= 0)) {
+            throw new IllegalArgumentException("Invalid heat transfer bounds");
+        }
+        if (conductance == 0 || flowLimit == 0) return 0;
+        double sourceK = HeatBodyState.temperatureAt(source, sourceHu);
+        double targetK = HeatBodyState.temperatureAt(target, targetHu);
+        if (sourceK > target.maxTemperature || sourceK < targetK) return 0;
+        if (source.workingReserveHu > 0 && target.workingReserveHu > 0 &&
+                sourceK == targetK && sourceK == source.maxTemperature && targetK == target.maxTemperature) {
+            double reserve = sourceHu - (source.maxEnthalpyHu - source.workingReserveHu);
+            return Math.max(0, Math.min(flowLimit, Math.min(reserve, target.maxEnthalpyHu - targetHu)));
+        }
+        double deltaK = sourceK - targetK;
+        return limitTransfer(source, sourceHu, target, targetHu, deltaK, Math.min(flowLimit, conductance * deltaK));
+    }
+
+    private static double limitTransfer(HeatBodySpec specA, double huA, HeatBodySpec specB, double huB,
+                                        double deltaK, double requestedHu) {
         if (deltaK <= 0) return 0.0;
-        double available = stateA.enthalpyHu - specA.minEnthalpyHu;
-        double space = specB.maxEnthalpyHu - stateB.enthalpyHu;
+        double available = huA - specA.minEnthalpyHu;
+        double space = specB.maxEnthalpyHu - huB;
         double upper = Math.min(requestedHu, Math.min(available, space));
         if (upper <= 0) return 0.0;
 
-        if (!specA.hasPhaseChange && !specB.hasPhaseChange) {
+        if (!specA.hasPhaseChange && !specB.hasPhaseChange &&
+                (specB.workingReserveHu == 0 || HeatBodyState.temperatureAt(specA, huA) <= specB.maxTemperature)) {
             double smaller = Math.min(specA.sensibleCapacity, specB.sensibleCapacity);
             double larger = Math.max(specA.sensibleCapacity, specB.sensibleCapacity);
-            upper = Math.min(upper, deltaK * (smaller / (1.0 + smaller / larger)));
+            double reserve = Math.max(0, huA - (specA.maxEnthalpyHu - specA.workingReserveHu));
+            double gapAfterReserve = deltaK - reserve / specB.sensibleCapacity;
+            double equilibrium = gapAfterReserve <= 0 ?
+                    HeatBodyState.minEnthalpyForTemperature(specB, specA.maxTemperature) - huB :
+                    reserve + gapAfterReserve * (smaller / (1.0 + smaller / larger));
+            if (smaller == larger && specA.ambientTemperature == specB.ambientTemperature) {
+                // Subtracting the two rounded temperatures can shift the midpoint by several enthalpy ulps.
+                equilibrium = Math.min(equilibrium, (huA - huB) * 0.5);
+            }
+            upper = Math.max(0, Math.min(upper, equilibrium));
         }
         // Two overlapping melting plateaus can have a whole interval of equal temperatures.
         boolean samePlateau = specA.hasPhaseChange && specB.hasPhaseChange &&
                 specA.meltingTemperature == specB.meltingTemperature;
-        double gap = temperatureGap(specA, stateA, specB, stateB, upper);
+        double gap = temperatureGap(specA, huA, specB, huB, upper);
         if (gap > 0 || (gap == 0 && !samePlateau)) return upper;
 
         double lower = 0.0;
         while (true) {
             double mid = lower + (upper - lower) * 0.5;
             if (mid == lower || mid == upper) break;
-            if (temperatureGap(specA, stateA, specB, stateB, mid) > 0.0) {
+            if (temperatureGap(specA, huA, specB, huB, mid) > 0.0) {
                 lower = mid;
             } else {
                 upper = mid;
             }
         }
-        return temperatureGap(specA, stateA, specB, stateB, upper) == 0.0 ? upper : lower;
+        return temperatureGap(specA, huA, specB, huB, upper) == 0.0 ? upper : lower;
     }
 
-    private static double temperatureGap(HeatBodySpec specA, HeatBodyState stateA,
-                                         HeatBodySpec specB, HeatBodyState stateB, double transferHu) {
-        return HeatBodyState.temperatureAt(specA, stateA.enthalpyHu - transferHu) -
-                HeatBodyState.temperatureAt(specB, stateB.enthalpyHu + transferHu);
+    private static double temperatureGap(HeatBodySpec specA, double huA, HeatBodySpec specB, double huB,
+                                         double transferHu) {
+        return HeatBodyState.temperatureAt(specA, huA - transferHu) -
+                HeatBodyState.temperatureAt(specB, huB + transferHu);
     }
 }
