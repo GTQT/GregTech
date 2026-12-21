@@ -4,7 +4,6 @@ import gregtech.api.util.BlockUtility;
 import gregtech.api.util.GregFakePlayer;
 
 import net.minecraft.block.Block;
-import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.MoverType;
@@ -47,7 +46,7 @@ public abstract class EntityGTExplosive extends EntityTNTPrimed {
      * @return The range of the explosive, if {@link #dropsAllBlocks} is true.
      */
     protected int getRange() {
-        return 2;
+        return GTExplosiveHelper.DEFAULT_RANGE;
     }
 
     /**
@@ -60,22 +59,16 @@ public abstract class EntityGTExplosive extends EntityTNTPrimed {
         this.prevPosX = this.posX;
         this.prevPosY = this.posY;
         this.prevPosZ = this.posZ;
-        if (!this.hasNoGravity()) {
-            this.motionY -= 0.03999999910593033D;
-        }
+        this.motionY = GTExplosiveHelper.applyGravityY(this.motionY, this.hasNoGravity());
 
         this.move(MoverType.SELF, this.motionX, this.motionY, this.motionZ);
-        this.motionX *= 0.9800000190734863D;
-        this.motionY *= 0.9800000190734863D;
-        this.motionZ *= 0.9800000190734863D;
-        if (this.onGround) {
-            this.motionX *= 0.699999988079071D;
-            this.motionZ *= 0.699999988079071D;
-            this.motionY *= -0.5D;
-        }
+        this.motionX = GTExplosiveHelper.applyPostMoveMotionXZ(this.motionX, this.onGround);
+        this.motionY = GTExplosiveHelper.applyPostMoveMotionY(this.motionY, this.onGround);
+        this.motionZ = GTExplosiveHelper.applyPostMoveMotionXZ(this.motionZ, this.onGround);
 
-        setFuse(this.getFuse() - 1);
-        if (this.getFuse() <= 0) {
+        int fuse = GTExplosiveHelper.nextFuse(this.getFuse());
+        setFuse(fuse);
+        if (GTExplosiveHelper.shouldDetonate(fuse)) {
             this.setDead();
             if (!this.world.isRemote) {
                 this.explodeTNT();
@@ -88,29 +81,28 @@ public abstract class EntityGTExplosive extends EntityTNTPrimed {
     }
 
     protected void explodeTNT() {
-        this.world.createExplosion(this, this.posX, this.posY + (double) (this.height / 16.0F), this.posZ,
-                getStrength(), !dropsAllBlocks());
+        boolean dropsAll = dropsAllBlocks();
+        this.world.createExplosion(this, this.posX, GTExplosiveHelper.computeExplosionY(this.posY, this.height),
+                this.posZ, getStrength(), GTExplosiveHelper.shouldVanillaDestroyBlocks(dropsAll));
 
-        // If we don't drop all blocks, then skip the drop capture logic
-        if (!dropsAllBlocks()) return;
-
-        // Create the fake explosion but don't destroy any blocks in water, per MC behavior
-        if (this.inWater) return;
+        int range = getRange();
+        // Skip drop capture if vanilla explosion handles drops, in water, or range is negative
+        if (!GTExplosiveHelper.shouldCollectBlockDrops(dropsAll, this.inWater, range)) return;
 
         EntityPlayer player = GregFakePlayer.get((WorldServer) world);
 
-        int range = getRange();
-        for (BlockPos pos : BlockPos.getAllInBox(this.getPosition().add(-range, -range, -range),
-                this.getPosition().add(range, range, range))) {
+        BlockPos origin = this.getPosition();
+        for (BlockPos pos : BlockPos.getAllInBox(GTExplosiveHelper.computeDropBoxMin(origin, range),
+                GTExplosiveHelper.computeDropBoxMax(origin, range))) {
             IBlockState state = world.getBlockState(pos);
 
-            if (state.getMaterial() == Material.AIR) continue;
-            if (state.getMaterial() == Material.WATER || state.getMaterial() == Material.LAVA) continue;
+            if (GTExplosiveHelper.isSkippableMaterial(state.getMaterial())) continue;
 
             float hardness = state.getBlockHardness(world, pos);
             float resistance = state.getBlock().getExplosionResistance(player);
 
-            if (hardness >= 0.0f && resistance < 100 && world.isBlockModifiable(player, pos)) {
+            boolean breakable = GTExplosiveHelper.isBreakableProperties(hardness, resistance);
+            if (GTExplosiveHelper.canBreakBlock(breakable, breakable && world.isBlockModifiable(player, pos))) {
                 List<ItemStack> drops = attemptBreakBlockAndObtainDrops(pos, state, player);
 
                 for (ItemStack stack : drops) {
@@ -128,8 +120,17 @@ public abstract class EntityGTExplosive extends EntityTNTPrimed {
             state.getBlock().onPlayerDestroy(world, pos, state);
 
             BlockUtility.startCaptureDrops();
-            state.getBlock().harvestBlock(world, player, pos, state, world.getTileEntity(pos), ItemStack.EMPTY);
-            return BlockUtility.stopCaptureDrops();
+            boolean stopped = false;
+            try {
+                state.getBlock().harvestBlock(world, player, pos, state, world.getTileEntity(pos), ItemStack.EMPTY);
+                List<ItemStack> drops = BlockUtility.stopCaptureDrops();
+                stopped = true;
+                return drops;
+            } finally {
+                if (!stopped) {
+                    BlockUtility.stopCaptureDrops();
+                }
+            }
         }
         return Collections.emptyList();
     }

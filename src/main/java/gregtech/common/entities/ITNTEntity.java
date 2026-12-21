@@ -21,7 +21,7 @@ public class ITNTEntity extends EntityGTExplosive {
 
     @Override
     protected float getStrength() {
-        return 5.0F;
+        return GTExplosiveHelper.ITNT_STRENGTH;
     }
 
     @Override
@@ -31,7 +31,7 @@ public class ITNTEntity extends EntityGTExplosive {
 
     @Override
     protected int getRange() {
-        return 3;
+        return GTExplosiveHelper.ITNT_RANGE;
     }
 
     @Override

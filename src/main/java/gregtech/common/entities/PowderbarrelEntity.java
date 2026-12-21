@@ -21,7 +21,7 @@ public class PowderbarrelEntity extends EntityGTExplosive {
 
     @Override
     protected float getStrength() {
-        return 3.5F;
+        return GTExplosiveHelper.POWDERBARREL_STRENGTH;
     }
 
     @Override
