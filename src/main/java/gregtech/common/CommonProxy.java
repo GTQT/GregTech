@@ -86,9 +86,6 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.registry.VillagerRegistry;
 import net.minecraftforge.registries.IForgeRegistry;
 
-import org.apache.commons.lang3.ArrayUtils;
-
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.function.Function;
 
@@ -104,7 +101,7 @@ public class CommonProxy {
         IForgeRegistry<Block> registry = event.getRegistry();
 
         for (MTERegistry r : GregTechAPI.mteManager.getRegistries()) {
-            if (!registry.getKeys().isEmpty()) {
+            if (!r.getKeys().isEmpty()) {
                 registry.register(r.getBlock());
             }
         }
@@ -255,28 +252,16 @@ public class CommonProxy {
     }
 
     private static void createOreBlock(Material material) {
-        StoneType[] stoneTypeBuffer = new StoneType[16];
-        int generationIndex = 0;
-        for (StoneType stoneType : StoneType.STONE_TYPE_REGISTRY) {
-            int id = StoneType.STONE_TYPE_REGISTRY.getIDForObject(stoneType), index = id / 16;
-            if (index > generationIndex) {
-                createOreBlock(material, copyNotNull(stoneTypeBuffer), generationIndex);
-                Arrays.fill(stoneTypeBuffer, null);
-            }
-            stoneTypeBuffer[id % 16] = stoneType;
-            generationIndex = index;
-        }
-        createOreBlock(material, copyNotNull(stoneTypeBuffer), generationIndex);
-    }
-
-    private static <T> T[] copyNotNull(T[] src) {
-        int nullIndex = ArrayUtils.indexOf(src, null);
-        return Arrays.copyOfRange(src, 0, nullIndex == -1 ? src.length : nullIndex);
+        CommonProxyHelper.forEachStoneTypeBucket(
+                StoneType.STONE_TYPE_REGISTRY,
+                StoneType.STONE_TYPE_REGISTRY::getIDForObject,
+                StoneType[]::new,
+                (stoneTypes, index) -> createOreBlock(material, stoneTypes, index));
     }
 
     private static void createOreBlock(Material material, StoneType[] stoneTypes, int index) {
         BlockOre block = new BlockOre(material, stoneTypes);
-        block.setRegistryName("ore_" + material + "_" + index);
+        block.setRegistryName(CommonProxyHelper.oreBlockRegistryName(false, material.toString(), index));
         for (StoneType stoneType : stoneTypes) {
             GregTechAPI.oreBlockTable.computeIfAbsent(material, m -> new HashMap<>()).put(stoneType, block);
         }
@@ -284,23 +269,16 @@ public class CommonProxy {
     }
 
     private static void createLeanOreBlock(Material material) {
-        StoneType[] stoneTypeBuffer = new StoneType[16];
-        int generationIndex = 0;
-        for (StoneType stoneType : StoneType.STONE_TYPE_REGISTRY) {
-            int id = StoneType.STONE_TYPE_REGISTRY.getIDForObject(stoneType), index = id / 16;
-            if (index > generationIndex) {
-                createLeanOreBlock(material, copyNotNull(stoneTypeBuffer), generationIndex);
-                Arrays.fill(stoneTypeBuffer, null);
-            }
-            stoneTypeBuffer[id % 16] = stoneType;
-            generationIndex = index;
-        }
-        createLeanOreBlock(material, copyNotNull(stoneTypeBuffer), generationIndex);
+        CommonProxyHelper.forEachStoneTypeBucket(
+                StoneType.STONE_TYPE_REGISTRY,
+                StoneType.STONE_TYPE_REGISTRY::getIDForObject,
+                StoneType[]::new,
+                (stoneTypes, index) -> createLeanOreBlock(material, stoneTypes, index));
     }
 
     private static void createLeanOreBlock(Material material, StoneType[] stoneTypes, int index) {
         BlockLeanOre block = new BlockLeanOre(material, stoneTypes);
-        block.setRegistryName("ore_lean_" + material + "_" + index);
+        block.setRegistryName(CommonProxyHelper.oreBlockRegistryName(true, material.toString(), index));
         LEAN_ORES.add(block);
     }
 
@@ -507,7 +485,7 @@ public class CommonProxy {
 
     @SubscribeEvent
     public static void syncConfigValues(ConfigChangedEvent.OnConfigChangedEvent event) {
-        if (event.getModID().equals(GTValues.MODID)) {
+        if (CommonProxyHelper.shouldSyncConfig(event.getModID())) {
             ConfigManager.sync(GTValues.MODID, Type.INSTANCE);
         }
     }
@@ -516,33 +494,31 @@ public class CommonProxy {
     public static void modifyFuelBurnTime(FurnaceFuelBurnTimeEvent event) {
         ItemStack stack = event.getItemStack();
         Block block = Block.getBlockFromItem(stack.getItem());
-        // handle sapling and log burn rates
-        if (block == RUBBER_SAPLING) {
-            event.setBurnTime(100);
-        } else if (block == WOOD_SLAB) {
-            event.setBurnTime(150);
-        } else if (block == DIAMOND_BLOCK) {
-            event.setBurnTime(1600 * 64 * 10);
-        } else if (stack.getItem() == Items.DIAMOND) {
-            event.setBurnTime(1600 * 64);
+        int specialBurnTime = CommonProxyHelper.resolveSpecialFuelBurnTime(
+                block == RUBBER_SAPLING,
+                block == WOOD_SLAB,
+                block == DIAMOND_BLOCK,
+                stack.getItem() == Items.DIAMOND);
+        if (specialBurnTime != CommonProxyHelper.NO_BURN_TIME_OVERRIDE) {
+            event.setBurnTime(specialBurnTime);
         } else if (block instanceof BlockCompressed) {
             // handle material blocks burn value
             Material material = ((BlockCompressed) block).getGtMaterial(stack);
-            DustProperty property = material.getProperty(PropertyKey.DUST);
-            if (property != null && property.getBurnTime() > 0) {
-                // compute burn value for block prefix, taking amount of material in block into account
-                double materialUnitsInBlock = OrePrefix.block.getMaterialAmount(material) / (GTValues.M * 1.0);
-                event.setBurnTime((int) (materialUnitsInBlock * property.getBurnTime()));
+            DustProperty property = material != null ? material.getProperty(PropertyKey.DUST) : null;
+            if (property != null) {
+                int burnTime = CommonProxyHelper.computeCompressedBlockBurnTime(
+                        OrePrefix.block.getMaterialAmount(material), property.getBurnTime());
+                if (burnTime != CommonProxyHelper.NO_BURN_TIME_OVERRIDE) {
+                    event.setBurnTime(burnTime);
+                }
             }
         }
     }
 
     private static <T extends Block> ItemBlock createItemBlock(T block, Function<T, ItemBlock> producer) {
         ItemBlock itemBlock = producer.apply(block);
-        ResourceLocation registryName = block.getRegistryName();
-        if (registryName == null) {
-            throw new IllegalArgumentException("Block " + block.getTranslationKey() + " has no registry name.");
-        }
+        ResourceLocation registryName = CommonProxyHelper.requireBlockRegistryName(
+                block.getRegistryName(), block.getTranslationKey());
         itemBlock.setRegistryName(registryName);
         return itemBlock;
     }
@@ -566,12 +542,11 @@ public class CommonProxy {
         // If JEI and GS is not loaded, refresh ore dict ingredients
         // Not needed if JEI is loaded, as done in the JEI plugin (and this runs after that)
         // Not needed if GS is loaded, as done after script loads (and this runs after that)
-        if (!GroovyScriptModule.isCurrentlyRunning()) {
-            // EXCEPTION: IF GrS is not loaded, and JEI is loaded, and we are in a dedicated server env, refresh
-            // This is due to JEI Plugin Register not taking place on server, and GrS not acting as the backup.
-            if (!GregTechAPI.moduleManager.isModuleEnabled(GregTechModules.MODULE_JEI) ||
-                    FMLCommonHandler.instance().getSide().isServer())
-                GTRecipeOreInput.refreshStackCache();
+        if (CommonProxyHelper.shouldRefreshOreDictCache(
+                GroovyScriptModule.isCurrentlyRunning(),
+                GregTechAPI.moduleManager.isModuleEnabled(GregTechModules.MODULE_JEI),
+                FMLCommonHandler.instance().getSide().isServer())) {
+            GTRecipeOreInput.refreshStackCache();
         }
     }
 

@@ -57,7 +57,7 @@ public class GregTechMod {
             BloomEffectUtil.init();
         }
         difficulty = fromLevel(ConfigHolder.difficultyMode.difficultyMode);
-        System.out.println("Difficulty: " + difficulty.getDisplayName());
+        LOGGER.info("Difficulty: {}", difficulty.getDisplayName());
     }
 
     @EventHandler
