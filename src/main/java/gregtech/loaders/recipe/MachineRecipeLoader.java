@@ -1,11 +1,13 @@
 package gregtech.loaders.recipe;
 
 import gregtech.api.GTValues;
+import gregtech.api.capability.impl.RecipeLogicMath;
 import gregtech.api.items.OreDictNames;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.metatileentity.multiblock.CleanroomType;
 import gregtech.api.recipes.ModHandler;
 import gregtech.api.recipes.RecipeMaps;
+import gregtech.api.recipes.SteamEnergy;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.MarkerMaterial;
 import gregtech.api.unification.material.MarkerMaterials;
@@ -49,6 +51,7 @@ import net.minecraftforge.oredict.OreDictionary;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import static gregtech.api.GTValues.EV;
@@ -1694,21 +1697,7 @@ public class MachineRecipeLoader {
                 .EUt(VA[ULV])
                 .buildAndRegister();
 
-        FLUID_HEATER_RECIPES.recipeBuilder()
-                .duration(30)
-                .EUt(VA[ULV])
-                .fluidInputs(Water.getFluid(6))
-                .circuitMeta(1)
-                .fluidOutputs(SteamExhaust.getFluid(1200))
-                .buildAndRegister();
-
-        FLUID_HEATER_RECIPES.recipeBuilder()
-                .duration(30)
-                .EUt(VA[ULV])
-                .fluidInputs(DistilledWater.getFluid(6))
-                .circuitMeta(1)
-                .fluidOutputs(SteamExhaust.getFluid(1200))
-                .buildAndRegister();
+        registerSteamHeaters(1, VA[ULV], SteamExhaust.getFluid(1200));
 
         //蒸汽
         BATH_CONDENSER_RECIPES.recipeBuilder()
@@ -1718,21 +1707,7 @@ public class MachineRecipeLoader {
                 .EUt(VA[LV])
                 .buildAndRegister();
 
-        FLUID_HEATER_RECIPES.recipeBuilder()
-                .duration(30)
-                .EUt(VA[LV])
-                .fluidInputs(Water.getFluid(6))
-                .circuitMeta(2)
-                .fluidOutputs(Steam.getFluid(960))
-                .buildAndRegister();
-
-        FLUID_HEATER_RECIPES.recipeBuilder()
-                .duration(30)
-                .EUt(VA[LV])
-                .fluidInputs(DistilledWater.getFluid(6))
-                .circuitMeta(2)
-                .fluidOutputs(Steam.getFluid(960))
-                .buildAndRegister();
+        registerSteamHeaters(2, VA[LV], Steam.getFluid(960));
 
         //高压蒸汽
         BATH_CONDENSER_RECIPES.recipeBuilder()
@@ -1742,21 +1717,7 @@ public class MachineRecipeLoader {
                 .EUt(VA[MV])
                 .buildAndRegister();
 
-        FLUID_HEATER_RECIPES.recipeBuilder()
-                .duration(30)
-                .EUt(VA[EV])
-                .fluidInputs(Water.getFluid(6))
-                .circuitMeta(3)
-                .fluidOutputs(HighPressureSteam.getFluid(480))
-                .buildAndRegister();
-
-        FLUID_HEATER_RECIPES.recipeBuilder()
-                .duration(30)
-                .EUt(VA[EV])
-                .fluidInputs(DistilledWater.getFluid(6))
-                .circuitMeta(3)
-                .fluidOutputs(HighPressureSteam.getFluid(480))
-                .buildAndRegister();
+        registerSteamHeaters(3, VA[EV], HighPressureSteam.getFluid(480));
 
         //超临界蒸汽
         BATH_CONDENSER_RECIPES.recipeBuilder()
@@ -1766,21 +1727,22 @@ public class MachineRecipeLoader {
                 .EUt(VA[HV])
                 .buildAndRegister();
 
-        FLUID_HEATER_RECIPES.recipeBuilder()
-                .duration(30)
-                .EUt(VA[LuV])
-                .fluidInputs(Water.getFluid(6))
-                .circuitMeta(4)
-                .fluidOutputs(SupercriticalSteam.getFluid(240))
-                .buildAndRegister();
+        registerSteamHeaters(4, VA[LuV], SupercriticalSteam.getFluid(240));
+    }
 
-        FLUID_HEATER_RECIPES.recipeBuilder()
-                .duration(30)
-                .EUt(VA[LuV])
-                .fluidInputs(DistilledWater.getFluid(6))
-                .circuitMeta(4)
-                .fluidOutputs(SupercriticalSteam.getFluid(240))
-                .buildAndRegister();
+    private static void registerSteamHeaters(int circuit, int eut, FluidStack output) {
+        SteamEnergy steam = Objects.requireNonNull(SteamEnergy.forFluid(output.getFluid()));
+        long cost = RecipeLogicMath.steamHeatingCost(steam, output.amount, 1);
+        int duration = RecipeLogicMath.durationForEnergyCost(cost, eut, 1);
+        for (Material water : Arrays.asList(Water, DistilledWater)) {
+            FLUID_HEATER_RECIPES.recipeBuilder()
+                    .duration(duration)
+                    .EUt(eut)
+                    .fluidInputs(water.getFluid(6))
+                    .circuitMeta(circuit)
+                    .fluidOutputs(output.copy())
+                    .buildAndRegister();
+        }
     }
 
     public static void registerSmoothRecipe(List<ItemStack> roughStack, List<ItemStack> smoothStack) {

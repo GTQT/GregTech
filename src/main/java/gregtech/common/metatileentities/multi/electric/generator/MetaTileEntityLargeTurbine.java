@@ -189,7 +189,7 @@ public class MetaTileEntityLargeTurbine extends FuelMultiblockController impleme
 
     @Override
     protected void configureDisplayText(MultiblockUIBuilder builder) {
-        MultiblockFuelRecipeLogic recipeLogic = (MultiblockFuelRecipeLogic) recipeMapWorkable;
+        LargeTurbineWorkableHandler recipeLogic = (LargeTurbineWorkableHandler) recipeMapWorkable;
         boolean dynamoFull = isDynamoFull();
         builder.setWorkingStatus(recipeLogic.isWorkingEnabled() && !dynamoFull,
                         recipeLogic.isActive() && !dynamoFull)
@@ -201,7 +201,7 @@ public class MetaTileEntityLargeTurbine extends FuelMultiblockController impleme
                     int rotorEfficiency = syncer.syncInt(
                             () -> rotorHolder == null ? 0 : rotorHolder.getRotorEfficiency());
                     int totalEfficiency = syncer.syncInt(
-                            () -> rotorHolder == null ? 0 : rotorHolder.getTotalEfficiency());
+                    () -> rotorHolder == null ? 0 : recipeLogic.displayedEfficiency(rotorHolder));
 
                     if (rotorEfficiency > 0) {
                         IKey efficiencyInfo = KeyUtil.number(TextFormatting.AQUA,

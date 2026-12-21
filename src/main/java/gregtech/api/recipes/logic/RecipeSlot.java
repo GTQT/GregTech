@@ -222,6 +222,12 @@ public class RecipeSlot {
         return maxProgressTime;
     }
 
+    public void ensureMinimumDuration(int duration) {
+        if (isIdle() || duration <= maxProgressTime) return;
+        maxProgressTime = duration;
+        if (isCompleted() && progressTime <= duration) state = State.RUNNING;
+    }
+
     public long getRecipeEUt() {
         return recipeEUt;
     }

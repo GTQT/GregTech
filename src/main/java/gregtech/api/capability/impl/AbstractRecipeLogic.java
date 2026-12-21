@@ -4,6 +4,7 @@ import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IEnergyContainer;
+import gregtech.api.capability.IMultipleRecipeMaps;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.IWorkable;
 import gregtech.api.metatileentity.MTETrait;
@@ -13,6 +14,7 @@ import gregtech.api.metatileentity.multiblock.ParallelLogicType;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeBuilder;
 import gregtech.api.recipes.RecipeMap;
+import gregtech.api.recipes.SteamEnergy;
 import gregtech.api.recipes.chance.boost.ChanceBoostFunction;
 import gregtech.api.recipes.chance.output.ChancedOutput;
 import gregtech.api.recipes.chance.output.ChancedOutputList;
@@ -328,7 +330,10 @@ public abstract class AbstractRecipeLogic extends MTETrait
      * @return true if the energy can/was drained, otherwise false
      */
     protected boolean drawEnergy(long recipeEUt, boolean simulate) {
-        recipeEUt = appendEfficiency(recipeEUt);
+        return applyEnergyDelta(appendEfficiency(recipeEUt), simulate);
+    }
+
+    protected final boolean applyEnergyDelta(long recipeEUt, boolean simulate) {
         // this should be the ONLY time eut is negative!
         if (consumesEnergy()) recipeEUt = RecipeLogicMath.saturatedNegate(recipeEUt);
         if (RecipeLogicMath.canApplyEnergyDelta(getEnergyStored(), getEnergyCapacity(), recipeEUt)) {
@@ -1316,11 +1321,13 @@ public abstract class AbstractRecipeLogic extends MTETrait
         }
 
         // 检查电力是否满足配方需求
-        if (!hasEnoughPower(ocResult.eut(), ocResult.duration())) {
+        int duration = steamHeatingDuration(getRecipeMap(), recipe, 1, ocResult.eut(), ocResult.duration());
+        if (duration < 0 || !hasEnoughPower(ocResult.eut(), duration)) {
             ocResult.reset();
             setRecipeFailure(getPowerFailureCode());
             return null;
         }
+        ocResult.setDuration(duration);
 
         // 验证输出空间并消费输入
         if (checkOutputSpaceItems(recipe, getOutputInventory()) &&
@@ -1336,6 +1343,42 @@ public abstract class AbstractRecipeLogic extends MTETrait
             }
         }
         return null;
+    }
+
+    private static boolean isFluidHeater(@Nullable RecipeMap<?> map) {
+        return map != null && "fluid_heater".equals(map.unlocalizedName);
+    }
+
+    final boolean supportsFluidHeating() {
+        if (isFluidHeater(recipeMap)) return true;
+        // Legacy saves contain the final outputs but no per-slot map. The selected mode loads after the traits.
+        if (metaTileEntity instanceof IMultipleRecipeMaps controller) {
+            for (RecipeMap<?> map : controller.getAvailableRecipeMaps()) {
+                if (isFluidHeater(map)) return true;
+            }
+        }
+        return false;
+    }
+
+    final int steamHeatingDuration(@Nullable RecipeMap<?> map, Recipe recipe, int operations, long eut, int duration) {
+        if (!isFluidHeater(map)) return duration;
+        List<FluidStack> outputs = recipe.getChancedFluidOutputs().getChancedEntries().isEmpty() ?
+                recipe.getFluidOutputs() : recipe.getAllFluidOutputs();
+        return steamHeatingDuration(outputs, operations, eut, duration);
+    }
+
+    final int steamHeatingDuration(List<FluidStack> outputs, int operations, long eut, int duration) {
+        long cost = 0L;
+        for (FluidStack output : outputs) {
+            long outputCost = RecipeLogicMath.steamHeatingCost(getSteamEnergy(output), output.amount, operations);
+            cost = RecipeLogicMath.saturatedAdd(cost, outputCost);
+        }
+        if (cost == 0) return duration;
+        return RecipeLogicMath.durationForEnergyCost(cost, Math.min(eut, appendEfficiency(eut)), duration);
+    }
+
+    protected @Nullable SteamEnergy getSteamEnergy(FluidStack stack) {
+        return SteamEnergy.forFluid(stack.getFluid());
     }
 
     /**
@@ -2234,6 +2277,10 @@ public abstract class AbstractRecipeLogic extends MTETrait
                         keptNonChancedFluidAmt++;
                     }
                 }
+            }
+            if (!fluidOutputs.isEmpty() && supportsFluidHeating()) {
+                maxProgressTime = Math.max(maxProgressTime,
+                        steamHeatingDuration(fluidOutputs, 1, recipeEUt, maxProgressTime));
             }
             this.nonChancedItemAmt = Math.min(rawNonChancedItemAmt, this.itemOutputs.size());
             this.nonChancedFluidAmt = Math.min(keptNonChancedFluidAmt, this.fluidOutputs.size());
