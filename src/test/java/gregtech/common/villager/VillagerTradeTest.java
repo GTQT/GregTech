@@ -45,5 +45,7 @@ class VillagerTradeTest {
         assertNull(VillagerHandler.GregtechTradeList.createRecipe(currency, goods, 65));
         assertNull(VillagerHandler.GregtechTradeList.createRecipe(currency, goods, Integer.MIN_VALUE));
         assertNull(VillagerHandler.GregtechTradeList.createRecipe(currency, ItemStack.EMPTY, 1));
+        assertNull(VillagerHandler.GregtechTradeList.createRecipe(null, goods, 1));
+        assertNull(VillagerHandler.GregtechTradeList.createRecipe(currency, null, 1));
     }
 }

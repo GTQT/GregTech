@@ -34,10 +34,8 @@ public class GTBoatEntity extends EntityBoat {
     private static final DataParameter<Boolean> ELECTRIC_POWERED = EntityDataManager.createKey(GTBoatEntity.class,
             DataSerializers.BOOLEAN);
 
-    public static final long ELECTRIC_BOAT_CAPACITY = 100_000L;
+    public static final long ELECTRIC_BOAT_CAPACITY = GTBoatHelper.ELECTRIC_BOAT_CAPACITY;
     public static final int ELECTRIC_BOAT_TIER = GTValues.LV;
-    /** EU consumed per tick while the electric boat is propelled forward. */
-    private static final long ELECTRIC_DRAIN_PER_TICK = 32L;
 
     private long storedEnergy;
 
@@ -84,16 +82,7 @@ public class GTBoatEntity extends EntityBoat {
      */
     private void floatOnLava() {
         double surface = this.findLavaSurface();
-        if (Double.isNaN(surface)) {
-            return;
-        }
-        double targetMinY = surface - 0.12D;
-        double delta = targetMinY - this.posY;
-        if (delta > 0.0D) {
-            this.motionY = Math.min(0.12D, this.motionY + delta * 0.25D);
-        } else if (this.motionY < -0.08D) {
-            this.motionY *= 0.5D;
-        }
+        this.motionY = GTBoatHelper.computeLavaBuoyancyMotionY(this.posY, this.motionY, surface);
     }
 
     private double findLavaSurface() {
@@ -113,8 +102,8 @@ public class GTBoatEntity extends EntityBoat {
                         pos.setPos(x, y, z);
                         IBlockState state = this.world.getBlockState(pos);
                         if (state.getMaterial() == Material.LAVA) {
-                            surface = Math.max(surface,
-                                    (double) y + BlockLiquid.getBlockLiquidHeight(state, this.world, pos));
+                            surface = GTBoatHelper.accumulateLavaSurface(surface, y,
+                                    BlockLiquid.getBlockLiquidHeight(state, this.world, pos));
                         }
                     }
                 }
@@ -122,55 +111,41 @@ public class GTBoatEntity extends EntityBoat {
         } finally {
             pos.release();
         }
-        return surface == Double.NEGATIVE_INFINITY ? Double.NaN : surface;
+        return GTBoatHelper.finalizeLavaSurface(surface);
     }
 
     private void updateElectricPower(GTBoatType type) {
-        if (type != GTBoatType.ELECTRIC_BOAT || this.world.isRemote) {
+        if (!GTBoatHelper.shouldUpdateElectricPower(type, this.world.isRemote)) {
             return;
         }
-        if (this.storedEnergy > 0L && this.isPaddledForward()) {
-            this.storedEnergy = Math.max(0L, this.storedEnergy - ELECTRIC_DRAIN_PER_TICK);
-        }
-        this.setElectricPowered(this.storedEnergy > 0L);
+        this.storedEnergy = GTBoatHelper.consumeElectricTick(this.storedEnergy, this.isPaddledForward());
+        this.setElectricPowered(GTBoatHelper.isElectricPowered(this.storedEnergy));
     }
 
     private void applySpeedBoost(GTBoatType type) {
-        if (!this.isPaddledForward()) {
-            return;
+        double scale = GTBoatHelper.computeSpeedBoostScale(this.isPaddledForward(), type, this.isElectricPowered(),
+                this.motionX, this.motionZ);
+        if (scale != 1.0D) {
+            this.motionX *= scale;
+            this.motionZ *= scale;
         }
-        double maxSpeed = type.getMaxSpeed(this.isElectricPowered());
-        double boostFactor = type.getSpeedBoostFactor();
-        if (maxSpeed <= 0.0D || boostFactor <= 1.0D) {
-            return;
-        }
-        double speedSq = this.motionX * this.motionX + this.motionZ * this.motionZ;
-        if (speedSq <= 1.0E-8D) {
-            return;
-        }
-        double speed = Math.sqrt(speedSq);
-        if (speed >= maxSpeed) {
-            return;
-        }
-        double targetSpeed = Math.min(maxSpeed, speed * boostFactor);
-        double scale = targetSpeed / speed;
-        this.motionX *= scale;
-        this.motionZ *= scale;
     }
 
     private boolean isPaddledForward() {
-        return this.getPaddleState(0) && this.getPaddleState(1);
+        return GTBoatHelper.isPaddledForward(this.getPaddleState(0), this.getPaddleState(1));
     }
 
     protected void dropBoatItems(boolean destroyed) {
-        switch (this.getGTBoatType()) {
+        GTBoatType type = this.getGTBoatType();
+        if (GTBoatHelper.shouldDropDestroyedWoodParts(type, destroyed)) {
+            this.entityDropItem(MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.RUBBER_PLANK,
+                    GTBoatHelper.DESTROYED_RUBBER_PLANK_COUNT), 0);
+            this.entityDropItem(new ItemStack(Items.STICK, GTBoatHelper.DESTROYED_STICK_COUNT), 0);
+            return;
+        }
+        switch (type) {
             case RUBBER_WOOD_BOAT:
-                if (destroyed) {
-                    this.entityDropItem(MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.RUBBER_PLANK, 3), 0);
-                    this.entityDropItem(new ItemStack(Items.STICK, 2), 0);
-                } else {
-                    this.entityDropItem(MetaItems.RUBBER_WOOD_BOAT.getStackForm(), 0);
-                }
+                this.entityDropItem(MetaItems.RUBBER_WOOD_BOAT.getStackForm(), 0);
                 break;
             case TREATED_WOOD_BOAT:
                 this.entityDropItem(MetaItems.TREATED_WOOD_BOAT.getStackForm(), 0);
@@ -186,7 +161,7 @@ public class GTBoatEntity extends EntityBoat {
 
     private ItemStack createElectricBoatDrop() {
         ItemStack stack = MetaItems.ELECTRIC_BOAT.getStackForm();
-        if (this.storedEnergy > 0L) {
+        if (GTBoatHelper.shouldChargeElectricDrop(this.storedEnergy)) {
             IElectricItem electricItem = stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
             if (electricItem != null) {
                 electricItem.charge(this.storedEnergy, electricItem.getTier(), true, false);
@@ -202,19 +177,23 @@ public class GTBoatEntity extends EntityBoat {
             return false;
         }
         if (!this.world.isRemote && !this.isDead) {
-            if (source instanceof EntityDamageSourceIndirect && source.getTrueSource() != null &&
-                    this.isPassenger(source.getTrueSource())) {
+            boolean indirect = source instanceof EntityDamageSourceIndirect;
+            boolean hasTrueSource = indirect && source.getTrueSource() != null;
+            boolean passengerHit = hasTrueSource && this.isPassenger(source.getTrueSource());
+            if (GTBoatHelper.isIndirectSelfPassengerHit(indirect, hasTrueSource, passengerHit)) {
                 return false;
             }
             this.setForwardDirection(-this.getForwardDirection());
             this.setTimeSinceHit(10);
-            this.setDamageTaken(this.getDamageTaken() + amount * 10);
+            float nextDamage = GTBoatHelper.computeNextDamageTaken(this.getDamageTaken(), amount);
+            this.setDamageTaken(nextDamage);
             this.markVelocityChanged();
-            boolean flag = source.getTrueSource() instanceof EntityPlayer &&
+            boolean creative = source.getTrueSource() instanceof EntityPlayer &&
                     ((EntityPlayer) source.getTrueSource()).capabilities.isCreativeMode;
 
-            if (flag || this.getDamageTaken() > 40) {
-                if (!flag && this.world.getGameRules().getBoolean("doEntityDrops")) {
+            if (GTBoatHelper.shouldBreakOnAttack(creative, nextDamage)) {
+                if (GTBoatHelper.shouldDropOnAttackBreak(creative,
+                        !creative && this.world.getGameRules().getBoolean("doEntityDrops"))) {
                     dropBoatItems(false);
                 }
 
@@ -232,12 +211,7 @@ public class GTBoatEntity extends EntityBoat {
 
         if (!this.isRiding()) {
             if (onGroundIn) {
-                if (this.fallDistance > 3) {
-                    if (this.status != EntityBoat.Status.ON_LAND) {
-                        this.fallDistance = 0;
-                        return;
-                    }
-
+                if (GTBoatHelper.shouldCrashOnLanding(this.fallDistance, this.status == EntityBoat.Status.ON_LAND)) {
                     this.fall(this.fallDistance, 1);
 
                     if (!this.world.isRemote && !this.isDead) {
@@ -249,12 +223,11 @@ public class GTBoatEntity extends EntityBoat {
                 }
 
                 this.fallDistance = 0;
-            } else {
+            } else if (y < 0.0D) {
                 Material material = this.world.getBlockState((new BlockPos(this)).down()).getMaterial();
-                if (material != Material.WATER && !(this.getGTBoatType().canSailOnLava() && material == Material.LAVA) &&
-                        y < 0) {
-                    this.fallDistance = (float) ((double) this.fallDistance - y);
-                }
+                this.fallDistance = GTBoatHelper.accumulateFallDistance(this.fallDistance, y,
+                        material == Material.WATER, material == Material.LAVA,
+                        this.getGTBoatType().canSailOnLava());
             }
         }
     }
@@ -303,7 +276,7 @@ public class GTBoatEntity extends EntityBoat {
     }
 
     public void setStoredEnergy(long energy) {
-        this.storedEnergy = Math.max(0L, Math.min(energy, ELECTRIC_BOAT_CAPACITY));
+        this.storedEnergy = GTBoatHelper.clampStoredEnergy(energy);
     }
 
     public long getStoredEnergy() {
@@ -320,13 +293,12 @@ public class GTBoatEntity extends EntityBoat {
 
     @Override
     protected void writeEntityToNBT(NBTTagCompound tag) {
-        tag.setString("GTType", this.getGTBoatType().toString());
-        tag.setLong("Energy", this.storedEnergy);
+        GTBoatHelper.writeBoatNbt(tag, this.getGTBoatType(), this.storedEnergy);
     }
 
     @Override
     protected void readEntityFromNBT(NBTTagCompound tag) {
-        String name = tag.getString("GTType");
+        String name = GTBoatHelper.readBoatTypeName(tag);
         GTBoatType type = GTBoatType.byName(name);
         if (type == null) {
             GTLog.logger.error("Unknown GT boat type \"{}\" in saved entity data, falling back to RUBBER_WOOD_BOAT",
@@ -334,7 +306,7 @@ public class GTBoatEntity extends EntityBoat {
             type = GTBoatType.RUBBER_WOOD_BOAT;
         }
         this.setGTBoatType(type);
-        this.setStoredEnergy(tag.getLong("Energy"));
+        this.storedEnergy = GTBoatHelper.readBoatEnergy(tag);
     }
 
     public enum GTBoatType {

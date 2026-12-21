@@ -25,8 +25,53 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import static gregtech.api.unification.material.Materials.*;
-import static gregtech.common.items.MetaItems.*;
+import static gregtech.api.unification.material.Materials.Aluminium;
+import static gregtech.api.unification.material.Materials.Bronze;
+import static gregtech.api.unification.material.Materials.Coal;
+import static gregtech.api.unification.material.Materials.Copper;
+import static gregtech.api.unification.material.Materials.Diamond;
+import static gregtech.api.unification.material.Materials.Gold;
+import static gregtech.api.unification.material.Materials.Invar;
+import static gregtech.api.unification.material.Materials.Lead;
+import static gregtech.api.unification.material.Materials.Steel;
+import static gregtech.api.unification.material.Materials.Tin;
+import static gregtech.common.items.MetaItems.CAPACITOR;
+import static gregtech.common.items.MetaItems.CONVEYOR_MODULE_HV;
+import static gregtech.common.items.MetaItems.CONVEYOR_MODULE_LV;
+import static gregtech.common.items.MetaItems.CONVEYOR_MODULE_MV;
+import static gregtech.common.items.MetaItems.CREDIT_COPPER;
+import static gregtech.common.items.MetaItems.CREDIT_CUPRONICKEL;
+import static gregtech.common.items.MetaItems.CREDIT_GOLD;
+import static gregtech.common.items.MetaItems.CREDIT_PLATINUM;
+import static gregtech.common.items.MetaItems.CREDIT_SILVER;
+import static gregtech.common.items.MetaItems.DIODE;
+import static gregtech.common.items.MetaItems.ELECTRIC_MOTOR_HV;
+import static gregtech.common.items.MetaItems.ELECTRIC_MOTOR_LV;
+import static gregtech.common.items.MetaItems.ELECTRIC_MOTOR_MV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PISTON_HV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PISTON_LV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PISTON_MV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_HV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_LV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_MV;
+import static gregtech.common.items.MetaItems.ELECTRONIC_CIRCUIT_LV;
+import static gregtech.common.items.MetaItems.ELECTRONIC_CIRCUIT_MV;
+import static gregtech.common.items.MetaItems.INDUCTOR;
+import static gregtech.common.items.MetaItems.INTEGRATED_CIRCUIT_HV;
+import static gregtech.common.items.MetaItems.INTEGRATED_CIRCUIT_LV;
+import static gregtech.common.items.MetaItems.INTEGRATED_CIRCUIT_MV;
+import static gregtech.common.items.MetaItems.MAINFRAME_IV;
+import static gregtech.common.items.MetaItems.PROCESSOR_ASSEMBLY_HV;
+import static gregtech.common.items.MetaItems.PROCESSOR_MV;
+import static gregtech.common.items.MetaItems.RESISTOR;
+import static gregtech.common.items.MetaItems.SMD_CAPACITOR;
+import static gregtech.common.items.MetaItems.SMD_DIODE;
+import static gregtech.common.items.MetaItems.SMD_INDUCTOR;
+import static gregtech.common.items.MetaItems.SMD_RESISTOR;
+import static gregtech.common.items.MetaItems.SMD_TRANSISTOR;
+import static gregtech.common.items.MetaItems.TRANSISTOR;
+import static gregtech.common.items.MetaItems.VACUUM_TUBE;
+import static gregtech.common.items.MetaItems.WORKSTATION_EV;
 
 @Mod.EventBusSubscriber
 public class VillagerHandler {
@@ -50,17 +95,18 @@ public class VillagerHandler {
      * 初始化交易列表
      */
     private static void initTradeLists() {
+        GREGTECH_TRADE_LISTS.clear();
         //自定义交易列表参数详解   构造参数传递的货币，然后调用的ListItemForEmeralds ,这个方法俩参数  第一个 传递货物(ItemStack) 和货物的数量范围 PriceInfo
 
         //第一位表示货币
         //第二位表示等价货币可购买的商品
         ItemStack copperIngot = OreDictUnifier.get(OrePrefix.ingot, Copper);
         if (copperIngot.isEmpty()) {
-            System.out.println("Copper ingot is empty!");
+            GTLog.logger.error("Copper ingot is empty while initializing villager trades");
         }
         //材料
         GREGTECH_TRADE_LISTS.add(new GregtechTradeList(CREDIT_COPPER.getStackForm())
-                .setItemForCurrency(OreDictUnifier.get(OrePrefix.ingot, Copper), new EntityVillager.PriceInfo(1, 4)));
+                .setItemForCurrency(copperIngot, new EntityVillager.PriceInfo(1, 4)));
         GREGTECH_TRADE_LISTS.add(new GregtechTradeList(CREDIT_COPPER.getStackForm())
                 .setItemForCurrency(OreDictUnifier.get(OrePrefix.ingot, Tin), new EntityVillager.PriceInfo(1, 4)));
         GREGTECH_TRADE_LISTS.add(new GregtechTradeList(CREDIT_COPPER.getStackForm())
@@ -196,31 +242,42 @@ public class VillagerHandler {
         VillagerRegistry.VillagerCareer careerHv = new VillagerRegistry.VillagerCareer(FOLK_SCIENTIST_PROFESSION,
                 CAREER_LEVEL_HV);
 
+        int copperMeta = CREDIT_COPPER.getMetaValue();
+        int cupronickelMeta = CREDIT_CUPRONICKEL.getMetaValue();
+        int silverMeta = CREDIT_SILVER.getMetaValue();
+        int goldMeta = CREDIT_GOLD.getMetaValue();
+        int platinumMeta = CREDIT_PLATINUM.getMetaValue();
+
         // 为每个职业等级添加对应的交易
         for (GregtechTradeList gregtechTradeList : GREGTECH_TRADE_LISTS) {
-            if (isItemEqual(gregtechTradeList.currencyStack, CREDIT_PLATINUM)) {
-                careerHv.addTrade(3, gregtechTradeList);
-            } else if (isItemEqual(gregtechTradeList.currencyStack, CREDIT_GOLD)) {
-                careerHv.addTrade(2, gregtechTradeList);
-                careerMv.addTrade(3, gregtechTradeList);
-            } else if (isItemEqual(gregtechTradeList.currencyStack, CREDIT_SILVER)) {
-                careerHv.addTrade(1, gregtechTradeList);
-                careerMv.addTrade(2, gregtechTradeList);
-                careerLv.addTrade(3, gregtechTradeList);
-            } else if (isItemEqual(gregtechTradeList.currencyStack, CREDIT_CUPRONICKEL)) {
-                careerHv.addTrade(1, gregtechTradeList);
-                careerMv.addTrade(1, gregtechTradeList);
-                careerLv.addTrade(2, gregtechTradeList);
-            } else if (isItemEqual(gregtechTradeList.currencyStack, CREDIT_COPPER)) {
-                careerHv.addTrade(1, gregtechTradeList);
-                careerMv.addTrade(1, gregtechTradeList);
-                careerLv.addTrade(1, gregtechTradeList);
+            ItemStack currency = gregtechTradeList.currencyStack;
+            boolean isGtMeta = currency != null && !currency.isEmpty() && currency.getItem() == MetaItems.GT_META_ITEM;
+            int stackMeta = isGtMeta ? currency.getMetadata() : -1;
+            int creditTier = VillagerTradeHelper.resolveCreditTier(isGtMeta, stackMeta,
+                    copperMeta, cupronickelMeta, silverMeta, goldMeta, platinumMeta);
+            int hvLevel = VillagerTradeHelper.getHvCareerTradeLevel(creditTier);
+            if (hvLevel > VillagerTradeHelper.CAREER_LEVEL_NONE) {
+                careerHv.addTrade(hvLevel, gregtechTradeList);
+            }
+            int mvLevel = VillagerTradeHelper.getMvCareerTradeLevel(creditTier);
+            if (mvLevel > VillagerTradeHelper.CAREER_LEVEL_NONE) {
+                careerMv.addTrade(mvLevel, gregtechTradeList);
+            }
+            int lvLevel = VillagerTradeHelper.getLvCareerTradeLevel(creditTier);
+            if (lvLevel > VillagerTradeHelper.CAREER_LEVEL_NONE) {
+                careerLv.addTrade(lvLevel, gregtechTradeList);
             }
         }
     }
 
     public static boolean isItemEqual(ItemStack item1, MetaItem<?>.MetaValueItem item2) {
-        return item1.getItem() == MetaItems.GT_META_ITEM && item1.getMetadata() == item2.getMetaValue();
+        if (item2 == null) {
+            return false;
+        }
+        boolean missingOrEmpty = item1 == null || item1.isEmpty();
+        return VillagerTradeHelper.matchesMetaItem(missingOrEmpty,
+                !missingOrEmpty && item1.getItem() == MetaItems.GT_META_ITEM,
+                missingOrEmpty ? -1 : item1.getMetadata(), item2.getMetaValue());
     }
     /**
      * 自定义GregTech交易列表实现
@@ -254,21 +311,24 @@ public class VillagerHandler {
 
         @Nullable
         static MerchantRecipe createRecipe(ItemStack currency, ItemStack goods, int price) {
-            long quantity = Math.abs((long) price);
-            if (currency.isEmpty() || goods.isEmpty() || quantity == 0 || quantity > currency.getMaxStackSize()) {
+            boolean currencyMissing = currency == null || currency.isEmpty();
+            boolean goodsMissing = goods == null || goods.isEmpty();
+            int maxStack = currencyMissing ? 0 : currency.getMaxStackSize();
+            if (!VillagerTradeHelper.isValidTrade(currencyMissing, goodsMissing, price, maxStack)) {
                 GTLog.logger.error("Invalid villager trade of {} for {} at price {}", goods, currency, price);
                 return null;
             }
             ItemStack payment = currency.copy();
-            payment.setCount((int) quantity);
+            payment.setCount((int) VillagerTradeHelper.computeTradeQuantity(price));
             ItemStack tradedGoods = goods.copy();
-            return price < 0 ? new MerchantRecipe(tradedGoods, payment) : new MerchantRecipe(payment, tradedGoods);
+            return VillagerTradeHelper.isPlayerSellingGoods(price) ?
+                    new MerchantRecipe(tradedGoods, payment) : new MerchantRecipe(payment, tradedGoods);
         }
 
         @Override
         public void addMerchantRecipe(@NotNull IMerchant merchant, @NotNull MerchantRecipeList recipeList,
                                       @NotNull Random random) {
-            if (goodsStack == null || priceInfo == null) {
+            if (!VillagerTradeHelper.canAddMerchantRecipe(goodsStack != null, priceInfo != null)) {
                 return; // 未正确初始化的交易不添加
             }
 
