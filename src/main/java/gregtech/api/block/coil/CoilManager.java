@@ -31,26 +31,17 @@ public class CoilManager {
     private CoilManager() {}
 
     public BuilderFactory getRegistry(String modid) {
-        CoilRegistry coilRegistry = registryMap.get(modid);
-        if (coilRegistry == null) {
-            throw new IllegalArgumentException("No MTE registry exists for modid \"" + modid + "\"");
-        }
-        return coilRegistry;
+        return CoilHelper.getRegistry(registryMap, modid);
     }
 
     public BuilderFactory createRegistry(String modid) {
-        if (registryMap.containsKey(modid)) {
-            throw new IllegalArgumentException("MTE Registry for modid \"" + modid + "\" is already registered");
-        }
-        CoilRegistry registry = new CoilRegistry(modid, ++networkId);
-        registryMap.put(modid, registry);
-        networkMap.put(networkId, registry);
+        CoilRegistry registry = CoilHelper.createRegistry(registryMap, networkMap, modid, networkId + 1);
+        networkId++;
         return registry;
     }
 
     public BuilderFactory getRegistry(int networkId) {
-        CoilRegistry coilRegistry = networkMap.get(networkId);
-        return coilRegistry == null ? internal : coilRegistry;
+        return CoilHelper.getRegistryByNetworkId(networkMap, networkId, internal);
     }
 
     public Collection<CoilRegistry> getRegistries() {
