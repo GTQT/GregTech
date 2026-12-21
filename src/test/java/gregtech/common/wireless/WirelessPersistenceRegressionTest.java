@@ -3,6 +3,7 @@ package gregtech.common.wireless;
 import gregtech.api.util.world.DummySaveHandler;
 import gregtech.api.wireless.TransferContext;
 import gregtech.api.wireless.TransferResult;
+import gregtech.testutil.HeadlessServerWorld;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -45,9 +46,10 @@ class WirelessPersistenceRegressionTest {
 
     @AfterEach
     void tearDown() {
-        WirelessEnergySavedData.clearInstance();
-        WirelessComputationSavedData.clearInstance();
-        WirelessTeamResolver.clearOverrides();
+        WorldEvent.Unload unload = new WorldEvent.Unload(new HeadlessServerWorld());
+        if (WirelessEnergyServiceImpl.getInstance() != null) WirelessEnergyServiceImpl.getInstance().onWorldUnload(unload);
+        if (WirelessComputationServiceImpl.getInstance() != null) WirelessComputationServiceImpl.getInstance().onWorldUnload(unload);
+        WirelessEnergySavedData.clearInstance(); WirelessComputationSavedData.clearInstance(); WirelessTeamResolver.clearOverrides();
     }
 
     @Test
@@ -64,9 +66,7 @@ class WirelessPersistenceRegressionTest {
         assertTrue(data.getAllNetworks().isEmpty());
         assertEquals(TransferResult.Status.NO_NETWORK, service.insert(OWNER, 0, 500L, TransferContext.ADMIN).getStatus());
         data.markDirty(); data.setDirty(true); data.flushDirtyNetworks();
-        assertFalse(data.isDirty());
-        assertFalse(data.saveToDiskIfDirty());
-        assertFalse(data.flushAndSaveToDisk());
+        assertFalse(data.isDirty() || data.saveToDiskIfDirty() || data.flushAndSaveToDisk());
         service.onServerTick(new TickEvent.ServerTickEvent(TickEvent.Phase.END));
         service.onWorldSave(new WorldEvent.Save(world)); service.onWorldUnload(new WorldEvent.Unload(world));
         assertArrayEquals(corrupt, Files.readAllBytes(dat));
@@ -85,9 +85,7 @@ class WirelessPersistenceRegressionTest {
         assertEquals(-1, service.createChannel(OWNER, "Blocked"));
         assertFalse(service.unregisterProviderFromNetwork(OWNER, 0, "k", null));
         data.markDirty(); data.setDirty(true); data.flushDirtyNetworks();
-        assertFalse(data.isDirty());
-        assertFalse(data.saveToDiskIfDirty());
-        assertFalse(data.flushAndSaveToDisk());
+        assertFalse(data.isDirty() || data.saveToDiskIfDirty() || data.flushAndSaveToDisk());
         service.onServerTick(new TickEvent.ServerTickEvent(TickEvent.Phase.END));
         service.onWorldSave(new WorldEvent.Save(world)); service.onWorldUnload(new WorldEvent.Unload(world));
         assertArrayEquals(corrupt, Files.readAllBytes(dat));
@@ -107,8 +105,7 @@ class WirelessPersistenceRegressionTest {
         es.onWorldLoad(new WorldEvent.Load(w)); cs.onWorldLoad(new WorldEvent.Load(w));
         assertEquals(BigInteger.valueOf(100L), es.getView(OWNER, 0).getStored());
         assertEquals("Comp1", cs.getView(OWNER, 1).getNetworkName());
-        assertTrue(WirelessEnergySavedData.getInstance().isDirty());
-        assertTrue(WirelessComputationSavedData.getInstance().isDirty());
+        assertTrue(WirelessEnergySavedData.getInstance().isDirty() && WirelessComputationSavedData.getInstance().isDirty());
         es.onWorldSave(new WorldEvent.Save(w)); cs.onWorldSave(new WorldEvent.Save(w));
         assertEquals(WirelessSavedDataStore.STATUS_LOADED_PRIMARY, WirelessSavedDataStore.load(eDat).status);
         assertEquals(WirelessSavedDataStore.STATUS_LOADED_PRIMARY, WirelessSavedDataStore.load(cDat).status);
@@ -135,8 +132,9 @@ class WirelessPersistenceRegressionTest {
         WirelessTeamResolver.setOverride(PLAYER, OTHER);
         assertTrue(WirelessTeamResolver.removeOverride(PLAYER));
         es.onWorldSave(new WorldEvent.Save(w2)); es.onWorldUnload(new WorldEvent.Unload(w2));
-        es.onWorldLoad(new WorldEvent.Load(dirWorld(dir, false, 0)));
+        World w3 = dirWorld(dir, false, 0); es.onWorldLoad(new WorldEvent.Load(w3));
         assertFalse(WirelessTeamResolver.getOverrides().containsKey(PLAYER));
+        es.onWorldUnload(new WorldEvent.Unload(w3));
     }
 
     @Test

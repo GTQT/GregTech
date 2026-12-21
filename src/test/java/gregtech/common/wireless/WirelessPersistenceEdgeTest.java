@@ -35,6 +35,9 @@ class WirelessPersistenceEdgeTest {
 
     @AfterEach
     void tearDown() {
+        WorldEvent.Unload unload = new WorldEvent.Unload(new LongDistanceTestWorld(false));
+        if (WirelessEnergyServiceImpl.getInstance() != null) WirelessEnergyServiceImpl.getInstance().onWorldUnload(unload);
+        if (WirelessComputationServiceImpl.getInstance() != null) WirelessComputationServiceImpl.getInstance().onWorldUnload(unload);
         WirelessEnergySavedData.clearInstance();
         WirelessComputationSavedData.clearInstance();
         WirelessTeamResolver.clearOverrides();
