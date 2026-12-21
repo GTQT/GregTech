@@ -60,20 +60,13 @@ public class BlockRubberLeaves extends BlockLeaves {
     @SuppressWarnings("deprecation")
     public IBlockState getStateFromMeta(int meta) {
         return getDefaultState()
-                .withProperty(DECAYABLE, (meta & 1) == 0)
-                .withProperty(CHECK_DECAY, (meta & 2) > 0);
+                .withProperty(DECAYABLE, WoodBlockHelper.isLeavesDecayable(meta))
+                .withProperty(CHECK_DECAY, WoodBlockHelper.isLeavesCheckDecay(meta));
     }
 
     @Override
     public int getMetaFromState(IBlockState state) {
-        int meta = 0;
-        if (!state.getValue(DECAYABLE)) {
-            meta |= 1;
-        }
-        if (state.getValue(CHECK_DECAY)) {
-            meta |= 2;
-        }
-        return meta;
+        return WoodBlockHelper.encodeLeavesMeta(state.getValue(DECAYABLE), state.getValue(CHECK_DECAY));
     }
 
     @NotNull

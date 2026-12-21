@@ -39,20 +39,16 @@ public class PropertyMaterial extends PropertyHelper<Material> {
     @NotNull
     @Override
     public Optional<Material> parseValue(@NotNull String value) {
-        int index = value.indexOf("__");
-        String materialName = index < 0 ? value : value.substring(0, index) + ':' + value.substring(index + 2);
+        String materialName = BlockPropertyHelper.decodeMaterialName(value);
         Material material = GregTechAPI.materialManager.getMaterial(materialName);
-        if (material != null && this.allowedValues.contains(material)) {
-            return Optional.of(material);
-        }
-        return Optional.of(Materials.NULL);
+        return BlockPropertyHelper.resolveMaterialValue(material, this.allowedValues, Materials.NULL);
     }
 
     @NotNull
     @Override
     public String getName(@NotNull Material material) {
         // Use double underscore to prevent ${modid}_${material_name} being ambiguous with ${material_name} when parsing
-        return material.getModid() + "__" + material.getName();
+        return BlockPropertyHelper.formatMaterialName(material.getModid(), material.getName());
     }
 
     @Override

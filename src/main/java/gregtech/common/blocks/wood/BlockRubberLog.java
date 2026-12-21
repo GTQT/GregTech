@@ -23,6 +23,7 @@ import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Locale;
 import java.util.Random;
 
 public class BlockRubberLog extends BlockLog {
@@ -47,12 +48,12 @@ public class BlockRubberLog extends BlockLog {
     @NotNull
     @Override
     public IBlockState getStateFromMeta(int meta) {
-        return getDefaultState().withProperty(STATE, RubberWoodState.values()[meta]);
+        return getDefaultState().withProperty(STATE, RubberLogHelper.stateFromMeta(meta));
     }
 
     @Override
     public int getMetaFromState(IBlockState state) {
-        return state.getValue(STATE).ordinal();
+        return RubberLogHelper.metaFromState(state.getValue(STATE));
     }
 
     // 正确处理轴方向
@@ -60,13 +61,7 @@ public class BlockRubberLog extends BlockLog {
     public @NotNull IBlockState getStateForPlacement(@NotNull World world, @NotNull BlockPos pos, EnumFacing facing,
                                                      float hitX, float hitY, float hitZ,
                                                      int meta, @NotNull EntityLivingBase placer, @NotNull EnumHand hand) {
-        EnumAxis axis = EnumAxis.fromFacingAxis(facing.getAxis());
-
-        return switch (axis) {
-            case X -> getDefaultState().withProperty(STATE, RubberWoodState.PLAIN_X);
-            case Z -> getDefaultState().withProperty(STATE, RubberWoodState.PLAIN_Z);
-            default -> getDefaultState().withProperty(STATE, RubberWoodState.PLAIN_Y);
-        };
+        return getDefaultState().withProperty(STATE, RubberLogHelper.placementStateForFacing(facing));
     }
 
 
@@ -80,7 +75,8 @@ public class BlockRubberLog extends BlockLog {
 
         // 湿状态的橡胶木有几率掉落树脂
         RubberWoodState woodState = state.getValue(STATE);
-        if (woodState.wet && rand.nextInt(6) == 0) {
+        if (woodState.wet && RubberLogHelper.passesResinDropRoll(
+                rand.nextInt(RubberLogHelper.DROP_RESIN_CHANCE_BOUND))) {
             drops.add(MetaItems.STICKY_RESIN.getStackForm());
         }
     }
@@ -93,9 +89,10 @@ public class BlockRubberLog extends BlockLog {
 
         ItemStack heldItem = player.getHeldItem(hand);
         RubberWoodState woodState = state.getValue(STATE);
+        boolean treeTap = isTreeTap(heldItem);
 
         // Shift+右键：放置 TE 木龙头
-        if (player.isSneaking() && isTreeTap(heldItem)) {
+        if (RubberLogHelper.shouldAttemptTapPlacement(player.isSneaking(), treeTap)) {
             if (!world.isRemote) {
                 BlockPos tapPos = pos.offset(facing);
                 IBlockState tapTargetState = world.getBlockState(tapPos);
@@ -104,18 +101,22 @@ public class BlockRubberLog extends BlockLog {
                 if (tapTargetState.getBlock().isReplaceable(world, tapPos)) {
                     // 放置木龙头方块，ATTACHED_FACING 朝向橡胶木
                     world.setBlockState(tapPos, MetaBlocks.TREE_TAP.getDefaultState()
-                            .withProperty(BlockTreeTap.ATTACHED_FACING, facing.getOpposite()));
+                            .withProperty(BlockTreeTap.ATTACHED_FACING,
+                                    TreeTapHelper.attachedFacingForPlacement(facing)));
 
                     // 设置 TE
                     TileEntity te = world.getTileEntity(tapPos);
                     if (te instanceof TileEntityTreeTap) {
-                        int durability = heldItem.getMaxDamage() - heldItem.getItemDamage();
+                        int durability = TreeTapHelper.computeInitialDurability(
+                                heldItem.getMaxDamage(), heldItem.getItemDamage());
+                        ItemStack storedTap = heldItem.copy();
+                        storedTap.setCount(1);
                         ((TileEntityTreeTap) te).setDurability(durability);
-                        ((TileEntityTreeTap) te).setItemStack(heldItem.copy());
+                        ((TileEntityTreeTap) te).setItemStack(storedTap);
                     }
 
                     // 消耗玩家手中的木龙头
-                    if (!player.isCreative()) {
+                    if (RubberLogHelper.shouldConsumeOrDamageTool(player.isCreative())) {
                         heldItem.shrink(1);
                     }
                 }
@@ -124,16 +125,17 @@ public class BlockRubberLog extends BlockLog {
         }
 
         // 检查是否使用木龙头且树干是湿状态（有树脂）
-        if (isTreeTap(heldItem) && woodState.wet) {
+        if (RubberLogHelper.shouldAttemptResinHarvest(treeTap, woodState.wet)) {
             if (!world.isRemote) {
                 // 掉落粘性树脂
-                spawnAsEntity(world, pos, MetaItems.STICKY_RESIN.getStackForm(1 + world.rand.nextInt(2)));
+                spawnAsEntity(world, pos, MetaItems.STICKY_RESIN.getStackForm(
+                        TreeTapHelper.computeResinDropCount(world.rand.nextInt(TreeTapHelper.RESIN_BONUS_BOUND))));
 
                 // 转换为干状态
                 world.setBlockState(pos, state.withProperty(STATE, woodState.getDry()));
 
                 // 消耗木龙头耐久
-                if (!player.isCreative()) {
+                if (RubberLogHelper.shouldConsumeOrDamageTool(player.isCreative())) {
                     heldItem.damageItem(1, player);
                 }
             }
@@ -146,7 +148,7 @@ public class BlockRubberLog extends BlockLog {
     // 树脂再生逻辑
     @Override
     public void randomTick(@NotNull World world, @NotNull BlockPos pos, @NotNull IBlockState state, Random random) {
-        if (random.nextInt(7) == 0) {
+        if (RubberLogHelper.passesRegenRoll(random.nextInt(RubberLogHelper.REGEN_CHANCE_BOUND))) {
             RubberWoodState woodState = state.getValue(STATE);
 
             // 只有干状态（可再生状态）才能变为湿状态
@@ -158,7 +160,7 @@ public class BlockRubberLog extends BlockLog {
 
     // 检查是否为木龙头工具
     private boolean isTreeTap(ItemStack stack) {
-        return stack.getItem().getToolClasses(stack).contains(ToolClasses.TREE_TAP);
+        return !stack.isEmpty() && stack.getItem().getToolClasses(stack).contains(ToolClasses.TREE_TAP);
     }
 
     // 橡胶木状态枚举
@@ -193,7 +195,7 @@ public class BlockRubberLog extends BlockLog {
 
         @Override
         public @NotNull String getName() {
-            return this.name().toLowerCase();
+            return this.name().toLowerCase(Locale.ROOT);
         }
 
         public boolean isPlain() {
@@ -205,39 +207,40 @@ public class BlockRubberLog extends BlockLog {
         }
 
         public RubberWoodState getWet() {
-            if (this.isPlain()) {
+            if (this.isPlain() || this.wet) {
                 return this;
             }
             return VALUES[this.ordinal() + 4];
         }
 
         public RubberWoodState getDry() {
-            if (this.isPlain()) {
+            if (this.isPlain() || !this.wet) {
                 return this;
             }
-            if (this.wet) {
-                return VALUES[this.ordinal() - 4];
-            }
-            return this;
+            return VALUES[this.ordinal() - 4];
         }
 
         public static RubberWoodState getPlainState(EnumFacing.Axis axis) {
-            return switch (axis) {
-                case X -> PLAIN_X;
-                case Y -> PLAIN_Y;
-                case Z -> PLAIN_Z;
-                default -> PLAIN_Y;
-            };
+            if (axis == EnumFacing.Axis.X) {
+                return PLAIN_X;
+            }
+            if (axis == EnumFacing.Axis.Z) {
+                return PLAIN_Z;
+            }
+            return PLAIN_Y;
         }
 
         public static RubberWoodState getWetState(EnumFacing facing) {
-            return switch (facing) {
-                case NORTH -> WET_NORTH;
-                case SOUTH -> WET_SOUTH;
-                case WEST -> WET_WEST;
-                case EAST -> WET_EAST;
-                default -> WET_NORTH;
-            };
+            if (facing == EnumFacing.SOUTH) {
+                return WET_SOUTH;
+            }
+            if (facing == EnumFacing.WEST) {
+                return WET_WEST;
+            }
+            if (facing == EnumFacing.EAST) {
+                return WET_EAST;
+            }
+            return WET_NORTH;
         }
     }
 

@@ -95,7 +95,9 @@ public abstract class BlockGTExplosive extends Block {
     public void onExplosionDestroy(@NotNull World world, @NotNull BlockPos pos, @NotNull Explosion explosion) {
         if (!world.isRemote) {
             EntityGTExplosive entity = createEntity(world, pos, explosion.getExplosivePlacedBy());
-            entity.setFuse(world.rand.nextInt(fuseLength / 4) + fuseLength / 8);
+            int randomBound = ExplosiveBlockHelper.chainFuseRandomBound(fuseLength);
+            int randomRoll = randomBound > 0 ? world.rand.nextInt(randomBound) : 0;
+            entity.setFuse(ExplosiveBlockHelper.computeChainFuse(fuseLength, randomRoll));
             world.spawnEntity(entity);
         }
     }
@@ -105,12 +107,17 @@ public abstract class BlockGTExplosive extends Block {
                                     @NotNull EntityPlayer player, @NotNull EnumHand hand, @NotNull EnumFacing facing,
                                     float hitX, float hitY, float hitZ) {
         ItemStack stack = player.getHeldItem(hand);
-        if (!stack.isEmpty() && (stack.getItem() == Items.FLINT_AND_STEEL || stack.getItem() == Items.FIRE_CHARGE)) {
+        int action = ExplosiveBlockHelper.resolveIgnitionAction(
+                stack.isEmpty(),
+                !stack.isEmpty() && stack.getItem() == Items.FLINT_AND_STEEL,
+                !stack.isEmpty() && stack.getItem() == Items.FIRE_CHARGE,
+                player.capabilities.isCreativeMode);
+        if (action != ExplosiveBlockHelper.IGNITE_ACTION_NONE) {
             this.explode(world, pos, player);
             world.setBlockState(pos, Blocks.AIR.getDefaultState(), 11);
-            if (stack.getItem() == Items.FLINT_AND_STEEL) {
+            if (action == ExplosiveBlockHelper.IGNITE_ACTION_DAMAGE_FLINT) {
                 stack.damageItem(1, player);
-            } else if (!player.capabilities.isCreativeMode) {
+            } else if (action == ExplosiveBlockHelper.IGNITE_ACTION_CONSUME_FIRE_CHARGE) {
                 stack.shrink(1);
             }
             return true;
@@ -123,7 +130,7 @@ public abstract class BlockGTExplosive extends Block {
                                           float chance, int fortune) {
         if (explodeOnMine) {
             EntityPlayer player = this.harvesters.get();
-            if (!player.isSneaking()) {
+            if (ExplosiveBlockHelper.shouldPrimeOnHarvest(player != null, player != null && player.isSneaking())) {
                 this.explode(world, pos, player);
                 return;
             }
@@ -168,11 +175,13 @@ public abstract class BlockGTExplosive extends Block {
     @SideOnly(Side.CLIENT)
     public void addInformation(@NotNull ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag flag) {
-        if (explodeOnMine) {
-            tooltip.add(I18n.format("tile.gt_explosive.breaking_tooltip"));
+        String breakingKey = ExplosiveBlockHelper.breakingTooltipKey(explodeOnMine);
+        if (breakingKey != null) {
+            tooltip.add(I18n.format(breakingKey));
         }
-        if (!canRedstoneActivate) {
-            tooltip.add(I18n.format("tile.gt_explosive.lighting_tooltip"));
+        String lightingKey = ExplosiveBlockHelper.lightingTooltipKey(canRedstoneActivate);
+        if (lightingKey != null) {
+            tooltip.add(I18n.format(lightingKey));
         }
     }
 }

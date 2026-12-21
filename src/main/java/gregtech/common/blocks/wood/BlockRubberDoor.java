@@ -27,15 +27,19 @@ public class BlockRubberDoor extends BlockWoodenDoor {
     @Override
     public AxisAlignedBB getBoundingBox(IBlockState state, IBlockAccess source, BlockPos pos) {
         state = state.getActualState(source, pos);
-        EnumFacing facing = state.getValue(FACING);
-        boolean open = !state.getValue(OPEN);
-        boolean rh = state.getValue(HINGE) == BlockDoor.EnumHingePosition.RIGHT;
-
-        return switch (facing) {
-            default -> open ? EAST_AABB : (rh ? NORTH_AABB : SOUTH_AABB);
-            case SOUTH -> open ? SOUTH_AABB : (rh ? EAST_AABB : WEST_AABB);
-            case WEST -> open ? WEST_AABB : (rh ? SOUTH_AABB : NORTH_AABB);
-            case NORTH -> open ? NORTH_AABB : (rh ? WEST_AABB : EAST_AABB);
-        };
+        EnumFacing resolved = WoodBlockHelper.resolveDoorBoundingBoxFacing(
+                state.getValue(FACING),
+                state.getValue(OPEN),
+                state.getValue(HINGE) == BlockDoor.EnumHingePosition.RIGHT);
+        if (resolved == EnumFacing.SOUTH) {
+            return SOUTH_AABB;
+        }
+        if (resolved == EnumFacing.WEST) {
+            return WEST_AABB;
+        }
+        if (resolved == EnumFacing.NORTH) {
+            return NORTH_AABB;
+        }
+        return EAST_AABB;
     }
 }

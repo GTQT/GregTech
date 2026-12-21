@@ -35,7 +35,7 @@ public class BlockWoodenDoor extends BlockDoor {
     @Override
     public void getDrops(NonNullList<ItemStack> drops, IBlockAccess world, BlockPos pos, IBlockState state,
                          int fortune) {
-        if (state.getValue(HALF) == EnumDoorHalf.LOWER) {
+        if (WoodBlockHelper.shouldDropDoorItem(state.getValue(HALF))) {
             drops.add(itemSupplier.get());
         }
     }

@@ -43,10 +43,10 @@ public class TileEntityTreeTap extends TickableTileEntityBase {
     public void update() {
         super.update();
 
-        if (world.isRemote) return;
+        if (!TreeTapHelper.shouldTick(world != null, world != null && world.isRemote)) return;
 
         // 每 100 ticks（5 秒）检查一次，offset 用于分散负载
-        if (getOffsetTimer() % 100 == 0) {
+        if (TreeTapHelper.shouldAttemptAutoHarvest(getOffsetTimer())) {
 
             IBlockState state = world.getBlockState(pos);
             Block block = state.getBlock();
@@ -57,7 +57,7 @@ public class TileEntityTreeTap extends TickableTileEntityBase {
 
             // 检查附着面方向的橡胶木
             EnumFacing attachedFacing = state.getValue(BlockTreeTap.ATTACHED_FACING);
-            BlockPos logPos = pos.offset(attachedFacing);
+            BlockPos logPos = TreeTapHelper.attachedBlockPos(pos, attachedFacing);
             IBlockState logState = world.getBlockState(logPos);
 
             if (logState.getBlock() instanceof BlockRubberLog) {
@@ -66,18 +66,18 @@ public class TileEntityTreeTap extends TickableTileEntityBase {
                 // 湿状态 = 有树脂可采集
                 if (woodState.wet) {
                     // 掉落树脂（与木龙头交互相同逻辑：1~2 个）
-                    Block.spawnAsEntity(world, pos,
-                            MetaItems.STICKY_RESIN.getStackForm(1 + world.rand.nextInt(2)));
+                    Block.spawnAsEntity(world, pos, MetaItems.STICKY_RESIN.getStackForm(
+                            TreeTapHelper.computeResinDropCount(world.rand.nextInt(TreeTapHelper.RESIN_BONUS_BOUND))));
 
                     // 将橡胶木转为干状态
                     world.setBlockState(logPos,
                             logState.withProperty(BlockRubberLog.STATE, woodState.getDry()));
 
                     // 消耗耐久
-                    durability--;
+                    durability = TreeTapHelper.decrementDurability(durability);
                     markDirty();
 
-                    if (durability <= 0) {
+                    if (TreeTapHelper.shouldBreakAfterHarvest(durability)) {
                         world.setBlockToAir(pos);
                     }
                 }
@@ -113,12 +113,12 @@ public class TileEntityTreeTap extends TickableTileEntityBase {
 
     @Override
     public void writeInitialSyncData(@NotNull PacketBuffer buf) {
-        buf.writeVarInt(durability);
+        TreeTapHelper.writeSyncDurability(buf, durability);
     }
 
     @Override
     public void receiveInitialSyncData(@NotNull PacketBuffer buf) {
-        this.durability = buf.readVarInt();
+        this.durability = TreeTapHelper.readSyncDurability(buf);
     }
 
     @Override
@@ -129,20 +129,22 @@ public class TileEntityTreeTap extends TickableTileEntityBase {
     @Override
     public void readFromNBT(@NotNull NBTTagCompound compound) {
         super.readFromNBT(compound);
-        this.durability = compound.getInteger("Durability");
-        if (compound.hasKey("ItemStack")) {
-            this.itemStack = new ItemStack(compound.getCompoundTag("ItemStack"));
+        this.durability = TreeTapHelper.readDurabilityFromNbt(compound);
+        if (TreeTapHelper.hasItemStackTag(compound)) {
+            this.itemStack = new ItemStack(compound.getCompoundTag(TreeTapHelper.NBT_ITEM_STACK));
+        } else {
+            this.itemStack = null;
         }
     }
 
     @Override
     public @NotNull NBTTagCompound writeToNBT(@NotNull NBTTagCompound compound) {
         super.writeToNBT(compound);
-        compound.setInteger("Durability", durability);
+        TreeTapHelper.writeDurabilityToNbt(compound, durability);
         if (itemStack != null) {
             NBTTagCompound stackTag = new NBTTagCompound();
             itemStack.writeToNBT(stackTag);
-            compound.setTag("ItemStack", stackTag);
+            compound.setTag(TreeTapHelper.NBT_ITEM_STACK, stackTag);
         }
         return compound;
     }
