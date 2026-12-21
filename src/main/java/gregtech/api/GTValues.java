@@ -12,7 +12,20 @@ import java.time.LocalDate;
 import java.util.Random;
 import java.util.function.Supplier;
 
-import static net.minecraft.util.text.TextFormatting.*;
+import static net.minecraft.util.text.TextFormatting.AQUA;
+import static net.minecraft.util.text.TextFormatting.BLUE;
+import static net.minecraft.util.text.TextFormatting.BOLD;
+import static net.minecraft.util.text.TextFormatting.DARK_AQUA;
+import static net.minecraft.util.text.TextFormatting.DARK_GRAY;
+import static net.minecraft.util.text.TextFormatting.DARK_GREEN;
+import static net.minecraft.util.text.TextFormatting.DARK_PURPLE;
+import static net.minecraft.util.text.TextFormatting.DARK_RED;
+import static net.minecraft.util.text.TextFormatting.GOLD;
+import static net.minecraft.util.text.TextFormatting.GRAY;
+import static net.minecraft.util.text.TextFormatting.GREEN;
+import static net.minecraft.util.text.TextFormatting.LIGHT_PURPLE;
+import static net.minecraft.util.text.TextFormatting.RED;
+import static net.minecraft.util.text.TextFormatting.YELLOW;
 
 /**
  * Made for static imports, this Class is just a Helper.
@@ -97,11 +110,11 @@ public class GTValues {
             9007199254740992L, 36028797018963968L, 144115188075855872L, 576460752303423488L, 2305843009213693952L,
             Long.MAX_VALUE };
 
-    public static final long[] VAOC = { 7, 30, 120, 480, 1920, 7680, 30720, 123880, 491520, 1966080, 7864320,
+    public static final long[] VAOC = { 7, 30, 120, 480, 1920, 7680, 30720, 122880, 491520, 1966080, 7864320,
             31457280, 125829120, 503316480, 2013265920, 8053063680L, 32212254720L, 128849018880L, 515396075520L,
-            2061584302080L, 8246337208320L, 32985348833280L, 131948427333120L, 527865581332480L, 2111062325297920L,
-            8444249301319680L, 33777097205278720L, 135108988821415880L, 540431751284459520L, 2161727821137838080L,
-            8646911284550352320L
+            2061584302080L, 8246337208320L, 32985348833280L, 131941395333120L, 527765581332480L, 2111062325329920L,
+            8444249301319680L, 33776997205278720L, 135107988821114880L, 540431955284459520L, 2161727821137838080L,
+            8646911284551352320L
     };
 
     public static final int ULV = 0;
@@ -214,14 +227,9 @@ public class GTValues {
      */
     public static final int FALLBACK = -1;
 
-    public static Supplier<Boolean> FOOLS = () -> {
-        String[] yearMonthDay = LocalDate.now().toString().split("-");
-        return ConfigHolder.misc.specialEvents && yearMonthDay[1].equals("04") && yearMonthDay[2].equals("01");
-    };
+    public static Supplier<Boolean> FOOLS = () -> GTValuesHelper.isAprilFools(
+            ConfigHolder.misc.specialEvents, LocalDate.now());
 
-    public static Supplier<Boolean> XMAS = () -> {
-        String[] yearMonthDay = LocalDate.now().toString().split("-");
-        return ConfigHolder.misc.specialEvents && yearMonthDay[1].equals("12") &&
-                (yearMonthDay[2].equals("24") || yearMonthDay[2].equals("25"));
-    };
+    public static Supplier<Boolean> XMAS = () -> GTValuesHelper.isChristmas(
+            ConfigHolder.misc.specialEvents, LocalDate.now());
 }

@@ -20,31 +20,21 @@ public class BaseCreativeTab extends CreativeTabs {
         this.iconSupplier = iconSupplier;
         this.hasSearchBar = hasSearchBar;
 
-        if (hasSearchBar) {
-            setBackgroundImageName("item_search.png");
+        String background = BaseCreativeTabHelper.resolveBackgroundImageName(hasSearchBar);
+        if (background != null) {
+            setBackgroundImageName(background);
         }
     }
 
     @NotNull
     @Override
     public ItemStack createIcon() {
-        if (iconSupplier == null) {
-            GTLog.logger.error("Icon supplier was null for CreativeTab {}", getTabLabel());
-            return new ItemStack(Blocks.STONE);
-        }
-
-        ItemStack stack = iconSupplier.get();
-        if (stack == null) {
-            GTLog.logger.error("Icon supplier return null for CreativeTab {}", getTabLabel());
-            return new ItemStack(Blocks.STONE);
-        }
-
-        if (stack.isEmpty()) {
-            GTLog.logger.error("Icon built from iconSupplied is EMPTY for CreativeTab {}", getTabLabel());
-            return new ItemStack(Blocks.STONE);
-        }
-
-        return stack;
+        return BaseCreativeTabHelper.resolveIcon(
+                iconSupplier,
+                ItemStack::isEmpty,
+                () -> new ItemStack(Blocks.STONE),
+                GTLog.logger::error,
+                getTabLabel());
     }
 
     @Override
