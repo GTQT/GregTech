@@ -25,18 +25,8 @@ public class CoilRegistry extends GTControlledRegistry<ResourceLocation, CustomC
 
     @Override
     public void register(int id, @NotNull ResourceLocation key, @NotNull CustomCoilBlock value) {
-        if (!canRegister(key.getNamespace())) {
-            throw new IllegalArgumentException("Cannot register CoilBlock to another mod's registry");
-        }
+        CoilHelper.validateRegistryNamespace(this.modid, key);
         value.setRegistryName(key);
         super.register(id, key, value);
-    }
-
-    /**
-     * @param modid the modid to test
-     * @return if the mod is allowed to be registered to this registry
-     */
-    private boolean canRegister(@NotNull String modid) {
-        return this.modid.equals(modid);
     }
 }

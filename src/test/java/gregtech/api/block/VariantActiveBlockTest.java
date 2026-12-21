@@ -57,4 +57,21 @@ class VariantActiveBlockTest {
             VariantActiveBlock.clearActiveBlocks(dimension);
         }
     }
+
+    @Test
+    void threeArgSetBlockActiveAndUpdateBlockActiveTrackTransitions() {
+        int dimension = -175;
+        BlockPos pos = new BlockPos(12, 64, 18);
+        try {
+            assertFalse(VariantActiveBlock.isBlockActive(dimension, pos));
+            VariantActiveBlock.setBlockActive(dimension, pos, true);
+            assertTrue(VariantActiveBlock.isBlockActive(dimension, pos));
+            assertFalse(VariantActiveBlock.updateBlockActive(dimension, pos, true, pos));
+            assertTrue(VariantActiveBlock.updateBlockActive(dimension, pos, false, pos));
+            assertFalse(VariantActiveBlock.isBlockActive(dimension, pos));
+            assertFalse(VariantActiveBlock.updateBlockActive(dimension, pos, false, pos));
+        } finally {
+            VariantActiveBlock.clearActiveBlocks(dimension);
+        }
+    }
 }

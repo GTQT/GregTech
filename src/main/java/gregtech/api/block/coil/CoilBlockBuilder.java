@@ -21,16 +21,13 @@ public class CoilBlockBuilder {
     }
 
     public CoilBlockBuilder addCoilType(UnaryOperator<CoilStatBuilder> builder) {
-        if (stats.size() >= ACTIVE_META_LIMIT) {
-            throw new IllegalStateException("Cannot exceed active meta limit!");
-        }
+        CoilHelper.validateCanAddCoilType(stats.size());
         stats.add(builder.apply(new CoilStatBuilder(this.modid)).build());
         return this;
     }
 
     public CustomCoilBlock build() {
-        if (this.stats.isEmpty())
-            throw new IllegalArgumentException("Variants is empty!");
+        CoilHelper.validateNonEmptyVariants(this.stats);
         var block = new CustomCoilBlock(this.stats);
         for (var stat : this.stats) {
             GregTechAPI.HEATING_COILS.put(block.getState(stat), stat);
