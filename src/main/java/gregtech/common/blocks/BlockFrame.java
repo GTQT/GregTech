@@ -35,7 +35,6 @@ import net.minecraft.util.EnumHand;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraftforge.client.model.ModelLoader;
@@ -73,11 +72,7 @@ public abstract class BlockFrame extends BlockMaterialBase {
 
     @Override
     public String getHarvestTool(@NotNull IBlockState state) {
-        Material material = getGtMaterial(state);
-        if (ModHandler.isMaterialWood(material)) {
-            return ToolClasses.AXE;
-        }
-        return ToolClasses.WRENCH;
+        return MaterialBlockHelper.resolveWoodOrMetalHarvestTool(ModHandler.isMaterialWood(getGtMaterial(state)));
     }
 
     @NotNull
@@ -124,7 +119,7 @@ public abstract class BlockFrame extends BlockMaterialBase {
     public boolean replaceWithFramedPipe(World worldIn, BlockPos pos, IBlockState state, EntityPlayer playerIn,
                                          ItemStack stackInHand, EnumFacing facing) {
         BlockPipe<?, ?, ?> blockPipe = (BlockPipe<?, ?, ?>) ((ItemBlockPipe<?, ?>) stackInHand.getItem()).getBlock();
-        if (blockPipe.getItemPipeType(stackInHand).getThickness() < 1) {
+        if (BlockFrameHelper.canReplaceFrameWithPipe(blockPipe.getItemPipeType(stackInHand).getThickness())) {
             ItemBlock itemBlock = (ItemBlock) stackInHand.getItem();
             IBlockState pipeState = blockPipe.getDefaultState();
             // these 0 values are not actually used by forge
@@ -138,7 +133,8 @@ public abstract class BlockFrame extends BlockMaterialBase {
             }
             SoundType type = blockPipe.getSoundType(state, worldIn, pos, playerIn);
             worldIn.playSound(playerIn, pos, type.getPlaceSound(), SoundCategory.BLOCKS,
-                    (type.getVolume() + 1.0F) / 2.0F, type.getPitch() * 0.8F);
+                    BlockFrameHelper.computePlaceSoundVolume(type.getVolume()),
+                    BlockFrameHelper.computePlaceSoundPitch(type.getPitch()));
             if (!playerIn.capabilities.isCreativeMode) {
                 stackInHand.shrink(1);
             }
@@ -184,62 +180,59 @@ public abstract class BlockFrame extends BlockMaterialBase {
         if (frameBlock == null) return false;
 
         BlockPos.PooledMutableBlockPos blockPos = BlockPos.PooledMutableBlockPos.retain();
-        blockPos.setPos(pos);
-        for (int i = 0; i < 32; i++) {
-            if (world.getBlockState(blockPos).getBlock() instanceof BlockFrame) {
-                blockPos.move(EnumFacing.UP);
-                continue;
-            }
-            TileEntity te = world.getTileEntity(blockPos);
-            if (te instanceof IPipeTile && ((IPipeTile<?, ?>) te).getFrameMaterial() != null) {
-                blockPos.move(EnumFacing.UP);
-                continue;
-            }
-            if (canPlaceBlockAt(world, blockPos)) {
-                world.setBlockState(blockPos,
-                        frameBlock.getStateFromMeta(stack.getItem().getMetadata(stack.getItemDamage())));
-                SoundType type = getSoundType(stack);
-                world.playSound(null, pos, type.getPlaceSound(), SoundCategory.BLOCKS, (type.getVolume() + 1.0F) / 2.0F,
-                        type.getPitch() * 0.8F);
-                if (!player.capabilities.isCreativeMode) {
-                    stack.shrink(1);
+        try {
+            final TileEntity[] targetTile = new TileEntity[1];
+            int placement = BlockFrameHelper.findStackPlacement(offsetY -> {
+                blockPos.setPos(pos.getX(), pos.getY() + offsetY, pos.getZ());
+                if (world.getBlockState(blockPos).getBlock() instanceof BlockFrame) {
+                    return BlockFrameHelper.CELL_FRAME;
                 }
-                blockPos.release();
-                return true;
-            } else if (te instanceof TileEntityPipeBase && ((TileEntityPipeBase<?, ?>) te).getFrameMaterial() == null) {
-                ((TileEntityPipeBase<?, ?>) te).setFrameMaterial(frameBlock.getGtMaterial(stack));
-                SoundType type = getSoundType(stack);
-                world.playSound(null, pos, type.getPlaceSound(), SoundCategory.BLOCKS, (type.getVolume() + 1.0F) / 2.0F,
-                        type.getPitch() * 0.8F);
-                if (!player.capabilities.isCreativeMode) {
-                    stack.shrink(1);
+                TileEntity te = world.getTileEntity(blockPos);
+                if (te instanceof IPipeTile && ((IPipeTile<?, ?>) te).getFrameMaterial() != null) {
+                    return BlockFrameHelper.CELL_FRAMED_PIPE;
                 }
-                blockPos.release();
-                return true;
-            } else {
-                blockPos.release();
+                if (canPlaceBlockAt(world, blockPos)) {
+                    return BlockFrameHelper.CELL_PLACEABLE;
+                }
+                if (te instanceof TileEntityPipeBase && ((TileEntityPipeBase<?, ?>) te).getFrameMaterial() == null) {
+                    targetTile[0] = te;
+                    return BlockFrameHelper.CELL_UNFRAMED_PIPE;
+                }
+                return BlockFrameHelper.CELL_BLOCKED;
+            });
+
+            int action = BlockFrameHelper.decodeStackAction(placement);
+            if (action == BlockFrameHelper.STACK_NONE) {
                 return false;
             }
+            blockPos.setPos(pos.getX(), pos.getY() + BlockFrameHelper.decodeStackOffsetY(placement), pos.getZ());
+            if (action == BlockFrameHelper.STACK_PLACE_BLOCK) {
+                world.setBlockState(blockPos,
+                        frameBlock.getStateFromMeta(stack.getItem().getMetadata(stack.getItemDamage())));
+            } else {
+                ((TileEntityPipeBase<?, ?>) targetTile[0]).setFrameMaterial(frameBlock.getGtMaterial(stack));
+            }
+            SoundType type = getSoundType(stack);
+            world.playSound(null, pos, type.getPlaceSound(), SoundCategory.BLOCKS,
+                    BlockFrameHelper.computePlaceSoundVolume(type.getVolume()),
+                    BlockFrameHelper.computePlaceSoundPitch(type.getPitch()));
+            if (!player.capabilities.isCreativeMode) {
+                stack.shrink(1);
+            }
+            return true;
+        } finally {
+            blockPos.release();
         }
-        blockPos.release();
-        return false;
     }
 
     @Override
     public void onEntityCollision(@NotNull World worldIn, @NotNull BlockPos pos, @NotNull IBlockState state,
                                   Entity entityIn) {
-        entityIn.motionX = MathHelper.clamp(entityIn.motionX, -0.15, 0.15);
-        entityIn.motionZ = MathHelper.clamp(entityIn.motionZ, -0.15, 0.15);
+        entityIn.motionX = BlockFrameHelper.clampHorizontalMotion(entityIn.motionX);
+        entityIn.motionZ = BlockFrameHelper.clampHorizontalMotion(entityIn.motionZ);
         entityIn.fallDistance = 0.0F;
-        if (entityIn.motionY < -0.15D) {
-            entityIn.motionY = -0.15D;
-        }
-        if (entityIn.isSneaking() && entityIn.motionY < 0.0D) {
-            entityIn.motionY = 0.0D;
-        }
-        if (entityIn.collidedHorizontally) {
-            entityIn.motionY = 0.3;
-        }
+        entityIn.motionY = BlockFrameHelper.computeCollisionMotionY(
+                entityIn.motionY, entityIn.isSneaking(), entityIn.collidedHorizontally);
     }
 
     @NotNull
@@ -281,7 +274,7 @@ public abstract class BlockFrame extends BlockMaterialBase {
     public void addInformation(@NotNull ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag flag) {
         if (ConfigHolder.misc.debug) {
-            tooltip.add("MetaItem Id: frame" + getGtMaterial(stack).toCamelCaseString());
+            tooltip.add(MaterialBlockHelper.formatDebugMetaItemId("frame", getGtMaterial(stack).toCamelCaseString()));
         }
     }
 

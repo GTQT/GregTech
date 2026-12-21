@@ -81,12 +81,14 @@ public class BlockWireCoil extends VariantActiveBlock<BlockWireCoil.CoilType> {
         if (TooltipHelper.isShiftDown()) {
             int coilTier = coilType.getTier();
             lines.add(I18n.format("tile.wire_coil.tooltip_smelter"));
-            lines.add(I18n.format("tile.wire_coil.tooltip_parallel_smelter", coilType.getLevel() * 32));
+            lines.add(I18n.format("tile.wire_coil.tooltip_parallel_smelter",
+                    BlockWireCoilHelper.computeSmelterMaxParallelDisplay(coilType.getLevel())));
             int EUt = MetaTileEntityMultiSmelter.getEUtForParallel(
                     MetaTileEntityMultiSmelter.getMaxParallel(coilType.getLevel()), coilType.getEnergyDiscount());
             lines.add(I18n.format("tile.wire_coil.tooltip_energy_smelter", EUt));
             lines.add(I18n.format("tile.wire_coil.tooltip_pyro"));
-            lines.add(I18n.format("tile.wire_coil.tooltip_speed_pyro", coilTier == 0 ? 75 : 50 * (coilTier + 1)));
+            lines.add(I18n.format("tile.wire_coil.tooltip_speed_pyro",
+                    BlockWireCoilHelper.computePyrolyseSpeedPercent(coilTier)));
             lines.add(I18n.format("tile.wire_coil.tooltip_cracking"));
             lines.add(I18n.format("tile.wire_coil.tooltip_energy_cracking",
                     MetaTileEntityCrackingUnit.getCoilEnergyPercent(coilTier)));
@@ -222,7 +224,7 @@ public class BlockWireCoil extends VariantActiveBlock<BlockWireCoil.CoilType> {
 
         @Override
         public int compareTo(@NotNull BlockWireCoil.CoilType o) {
-            return Integer.compare(o.getTier(), getTier());
+            return BlockWireCoilHelper.compareTierDescending(getTier(), o.getTier());
         }
 
         @Override
@@ -255,7 +257,7 @@ public class BlockWireCoil extends VariantActiveBlock<BlockWireCoil.CoilType> {
         }
 
         public Builder tier(int tier) {
-            this.tier = Math.max(0, tier);
+            this.tier = BlockWireCoilHelper.clampTier(tier);
             return this;
         }
 
@@ -267,9 +269,8 @@ public class BlockWireCoil extends VariantActiveBlock<BlockWireCoil.CoilType> {
 
         public CoilType build() {
             ResourceLocation loc = GTUtility.gregtechId("wire_coil");
-            String variant = "active=%s,variant=%s";
-            this.inactive = new ModelResourceLocation(loc, String.format(variant, false, name));
-            this.active = new ModelResourceLocation(loc, String.format(variant, true, name));
+            this.inactive = new ModelResourceLocation(loc, BlockWireCoilHelper.formatModelVariant(false, name));
+            this.active = new ModelResourceLocation(loc, BlockWireCoilHelper.formatModelVariant(true, name));
             return new CoilType() {
 
                 @Override

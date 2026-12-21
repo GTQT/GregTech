@@ -37,7 +37,7 @@ public class BlockBrittleCharcoal extends Block {
     @Override
     public void getDrops(@NotNull NonNullList<ItemStack> drops, @NotNull IBlockAccess world, @NotNull BlockPos pos,
                          @NotNull IBlockState state, int fortune) {
-        drops.add(new ItemStack(Items.COAL, 1 + GTValues.RNG.nextInt(2), 1));
+        drops.add(new ItemStack(Items.COAL, BlockOreHelper.rollBrittleCharcoalDropAmount(GTValues.RNG), 1));
     }
 
     @Override
