@@ -62,7 +62,7 @@ public final class FluidPipeChunkDirtyGameTests {
 
         test.runAtTick(2, () -> {
             IFluidHandler handler = pipe.getTankList(EnumFacing.WEST);
-            test.assertEquals(1000, handler.fill(new FluidStack(FluidRegistry.WATER, 1000), true), "Seed pipe");
+            test.assertEquals(500, handler.fill(new FluidStack(FluidRegistry.WATER, 500), true), "Seed pipe");
             pipeChunk.setModified(false);
             test.assertTrue(!pipeChunk.needsSaving(true), "Chunk should be clean before distribution");
             armed[0] = true;
