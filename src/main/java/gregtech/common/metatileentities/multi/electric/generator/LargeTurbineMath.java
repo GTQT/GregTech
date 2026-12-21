@@ -8,6 +8,51 @@ public final class LargeTurbineMath {
 
     private LargeTurbineMath() {}
 
+    public static int effectiveEfficiency(int holderPercent, boolean steam) {
+        return steam ? Math.min(holderPercent, 250) : holderPercent;
+    }
+
+    public static SteamBudget steamBudget(long carry, long fuelLimit, long recipeEUt, int duration, int parallel,
+                                          int holderPercent, long voltage) {
+        long paid = Math.max(0L, carry);
+        if (parallel > 0 && duration > 0 && fuelLimit > 0L) {
+            long nominal = recipeEUt == Long.MIN_VALUE ? Long.MAX_VALUE : Math.abs(recipeEUt);
+            nominal = LongMath.saturatedMultiply(nominal, (long) duration * parallel);
+            long earned = scaleRotorPower(nominal, effectiveEfficiency(holderPercent, true));
+            paid = LongMath.saturatedAdd(paid, Math.min(fuelLimit, earned));
+        }
+        // Reserve the original cycle once. Maintenance and rotor changes only affect the rate of withdrawal.
+        long excess = consumeRedemptionExcess(paid, duration, voltage);
+        return new SteamBudget(paid - excess, excess);
+    }
+
+    public static final class SteamBudget {
+
+        private long remaining;
+        private final long excess;
+
+        public SteamBudget(long remaining, long excess) {
+            this.remaining = Math.max(0L, remaining);
+            this.excess = Math.max(0L, excess);
+        }
+
+        public long remaining() {
+            return remaining;
+        }
+
+        public long excess() {
+            return excess;
+        }
+
+        public long limit(long requested) {
+            return Math.min(remaining, Math.max(0L, requested));
+        }
+
+        public void debit(long delivered) {
+            remaining -= limit(delivered);
+        }
+    }
+
     public static long scaleRotorPower(long baseOutput, int percent) {
         if (baseOutput <= 0L || percent <= 0) {
             return 0L;

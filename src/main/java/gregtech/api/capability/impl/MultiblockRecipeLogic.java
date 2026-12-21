@@ -894,7 +894,12 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         }
 
         int totalOperations = saturatingOperationCount((long) totalParallelBasis * batchMultiplier);
-        int finalDuration = overclockedDuration * batchMultiplier;
+        int finalDuration = steamHeatingDuration(alloc.recipeMap, trimmed, totalOperations, totalSlotEUt,
+                overclockedDuration * batchMultiplier);
+        if (finalDuration < 0) {
+            setRecipeFailure(getPowerFailureCode());
+            return false;
+        }
 
         if (!canStartCrossRecipeSlot(totalSlotEUt)) return false;
         if (recheckConditions && !canStartConditions(trimmed, alloc.importInventory, alloc.importFluids)) {
@@ -1866,6 +1871,12 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         if (crossRecipeSchedulerActive && compound.hasKey("crossRecipeScheduler", Constants.NBT.TAG_COMPOUND)) {
             crossRecipeScheduler = new CrossRecipeParallelScheduler(getParallelLimit());
             crossRecipeScheduler.deserializeNBT(compound.getCompoundTag("crossRecipeScheduler"));
+            if (supportsFluidHeating()) {
+                for (RecipeSlot slot : crossRecipeScheduler.getActiveSlots()) {
+                    slot.ensureMinimumDuration(steamHeatingDuration(slot.getFluidOutputs(), 1,
+                            slot.getRecipeEUt(), slot.getMaxProgressTime()));
+                }
+            }
         } else {
             if (crossRecipeScheduler != null) {
                 crossRecipeScheduler.invalidateAll(getRecipeConditions());

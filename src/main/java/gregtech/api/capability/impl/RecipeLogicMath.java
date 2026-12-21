@@ -1,5 +1,9 @@
 package gregtech.api.capability.impl;
 
+import gregtech.api.recipes.SteamEnergy;
+
+import org.jetbrains.annotations.Nullable;
+
 /** Pure, class-initializer-free math and validation helpers for {@link AbstractRecipeLogic}. */
 public final class RecipeLogicMath {
 
@@ -102,6 +106,20 @@ public final class RecipeLogicMath {
             return 1;
         }
         return scaled >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) scaled;
+    }
+
+    public static long steamHeatingCost(@Nullable SteamEnergy steam, int unitLiters, int operations) {
+        if (steam == null) return 0L;
+        long liters = (long) unitLiters * operations;
+        if (liters <= 0 || liters > Integer.MAX_VALUE) return Long.MAX_VALUE;
+        return steam.heatingCost(liters);
+    }
+
+    public static int durationForEnergyCost(long cost, long eut, int duration) {
+        if (cost <= 0 || cost == Long.MAX_VALUE || eut <= 0) return -1;
+        long ticks = Math.max(duration, 1L + (cost - 1L) / eut);
+        // Progress starts at 1 and completes on ++progress > duration.
+        return ticks >= Integer.MAX_VALUE ? -1 : (int) ticks;
     }
 
     public static long scaleEfficiency(long eut, double efficiency) {
