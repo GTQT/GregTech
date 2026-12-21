@@ -53,16 +53,12 @@ class CollapsibleItemGroupsNameTest {
     }
 
     @Test
-    void resolvesAddonMachineGroupNamesInEnglishAndChineseWithoutLeakingRawKeys() {
+    void resolvesEnglishAddonMachineGroupNamesWithoutLeakingRawKeys() {
         Map<String, String> lang = new HashMap<>();
         lang.put("gtqtcore.machine.naquadah_reactor.ev.name", "Naquadah Reactor Mk I");
         lang.put("gtqtcore.machine.naquadah_reactor.iv.name", "Naquadah Reactor Mk II");
         lang.put("pollution.machine.magic_absorber.lv.name", "Weak Magic Energy Absorber");
         lang.put("pollution.machine.magic_absorber.mv.name", "Apprentice Magic Energy Absorber");
-        lang.put("pollution.machine.magic_absorber_zh.lv.name", "虚弱魔法能源吸收器");
-        lang.put("pollution.machine.magic_absorber_zh.mv.name", "学徒魔法能源吸收器");
-        lang.put("gtqtcore.machine.huge_bus.lv.name", "§7LV§r巨型输入总线(单槽)");
-        lang.put("gtqtcore.machine.huge_bus.mv.name", "§bMV§r巨型输入总线(4槽)");
 
         assertEquals("Naquadah Reactor", CollapsibleItemGroups.resolveMachineDisplayName(
                 "gtqtcore.machine.naquadah_reactor",
@@ -74,6 +70,21 @@ class CollapsibleItemGroupsNameTest {
                 Arrays.asList("pollution.machine.magic_absorber.lv.name",
                         "pollution.machine.magic_absorber.mv.name"),
                 lang::containsKey, fmt(lang)));
+        String untranslated = CollapsibleItemGroups.resolveMachineDisplayName(
+                "addon.machine.crystal_grower", Collections.singletonList("addon.machine.crystal_grower.lv.name"),
+                lang::containsKey, fmt(lang));
+        assertEquals("Crystal Grower", untranslated);
+        assertFalse(untranslated.startsWith("gregtech.jei.group."));
+    }
+
+    @Test
+    void resolvesChineseAddonMachineGroupNamesWithoutLeakingRawKeys() {
+        Map<String, String> lang = new HashMap<>();
+        lang.put("pollution.machine.magic_absorber_zh.lv.name", "虚弱魔法能源吸收器");
+        lang.put("pollution.machine.magic_absorber_zh.mv.name", "学徒魔法能源吸收器");
+        lang.put("gtqtcore.machine.huge_bus.lv.name", "§7LV§r巨型输入总线(单槽)");
+        lang.put("gtqtcore.machine.huge_bus.mv.name", "§bMV§r巨型输入总线(4槽)");
+
         assertEquals("魔法能源吸收器", CollapsibleItemGroups.resolveMachineDisplayName(
                 "pollution.machine.magic_absorber_zh",
                 Arrays.asList("pollution.machine.magic_absorber_zh.lv.name",
@@ -83,12 +94,6 @@ class CollapsibleItemGroupsNameTest {
                 "gtqtcore.machine.huge_bus",
                 Arrays.asList("gtqtcore.machine.huge_bus.lv.name", "gtqtcore.machine.huge_bus.mv.name"),
                 lang::containsKey, fmt(lang)));
-
-        String untranslated = CollapsibleItemGroups.resolveMachineDisplayName(
-                "addon.machine.crystal_grower", Collections.singletonList("addon.machine.crystal_grower.lv.name"),
-                lang::containsKey, fmt(lang));
-        assertEquals("Crystal Grower", untranslated);
-        assertFalse(untranslated.startsWith("gregtech.jei.group."));
     }
 
     @Test
@@ -101,6 +106,47 @@ class CollapsibleItemGroupsNameTest {
             assertTrue((category.backgroundColor & 0x00FFFFFF) != 0);
             assertTrue((category.borderColor & 0x00FFFFFF) != 0);
         }
+    }
+
+    @Test
+    void handlesExplicitMachineKeysCommonPrefixesAffixEdgesAndHumanization() {
+        Map<String, String> lang = new HashMap<>();
+        lang.put("gregtech.jei.group.machine.explicit_m", "Explicit");
+        lang.put("tierless_m.name", "Tierless");
+        lang.put("item.material.oreprefix.empty_tpl", "§a   ");
+        lang.put("item.material.oreprefix.of_start", "of %s Ingot");
+        lang.put("m.a", "Reactor Alpha");
+        lang.put("m.b", "Reactor Beta");
+        lang.put("d.a", "Completely One");
+        lang.put("d.b", "Totally Two");
+
+        assertEquals("gregtech.jei.group.machine.explicit_m", CollapsibleItemGroups.resolveMachineDisplayName(
+                "explicit_m", Collections.emptyList(), lang::containsKey, fmt(lang)));
+        assertEquals("tierless_m.name", CollapsibleItemGroups.resolveMachineDisplayName(
+                "tierless_m", Collections.emptyList(), lang::containsKey, fmt(lang)));
+        assertEquals("Reactor", CollapsibleItemGroups.resolveMachineDisplayName(
+                "prefix_m", Arrays.asList("m.a", "m.b"), lang::containsKey, fmt(lang)));
+        assertEquals("Completely One", CollapsibleItemGroups.resolveMachineDisplayName(
+                "diff_m", Arrays.asList("d.a", "d.b"), lang::containsKey, fmt(lang)));
+        assertEquals("Empty Tpl",
+                CollapsibleItemGroups.resolvePrefixDisplayName("empty_tpl", lang::containsKey, fmt(lang)));
+        assertEquals("Ingot",
+                CollapsibleItemGroups.resolvePrefixDisplayName("of_start", lang::containsKey, fmt(lang)));
+        assertEquals("Fallback Tool",
+                CollapsibleItemGroups.resolveToolDisplayName("fallback_tool", null, lang::containsKey, fmt(lang)));
+        assertEquals("", CollapsibleItemGroups.humanizeIdentifier(""));
+        assertEquals("High Voltage LV Macerator",
+                CollapsibleItemGroups.humanizeIdentifier("highVoltage_lv:macerator"));
+    }
+
+    @Test
+    void stripsVoltageAndTierAffixesAndPreservesNonEmptyName() {
+        assertEquals("Macerator", CollapsibleItemGroups.stripMachineTierAffixes("High Voltage Macerator (HV)"));
+        assertEquals("粉碎机", CollapsibleItemGroups.stripMachineTierAffixes("高级粉碎机"));
+        assertEquals("流体提取机", CollapsibleItemGroups.stripMachineTierAffixes("流体MV提取机"));
+        assertEquals("Compressor", CollapsibleItemGroups.stripMachineTierAffixes("Basic Compressor -"));
+        assertEquals("LV", CollapsibleItemGroups.stripMachineTierAffixes("LV"));
+        assertEquals("Basic", CollapsibleItemGroups.stripMachineTierAffixes("Basic"));
     }
 
     private static BiFunction<String, Object[], String> fmt(Map<String, String> lang) {

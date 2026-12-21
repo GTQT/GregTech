@@ -17,7 +17,9 @@ import java.util.List;
 
 import static gregtech.api.GTValues.LV;
 import static gregtech.api.GTValues.VA;
-import static gregtech.api.unification.material.info.MaterialFlags.*;
+import static gregtech.api.unification.material.info.MaterialFlags.DECOMPOSITION_BY_CENTRIFUGING;
+import static gregtech.api.unification.material.info.MaterialFlags.DECOMPOSITION_BY_ELECTROLYZING;
+import static gregtech.api.unification.material.info.MaterialFlags.DISABLE_DECOMPOSITION;
 
 public class DecompositionRecipeHandler {
 
@@ -29,43 +31,60 @@ public class DecompositionRecipeHandler {
     }
 
     private static void processDecomposition(OrePrefix decomposePrefix, Material material) {
-        if (material.getMaterialComponents().isEmpty() ||
-                (!material.hasFlag(DECOMPOSITION_BY_ELECTROLYZING) &&
-                        !material.hasFlag(DECOMPOSITION_BY_CENTRIFUGING)) ||
-                // disable decomposition if explicitly disabled for this material or for one of it's components
-                material.hasFlag(DISABLE_DECOMPOSITION) ||
-                material.getMaterialComponents().size() > 6)
+        List<MaterialStack> components = material.getMaterialComponents();
+        if (!DecompositionRecipeHelper.canDecompose(
+                components.size(),
+                material.hasFlag(DECOMPOSITION_BY_ELECTROLYZING),
+                material.hasFlag(DECOMPOSITION_BY_CENTRIFUGING),
+                material.hasFlag(DISABLE_DECOMPOSITION),
+                decomposePrefix != null,
+                material.hasProperty(PropertyKey.FLUID))) {
             return;
+        }
 
         List<ItemStack> outputs = new ArrayList<>();
         List<FluidStack> fluidOutputs = new ArrayList<>();
         int totalInputAmount = 0;
 
         // compute outputs
-        for (MaterialStack component : material.getMaterialComponents()) {
-            totalInputAmount += component.amount;
+        for (MaterialStack component : components) {
+            totalInputAmount = DecompositionRecipeHelper.accumulateAmount(totalInputAmount, component.amount);
             if (component.material.hasProperty(PropertyKey.DUST)) {
-                outputs.add(OreDictUnifier.get(OrePrefix.dust, component.material, (int) component.amount));
+                int dustCount = DecompositionRecipeHelper.clampComponentCount(component.amount);
+                if (dustCount > 0) {
+                    outputs.add(OreDictUnifier.get(OrePrefix.dust, component.material, dustCount));
+                }
             } else if (component.material.hasProperty(PropertyKey.FLUID)) {
-                fluidOutputs.add(component.material.getFluid((int) (1000 * component.amount)));
+                int fluidAmount = DecompositionRecipeHelper.computeFluidAmountMb(component.amount);
+                if (fluidAmount > 0) {
+                    FluidStack fluidStack = component.material.getFluid(fluidAmount);
+                    if (fluidStack != null) {
+                        fluidOutputs.add(fluidStack);
+                    }
+                }
+            }
+        }
+
+        if (totalInputAmount <= 0 || (outputs.isEmpty() && fluidOutputs.isEmpty())) {
+            return;
+        }
+
+        FluidStack fluidInput = null;
+        if (decomposePrefix == null) {
+            fluidInput = material.getFluid(DecompositionRecipeHelper.FLUID_UNIT_MB);
+            if (fluidInput == null) {
+                return;
             }
         }
 
         // only reduce items
         if (decomposePrefix != null) {
-            // calculate lowest common denominator
             List<Integer> materialAmounts = new ArrayList<>();
-            materialAmounts.add(totalInputAmount);
             outputs.forEach(itemStack -> materialAmounts.add(itemStack.getCount()));
-            fluidOutputs.forEach(fluidStack -> materialAmounts.add(fluidStack.amount / 1000));
+            fluidOutputs.forEach(fluidStack -> materialAmounts.add(
+                    fluidStack.amount / DecompositionRecipeHelper.FLUID_UNIT_MB));
 
-            int highestDivisor = 1;
-
-            int smallestMaterialAmount = getSmallestMaterialAmount(materialAmounts);
-            for (int i = 2; i <= smallestMaterialAmount; i++) {
-                if (isEveryMaterialReducible(i, materialAmounts))
-                    highestDivisor = i;
-            }
+            int highestDivisor = DecompositionRecipeHelper.computeReductionDivisor(totalInputAmount, materialAmounts);
 
             // divide components
             if (highestDivisor != 1) {
@@ -95,11 +114,13 @@ public class DecompositionRecipeHandler {
         RecipeBuilder<?> builder;
         if (material.hasFlag(DECOMPOSITION_BY_ELECTROLYZING)) {
             builder = RecipeMaps.ELECTROLYZER_RECIPES.recipeBuilder()
-                    .duration(((int) material.getProtons() * totalInputAmount * 2))
-                    .EUt(material.getMaterialComponents().size() <= 2 ? VA[LV] : 2 * VA[LV]);
+                    .duration(DecompositionRecipeHelper.computeElectrolyzerDuration(
+                            material.getProtons(), totalInputAmount))
+                    .EUt(DecompositionRecipeHelper.computeElectrolyzerEUt(components.size(), VA[LV]));
         } else {
             builder = RecipeMaps.CENTRIFUGE_RECIPES.recipeBuilder()
-                    .duration((int) Math.ceil(material.getMass() * totalInputAmount * 1.5))
+                    .duration(DecompositionRecipeHelper.computeCentrifugeDuration(
+                            material.getMass(), totalInputAmount))
                     .EUt(VA[LV]);
         }
         builder.outputs(outputs);
@@ -109,22 +130,10 @@ public class DecompositionRecipeHandler {
         if (decomposePrefix != null) {
             builder.input(decomposePrefix, material, totalInputAmount);
         } else {
-            builder.fluidInputs(material.getFluid(1000));
+            builder.fluidInputs(fluidInput);
         }
 
         // register recipe
         builder.buildAndRegister();
-    }
-
-    private static boolean isEveryMaterialReducible(int divisor, List<Integer> materialAmounts) {
-        for (int amount : materialAmounts) {
-            if (amount % divisor != 0)
-                return false;
-        }
-        return true;
-    }
-
-    private static int getSmallestMaterialAmount(List<Integer> materialAmounts) {
-        return materialAmounts.stream().min(Integer::compare).orElse(0);
     }
 }

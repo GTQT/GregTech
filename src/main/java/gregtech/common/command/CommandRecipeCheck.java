@@ -25,6 +25,7 @@ import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.Style;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
@@ -41,7 +42,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 public class CommandRecipeCheck extends CommandBase {
 
@@ -85,6 +85,7 @@ public class CommandRecipeCheck extends CommandBase {
                 // recipe
                 List<ItemStack> inputs = new ArrayList<>();
                 for (GTRecipeInput input : currentRecipe.getInputs()) {
+                    if (input == null) continue;
                     for (ItemStack stack : input.getInputStacks()) {
                         stack = stack.copy();
                         stack.setCount(Integer.MAX_VALUE);
@@ -92,11 +93,12 @@ public class CommandRecipeCheck extends CommandBase {
                     }
                 }
 
-                List<FluidStack> fluidInputs = currentRecipe.getFluidInputs()
-                        // set volume of fluids to Integer.MAX_VALUE to detect conflicts only occurring if batching the
-                        // recipe
-                        .stream().map(stack -> new FluidStack(stack.getInputFluidStack(), Integer.MAX_VALUE))
-                        .collect(Collectors.toList());
+                List<FluidStack> fluidInputs = new ArrayList<>();
+                for (GTRecipeInput fluidInput : currentRecipe.getFluidInputs()) {
+                    if (fluidInput != null && fluidInput.getInputFluidStack() != null) {
+                        fluidInputs.add(new FluidStack(fluidInput.getInputFluidStack(), Integer.MAX_VALUE));
+                    }
+                }
 
                 Set<Recipe> collidingRecipeSet = recipeMap.findRecipeCollisions(
                         inputs, fluidInputs);
@@ -107,16 +109,12 @@ public class CommandRecipeCheck extends CommandBase {
                     continue;
                 }
                 if (collidingRecipeSet.size() > 1) {
-                    // remove the current recipe from the list of recipes, as it's not a conflict
-                    collidingRecipeSet.remove(currentRecipe);
                     Object2ObjectOpenHashMap<Recipe, Set<Recipe>> conflictingRecipeMap = mismatchedRecipes
                             .get(recipeMap);
-                    // if the conflicting recipe was iterated over before, and the current recipe is in the list, remove
-                    // it
-                    collidingRecipeSet.removeIf(cf -> conflictingRecipeMap.get(cf) != null &&
-                            conflictingRecipeMap.get(cf).contains(currentRecipe));
-                    if (collidingRecipeSet.size() > 0) {
-                        mismatchedRecipes.get(recipeMap).put(currentRecipe, collidingRecipeSet);
+                    Set<Recipe> newCollisions = RecipeCheckHelper.deduplicateCollisions(
+                            currentRecipe, collidingRecipeSet, conflictingRecipeMap);
+                    if (!newCollisions.isEmpty()) {
+                        conflictingRecipeMap.put(currentRecipe, newCollisions);
                     }
                 }
             }
@@ -135,11 +133,10 @@ public class CommandRecipeCheck extends CommandBase {
 
         GTLog.logger.info("[Recipe Checker] Completed recipe check!");
         int count = 0;
-        if (mismatchedRecipes.size() == 0) {
+        if (mismatchedRecipes.isEmpty()) {
             GTLog.logger.info("No recipe conflicts found in all recipe maps!");
         } else {
-            count = (int) mismatchedRecipes.values().stream()
-                    .mapToLong(s -> s.values().stream().mapToLong(Set::size).sum()).sum();
+            count = RecipeCheckHelper.countTotalConflicts(mismatchedRecipes);
             GTLog.logger.info("[Recipe Checker] Found {} potential conflicts", count);
             for (Map.Entry<RecipeMap<?>, Object2ObjectOpenHashMap<Recipe, Set<Recipe>>> recipeMap : mismatchedRecipes
                     .entrySet()) {
@@ -157,8 +154,8 @@ public class CommandRecipeCheck extends CommandBase {
         }
 
         int emptyCount = 0;
-        if (emptyInputRecipes.size() != 0) {
-            emptyCount = (int) emptyInputRecipes.values().stream().mapToLong(Set::size).sum();
+        if (!emptyInputRecipes.isEmpty()) {
+            emptyCount = RecipeCheckHelper.countEmptyInputRecipes(emptyInputRecipes);
             GTLog.logger.info("[Recipe Checker] Found {} recipes with empty inputs", emptyCount);
             for (Map.Entry<RecipeMap<?>, Set<Recipe>> recipeMap : emptyInputRecipes.entrySet()) {
                 GTLog.logger.error("\n[In Recipe map] : \"{}\"", recipeMap.getKey().unlocalizedName);
@@ -194,14 +191,7 @@ public class CommandRecipeCheck extends CommandBase {
             return "null (Is something else going wrong?)\n";
         }
         StringBuilder output = new StringBuilder();
-        output.append("EU/t: ")
-                .append(recipe.getEUt())
-                .append(", Duration: ")
-                .append(recipe.getDuration());
-        if (recipe.isHidden()) {
-            output.append(", hidden");
-        }
-        output.append("\n");
+        output.append(RecipeCheckHelper.formatRecipeHeader(recipe.getEUt(), recipe.getDuration(), recipe.isHidden()));
 
         if (!recipe.getInputs().isEmpty()) {
             output.append("Item inputs:\n");
@@ -215,10 +205,14 @@ public class CommandRecipeCheck extends CommandBase {
         if (!recipe.getFluidInputs().isEmpty()) {
             output.append("Fluid inputs:\n");
             for (GTRecipeInput fluid : recipe.getFluidInputs()) {
+                String fluidName = (fluid == null || fluid.getInputFluidStack() == null)
+                        ? "null"
+                        : fluid.getInputFluidStack().getUnlocalizedName();
+                int amount = fluid == null ? 0 : fluid.getAmount();
                 output.append("    ")
-                        .append(fluid.getInputFluidStack().getUnlocalizedName())
+                        .append(fluidName)
                         .append(" * ")
-                        .append(fluid.getAmount())
+                        .append(amount)
                         .append("\n");
             }
         }
@@ -235,13 +229,9 @@ public class CommandRecipeCheck extends CommandBase {
         if (!recipe.getChancedOutputs().getChancedEntries().isEmpty()) {
             output.append("Item chanced outputs:\n");
             for (ChancedItemOutput chanceEntry : recipe.getChancedOutputs().getChancedEntries()) {
-                output.append("    ")
-                        .append(prettyPrintItemStack(chanceEntry.getIngredient()))
-                        .append(" (Chance: ")
-                        .append(chanceEntry.getChance())
-                        .append(", Boost: ")
-                        .append(chanceEntry.getChanceBoost())
-                        .append(")\n");
+                output.append(RecipeCheckHelper.formatChancedEntry(
+                        prettyPrintItemStack(chanceEntry.getIngredient()),
+                        chanceEntry.getChance(), chanceEntry.getChanceBoost()));
             }
         }
 
@@ -249,9 +239,9 @@ public class CommandRecipeCheck extends CommandBase {
             output.append("Fluid outputs:\n");
             for (FluidStack fluid : recipe.getFluidOutputs()) {
                 output.append("    ")
-                        .append(fluid.getUnlocalizedName())
+                        .append(fluid == null ? "null" : fluid.getUnlocalizedName())
                         .append(" * ")
-                        .append(fluid.amount)
+                        .append(fluid == null ? 0 : fluid.amount)
                         .append("\n");
             }
         }
@@ -259,13 +249,10 @@ public class CommandRecipeCheck extends CommandBase {
         if (!recipe.getChancedFluidOutputs().getChancedEntries().isEmpty()) {
             output.append("Fluid chanced outputs:\n");
             for (ChancedFluidOutput chanceEntry : recipe.getChancedFluidOutputs().getChancedEntries()) {
-                output.append("    ")
-                        .append(chanceEntry.getIngredient().getUnlocalizedName())
-                        .append(" (Chance: ")
-                        .append(chanceEntry.getChance())
-                        .append(", Boost: ")
-                        .append(chanceEntry.getChanceBoost())
-                        .append(")\n");
+                FluidStack ingredient = chanceEntry.getIngredient();
+                output.append(RecipeCheckHelper.formatChancedEntry(
+                        ingredient == null ? "null" : ingredient.getUnlocalizedName(),
+                        chanceEntry.getChance(), chanceEntry.getChanceBoost()));
             }
         }
 
@@ -273,6 +260,9 @@ public class CommandRecipeCheck extends CommandBase {
     }
 
     public static String prettyPrintRecipeInput(GTRecipeInput recipeInput) {
+        if (recipeInput == null) {
+            return "null";
+        }
         StringBuilder output = new StringBuilder();
         if (recipeInput.isOreDict()) {
             output.append("(OreDict: ")
@@ -298,6 +288,9 @@ public class CommandRecipeCheck extends CommandBase {
     }
 
     public static String prettyPrintItemStack(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return "EMPTY";
+        }
         if (stack.getItem() instanceof MetaItem<?>metaItem) {
             MetaValueItem metaValueItem = metaItem.getItem(stack);
             if (metaValueItem == null) {
@@ -308,7 +301,7 @@ public class CommandRecipeCheck extends CommandBase {
                             stack.getCount();
                 }
             } else {
-                if (MetaItems.INTEGRATED_CIRCUIT.isItemEqual(stack)) {
+                if (MetaItems.INTEGRATED_CIRCUIT != null && MetaItems.INTEGRATED_CIRCUIT.isItemEqual(stack)) {
                     return "Config circuit #" + IntCircuitIngredient.getCircuitConfiguration(stack);
                 }
                 return "(MetaItem) " + metaValueItem.unlocalizedName + " * " + stack.getCount();
@@ -316,28 +309,36 @@ public class CommandRecipeCheck extends CommandBase {
         } else if (stack.getItem() instanceof MachineItemBlock) {
             MetaTileEntity mte = GTUtility.getMetaTileEntity(stack);
             if (mte != null) {
-                String id = mte.metaTileEntityId.toString();
-                if (mte.metaTileEntityId.getNamespace().equals("gregtech"))
-                    id = mte.metaTileEntityId.getPath();
-                return "(MetaTileEntity) " + id + " * " + stack.getCount();
+                return RecipeCheckHelper.formatMetaTileEntity(mte.metaTileEntityId.getNamespace(),
+                        mte.metaTileEntityId.getPath(), stack.getCount());
             }
         } else {
             Block block = Block.getBlockFromItem(stack.getItem());
             String id = null;
             if (block instanceof BlockCompressed) {
-                id = "block" + ((BlockCompressed) block).getGtMaterial(stack).toCamelCaseString();
+                Material mat = ((BlockCompressed) block).getGtMaterial(stack);
+                if (mat != null) {
+                    id = "block" + mat.toCamelCaseString();
+                }
             } else if (block instanceof BlockFrame) {
-                id = "frame" + ((BlockFrame) block).getGtMaterial(stack).toCamelCaseString();
+                Material mat = ((BlockFrame) block).getGtMaterial(stack);
+                if (mat != null) {
+                    id = "frame" + mat.toCamelCaseString();
+                }
             } else if (block instanceof BlockMaterialPipe<?, ?, ?>blockMaterialPipe) {
-                id = blockMaterialPipe.getPrefix().name + blockMaterialPipe.getItemMaterial(stack).toCamelCaseString();
+                Material mat = blockMaterialPipe.getItemMaterial(stack);
+                if (mat != null) {
+                    id = blockMaterialPipe.getPrefix().name + mat.toCamelCaseString();
+                }
             }
 
             if (id != null) {
                 return "(MetaBlock) " + id + " * " + stack.getCount();
             }
         }
-        // noinspection ConstantConditions
-        return stack.getItem().getRegistryName().toString() + " * " + stack.getCount() + " (Meta " +
-                stack.getItemDamage() + ")";
+        ResourceLocation registryName = stack.getItem().getRegistryName();
+        return RecipeCheckHelper.formatRawStack(
+                registryName == null ? null : registryName.toString(),
+                stack.getTranslationKey(), stack.getCount(), stack.getItemDamage());
     }
 }

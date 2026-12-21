@@ -10,6 +10,7 @@ import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import slimeknights.tconstruct.library.modifiers.Modifier;
 import slimeknights.tconstruct.library.modifiers.ModifierNBT;
@@ -18,7 +19,6 @@ import slimeknights.tconstruct.library.utils.TagUtil;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -52,8 +52,14 @@ public final class ToolCapabilityHandler {
      * @param modifier   the TiC modifier
      * @param capFactory function that creates an ICapabilityProvider from the tool stack
      */
-    public static void addModifierCap(@Nullable Modifier modifier,
-                                      @Nullable Function<ItemStack, ICapabilityProvider> capFactory) {
+    public static void addModifierCap(@NotNull Modifier modifier,
+                                      @NotNull Function<ItemStack, ICapabilityProvider> capFactory) {
+        if (modifier == null) {
+            throw new IllegalArgumentException("modifier must not be null");
+        }
+        if (capFactory == null) {
+            throw new IllegalArgumentException("capFactory must not be null");
+        }
         MODIFIER_CAPS.put(modifier.getIdentifier(), capFactory);
     }
 
@@ -70,7 +76,7 @@ public final class ToolCapabilityHandler {
     private static class ToolCapProvider implements ICapabilityProvider {
 
         private final ItemStack stack;
-        private final Map<String, Optional<ICapabilityProvider>> cache = new HashMap<>();
+        private final Map<String, ICapabilityProvider> cache = new HashMap<>();
 
         ToolCapProvider(ItemStack stack) {
             this.stack = stack;
@@ -78,20 +84,27 @@ public final class ToolCapabilityHandler {
 
         @Override
         public boolean hasCapability(@Nullable Capability<?> capability, @Nullable EnumFacing facing) {
-            return getCapability(capability, facing) != null;
+            return capability != null && getCapability(capability, facing) != null;
         }
 
         @Nullable
         @Override
         public <T> T getCapability(@Nullable Capability<T> capability, @Nullable EnumFacing facing) {
+            if (capability == null) {
+                return null;
+            }
             for (NBTBase tag : TagUtil.getModifiersTagList(stack)) {
                 if (!(tag instanceof NBTTagCompound compound)) continue;
                 ModifierNBT modTag = ModifierNBT.readTag(compound);
 
-                ICapabilityProvider capProvider = cache
-                        .computeIfAbsent(modTag.identifier, id -> Optional.ofNullable(
-                                MODIFIER_CAPS.containsKey(id) ? MODIFIER_CAPS.get(id).apply(stack) : null))
-                        .orElse(null);
+                ICapabilityProvider capProvider;
+                if (cache.containsKey(modTag.identifier)) {
+                    capProvider = cache.get(modTag.identifier);
+                } else {
+                    Function<ItemStack, ICapabilityProvider> factory = MODIFIER_CAPS.get(modTag.identifier);
+                    capProvider = factory != null ? factory.apply(stack) : null;
+                    cache.put(modTag.identifier, capProvider);
+                }
 
                 if (capProvider != null && capProvider.hasCapability(capability, facing)) {
                     T result = capProvider.getCapability(capability, facing);

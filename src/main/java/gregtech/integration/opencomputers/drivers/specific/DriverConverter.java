@@ -2,7 +2,7 @@ package gregtech.integration.opencomputers.drivers.specific;
 
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.common.metatileentities.converter.MetaTileEntityConverter;
-import gregtech.integration.opencomputers.InputValidator;
+import gregtech.integration.opencomputers.InputValidationHelper;
 import gregtech.integration.opencomputers.drivers.EnvironmentMetaTileEntity;
 
 import net.minecraft.tileentity.TileEntity;
@@ -35,9 +35,9 @@ public class DriverConverter extends DriverSidedTileEntity {
     @Override
     public ManagedEnvironment createEnvironment(World world, BlockPos pos, EnumFacing enumFacing) {
         TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return new EnvironmentTileEntityConverter((IGregTechTileEntity) tileEntity,
-                    (MetaTileEntityConverter) ((IGregTechTileEntity) tileEntity).getMetaTileEntity());
+        if (tileEntity instanceof IGregTechTileEntity gtte &&
+                gtte.getMetaTileEntity() instanceof MetaTileEntityConverter converter) {
+            return new EnvironmentTileEntityConverter(gtte, converter);
         }
         return null;
     }
@@ -51,12 +51,12 @@ public class DriverConverter extends DriverSidedTileEntity {
 
         @Callback(doc = "function():number --  Gets the Converter Mode. (0:FE->EU, 1:EU->FE)")
         public Object[] getConverterMode(final Context context, final Arguments args) {
-            return new Object[] { tileEntity.isFeToEu() ? 0 : 1 };
+            return new Object[] { InputValidationHelper.converterModeToInt(tileEntity.isFeToEu()) };
         }
 
         @Callback(doc = "function(mode:number) --  Sets the Converter Mode. (0:FE->EU, 1:EU->FE)")
         public Object[] setConverterMode(final Context context, final Arguments args) {
-            boolean mode = InputValidator.getInteger(args, 0, 0, 1) == 0;
+            boolean mode = InputValidationHelper.parseConverterMode(args.checkInteger(0));
             tileEntity.setFeToEu(mode);
             return new Object[] {};
         }

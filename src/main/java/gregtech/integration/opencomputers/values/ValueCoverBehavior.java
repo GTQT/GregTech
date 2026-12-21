@@ -6,10 +6,9 @@ import gregtech.api.cover.CoverableView;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTUtil;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.common.FMLCommonHandler;
 
@@ -22,18 +21,13 @@ import java.util.Objects;
 
 public class ValueCoverBehavior extends AbstractValue {
 
-    private BlockPos pos;
-    private EnumFacing side;
-    private int dim;
-    private String coverName;
+    private CoverValueNbtHelper.CoverRef ref;
 
     public final Object[] NULL_COVER = new Object[] { null, "Found no cover, this is an invalid object." };
 
     protected ValueCoverBehavior(Cover cover, EnumFacing side, String coverName) {
-        this.pos = cover.getPos();
-        this.dim = cover.getWorld().provider.getDimension();
-        this.side = side;
-        this.coverName = coverName;
+        this.ref = CoverValueNbtHelper.createRef(
+                cover.getPos(), cover.getWorld().provider.getDimension(), side, coverName);
     }
 
     public ValueCoverBehavior(Cover coverBehavior, EnumFacing side) {
@@ -41,12 +35,22 @@ public class ValueCoverBehavior extends AbstractValue {
     }
 
     protected Cover getCover() {
-        World world = FMLCommonHandler.instance().getMinecraftServerInstance().getWorld(dim);
-        TileEntity te = world.getTileEntity(pos);
+        if (ref == null || ref.pos == null || ref.side == null) {
+            return null;
+        }
+        MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
+        if (server == null) {
+            return null;
+        }
+        World world = server.getWorld(ref.dim);
+        if (world == null || !world.isBlockLoaded(ref.pos)) {
+            return null;
+        }
+        TileEntity te = world.getTileEntity(ref.pos);
         if (te instanceof IGregTechTileEntity) {
             CoverableView coverable = te.getCapability(GregtechTileCapabilities.CAPABILITY_COVER_HOLDER, null);
             if (coverable != null) {
-                return coverable.getCoverAtSide(side);
+                return coverable.getCoverAtSide(ref.side);
             }
         }
         return null;
@@ -54,12 +58,15 @@ public class ValueCoverBehavior extends AbstractValue {
 
     @Callback(doc = "function():number --  Returns the side of the cover.")
     public Object[] getSide(final Context context, final Arguments args) {
-        return new Object[] { side.ordinal() };
+        if (ref == null || ref.side == null) {
+            return NULL_COVER;
+        }
+        return new Object[] { ref.side.ordinal() };
     }
 
     @Callback(doc = "function():string --  Returns the type name of the cover.")
     public Object[] getTypeName(final Context context, final Arguments args) {
-        return new Object[] { coverName };
+        return new Object[] { ref != null ? ref.coverName : null };
     }
 
     @Callback(doc = "function():number --  Gets redstone signal output.")
@@ -83,8 +90,15 @@ public class ValueCoverBehavior extends AbstractValue {
     }
 
     @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        if (!(obj instanceof ValueCoverBehavior other)) return false;
+        return Objects.equals(ref, other.ref);
+    }
+
+    @Override
     public int hashCode() {
-        return Objects.hash(pos, dim);
+        return Objects.hashCode(ref);
     }
 
     @Override
@@ -94,17 +108,11 @@ public class ValueCoverBehavior extends AbstractValue {
 
     @Override
     public void load(NBTTagCompound nbt) {
-        dim = nbt.getInteger("dim");
-        pos = NBTUtil.getPosFromTag(nbt.getCompoundTag("pos"));
-        side = EnumFacing.values()[nbt.getInteger("side")];
-        coverName = nbt.getString("name");
+        ref = CoverValueNbtHelper.readCoverRef(nbt);
     }
 
     @Override
     public void save(NBTTagCompound nbt) {
-        nbt.setTag("pos", NBTUtil.createPosTag(pos));
-        nbt.setInteger("dim", dim);
-        nbt.setInteger("side", side.ordinal());
-        nbt.setString("name", coverName);
+        CoverValueNbtHelper.writeCoverRef(nbt, ref);
     }
 }

@@ -35,8 +35,8 @@ public class CoolantInfo implements IRecipeWrapper {
                 stats.getHotCoolant().getTemperature());
         heatCapacity = I18n.format("gregtech.coolant.heat_capacity",
                 stats.getSpecificHeatCapacity());
-        heatTransfer = I18n.format(I18n.format("gregtech.coolant.cooling_factor",
-                stats.getCoolingFactor()));
+        heatTransfer = I18n.format("gregtech.coolant.cooling_factor",
+                stats.getCoolingFactor());
         moderation = I18n.format("gregtech.coolant.moderation_factor",
                 stats.getModeratorFactor());
         if (stats.accumulatesHydrogen()) {

@@ -591,12 +591,9 @@ public final class PreviewSceneLoader {
         private void advanceMesh() {
             if (!renderer.uploadVBOChunk(VBO_BATCH)) return;
             List<ItemStack> sortedParts = partsMap.values().stream()
-                    .sorted((one, two) -> {
-                        if (one.isController != two.isController) return one.isController ? -1 : 1;
-                        if (one.isTile != two.isTile) return one.isTile ? -1 : 1;
-                        if (one.blockId != two.blockId) return two.blockId - one.blockId;
-                        return two.amount - one.amount;
-                    })
+                    .sorted((one, two) -> FullscreenPreviewMathHelper.comparePartSortOrder(
+                            one.isController, one.isTile, one.blockId, one.amount,
+                            two.isController, two.isTile, two.blockId, two.amount))
                     .map(PartInfo::getItemStack)
                     .collect(Collectors.toList());
             pattern = new MBPattern(renderer, sortedParts, previewEntries);
@@ -605,17 +602,11 @@ public final class PreviewSceneLoader {
 
         float getProgress() {
             int total = blockMap == null ? 0 : blockMap.size();
-            return switch (stage) {
-                case ASSEMBLING -> 0.55F * previewBuild.getProgress();
-                case POPULATING_WORLD -> 0.55F + 0.20F * fraction(populatedBlocks, total);
-                case COLLECTING_PARTS -> 0.75F + 0.12F * fraction(collectedParts, total);
-                case UPLOADING_MESH -> 0.87F + 0.12F * (renderer == null ? 0.0F : renderer.getVBOUploadProgress());
-                case COMPLETE -> 1.0F;
-            };
-        }
-
-        private static float fraction(int completed, int total) {
-            return total == 0 ? 1.0F : Math.min(1.0F, (float) completed / total);
+            float subProgress = stage == PreviewLoadStage.ASSEMBLING
+                    ? previewBuild.getProgress()
+                    : (renderer == null ? 0.0F : renderer.getVBOUploadProgress());
+            int completed = stage == PreviewLoadStage.POPULATING_WORLD ? populatedBlocks : collectedParts;
+            return FullscreenPreviewMathHelper.computeLoadProgress(stage.ordinal(), subProgress, completed, total);
         }
 
         void dispose() {

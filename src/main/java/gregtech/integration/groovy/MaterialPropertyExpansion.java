@@ -115,9 +115,10 @@ public class MaterialPropertyExpansion {
             BlastProperty.Builder builder = new BlastProperty.Builder();
             builder.temp(blastTemp,
                     gasTier == null ? BlastProperty.GasTier.LOW : BlastProperty.validateGasTier(gasTier));
-            builder.blastStats(durationOverride == 0 ? -1 : durationOverride, eutOverride == 0 ? -1 : eutOverride);
-            builder.vacuumStats(vacuumEUtOverride == 0 ? -1 : vacuumEUtOverride,
-                    vacuumDurationOverride == 0 ? -1 : vacuumDurationOverride);
+            builder.blastStats(GroovyScriptHelper.normalizeOverride(eutOverride),
+                    GroovyScriptHelper.normalizeOverride(durationOverride));
+            builder.vacuumStats(GroovyScriptHelper.normalizeOverride(vacuumEUtOverride),
+                    GroovyScriptHelper.normalizeOverride(vacuumDurationOverride));
             m.setProperty(PropertyKey.BLAST, builder.build());
         }
     }
@@ -132,7 +133,7 @@ public class MaterialPropertyExpansion {
 
     public static void addDust(Material m, int harvestLevel, int burnTime) {
         if (checkFrozen("add a dust to a material")) return;
-        if (harvestLevel == 0) harvestLevel = 2;
+        harvestLevel = GroovyScriptHelper.normalizeDustHarvestLevel(harvestLevel);
         if (m.hasProperty(PropertyKey.DUST)) {
             m.getProperty(PropertyKey.DUST).setHarvestLevel(harvestLevel);
             m.getProperty(PropertyKey.DUST).setBurnTime(burnTime);
@@ -207,11 +208,7 @@ public class MaterialPropertyExpansion {
         if (checkFrozen("add a Fluid to a material")) return;
         FluidState type = GroovyScriptModule.parseAndValidateEnumValue(FluidState.class, fluidTypeName, "fluid type",
                 true);
-        FluidStorageKey storageKey = switch (type) {
-            case LIQUID -> FluidStorageKeys.LIQUID;
-            case GAS -> FluidStorageKeys.GAS;
-            case PLASMA -> FluidStorageKeys.PLASMA;
-        };
+        FluidStorageKey storageKey = GroovyScriptHelper.toFluidStorageKey(type);
         FluidBuilder builder = new FluidBuilder();
         builder.state(type);
         if (hasBlock) builder.block();
@@ -258,8 +255,8 @@ public class MaterialPropertyExpansion {
 
     public static void addOre(Material m, int oreMultiplier, int byproductMultiplier, boolean emissive) {
         if (checkFrozen("add an Ore to a material")) return;
-        oreMultiplier = oreMultiplier == 0 ? 1 : oreMultiplier;
-        byproductMultiplier = byproductMultiplier == 0 ? 1 : byproductMultiplier;
+        oreMultiplier = GroovyScriptHelper.normalizeOreMultiplier(oreMultiplier);
+        byproductMultiplier = GroovyScriptHelper.normalizeOreMultiplier(byproductMultiplier);
         if (m.hasProperty(PropertyKey.ORE)) {
             m.getProperty(PropertyKey.ORE).setOreMultiplier(oreMultiplier);
             m.getProperty(PropertyKey.ORE).setByProductMultiplier(byproductMultiplier);
@@ -317,8 +314,8 @@ public class MaterialPropertyExpansion {
     public static void addTools(Material m, float toolSpeed, float toolAttackDamage, float toolAttackSpeed,
                                 int toolDurability, int toolHarvestLevel, int toolEnchantability,
                                 int durabilityMultiplier) {
-        if (toolEnchantability == 0) toolEnchantability = 10;
-        if (durabilityMultiplier <= 0) durabilityMultiplier = 1;
+        toolEnchantability = GroovyScriptHelper.normalizeToolEnchantability(toolEnchantability);
+        durabilityMultiplier = GroovyScriptHelper.normalizeDurabilityMultiplier(durabilityMultiplier);
         addTools(m, MaterialToolProperty.Builder.of(toolSpeed, toolAttackDamage, toolDurability, toolHarvestLevel)
                 .attackSpeed(toolAttackSpeed)
                 .enchantability(toolEnchantability)

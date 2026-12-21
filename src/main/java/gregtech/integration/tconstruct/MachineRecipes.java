@@ -10,6 +10,7 @@ import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.util.GTUtility;
 import gregtech.common.items.MetaItems;
 
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
@@ -102,6 +103,7 @@ public final class MachineRecipes {
     private static void registerMoldRecipes() {
         for (PartDefinition part : PARTS) {
             ItemStack cast = getCast(part.castType);
+            if (cast.isEmpty()) continue;
             ItemStack mold = part.mold.getStackForm();
             ItemStack blank = MetaItems.SHAPE_EMPTY.getStackForm();
 
@@ -172,18 +174,18 @@ public final class MachineRecipes {
 
     /** Derives a machine voltage tier from the GT blast temperature, matching TiCSmeltery's four tiers. */
     private static int getMachineTier(Material material) {
-        int blastTemp = material.getBlastTemperature();
-        if (blastTemp >= 5000) return 3;
-        if (blastTemp >= 2500) return 2;
-        if (blastTemp >= 1000) return 1;
-        return 0;
+        return TiCFormulaHelper.machineTierFromBlastTemp(material.getBlastTemperature());
     }
 
     /** Builds a TiC cast ItemStack carrying the part-type NBT of the given cast type. */
     private static ItemStack getCast(String castType) {
-        ItemStack cast = new ItemStack(ForgeRegistries.ITEMS.getValue(new ResourceLocation("tconstruct", "cast")));
+        Item castItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation("tconstruct", "cast"));
+        if (castItem == null) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack cast = new ItemStack(castItem);
         NBTTagCompound tag = new NBTTagCompound();
-        tag.setString("PartType", "tconstruct:" + castType);
+        tag.setString("PartType", TiCFormulaHelper.castPartTypeTag(castType));
         cast.setTagCompound(tag);
         return cast;
     }

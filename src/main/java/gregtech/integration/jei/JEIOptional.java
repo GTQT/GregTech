@@ -21,6 +21,9 @@ public class JEIOptional {
     @SideOnly(Side.CLIENT)
     @Optional.Method(modid = "jei")
     public static WorldSceneRenderer getWorldSceneRenderer(MultiblockControllerBase controllerBase) {
+        if (JustEnoughItemsModule.jeiRuntime == null || controllerBase == null) {
+            return null;
+        }
         IRecipeRegistry rr = JustEnoughItemsModule.jeiRuntime.getRecipeRegistry();
         IFocus<ItemStack> focus = rr.createFocus(IFocus.Mode.INPUT, controllerBase.getStackForm());
         return rr.getRecipeCategories(focus)

@@ -51,10 +51,7 @@ public final class HarvestLevels {
      * @throws IllegalArgumentException if level ≤ 4 or name is blank
      */
     public static void register(int level, String name) {
-        if (level <= 4) throw new IllegalArgumentException(
-                "TiC natively handles harvest levels 0–4; register level > 4 only");
-        if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException(
-                "name must not be blank");
+        validate(level, name);
         NAMES.put(level, name);
     }
 
@@ -63,6 +60,18 @@ public final class HarvestLevels {
      * during GT material processing.
      */
     public static void registerIfAbsent(int level, String name) {
+        validate(level, name);
         NAMES.putIfAbsent(level, name);
+    }
+
+    static void unregister(int level) {
+        NAMES.remove(level);
+    }
+
+    private static void validate(int level, String name) {
+        if (level <= 4) throw new IllegalArgumentException(
+                "TiC natively handles harvest levels 0–4; register level > 4 only");
+        if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException(
+                "name must not be blank");
     }
 }

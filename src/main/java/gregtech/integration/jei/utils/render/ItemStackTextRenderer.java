@@ -56,29 +56,13 @@ public class ItemStackTextRenderer extends ItemStackRenderer {
     @Override
     public void render(@NotNull Minecraft minecraft, int xPosition, int yPosition, @Nullable ItemStack ingredient) {
         super.render(minecraft, xPosition, yPosition, ingredient);
+        if (ingredient == null || ingredient.isEmpty()) {
+            return;
+        }
 
-        if (this.chanceBase >= 0) {
-            GlStateManager.disableBlend();
-            GlStateManager.pushMatrix();
-            GlStateManager.scale(0.5, 0.5, 1);
-            // z hackery to render the text above the item
-            GlStateManager.translate(0, 0, 160);
-
-            String s = (this.chanceBase / 100) + "%";
-            if (this.chanceLogic != null && this.chanceLogic != ChancedOutputLogic.NONE &&
-                    this.chanceLogic != ChancedOutputLogic.OR) {
-                s += "*";
-            } else if (this.chanceBoost > 0) {
-                s += "+";
-            }
-
-            FontRenderer fontRenderer = Minecraft.getMinecraft().fontRenderer;
-            fontRenderer.drawStringWithShadow(s, (xPosition + 6) * 2 - fontRenderer.getStringWidth(s) + 19,
-                    (yPosition + 1) * 2, 0xFFFF00);
-
-            GlStateManager.popMatrix();
-            GlStateManager.enableBlend();
-        } else if (this.notConsumed) {
+        String badge = ChanceOverlayHelper.formatOverlayBadge(
+                this.chanceBase, this.chanceBoost, this.chanceLogic, this.notConsumed);
+        if (badge != null) {
             GlStateManager.disableBlend();
             GlStateManager.pushMatrix();
             GlStateManager.scale(0.5, 0.5, 1);
@@ -86,8 +70,9 @@ public class ItemStackTextRenderer extends ItemStackRenderer {
             GlStateManager.translate(0, 0, 160);
 
             FontRenderer fontRenderer = Minecraft.getMinecraft().fontRenderer;
-            fontRenderer.drawStringWithShadow("NC", (xPosition + 6) * 2 - fontRenderer.getStringWidth("NC") + 19,
-                    (yPosition + 1) * 2, 0xFFFF00);
+            fontRenderer.drawStringWithShadow(badge,
+                    ChanceOverlayHelper.computeOverlayRightX(xPosition, fontRenderer.getStringWidth(badge)),
+                    ChanceOverlayHelper.computeTopOverlayY(yPosition), 0xFFFF00);
 
             GlStateManager.popMatrix();
             GlStateManager.enableBlend();

@@ -34,9 +34,9 @@ public class DriverWorldAccelerator extends DriverSidedTileEntity {
     @Override
     public ManagedEnvironment createEnvironment(World world, BlockPos pos, EnumFacing side) {
         TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return new EnvironmentTileEntityWorldAccelerator((IGregTechTileEntity) tileEntity,
-                    (MetaTileEntityWorldAccelerator) ((IGregTechTileEntity) tileEntity).getMetaTileEntity());
+        if (tileEntity instanceof IGregTechTileEntity gtte &&
+                gtte.getMetaTileEntity() instanceof MetaTileEntityWorldAccelerator accelerator) {
+            return new EnvironmentTileEntityWorldAccelerator(gtte, accelerator);
         }
         return null;
     }

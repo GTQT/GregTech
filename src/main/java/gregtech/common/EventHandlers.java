@@ -76,8 +76,9 @@ public class EventHandlers {
 
     @SubscribeEvent
     public static void onEndermanTeleportEvent(EnderTeleportEvent event) {
-        if (event.getEntity() instanceof EntityEnderman && event.getEntityLiving()
-                .getActivePotionEffect(MobEffects.WEAKNESS) != null) {
+        if (EventHandlersHelper.shouldCancelEndermanTeleport(
+                event.getEntity() instanceof EntityEnderman,
+                event.getEntityLiving().getActivePotionEffect(MobEffects.WEAKNESS) != null)) {
             event.setCanceled(true);
         }
     }
@@ -85,14 +86,15 @@ public class EventHandlers {
     @SubscribeEvent
     public static void onEntitySpawn(LivingSpawnEvent.SpecialSpawn event) {
         EntityLivingBase entity = event.getEntityLiving();
-        EnumDifficulty difficulty = entity.world.getDifficulty();
-        if (difficulty == EnumDifficulty.HARD && entity.getRNG().nextFloat() <= 0.03f) {
-            if (entity instanceof EntityZombie && ConfigHolder.tools.nanoSaber.zombieSpawnWithSabers) {
-                ItemStack itemStack = MetaItems.NANO_SABER.getInfiniteChargedStack();
-                ToggleEnergyConsumerBehavior.setItemActive(itemStack, true);
-                entity.setItemStackToSlot(EntityEquipmentSlot.MAINHAND, itemStack);
-                ((EntityZombie) entity).setDropChance(EntityEquipmentSlot.MAINHAND, 0.0f);
-            }
+        if (EventHandlersHelper.canSpawnZombieWithNanoSaber(
+                entity.world.getDifficulty() == EnumDifficulty.HARD,
+                entity instanceof EntityZombie,
+                ConfigHolder.tools.nanoSaber.zombieSpawnWithSabers) &&
+                EventHandlersHelper.passesNanoSaberSpawnRoll(entity.getRNG().nextFloat())) {
+            ItemStack itemStack = MetaItems.NANO_SABER.getInfiniteChargedStack();
+            ToggleEnergyConsumerBehavior.setItemActive(itemStack, true);
+            entity.setItemStackToSlot(EntityEquipmentSlot.MAINHAND, itemStack);
+            ((EntityZombie) entity).setDropChance(EntityEquipmentSlot.MAINHAND, 0.0f);
         }
     }
 
@@ -108,8 +110,10 @@ public class EventHandlers {
 
         ItemStack stack = event.getItemStack();
         if (!stack.isEmpty() && stack.getItem() == Items.FLINT_AND_STEEL) {
-            if (!event.getWorld().isRemote && !event.getEntityPlayer().capabilities.isCreativeMode &&
-                    GTValues.RNG.nextInt(100) >= ConfigHolder.misc.flintChanceToCreateFire) {
+            if (EventHandlersHelper.shouldRollFlintAndSteel(event.getWorld().isRemote,
+                    event.getEntityPlayer().capabilities.isCreativeMode) &&
+                    EventHandlersHelper.flintAndSteelFailed(GTValues.RNG.nextInt(100),
+                            ConfigHolder.misc.flintChanceToCreateFire)) {
                 stack.damageItem(1, event.getEntityPlayer());
                 if (stack.getItemDamage() >= stack.getMaxDamage()) {
                     stack.shrink(1);
@@ -154,20 +158,22 @@ public class EventHandlers {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onHarvestCheck(net.minecraftforge.event.entity.player.PlayerEvent.HarvestCheck event) {
         if (event.canHarvest()) {
-            ItemStack item = event.getEntityPlayer().getHeldItemMainhand();
             String tool = event.getTargetBlock().getBlock().getHarvestTool(event.getTargetBlock());
             if (!ToolHelper.canMineWithPick(tool)) {
                 return;
             }
-            if (ConfigHolder.machines.requireGTToolsForBlocks) {
+            if (EventHandlersHelper.shouldDenyHarvestForGTToolsOnly(ConfigHolder.machines.requireGTToolsForBlocks)) {
                 event.setCanHarvest(false);
                 return;
             }
-            tool = ToolClasses.PICKAXE;
-            int harvestLevel = event.getTargetBlock().getBlock().getHarvestLevel(event.getTargetBlock());
-            if (!item.isEmpty() && harvestLevel >
-                    item.getItem().getHarvestLevel(item, tool, event.getEntityPlayer(), event.getTargetBlock())) {
-                event.setCanHarvest(false);
+            ItemStack item = event.getEntityPlayer().getHeldItemMainhand();
+            if (!item.isEmpty()) {
+                int blockHarvestLevel = event.getTargetBlock().getBlock().getHarvestLevel(event.getTargetBlock());
+                int itemHarvestLevel = item.getItem().getHarvestLevel(item, ToolClasses.PICKAXE,
+                        event.getEntityPlayer(), event.getTargetBlock());
+                if (EventHandlersHelper.isHarvestLevelInsufficient(blockHarvestLevel, itemHarvestLevel)) {
+                    event.setCanHarvest(false);
+                }
             }
         }
     }
@@ -176,20 +182,25 @@ public class EventHandlers {
     public static void onDestroySpeed(net.minecraftforge.event.entity.player.PlayerEvent.BreakSpeed event) {
         ItemStack item = event.getEntityPlayer().getHeldItemMainhand();
         String tool = event.getState().getBlock().getHarvestTool(event.getState());
-        if (tool != null && !item.isEmpty() && ToolHelper.canMineWithPick(tool) &&
-                item.getItem().getToolClasses(item).contains(ToolClasses.PICKAXE)) {
-            event.setNewSpeed(event.getNewSpeed() * 0.75f);
+        boolean hasToolTag = tool != null;
+        boolean hasItem = !item.isEmpty();
+        float adjusted = EventHandlersHelper.adjustBreakSpeed(event.getNewSpeed(), hasToolTag, hasItem,
+                hasToolTag && ToolHelper.canMineWithPick(tool),
+                hasItem && item.getItem().getToolClasses(item).contains(ToolClasses.PICKAXE));
+        if (adjusted != event.getNewSpeed()) {
+            event.setNewSpeed(adjusted);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onEntityLivingFallEvent(LivingFallEvent event) {
         if (event.getEntity() instanceof EntityPlayerMP player) {
+            int fallDamage = EventHandlersHelper.calculateFallArmorDamage(player.fallDistance);
+            if (fallDamage < 0) {
+                return;
+            }
             ItemStack armor = player.getItemStackFromSlot(EntityEquipmentSlot.FEET);
             ItemStack jet = player.getItemStackFromSlot(EntityEquipmentSlot.CHEST);
-
-            if (player.fallDistance < 3.2f)
-                return;
 
             if (!armor.isEmpty() && armor.getItem() instanceof ArmorMetaItem<?>) {
                 ArmorMetaItem<?>.ArmorMetaValueItem valueItem = ((ArmorMetaItem<?>) armor.getItem()).getItem(armor);
@@ -200,7 +211,7 @@ public class EventHandlers {
                         return;
                     }
                     valueItem.getArmorLogic().damageArmor(player, armor, DamageSource.FALL,
-                            (int) (player.fallDistance - 1.2f), EntityEquipmentSlot.FEET);
+                            fallDamage, EntityEquipmentSlot.FEET);
                     player.fallDistance = 0;
                     event.setCanceled(true);
                 }
@@ -209,7 +220,7 @@ public class EventHandlers {
                 ArmorMetaItem<?>.ArmorMetaValueItem valueItem = ((ArmorMetaItem<?>) jet.getItem()).getItem(jet);
                 if (valueItem != null) {
                     valueItem.getArmorLogic().damageArmor(player, jet, DamageSource.FALL,
-                            (int) (player.fallDistance - 1.2f), EntityEquipmentSlot.FEET);
+                            fallDamage, EntityEquipmentSlot.CHEST);
                     player.fallDistance = 0;
                     event.setCanceled(true);
                 }
@@ -220,12 +231,18 @@ public class EventHandlers {
     @SubscribeEvent
     public static void onLivingEquipmentChangeEvent(LivingEquipmentChangeEvent event) {
         EntityEquipmentSlot slot = event.getSlot();
-        if (event.getFrom().isEmpty() || slot == EntityEquipmentSlot.MAINHAND || slot == EntityEquipmentSlot.OFFHAND)
-            return;
-
         ItemStack stack = event.getFrom();
-        if (!(stack.getItem() instanceof ArmorMetaItem) || stack.getItem().equals(event.getTo().getItem()))
+        if (EventHandlersHelper.shouldIgnoreEquipmentChange(stack.isEmpty(),
+                slot == EntityEquipmentSlot.MAINHAND, slot == EntityEquipmentSlot.OFFHAND)) {
             return;
+        }
+
+        ItemStack to = event.getTo();
+        if (!(stack.getItem() instanceof ArmorMetaItem) ||
+                !EventHandlersHelper.isArmorTypeChanged(stack.isEmpty(), to.isEmpty(),
+                        stack.getItem() == to.getItem(), stack.getMetadata(), to.getMetadata())) {
+            return;
+        }
 
         ArmorMetaItem<?>.ArmorMetaValueItem valueItem = ((ArmorMetaItem<?>) stack.getItem()).getItem(stack);
         if (valueItem == null) return;
@@ -257,28 +274,29 @@ public class EventHandlers {
             if (movementSpeed == null) return;
             AttributeModifier modifier = movementSpeed.getModifier(BlockUtility.WALKING_SPEED_UUID);
 
-            double speedBonus;
-            if (!player.onGround || player.isInWater() || player.isSneaking()) {
-                speedBonus = 0;
-            } else {
+            double blockBonus = 0.0D;
+            if (player.onGround && !player.isInWater() && !player.isSneaking()) {
                 IBlockState state = player.world.getBlockState(new BlockPos(
                         player.posX, player.getEntityBoundingBox().minY - 1, player.posZ));
-                speedBonus = BlockUtility.WALKING_SPEED_BONUS.getDouble(state);
+                blockBonus = BlockUtility.WALKING_SPEED_BONUS.getDouble(state);
             }
-            if (modifier != null) {
-                if (speedBonus == modifier.getAmount()) return;
-                else movementSpeed.removeModifier(BlockUtility.WALKING_SPEED_UUID);
-            } else {
-                if (speedBonus == 0) return;
+            double speedBonus = EventHandlersHelper.effectiveWalkingSpeedBonus(
+                    player.onGround, player.isInWater(), player.isSneaking(), blockBonus);
+            int action = EventHandlersHelper.resolveWalkingSpeedAction(
+                    modifier != null, modifier != null ? modifier.getAmount() : 0.0D, speedBonus);
+            if (action == EventHandlersHelper.WALK_ACTION_REMOVE ||
+                    action == EventHandlersHelper.WALK_ACTION_REPLACE) {
+                movementSpeed.removeModifier(BlockUtility.WALKING_SPEED_UUID);
             }
-            if (speedBonus != 0) {
+            if (action == EventHandlersHelper.WALK_ACTION_APPLY ||
+                    action == EventHandlersHelper.WALK_ACTION_REPLACE) {
                 movementSpeed.applyModifier(new AttributeModifier(BlockUtility.WALKING_SPEED_UUID,
                         "Walking Speed Bonus", speedBonus, 2));
             }
         }
     }
 
-    @SuppressWarnings({ "lossy-conversions", "ConstantValue" })
+    @SuppressWarnings({ "ConstantValue" })
     @SubscribeEvent
     @SideOnly(Side.CLIENT)
     public static void onFOVUpdate(FOVUpdateEvent event) { // this event SUCKS
@@ -286,17 +304,15 @@ public class EventHandlers {
         IAttributeInstance movementSpeed = player.getEntityAttribute(SharedMonsterAttributes.MOVEMENT_SPEED);
         if (movementSpeed == null || movementSpeed.getModifier(BlockUtility.WALKING_SPEED_UUID) == null) return;
 
-        float originalFov = player.capabilities.isFlying ? 1.1f : 1.0f;
-        originalFov *= (movementSpeed.getAttributeValue() / player.capabilities.getWalkSpeed() + 1) / 2;
-
-        if (player.capabilities.getWalkSpeed() == 0 || Float.isNaN(originalFov) || Float.isInfinite(originalFov)) {
-            return;
+        float adjustedFov = EventHandlersHelper.computeAdjustedFov(
+                player.capabilities.isFlying,
+                movementSpeed.getAttributeValue(),
+                computeValueWithoutWalkingSpeed(movementSpeed),
+                player.capabilities.getWalkSpeed(),
+                event.getNewfov());
+        if (!Float.isNaN(adjustedFov)) {
+            event.setNewfov(adjustedFov);
         }
-
-        float newFov = player.capabilities.isFlying ? 1.1f : 1.0f;
-        newFov *= (computeValueWithoutWalkingSpeed(movementSpeed) / player.capabilities.getWalkSpeed() + 1) / 2;
-
-        event.setNewfov(newFov / originalFov * event.getNewfov());
     }
 
     /**
@@ -304,24 +320,13 @@ public class EventHandlers {
      * because movement speed attribute does not have any parent modifier.
      */
     private static double computeValueWithoutWalkingSpeed(IAttributeInstance attrib) {
-        double base = attrib.getBaseValue();
-
-        for (AttributeModifier m : attrib.getModifiersByOperation(0)) {
-            base += m.getAmount();
-        }
-
-        double applied = base;
-
-        for (AttributeModifier m : attrib.getModifiersByOperation(1)) {
-            applied += base * m.getAmount();
-        }
-
-        for (AttributeModifier m : attrib.getModifiersByOperation(2)) {
-            if (m.getID() == BlockUtility.WALKING_SPEED_UUID) continue;
-            applied *= 1 + m.getAmount();
-        }
-
-        return attrib.getAttribute().clampValue(applied);
+        double unClamped = EventHandlersHelper.computeAttributeValueWithoutModifier(
+                attrib.getBaseValue(),
+                attrib.getModifiersByOperation(0),
+                attrib.getModifiersByOperation(1),
+                attrib.getModifiersByOperation(2),
+                BlockUtility.WALKING_SPEED_UUID);
+        return attrib.getAttribute().clampValue(unClamped);
     }
 
     @SubscribeEvent
@@ -330,12 +335,14 @@ public class EventHandlers {
         if (event.phase == TickEvent.Phase.START && !event.player.isSpectator() &&
                 !(event.player instanceof EntityOtherPlayerMP) && !(event.player instanceof FakePlayer)) {
             ItemStack feetEquip = event.player.getItemStackFromSlot(EntityEquipmentSlot.FEET);
-            if (!lastFeetEquip.getItem().equals(feetEquip.getItem())) {
+            if (EventHandlersHelper.isArmorTypeChanged(lastFeetEquip.isEmpty(), feetEquip.isEmpty(),
+                    lastFeetEquip.getItem() == feetEquip.getItem(),
+                    lastFeetEquip.getMetadata(), feetEquip.getMetadata())) {
                 if (lastFeetEquip.getItem() instanceof ArmorMetaItem<?>) {
                     ArmorMetaItem<?>.ArmorMetaValueItem valueItem = ((ArmorMetaItem<?>) lastFeetEquip.getItem())
                             .getItem(lastFeetEquip);
                     if (valueItem != null && valueItem.getArmorLogic() instanceof IStepAssist) {
-                        event.player.stepHeight = 0.6f;
+                        event.player.stepHeight = EventHandlersHelper.DEFAULT_STEP_HEIGHT;
                     }
                 }
 
@@ -406,20 +413,18 @@ public class EventHandlers {
     public static void onFurnaceFuelBurnTime(FurnaceFuelBurnTimeEvent event) {
         if (ItemStack.areItemStacksEqual(event.getItemStack(),
                 FluidUtil.getFilledBucket(Materials.Creosote.getFluid(1000)))) {
-            event.setBurnTime(6400);
+            event.setBurnTime(EventHandlersHelper.CREOSOTE_BUCKET_BURN_TIME);
         }
     }
 
     @SubscribeEvent
     public static void onExplosionDetonate(ExplosionEvent.Detonate event) {
         if (event.getExplosion().exploder instanceof EntityGTExplosive explosive) {
-            if (explosive.dropsAllBlocks()) {
-                event.getAffectedEntities().removeIf(entity -> entity instanceof EntityItem && !checkAEEntity(entity));
+            boolean dropsAll = explosive.dropsAllBlocks();
+            if (dropsAll) {
+                event.getAffectedEntities().removeIf(entity -> EventHandlersHelper.shouldRemoveExplosionEntity(
+                        true, entity instanceof EntityItem, entity.getClass().getName()));
             }
         }
-    }
-
-    private static boolean checkAEEntity(Entity entity) {
-        return "appeng.entity.EntitySingularity".equals(entity.getClass().getName());
     }
 }

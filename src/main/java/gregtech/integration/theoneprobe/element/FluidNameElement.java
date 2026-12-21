@@ -1,5 +1,6 @@
 package gregtech.integration.theoneprobe.element;
 
+import gregtech.api.util.GTLog;
 import gregtech.api.util.TranslationUtils;
 import gregtech.integration.theoneprobe.TheOneProbeModule;
 
@@ -78,7 +79,7 @@ public class FluidNameElement implements IElement {
         var fluid = FluidRegistry.getFluid(fluidName);
 
         if (fluid == null) {
-            System.out.println("Received fluid info packet " + "FluidNameElement" + " with unknown fluid " + fluidName + "!");
+            GTLog.logger.error("Received FluidNameElement packet with unknown fluid '{}'", fluidName);
             return TranslationUtils.translate(fluidName);
         }
 

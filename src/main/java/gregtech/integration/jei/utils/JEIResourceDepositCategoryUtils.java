@@ -4,7 +4,6 @@ import gregtech.api.util.GTLog;
 import gregtech.api.util.Mods;
 import gregtech.api.worldgen.config.OreDepositDefinition;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.world.DimensionType;
@@ -46,7 +45,7 @@ public class JEIResourceDepositCategoryUtils {
      * @return A List containing all the modified biomes and their value they are modified by
      */
     public static List<String> createSpawnPageBiomeTooltip(Function<Biome, Integer> biomeFunction, int originalWeight) {
-        if (biomeFunction == OreDepositDefinition.NO_BIOME_INFLUENCE) {
+        if (biomeFunction == null || biomeFunction == OreDepositDefinition.NO_BIOME_INFLUENCE) {
             return Collections.emptyList();
         }
 
@@ -54,11 +53,9 @@ public class JEIResourceDepositCategoryUtils {
 
         // Tests biomes against all registered biomes to find which biomes have had their weights modified
         for (Biome biome : Biome.REGISTRY) {
-            int biomeWeight = biomeFunction.apply(biome);
-            // Check if the biomeWeight is modified
-            // Don't show non changed weights, to save room
-            if (biomeWeight != 0) {
-                modifiedBiomeMap.put(biome, originalWeight + biomeWeight);
+            Integer modifier = biomeFunction.apply(biome);
+            if (modifier != null && DepositDisplayHelper.isBiomeModified(modifier)) {
+                modifiedBiomeMap.put(biome, DepositDisplayHelper.computeModifiedBiomeWeight(originalWeight, modifier));
             }
         }
 
@@ -73,7 +70,7 @@ public class JEIResourceDepositCategoryUtils {
         for (Object2IntMap.Entry<Biome> entry : modifiedBiomeMap.object2IntEntrySet()) {
             String biomeName = entry.getKey().getBiomeName();
             int weight = entry.getIntValue();
-            if (weight <= 0) {
+            if (DepositDisplayHelper.isBiomeNoSpawn(weight)) {
                 tooltip.add(I18n.format("gregtech.jei.ore.biome_weighting_no_spawn", biomeName));
             } else {
                 tooltip.add(I18n.format("gregtech.jei.ore.biome_weighting", biomeName, weight));
@@ -98,31 +95,12 @@ public class JEIResourceDepositCategoryUtils {
                                                                 int dimStartXPos,
                                                                 int dimStartYPos,
                                                                 int dimDisplayPosX) {
-        for (int i = 0; i < dimensionIDs.length; i++) {
-            StringBuilder stb = new StringBuilder().append(dimensionIDs[i]);
-            String dimName = namedDimensions.get(dimensionIDs[i]);
-            if (dimName != null) {
-                stb.append(" (").append(dimName).append(')');
-            }
-            if (i < dimensionIDs.length - 1) {
-                stb.append(", ");
-            }
-
-            String fullDimName = stb.toString();
-
-            // Find the length of the dimension name string
-            int dimDisplayLength = fontRenderer.getStringWidth(fullDimName);
-
-            // If the length of the string would go off the edge of screen, instead increment the y position
-            if (dimDisplayLength > (176 - dimDisplayPosX)) {
-                dimStartYPos = dimStartYPos + Minecraft.getMinecraft().fontRenderer.FONT_HEIGHT;
-                dimDisplayPosX = dimStartXPos;
-            }
-
-            fontRenderer.drawString(fullDimName, dimDisplayPosX, dimStartYPos, 0x111111);
-
-            // Increment the dimension name display position
-            dimDisplayPosX = dimDisplayPosX + dimDisplayLength;
+        List<DepositDisplayHelper.PositionedLabel> labels = DepositDisplayHelper.layoutDimensionLines(
+                dimensionIDs, namedDimensions::get, fontRenderer::getStringWidth,
+                dimStartXPos, dimStartYPos, dimDisplayPosX,
+                DepositDisplayHelper.DEFAULT_PAGE_WIDTH, fontRenderer.FONT_HEIGHT);
+        for (DepositDisplayHelper.PositionedLabel label : labels) {
+            fontRenderer.drawString(label.text, label.x, label.y, 0x111111);
         }
     }
 

@@ -6,82 +6,55 @@ import gregtech.api.recipes.ingredients.GTRecipeInput;
 import gregtech.integration.RecipeCompatUtil;
 
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fluids.FluidStack;
 
 import com.cleanroommc.groovyscript.helper.ingredient.GroovyScriptCodeConverter;
 import com.cleanroommc.groovyscript.helper.ingredient.NbtHelper;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class GrSRecipeHelper {
 
     public static String getRecipeRemoveLine(RecipeMap<?> recipeMap, Recipe recipe) {
-        StringBuilder builder = new StringBuilder();
-        builder.append("mods.gregtech.")
-                .append(recipeMap.unlocalizedName)
-                .append(".removeByInput(")
-                .append(recipe.getEUt())
-                .append(", ");
-
-        if (!recipe.getInputs().isEmpty()) {
-            builder.append("[");
-            for (GTRecipeInput ci : recipe.getInputs()) {
-                String ingredient = getGroovyItemString(ci);
-                builder.append(ingredient);
+        List<String> itemStrings = new ArrayList<>();
+        for (GTRecipeInput ci : recipe.getInputs()) {
+            String expr = formatItemInput(ci);
+            if (!expr.isEmpty()) {
+                itemStrings.add(expr);
             }
-            builder.delete(builder.length() - 2, builder.length())
-                    .append("], ");
-        } else {
-            builder.append("null, ");
         }
-
-        if (!recipe.getFluidInputs().isEmpty()) {
-            builder.append("[");
-            for (GTRecipeInput fluidIngredient : recipe.getFluidInputs()) {
-                builder.append(GroovyScriptCodeConverter.asGroovyCode(fluidIngredient.getInputFluidStack(), false));
-
-                builder.append(", ");
+        List<String> fluidStrings = new ArrayList<>();
+        for (GTRecipeInput fluidIngredient : recipe.getFluidInputs()) {
+            FluidStack stack = fluidIngredient.getInputFluidStack();
+            if (stack != null) {
+                fluidStrings.add(GroovyScriptCodeConverter.asGroovyCode(stack, false));
             }
-            builder.delete(builder.length() - 2, builder.length())
-                    .append("]");
-        } else {
-            builder.append("null");
         }
-
-        builder.append(")");
-        return builder.toString();
+        return GroovyScriptHelper.formatRecipeRemoveLine(
+                recipeMap.unlocalizedName, recipe.getEUt(), itemStrings, fluidStrings);
     }
 
     public static String getGroovyItemString(GTRecipeInput recipeInput) {
-        StringBuilder builder = new StringBuilder();
+        return formatItemInput(recipeInput) + ", ";
+    }
+
+    private static String formatItemInput(GTRecipeInput recipeInput) {
         ItemStack itemStack = null;
         String itemId = null;
         for (ItemStack item : recipeInput.getInputStacks()) {
             itemId = RecipeCompatUtil.getMetaItemId(item);
             if (itemId != null) {
-                builder.append("metaitem('")
-                        .append(itemId)
-                        .append("')");
                 itemStack = item;
                 break;
             } else if (itemStack == null) {
                 itemStack = item;
             }
         }
-        if (itemStack != null) {
-            if (itemId == null) {
-                builder.append(GroovyScriptCodeConverter.asGroovyCode(itemStack, false));
-            }
-
-            if (itemStack.getTagCompound() != null) {
-                builder.append(".withNbt(")
-                        .append(NbtHelper.toGroovyCode(itemStack.getTagCompound(), false, false))
-                        .append(")");
-            }
-        }
-
-        if (recipeInput.getAmount() > 1) {
-            builder.append(" * ")
-                    .append(recipeInput.getAmount());
-        }
-        builder.append(", ");
-        return builder.toString();
+        String fallbackCode = itemStack != null && itemId == null ?
+                GroovyScriptCodeConverter.asGroovyCode(itemStack, false) : null;
+        String nbtCode = itemStack != null && itemStack.getTagCompound() != null ?
+                NbtHelper.toGroovyCode(itemStack.getTagCompound(), false, false) : null;
+        return GroovyScriptHelper.formatGroovyItemExpression(itemId, fallbackCode, nbtCode, recipeInput.getAmount());
     }
 }

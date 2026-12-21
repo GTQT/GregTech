@@ -19,6 +19,7 @@ import gregtech.api.util.AssemblyLineManager;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
 import gregtech.common.ConfigHolder;
+import gregtech.integration.jei.JeiCategoryLayoutHelper;
 import gregtech.integration.jei.JustEnoughItemsModule;
 import gregtech.integration.jei.utils.render.FluidStackTextRenderer;
 import gregtech.integration.jei.utils.render.ItemStackTextRenderer;
@@ -274,7 +275,7 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
      */
     private void drawVoltageFrame() {
         int tier = pageVoltageTier;
-        if (tier < 0 || tier >= GTValues.VC.length) {
+        if (!JeiCategoryLayoutHelper.isValidVoltageTier(tier, GTValues.TIER_COLORS.length)) {
             return;
         }
         int width = backgroundDrawable.getWidth();
@@ -303,10 +304,7 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
      *         the tier colour combine
      */
     private static int shade(int base, int grey) {
-        int red = ((base >> 16) & 0xFF) * grey / 0xFF;
-        int green = ((base >> 8) & 0xFF) * grey / 0xFF;
-        int blue = (base & 0xFF) * grey / 0xFF;
-        return 0xFF000000 | (red << 16) | (green << 8) | blue;
+        return JeiCategoryLayoutHelper.shadeColor(base, grey);
     }
 
     /**

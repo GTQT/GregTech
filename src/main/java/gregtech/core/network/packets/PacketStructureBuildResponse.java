@@ -100,14 +100,9 @@ public final class PacketStructureBuildResponse implements IPacket, IClientExecu
         if (kind == KIND_BILL) {
             requestId = buf.readVarInt();
             requiredItems = readStacks(buf);
-            int roleCount = buf.readVarInt();
-            if (roleCount < 0 || roleCount > MAX_ROLES) {
-                roleItems = Collections.emptyMap();
-                buf.skipBytes(buf.readableBytes());
-                return;
-            }
+            int roleCount = StructureBuildCodecHelper.validateCount(buf.readVarInt(), MAX_ROLES, "role");
             Map<String, List<ItemStack>> roles = new HashMap<>(roleCount);
-            for (int i = 0; i < roleCount && buf.isReadable(); i++) {
+            for (int i = 0; i < roleCount; i++) {
                 String role = ByteBufUtils.readUTF8String(buf);
                 roles.put(role, readStacks(buf));
             }
@@ -153,12 +148,9 @@ public final class PacketStructureBuildResponse implements IPacket, IClientExecu
 
     @NotNull
     private static List<ItemStack> readStacks(@NotNull PacketBuffer buf) {
-        int size = buf.readVarInt();
-        if (size < 0 || size > MAX_STACKS) {
-            return Collections.emptyList();
-        }
+        int size = StructureBuildCodecHelper.validateCount(buf.readVarInt(), MAX_STACKS, "stack");
         List<ItemStack> stacks = new ArrayList<>(size);
-        for (int i = 0; i < size && buf.isReadable(); i++) {
+        for (int i = 0; i < size; i++) {
             ItemStack stack = ByteBufUtils.readItemStack(buf);
             stack.setCount(buf.readVarInt());
             stacks.add(stack);

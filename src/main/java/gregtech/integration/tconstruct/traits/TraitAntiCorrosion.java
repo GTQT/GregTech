@@ -13,7 +13,7 @@ import slimeknights.tconstruct.library.traits.AbstractTrait;
  */
 public class TraitAntiCorrosion extends AbstractTrait {
 
-    private static final float NEGATE_CHANCE = 0.15f;
+    private static final float NEGATE_CHANCE = TraitMathHelper.CORROSION_NEGATE_CHANCE;
 
     public TraitAntiCorrosion() {
         super("gregtech_anti_corrosion", 0x00CED1);
@@ -21,7 +21,7 @@ public class TraitAntiCorrosion extends AbstractTrait {
 
     @Override
     public int onToolDamage(ItemStack tool, int damage, int newDamage, EntityLivingBase entity) {
-        if (random.nextFloat() < NEGATE_CHANCE) {
+        if (TraitMathHelper.shouldNegateCorrosionDamage(random.nextFloat())) {
             newDamage = 0;
         }
         return super.onToolDamage(tool, damage, newDamage, entity);

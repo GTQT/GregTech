@@ -35,15 +35,15 @@ public class ExtraTreesWoodRecipe {
     private static void initEntries() {
         DEFAULT_ENTRIES = new ArrayList<>();
         FIREPROOF_ENTRIES = new ArrayList<>();
-        int plankId = -1, logId = -1, slabId = -1;
-        for (int i = 0; i < EnumETLog.values().length; i++) {
-            String woodName = EnumETLog.values()[i].name().toLowerCase();
-            int plankMeta = i % 16;
-            int logMeta = i % 4;
-            int slabMeta = i % 8;
-            if (plankMeta == 0) plankId++;
-            if (logMeta == 0) logId++;
-            if (slabMeta == 0) slabId++;
+        EnumETLog[] logs = EnumETLog.values();
+        for (int i = 0; i < logs.length; i++) {
+            String woodName = ExtraTreesWoodHelper.normalizeWoodName(logs[i].name());
+            int plankId = ExtraTreesWoodHelper.plankBlockIndex(i);
+            int plankMeta = ExtraTreesWoodHelper.plankMeta(i);
+            int logId = ExtraTreesWoodHelper.logBlockIndex(i);
+            int logMeta = ExtraTreesWoodHelper.logMeta(i);
+            int slabId = ExtraTreesWoodHelper.slabBlockIndex(i);
+            int slabMeta = ExtraTreesWoodHelper.slabMeta(i);
             DEFAULT_ENTRIES.add(getEntryByName(woodName, plankId, logId, slabId, plankMeta, logMeta, slabMeta));
             FIREPROOF_ENTRIES
                     .add(getFireProofEntryByName(woodName, plankId, logId, slabId, plankMeta, logMeta, slabMeta));
@@ -87,11 +87,13 @@ public class ExtraTreesWoodRecipe {
         String[] types = { "_planks", "_slabs", "_fences", "_fence_gates", "_stairs" };
         for (WoodTypeEntry entry : getDefaultEntries()) {
             for (String type : types) {
-                ModHandler.removeRecipeByName(Mods.ExtraTrees.getResource(entry.woodName + type));
+                ModHandler.removeRecipeByName(
+                        Mods.ExtraTrees.getResource(ExtraTreesWoodHelper.normalRecipeName(entry.woodName, type)));
             }
 
             // only for normal woods
-            ModHandler.removeRecipeByName(Mods.ExtraTrees.getResource(entry.woodName + "_doors"));
+            ModHandler.removeRecipeByName(
+                    Mods.ExtraTrees.getResource(ExtraTreesWoodHelper.normalRecipeName(entry.woodName, "_doors")));
 
             registerWoodTypeRecipe("extratrees", entry);
             registerWoodUnificationInfo(entry);
@@ -99,13 +101,15 @@ public class ExtraTreesWoodRecipe {
 
         for (WoodTypeEntry entry : getFireproofEntries()) {
             for (String type : types) {
-                ModHandler.removeRecipeByName(Mods.ExtraTrees.getResource(entry.woodName + "_fireproof" + type));
+                ModHandler.removeRecipeByName(
+                        Mods.ExtraTrees.getResource(ExtraTreesWoodHelper.fireproofRecipeName(entry.woodName, type)));
             }
 
             registerWoodTypeRecipe("extratrees_fireproof", entry);
             registerWoodUnificationInfo(entry);
 
-            ModHandler.removeRecipeByName(new ResourceLocation(MODID, entry.woodName + "_saw"));
+            ModHandler.removeRecipeByName(
+                    new ResourceLocation(MODID, ExtraTreesWoodHelper.normalRecipeName(entry.woodName, "_saw")));
         }
     }
 }

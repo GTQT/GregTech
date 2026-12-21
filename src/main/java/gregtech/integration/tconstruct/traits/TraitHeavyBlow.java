@@ -13,7 +13,7 @@ import slimeknights.tconstruct.library.traits.AbstractTrait;
  */
 public class TraitHeavyBlow extends AbstractTrait {
 
-    private static final float KNOCKBACK_BONUS = 0.5f;
+    private static final float KNOCKBACK_BONUS = TraitMathHelper.HEAVY_BLOW_BONUS;
 
     public TraitHeavyBlow() {
         super("gregtech_heavy_blow", 0x555555);
@@ -23,6 +23,6 @@ public class TraitHeavyBlow extends AbstractTrait {
     public float knockBack(ItemStack tool, EntityLivingBase player, EntityLivingBase target,
                            float damage, float knockback, float newKnockback, boolean isCritical) {
         return super.knockBack(tool, player, target, damage, knockback,
-                newKnockback + knockback * KNOCKBACK_BONUS, isCritical);
+                TraitMathHelper.calcHeavyBlowKnockback(knockback, newKnockback), isCritical);
     }
 }

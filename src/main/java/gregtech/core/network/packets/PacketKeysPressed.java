@@ -7,7 +7,6 @@ import gregtech.api.util.input.KeyBind;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.PacketBuffer;
 
-import io.netty.handler.codec.DecoderException;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -30,30 +29,17 @@ public class PacketKeysPressed implements IPacket, IServerExecutor {
     public void encode(@NotNull PacketBuffer buf) {
         buf.writeVarInt(clientKeysUpdated.size());
         for (KeyBind keyBind : clientKeysUpdated) {
-            buf.writeByte(keyBind.ordinal());
-            buf.writeBoolean(keyBind.isPressed());
-            buf.writeBoolean(keyBind.isKeyDown());
+            KeysPressedCodecHelper.writeKeyEntry(buf, keyBind.ordinal(), keyBind.isPressed(), keyBind.isKeyDown());
         }
     }
 
     @Override
     public void decode(@NotNull PacketBuffer buf) {
-        final int size = buf.readVarInt();
-        if (size < 0 || size > KeyBind.VALUES.length || buf.readableBytes() != size * 3) {
-            throw new DecoderException("Invalid key count " + size + " for " + buf.readableBytes() + " bytes");
-        }
-        this.serverKeysUpdated = new int[size];
-        this.serverKeysPressed = new boolean[size];
-        this.serverKeysDown = new boolean[size];
-        for (int i = 0; i < size; i++) {
-            int key = buf.readUnsignedByte();
-            if (key >= KeyBind.VALUES.length) {
-                throw new DecoderException("Invalid key index " + key);
-            }
-            serverKeysUpdated[i] = key;
-            serverKeysPressed[i] = buf.readBoolean();
-            serverKeysDown[i] = buf.readBoolean();
-        }
+        KeysPressedCodecHelper.DecodedKeys decoded = KeysPressedCodecHelper.decodeKeyEntries(buf,
+                KeyBind.VALUES.length);
+        this.serverKeysUpdated = decoded.keys;
+        this.serverKeysPressed = decoded.pressed;
+        this.serverKeysDown = decoded.down;
     }
 
     @Override

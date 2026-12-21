@@ -2,6 +2,7 @@ package gregtech.integration.forestry.bees;
 
 import gregtech.api.GTValues;
 import gregtech.api.util.Mods;
+import gregtech.integration.forestry.ForestryAlleleHelper;
 
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.item.Item;
@@ -68,6 +69,6 @@ public class GTDropItem extends Item implements IColoredItem, IItemModelRegister
     @Override
     public int getColorFromItemstack(@NotNull ItemStack stack, int i) {
         GTDropType type = GTDropType.getDrop(stack.getItemDamage());
-        return type.color[i == 0 ? 0 : 1];
+        return ForestryAlleleHelper.dropColor(type.color, i);
     }
 }

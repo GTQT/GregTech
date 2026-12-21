@@ -6,6 +6,7 @@ import gregtech.api.recipes.properties.impl.TemperatureProperty;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.Materials;
 import gregtech.api.unification.ore.OrePrefix;
+import gregtech.integration.jei.JeiCategoryLayoutHelper;
 import gregtech.integration.jei.utils.render.DrawableRegistry;
 
 import net.minecraft.client.Minecraft;
@@ -149,7 +150,7 @@ public class MaterialTreeCategory extends BasicRecipeCategory<MaterialTree, Mate
         fluidExists.clear();
         for (int i = 0; i < FLUID_LOCATIONS.size(); i += 2) {
             // fluids annoyingly need to be offset by 1 to fit in the slot graphic
-            fluidStackGroup.init(0, true, FLUID_LOCATIONS.get(i) + 1, FLUID_LOCATIONS.get(i + 1) + 1);
+            fluidStackGroup.init(i / 2, true, FLUID_LOCATIONS.get(i) + 1, FLUID_LOCATIONS.get(i + 1) + 1);
             fluidExists.add(fluidInputs.get(i / 2).size() > 0);
         }
         fluidStackGroup.set(ingredients);
@@ -189,78 +190,39 @@ public class MaterialTreeCategory extends BasicRecipeCategory<MaterialTree, Mate
                 this.slot.draw(minecraft, FLUID_LOCATIONS.get(i), FLUID_LOCATIONS.get(i + 1));
         }
 
-        // arrow rendering, aka hardcoded jank
-        // indeces are from ITEM_LOCATIONS / MaterialTree.PREFIXES
-        // dustTiny <-> dust
-        drawArrow(minecraft, "2d16", 10, 85, itemExists.get(0) && itemExists.get(1));
-        // dust <-> dustSmall
-        drawArrow(minecraft, "2d16", 10, 119, itemExists.get(1) && itemExists.get(2));
-        // dust <-> block (if no ingot or gem)
-        drawArrow(minecraft, "2r16d37", 22, 107, !itemExists.get(5) &&
-                !itemExists.get(6) && itemExists.get(1) && itemExists.get(7));
-        // dust -> ingotHot
-        drawArrow(minecraft, "r3u15r4", 22, 92, itemExists.get(1) && itemExists.get(4));
-        // dust -> ingot/gem (if no ingotHot)
-        drawArrow(minecraft, "r3d16r4", 22, 109, !itemExists.get(4) &&
-                itemExists.get(1) && (itemExists.get(5) || itemExists.get(6)));
-        // ingotHot -> ingot
-        drawArrow(minecraft, "d14", 35, 103, itemExists.get(4) && itemExists.get(5));
-        // ingot/gem <-> block
-        drawArrow(minecraft, "2d12", 35, 135, itemExists.get(7) &&
-                (itemExists.get(5) || itemExists.get(6)));
-        // ingot -> wireGtSingle
-        drawArrow(minecraft, "r3u57r4", 47, 66, itemExists.get(5) && itemExists.get(8));
-        // ingot/gem -> stick
-        drawArrow(minecraft, "r3u32r4", 47, 91, itemExists.get(9) &&
-                (itemExists.get(5) || itemExists.get(6)));
-        // ingot -> nugget
-        drawArrow(minecraft, "r7", 47, 123, itemExists.get(5) && itemExists.get(10));
-        // ingot -> plate
-        drawArrow(minecraft, "r3d26r4", 47, 125, itemExists.get(5) && itemExists.get(11));
-        // ingot -> wireFine (if no wireGtSingle)
-        drawArrow(minecraft, "r3u62r29", 47, 61, !itemExists.get(8) &&
-                itemExists.get(5) && itemExists.get(12));
-        // block -> plate
-        drawArrow(minecraft, "r7", 47, 158, itemExists.get(7) && itemExists.get(11));
-        // wireGtSingle -> cableGtSingle
-        drawArrow(minecraft, "l7", 47, 57, itemExists.get(8) && itemExists.get(3));
-        // wireGtSingle -> wireFine
-        drawArrow(minecraft, "r7", 72, 61, itemExists.get(8) && itemExists.get(12));
-        // stick -> frameGt
-        drawArrow(minecraft, "d7r25u6", 62, 103, itemExists.get(9) && itemExists.get(13));
-        // stick -> bolt
-        drawArrow(minecraft, "d7r50u6", 62, 103, itemExists.get(9) && itemExists.get(18));
-        // stick -> gear
-        drawArrow(minecraft, "d7r50d7", 62, 103, itemExists.get(9) && itemExists.get(19));
-        // stick -> stickLong
-        drawArrow(minecraft, "d7r75u6", 62, 103, itemExists.get(9) && itemExists.get(22));
-        // stick -> gearSmall
-        drawArrow(minecraft, "d7r75d7", 62, 103, itemExists.get(9) && itemExists.get(23));
-        // stick -> springSmall
-        drawArrow(minecraft, "d7r87u46r4", 62, 61, itemExists.get(9) && itemExists.get(25));
-        // stick -> ring
-        drawArrow(minecraft, "d7r87u22r4", 62, 85, itemExists.get(9) && itemExists.get(26));
-        // nugget -> round
-        drawArrow(minecraft, "r7", 72, 123, itemExists.get(10) && itemExists.get(14));
-        // plate -> pipeNormalFluid/pipeNormalItem
-        drawArrow(minecraft, "u7r25d6", 62, 140, itemExists.get(11) &&
-                (itemExists.get(15) || itemExists.get(16)));
-        // plate -> gear
-        drawArrow(minecraft, "u7r50u5", 62, 135, itemExists.get(11) && itemExists.get(19));
-        // plate -> plateDouble
-        drawArrow(minecraft, "u7r50d6", 62, 140, itemExists.get(11) && itemExists.get(20));
-        // plate -> gearSmall
-        drawArrow(minecraft, "u7r75u5", 62, 135, itemExists.get(11) && itemExists.get(23));
-        // plate -> plateDense
-        drawArrow(minecraft, "u7r75d6", 62, 140, itemExists.get(11) && itemExists.get(24));
-        // plate -> lens
-        drawArrow(minecraft, "u7r87u8r4", 62, 130, itemExists.get(11) && itemExists.get(27));
-        // plate -> foil
-        drawArrow(minecraft, "u7r87d15r4", 62, 140, itemExists.get(11) && itemExists.get(28));
-        // bolt -> screw
-        drawArrow(minecraft, "u12", 110, 73, itemExists.get(18) && itemExists.get(17));
-        // stickLong -> spring
-        drawArrow(minecraft, "u12", 135, 73, itemExists.get(22) && itemExists.get(21));
+        // arrow rendering — visibility rules evaluated by JeiCategoryLayoutHelper
+        drawArrow(minecraft, "2d16", 10, 85, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(0, itemExists));
+        drawArrow(minecraft, "2d16", 10, 119, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(1, itemExists));
+        drawArrow(minecraft, "2r16d37", 22, 107, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(2, itemExists));
+        drawArrow(minecraft, "r3u15r4", 22, 92, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(3, itemExists));
+        drawArrow(minecraft, "r3d16r4", 22, 109, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(4, itemExists));
+        drawArrow(minecraft, "d14", 35, 103, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(5, itemExists));
+        drawArrow(minecraft, "2d12", 35, 135, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(6, itemExists));
+        drawArrow(minecraft, "r3u57r4", 47, 66, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(7, itemExists));
+        drawArrow(minecraft, "r3u32r4", 47, 91, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(8, itemExists));
+        drawArrow(minecraft, "r7", 47, 123, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(9, itemExists));
+        drawArrow(minecraft, "r3d26r4", 47, 125, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(10, itemExists));
+        drawArrow(minecraft, "r3u62r29", 47, 61, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(11, itemExists));
+        drawArrow(minecraft, "r7", 47, 158, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(12, itemExists));
+        drawArrow(minecraft, "l7", 47, 57, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(13, itemExists));
+        drawArrow(minecraft, "r7", 72, 61, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(14, itemExists));
+        drawArrow(minecraft, "d7r25u6", 62, 103, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(15, itemExists));
+        drawArrow(minecraft, "d7r50u6", 62, 103, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(16, itemExists));
+        drawArrow(minecraft, "d7r50d7", 62, 103, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(17, itemExists));
+        drawArrow(minecraft, "d7r75u6", 62, 103, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(18, itemExists));
+        drawArrow(minecraft, "d7r75d7", 62, 103, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(19, itemExists));
+        drawArrow(minecraft, "d7r87u46r4", 62, 61, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(20, itemExists));
+        drawArrow(minecraft, "d7r87u22r4", 62, 85, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(21, itemExists));
+        drawArrow(minecraft, "r7", 72, 123, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(22, itemExists));
+        drawArrow(minecraft, "u7r25d6", 62, 140, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(23, itemExists));
+        drawArrow(minecraft, "u7r50u5", 62, 135, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(24, itemExists));
+        drawArrow(minecraft, "u7r50d6", 62, 140, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(25, itemExists));
+        drawArrow(minecraft, "u7r75u5", 62, 135, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(26, itemExists));
+        drawArrow(minecraft, "u7r75d6", 62, 140, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(27, itemExists));
+        drawArrow(minecraft, "u7r87u8r4", 62, 130, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(28, itemExists));
+        drawArrow(minecraft, "u7r87d15r4", 62, 140, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(29, itemExists));
+        drawArrow(minecraft, "u12", 110, 73, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(30, itemExists));
+        drawArrow(minecraft, "u12", 135, 73, JeiCategoryLayoutHelper.isMaterialTreeArrowVisible(31, itemExists));
 
         // material info rendering
         int linesDrawn = 0;

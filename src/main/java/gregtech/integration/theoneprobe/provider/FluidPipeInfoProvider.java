@@ -1,7 +1,6 @@
 package gregtech.integration.theoneprobe.provider;
 
 import gregtech.api.GTValues;
-import gregtech.api.util.TextFormattingUtil;
 import gregtech.common.pipelike.fluidpipe.tile.TileEntityFluidPipeTickable;
 
 import net.minecraft.block.state.IBlockState;
@@ -18,7 +17,6 @@ import mcjty.theoneprobe.api.IProbeInfoProvider;
 import mcjty.theoneprobe.api.NumberFormat;
 import mcjty.theoneprobe.api.ProbeMode;
 import mcjty.theoneprobe.api.TextStyleClass;
-import mcjty.theoneprobe.apiimpl.elements.ElementProgress;
 import org.jetbrains.annotations.NotNull;
 
 public class FluidPipeInfoProvider implements IProbeInfoProvider {
@@ -43,29 +41,30 @@ public class FluidPipeInfoProvider implements IProbeInfoProvider {
         FluidTank[] tanks = fluidPipe.getFluidTanks();
         int tankCount = tanks.length;
         int capacityPerTank = fluidPipe.getCapacityPerTank();
-        int totalCapacity = capacityPerTank * tankCount;
-        if (totalCapacity <= 0) {
+        long totalCapacity = ProbeNumberFormatHelper.totalPipeCapacity(capacityPerTank, tankCount);
+        if (!ProbeNumberFormatHelper.hasValidCapacity(totalCapacity)) {
             return;
         }
 
-        int totalStored = 0;
-        for (FluidTank tank : tanks) {
-            totalStored += tank.getFluidAmount();
+        int[] amounts = new int[tankCount];
+        for (int i = 0; i < tankCount; i++) {
+            amounts[i] = tanks[i].getFluidAmount();
         }
+        long totalStored = ProbeNumberFormatHelper.sumFluidAmounts(amounts);
 
         boolean exact = player.isSneaking();
         probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.fluid_capacity*} " + TextFormatting.AQUA +
-                formatFluidAmount(totalCapacity, exact));
+                ProbeNumberFormatHelper.formatFluidAmount(totalCapacity, exact));
         if (tankCount > 1) {
             probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.fluid_pipe.channels*} " + TextFormatting.AQUA +
                     tankCount + TextStyleClass.INFO + " x " + TextFormatting.AQUA +
-                    formatFluidAmount(capacityPerTank, exact));
+                    ProbeNumberFormatHelper.formatFluidAmount(capacityPerTank, exact));
         }
 
         addStoredFluidInfo(probeInfo, tanks, exact);
         probeInfo.progress(totalStored, totalCapacity, probeInfo.defaultProgressStyle()
-                .numberFormat(exact || totalStored < 10000 ? NumberFormat.COMMAS : NumberFormat.COMPACT)
-                .suffix(" / " + formatFluidAmount(totalCapacity, exact))
+                .numberFormat(ProbeNumberFormatHelper.selectProgressFormat(totalStored, exact, NumberFormat.COMMAS))
+                .suffix(" / " + ProbeNumberFormatHelper.formatFluidAmount(totalCapacity, exact))
                 .filledColor(0xFF2F9BFF)
                 .alternateFilledColor(0xFF62C5FF)
                 .borderColor(0xFF555555));
@@ -83,14 +82,9 @@ public class FluidPipeInfoProvider implements IProbeInfoProvider {
                     TextStyleClass.INFO + "{*gregtech.top.fluid_pipe.tank*} " + TextFormatting.AQUA + (i + 1) +
                             TextStyleClass.INFO + ": " :
                     TextStyleClass.INFO + "{*gregtech.top.fluid_stored*} ";
-            probeInfo.text(label + TextFormatting.AQUA + formatFluidAmount(fluidStack.amount, exact) +
+            probeInfo.text(label + TextFormatting.AQUA +
+                    ProbeNumberFormatHelper.formatFluidAmount(fluidStack.amount, exact) +
                     TextStyleClass.INFO + " " + TextFormatting.WHITE + fluidStack.getLocalizedName());
         }
-    }
-
-    private static String formatFluidAmount(int amount, boolean exact) {
-        return exact || amount < 10000 ?
-                TextFormattingUtil.formatNumbers(amount) + " L" :
-                ElementProgress.format(amount, NumberFormat.COMPACT, "L");
     }
 }

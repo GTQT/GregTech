@@ -10,7 +10,6 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
-import net.minecraftforge.fml.common.Mod;
 
 import mcjty.theoneprobe.api.ElementAlignment;
 import mcjty.theoneprobe.api.IProbeHitData;
@@ -21,7 +20,6 @@ import mcjty.theoneprobe.api.ProbeMode;
 import mcjty.theoneprobe.api.TextStyleClass;
 import mcjty.theoneprobe.apiimpl.styles.ProgressStyle;
 
-@Mod.EventBusSubscriber
 public class HeatPipeInfoProvider implements IProbeInfoProvider {
 
     @Override
@@ -35,8 +33,11 @@ public class HeatPipeInfoProvider implements IProbeInfoProvider {
         if (world.getTileEntity(iProbeHitData.getPos()) instanceof TileEntityHeatConductor heatPipe) {
             // 获取热导属性
             HeatConductorProperties properties = heatPipe.getNodeData();
+            if (properties == null) {
+                return;
+            }
             OverheatWarning warning = heatPipe.getOverheatWarning();
-            if (warning.isActive(world.getTotalWorldTime())) {
+            if (warning != null && warning.isActive(world.getTotalWorldTime())) {
                 TextComponentTranslation text = new TextComponentTranslation("gregtech.top.heat_pipe.overheat",
                         warning.getSourceTemperature(), warning.getLimitTemperature());
                 text.getStyle().setColor(TextFormatting.RED);
@@ -49,8 +50,6 @@ public class HeatPipeInfoProvider implements IProbeInfoProvider {
 
             // 热传导率和热损失
             int heatTransfer = properties.getHeatTransfer();
-            // getHeatLossPerBlock() 是比例（0.02 = 每格 2%），显示时要乘 100
-            float heatLossPercent = properties.getHeatLossPerBlock() * 100.0f;
 
             // 创建水平面板显示基本信息
             IProbeInfo horizontalPane = iProbeInfo.horizontal(
@@ -69,12 +68,11 @@ public class HeatPipeInfoProvider implements IProbeInfoProvider {
             // 热损失显示
             iProbeInfo.text(TextStyleClass.INFO + "{*gregtech.top.heat_pipe.heat_loss*}" +
                     TextStyleClass.INFO + " " + TextStyleClass.WARNING +
-                    String.format("%.2f", heatLossPercent) + "%");
+                    ProbeNumberFormatHelper.formatHeatLossPercent(properties.getHeatLossPerBlock()));
 
             // 温度进度条（显示当前温度占最大温度的比例）
             if (maxTemp > 0) {
-                int progress = (int) ((currentTemp / (float) maxTemp) * 100);
-                progress = Math.min(progress, 100); // 确保不超过100%
+                int progress = ProbeNumberFormatHelper.computeTemperaturePercent(currentTemp, maxTemp);
 
                 // 根据温度比例设置进度条颜色
                 int color = TextColor.getTemperatureProgressColor(currentTemp, maxTemp);

@@ -24,50 +24,62 @@ public class BaublesWrappedInventory implements IInventory {
 
     @Override
     public int getSizeInventory() {
-        return handler.getSlots() + player.inventory.getSizeInventory();
+        return BaublesInventoryHelper.totalSize(handler.getSlots(), player.inventory.getSizeInventory());
     }
 
     @Override
     public @NotNull ItemStack getStackInSlot(int index) {
-        if (index < handler.getSlots()) {
+        int baublesSlots = handler.getSlots();
+        if (BaublesInventoryHelper.isBaubleSlot(index, baublesSlots)) {
             return handler.getStackInSlot(index);
         }
-        return player.inventory.getStackInSlot(index - handler.getSlots());
+        int playerSlot = BaublesInventoryHelper.toPlayerSlot(index, baublesSlots, player.inventory.getSizeInventory());
+        return playerSlot >= 0 ? player.inventory.getStackInSlot(playerSlot) : ItemStack.EMPTY;
     }
 
     @Override
     public @NotNull ItemStack decrStackSize(int index, int count) {
-        if (index < handler.getSlots()) {
+        int baublesSlots = handler.getSlots();
+        if (BaublesInventoryHelper.isBaubleSlot(index, baublesSlots)) {
             return handler.extractItem(index, count, false);
         }
-        return player.inventory.decrStackSize(index - handler.getSlots(), count);
+        int playerSlot = BaublesInventoryHelper.toPlayerSlot(index, baublesSlots, player.inventory.getSizeInventory());
+        return playerSlot >= 0 ? player.inventory.decrStackSize(playerSlot, count) : ItemStack.EMPTY;
     }
 
     @Override
     public @NotNull ItemStack removeStackFromSlot(int index) {
-        if (index < handler.getSlots()) {
+        int baublesSlots = handler.getSlots();
+        if (BaublesInventoryHelper.isBaubleSlot(index, baublesSlots)) {
             ItemStack out = handler.getStackInSlot(index);
             handler.setStackInSlot(index, ItemStack.EMPTY);
             return out;
         }
-        return player.inventory.removeStackFromSlot(index - handler.getSlots());
+        int playerSlot = BaublesInventoryHelper.toPlayerSlot(index, baublesSlots, player.inventory.getSizeInventory());
+        return playerSlot >= 0 ? player.inventory.removeStackFromSlot(playerSlot) : ItemStack.EMPTY;
     }
 
     @Override
     public void setInventorySlotContents(int index, @NotNull ItemStack stack) {
-        if (index < handler.getSlots()) {
+        int baublesSlots = handler.getSlots();
+        if (BaublesInventoryHelper.isBaubleSlot(index, baublesSlots)) {
             handler.setStackInSlot(index, stack);
-        } else {
-            player.inventory.setInventorySlotContents(index - handler.getSlots(), stack);
+            return;
+        }
+        int playerSlot = BaublesInventoryHelper.toPlayerSlot(index, baublesSlots, player.inventory.getSizeInventory());
+        if (playerSlot >= 0) {
+            player.inventory.setInventorySlotContents(playerSlot, stack);
         }
     }
 
     @Override
     public boolean isItemValidForSlot(int index, @NotNull ItemStack stack) {
-        if (index < handler.getSlots()) {
+        int baublesSlots = handler.getSlots();
+        if (BaublesInventoryHelper.isBaubleSlot(index, baublesSlots)) {
             return handler.isItemValidForSlot(index, stack, player);
         }
-        return player.inventory.isItemValidForSlot(index - handler.getSlots(), stack);
+        int playerSlot = BaublesInventoryHelper.toPlayerSlot(index, baublesSlots, player.inventory.getSizeInventory());
+        return playerSlot >= 0 && player.inventory.isItemValidForSlot(playerSlot, stack);
     }
 
     // less important overrides
@@ -79,7 +91,8 @@ public class BaublesWrappedInventory implements IInventory {
 
     @Override
     public boolean isEmpty() {
-        return false;
+        return BaublesInventoryHelper.isInventoryEmpty(
+                handler.getSlots(), handler::getStackInSlot, player.inventory.isEmpty());
     }
 
     @Override

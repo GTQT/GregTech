@@ -34,32 +34,17 @@ public class AdvancementTrigger<T extends IAdvancementCriterion> implements IAdv
 
     @Override
     public void addListener(@NotNull PlayerAdvancements playerAdvancementsIn, @NotNull Listener<T> listener) {
-        AdvancementListeners<T> gtListener = listeners.get(playerAdvancementsIn);
-
-        if (gtListener == null) {
-            gtListener = new AdvancementListeners<>(playerAdvancementsIn);
-            listeners.put(playerAdvancementsIn, gtListener);
-        }
-
-        gtListener.add(listener);
+        AdvancementTriggerHelper.addListener(listeners, playerAdvancementsIn, AdvancementListeners::new, listener);
     }
 
     @Override
     public void removeListener(@NotNull PlayerAdvancements playerAdvancementsIn, @NotNull Listener<T> listener) {
-        AdvancementListeners<T> gtListener = listeners.get(playerAdvancementsIn);
-
-        if (gtListener != null) {
-            gtListener.remove(listener);
-
-            if (gtListener.isEmpty()) {
-                listeners.remove(playerAdvancementsIn);
-            }
-        }
+        AdvancementTriggerHelper.removeListener(listeners, playerAdvancementsIn, listener);
     }
 
     @Override
     public void removeAllListeners(@NotNull PlayerAdvancements playerAdvancementsIn) {
-        listeners.remove(playerAdvancementsIn);
+        AdvancementTriggerHelper.removeAllListeners(listeners, playerAdvancementsIn);
     }
 
     @NotNull
@@ -70,10 +55,9 @@ public class AdvancementTrigger<T extends IAdvancementCriterion> implements IAdv
 
     @Override
     public void trigger(EntityPlayerMP player) {
-        AdvancementListeners<T> listener = listeners.get(player.getAdvancements());
-
-        if (listener != null) {
-            listener.trigger(player);
+        if (player == null) {
+            return;
         }
+        AdvancementTriggerHelper.trigger(listeners, player.getAdvancements(), player);
     }
 }

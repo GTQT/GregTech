@@ -9,6 +9,9 @@ final class WirelessAmount {
     private WirelessAmount() {}
 
     static BigInteger parse(String input, boolean allowZero) throws CommandException {
+        if (input == null) {
+            throw new CommandException("Invalid amount: null");
+        }
         BigInteger amount;
         try {
             amount = new BigInteger(input);

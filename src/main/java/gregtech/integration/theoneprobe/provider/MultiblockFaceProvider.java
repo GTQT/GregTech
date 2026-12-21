@@ -29,13 +29,16 @@ public class MultiblockFaceProvider implements IProbeInfoProvider {
     public void addProbeInfo(ProbeMode probeMode, IProbeInfo iProbeInfo, EntityPlayer entityPlayer, World world, IBlockState iBlockState, IProbeHitData iProbeHitData) {
         if (iBlockState.getBlock().hasTileEntity(iBlockState) && entityPlayer.isSneaking()) {
             TileEntity te = world.getTileEntity(iProbeHitData.getPos());
-            IProbeInfo horizontalPane = iProbeInfo.horizontal(iProbeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER));
             if (te instanceof IGregTechTileEntity ignite) {
                 MetaTileEntity mte = ignite.getMetaTileEntity();
-                EnumFacing Facing = mte.getFrontFacing();
+                if (mte == null) {
+                    return;
+                }
+                IProbeInfo horizontalPane = iProbeInfo.horizontal(
+                        iProbeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER));
+                EnumFacing facing = mte.getFrontFacing();
                 horizontalPane.text(TextStyleClass.INFO + "{*gregtech.top.face*}");
-                horizontalPane.text(TextStyleClass.INFO + " " + TextFormatting.BLUE + Facing.getName() + "  ");
-
+                horizontalPane.text(TextStyleClass.INFO + " " + TextFormatting.BLUE + facing.getName() + "  ");
             }
         }
     }

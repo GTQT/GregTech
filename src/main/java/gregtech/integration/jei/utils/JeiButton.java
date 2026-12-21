@@ -56,7 +56,7 @@ public class JeiButton {
     }
 
     public boolean isHovering(int mouseX, int mouseY) {
-        return mouseX >= x && mouseY >= y && mouseX <= x + width && mouseY <= y + height &&
+        return DepositDisplayHelper.isWithinInclusiveRect(mouseX, mouseY, x, y, width, height) &&
                 activeSupplier.getAsBoolean();
     }
 

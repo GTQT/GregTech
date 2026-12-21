@@ -12,7 +12,11 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
-import mcjty.theoneprobe.api.*;
+import mcjty.theoneprobe.api.IProbeHitData;
+import mcjty.theoneprobe.api.IProbeInfo;
+import mcjty.theoneprobe.api.IProbeInfoProvider;
+import mcjty.theoneprobe.api.ProbeMode;
+import mcjty.theoneprobe.api.TextStyleClass;
 import org.jetbrains.annotations.NotNull;
 
 public class LDPipeProvider implements IProbeInfoProvider {
@@ -45,18 +49,11 @@ public class LDPipeProvider implements IProbeInfoProvider {
 
                         if (entityPlayer.isSneaking()) {
                             BlockPos otherPos = other.pos();
-                            String prefix = null;
-                            if (other.isInput()) {
-                                prefix = "{*gregtech.top.ld_pipe_input_endpoint*}";
-                            } else if (other.isOutput()) {
-                                prefix = "{*gregtech.top.ld_pipe_output_endpoint*}";
-                            }
-
-                            if (prefix != null) {
-                                probeInfo.text(TextStyleClass.INFO + prefix +
-                                        TextStyleClass.INFO + " x: " + TextStyleClass.OK + otherPos.getX() +
-                                        TextStyleClass.INFO + " y: " + TextStyleClass.OK + otherPos.getY() +
-                                        TextStyleClass.INFO + " z: " + TextStyleClass.OK + otherPos.getZ());
+                            String endpointCoords = ProbeStatusHelper.formatLdEndpointCoords(
+                                    other.isInput(), other.isOutput(),
+                                    otherPos.getX(), otherPos.getY(), otherPos.getZ());
+                            if (endpointCoords != null) {
+                                probeInfo.text(endpointCoords);
                             }
                         }
                     } else {

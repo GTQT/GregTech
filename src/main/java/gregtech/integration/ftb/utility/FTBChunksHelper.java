@@ -40,16 +40,30 @@ public final class FTBChunksHelper {
      */
     public static boolean isBlockModifiableByPlayer(@NotNull World world, @NotNull BlockPos blockPos,
                                                     @NotNull UUID playerID) {
-        if (!Mods.FTB_UTILITIES.isModLoaded()) return true;
-
-        ClaimedChunks instance = ClaimedChunks.instance;
-        ClaimedChunk claimedChunk = instance.getChunk(new ChunkDimPos(blockPos, world.provider.getDimension()));
-        if (claimedChunk != null) {
-            ForgePlayer forgePlayer = instance.universe.getPlayer(playerID);
-            EnumTeamStatus status = claimedChunk.getData().getEditBlocksStatus();
-            return !claimedChunk.getTeam().hasStatus(forgePlayer, status);
+        if (!Mods.FTB_UTILITIES.isModLoaded()) {
+            return FTBPolicyHelper.isBlockModifiable(false, false, false, false);
         }
+        return FTBChunksAccess.isBlockModifiableByPlayer(world, blockPos, playerID);
+    }
+}
 
-        return true;
+final class FTBChunksAccess {
+
+    private FTBChunksAccess() {}
+
+    static boolean isBlockModifiableByPlayer(@NotNull World world, @NotNull BlockPos blockPos,
+                                             @NotNull UUID playerID) {
+        ClaimedChunks instance = ClaimedChunks.instance;
+        if (!ClaimedChunks.isActive() || instance == null || instance.universe == null) {
+            return FTBPolicyHelper.isBlockModifiable(true, false, false, false);
+        }
+        ClaimedChunk claimedChunk = instance.getChunk(new ChunkDimPos(blockPos, world.provider.getDimension()));
+        if (claimedChunk == null || claimedChunk.getTeam() == null || claimedChunk.getData() == null) {
+            return FTBPolicyHelper.isBlockModifiable(true, true, false, false);
+        }
+        ForgePlayer forgePlayer = instance.universe.getPlayer(playerID);
+        EnumTeamStatus status = claimedChunk.getData().getEditBlocksStatus();
+        boolean hasEditStatus = claimedChunk.getTeam().hasStatus(forgePlayer, status);
+        return FTBPolicyHelper.isBlockModifiable(true, true, true, hasEditStatus);
     }
 }

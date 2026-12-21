@@ -1,13 +1,17 @@
 package gregtech.integration.theoneprobe.provider;
 
+import gregtech.api.GTValues;
 import gregtech.api.capability.IQuantumController;
 import gregtech.api.capability.IQuantumStorage;
 
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.TextFormatting;
 
+import mcjty.theoneprobe.api.TextStyleClass;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QuantumStorageProviderTest {
@@ -29,7 +33,7 @@ class QuantumStorageProviderTest {
     }
 
     @Test
-    void offlineControllerReportsDisconnected() {
+    void offlineOrMissingControllerReportsDisconnected() {
         IQuantumController controller = Mockito.mock(IQuantumController.class);
         IQuantumStorage<?> storage = Mockito.mock(IQuantumStorage.class);
         Mockito.when(controller.isQuantumOnline()).thenReturn(false);
@@ -38,8 +42,12 @@ class QuantumStorageProviderTest {
         Mockito.when(storage.getPos()).thenReturn(STORAGE_POS);
         Mockito.when(storage.getQuantumController()).thenReturn(controller);
 
-        String status = QuantumStorageProvider.getConnectionStatus(storage);
-        assertTrue(status.contains("gregtech.top.quantum_status.disconnected"));
+        assertTrue(QuantumStorageProvider.getConnectionStatus(storage)
+                .contains("gregtech.top.quantum_status.disconnected"));
+
+        Mockito.when(storage.getQuantumController()).thenReturn(null);
+        assertTrue(QuantumStorageProvider.getConnectionStatus(storage)
+                .contains("gregtech.top.quantum_status.disconnected"));
     }
 
     @Test
@@ -58,5 +66,18 @@ class QuantumStorageProviderTest {
         Mockito.when(controller.isPowered()).thenReturn(true);
         assertTrue(QuantumStorageProvider.getConnectionStatus(storage)
                 .contains("gregtech.top.quantum_status.powered"));
+    }
+
+    @Test
+    void configureEnergyUsageFormatsEuPerTickWithVoltageTier() {
+        QuantumStorageProvider provider = new QuantumStorageProvider();
+        assertEquals(":quantum_storage_provider", provider.getID());
+
+        assertEquals(TextFormatting.RED + "32" + TextStyleClass.INFO + " EU/t" +
+                TextFormatting.GREEN + " (" + GTValues.VNF[GTValues.LV] + TextFormatting.GREEN + ")",
+                provider.configureEnergyUsage(32L));
+        assertEquals(TextFormatting.RED + "512" + TextStyleClass.INFO + " EU/t" +
+                TextFormatting.GREEN + " (" + GTValues.VNF[GTValues.HV] + TextFormatting.GREEN + ")",
+                provider.configureEnergyUsage(512L));
     }
 }

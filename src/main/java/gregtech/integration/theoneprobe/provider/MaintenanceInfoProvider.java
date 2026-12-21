@@ -50,48 +50,14 @@ public class MaintenanceInfoProvider extends CapabilityInfoProvider<IMaintenance
                         .isStructureFormed()) {
                     if (capability.hasMaintenanceProblems()) {
                         if (player.isSneaking()) {
-                            int problems = capability.getMaintenanceProblems();
-                            for (byte i = 0; i < 6; i++) {
-                                if (((problems >> i) & 1) == 0) {
-                                    IProbeInfo horizontal = probeInfo.horizontal(
-                                            probeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER));
-                                    ItemStack stack = ItemStack.EMPTY;
-                                    String text = "";
-                                    switch (i) {
-                                        case 0: {
-                                            stack = WRENCH;
-                                            text = "gregtech.top.maintenance.wrench";
-                                            break;
-                                        }
-                                        case 1: {
-                                            stack = SCREWDRIVER;
-                                            text = "gregtech.top.maintenance.screwdriver";
-                                            break;
-                                        }
-                                        case 2: {
-                                            stack = SOFT_MALLET;
-                                            text = "gregtech.top.maintenance.soft_mallet";
-                                            break;
-                                        }
-                                        case 3: {
-                                            stack = HARD_HAMMER;
-                                            text = "gregtech.top.maintenance.hard_hammer";
-                                            break;
-                                        }
-                                        case 4: {
-                                            stack = WIRE_CUTTERS;
-                                            text = "gregtech.top.maintenance.wire_cutter";
-                                            break;
-                                        }
-                                        case 5: {
-                                            stack = CROWBAR;
-                                            text = "gregtech.top.maintenance.crowbar";
-                                            break;
-                                        }
-                                    }
-                                    horizontal.item(stack)
-                                            .text(TextFormatting.RED + IProbeInfo.STARTLOC + text + IProbeInfo.ENDLOC);
-                                }
+                            for (int problemIndex : ProbeStatusHelper.missingMaintenanceToolIndices(
+                                    capability.getMaintenanceProblems())) {
+                                String text = ProbeStatusHelper.maintenanceToolKey(problemIndex);
+                                if (text == null) continue;
+                                IProbeInfo horizontal = probeInfo.horizontal(
+                                        probeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER));
+                                horizontal.item(toolStackForProblem(problemIndex))
+                                        .text(TextFormatting.RED + IProbeInfo.STARTLOC + text + IProbeInfo.ENDLOC);
                             }
                         } else {
                             probeInfo.text(TextFormatting.RED + "{*gregtech.top.maintenance_broken*}");
@@ -101,6 +67,25 @@ public class MaintenanceInfoProvider extends CapabilityInfoProvider<IMaintenance
                     }
                 }
             }
+        }
+    }
+
+    private static ItemStack toolStackForProblem(int problemIndex) {
+        switch (problemIndex) {
+            case 0:
+                return WRENCH;
+            case 1:
+                return SCREWDRIVER;
+            case 2:
+                return SOFT_MALLET;
+            case 3:
+                return HARD_HAMMER;
+            case 4:
+                return WIRE_CUTTERS;
+            case 5:
+                return CROWBAR;
+            default:
+                return ItemStack.EMPTY;
         }
     }
 }

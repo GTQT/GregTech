@@ -38,7 +38,7 @@ public class PacketFluidVeinList implements IPacket, IClientExecutor {
     @Override
     public void decode(PacketBuffer buf) {
         this.map = new HashMap<>();
-        int size = buf.readVarInt();
+        int size = KeysPressedCodecHelper.validateVeinListSize(buf.readVarInt(), buf.readableBytes());
         for (int i = 0; i < size; i++) {
             NBTTagCompound tag = ByteBufUtils.readTag(buf);
             if (tag == null || tag.isEmpty()) continue;

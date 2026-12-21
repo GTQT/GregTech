@@ -1,7 +1,5 @@
 package gregtech.core.network.packets;
 
-import gregtech.api.util.GTLog;
-
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
@@ -14,41 +12,36 @@ import java.util.function.Supplier;
 
 final class ServerPacketTarget {
 
-    private static final double DEFAULT_REACH = 8.0D;
-
     private ServerPacketTarget() {}
 
+    static double monitorReach(float scale) {
+        return ServerPacketTargetHelper.monitorReach(scale);
+    }
+
     static boolean inReach(int playerDimension, int dimension, double distanceSq) {
-        return inReach(playerDimension, dimension, distanceSq, DEFAULT_REACH);
+        return ServerPacketTargetHelper.inReach(playerDimension, dimension, distanceSq,
+                ServerPacketTargetHelper.DEFAULT_REACH);
     }
 
     static boolean inReach(int playerDimension, int dimension, double distanceSq, double maxReach) {
-        return playerDimension == dimension && distanceSq <= maxReach * maxReach;
+        return ServerPacketTargetHelper.inReach(playerDimension, dimension, distanceSq, maxReach);
     }
 
     static boolean canModifyBlock(boolean spectator, boolean modifiable) {
-        return !spectator && modifiable;
+        return ServerPacketTargetHelper.canModifyBlock(spectator, modifiable);
     }
 
     static @Nullable TileEntity loadedTile(EntityPlayerMP player, int dimension, BlockPos pos) {
         WorldServer world = player.getServerWorld();
-        if (player.dimension != dimension || !world.isBlockLoaded(pos, false)) {
-            GTLog.logger.error("Rejected unloaded or cross-dimension target from {} in dimension {} targeting {} in {}",
-                    player.getName(), player.dimension, pos, dimension);
-            return null;
-        }
-        return world.getTileEntity(pos);
+        return ServerPacketTargetHelper.resolveLoadedTile(player.dimension, dimension, player.getName(), pos,
+                () -> world.isBlockLoaded(pos, false), () -> world.getTileEntity(pos));
     }
 
     static @Nullable TileEntity resolveInteraction(int playerDimension, int targetDimension, double distanceSq,
                                                    String playerName, BlockPos pos,
                                                    BooleanSupplier blockLoaded, Supplier<TileEntity> tileSupplier) {
-        if (!inReach(playerDimension, targetDimension, distanceSq) || !blockLoaded.getAsBoolean()) {
-            GTLog.logger.error("Rejected interaction from {} in dimension {} targeting {} in dimension {}",
-                    playerName, playerDimension, pos, targetDimension);
-            return null;
-        }
-        return tileSupplier.get();
+        return ServerPacketTargetHelper.resolveInteraction(playerDimension, targetDimension, distanceSq,
+                playerName, pos, blockLoaded, tileSupplier);
     }
 
     static @Nullable TileEntity interaction(EntityPlayerMP player, int dimension, BlockPos pos) {

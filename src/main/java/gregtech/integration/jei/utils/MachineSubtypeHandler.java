@@ -18,6 +18,6 @@ public class MachineSubtypeHandler implements ISubtypeInterpreter {
         if (metaTileEntity != null) {
             additionalData = metaTileEntity.getItemSubTypeId(itemStack);
         }
-        return String.format("%d;%s", itemStack.getMetadata(), additionalData);
+        return DepositDisplayHelper.formatSubtypeKey(itemStack.getMetadata(), additionalData);
     }
 }

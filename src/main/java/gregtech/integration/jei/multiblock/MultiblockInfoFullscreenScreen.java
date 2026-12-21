@@ -278,8 +278,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
             // top of the right column, above the structure config. The minimap floats over the scene to the
             // left of that column instead of consuming a slot inside it.
             boolean showMap = showsMinimap();
-            mapSize = showMap ?
-                    Math.max(MINIMAP_MIN, Math.min(MINIMAP_MAX, Math.min(width / 5, height / 3))) : 0;
+            mapSize = FullscreenPreviewMathHelper.computeMinimapSize(showMap, width, height);
             mapY = sceneY + GAP;
             mapX = showMap ? Math.max(sceneX + GAP, width - inset - CARD_WIDTH - GAP - mapSize)
                     : width - inset;
@@ -292,8 +291,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         } else {
             hatchHeight = 0;
             boolean showMap = showsMinimap();
-            mapSize = showMap ?
-                    Math.max(MINIMAP_MIN, Math.min(MINIMAP_MAX, Math.min(width / 5, height / 3))) : 0;
+            mapSize = FullscreenPreviewMathHelper.computeMinimapSize(showMap, width, height);
             mapX = width - inset - mapSize;
             mapY = sceneY + GAP;
             cfgX = width - inset - CARD_WIDTH;
@@ -322,14 +320,8 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
      * the whole footprint in view. Smaller structures keep the space for the config card.
      */
     private boolean showsMinimap() {
-        if (!minimapEnabled) {
-            return false;
-        }
-        if (minimapUserToggled) {
-            return true;
-        }
-        int footprint = previewFootprint();
-        return footprint < 0 || footprint > 64;
+        int footprint = (!minimapEnabled || minimapUserToggled) ? 0 : previewFootprint();
+        return FullscreenPreviewMathHelper.shouldShowMinimap(minimapEnabled, minimapUserToggled, footprint);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -516,18 +508,17 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
                 zoomLabelX + (ZOOM_LABEL_WIDTH - fontRenderer.getStringWidth(zoomText)) / 2,
                 y + (BUTTON_SIZE - fontRenderer.FONT_HEIGHT) / 2 + 1, TEXT_SECONDARY, false);
         hit(zoomMinusX, y, BUTTON_SIZE, BUTTON_SIZE, () -> {
-            wrapper.camera.setZoom(Math.max(3.0F, wrapper.camera.getZoom() * 1.15F));
+            wrapper.camera.setZoom(FullscreenPreviewMathHelper.stepZoomButton(wrapper.camera.getZoom(), false));
             wrapper.camera.applyCamera(wrapper.getCurrentRenderer(), wrapper.model.getLayerIndex());
         });
         hit(zoomPlusX, y, BUTTON_SIZE, BUTTON_SIZE, () -> {
-            wrapper.camera.setZoom(Math.min(999.0F, wrapper.camera.getZoom() / 1.15F));
+            wrapper.camera.setZoom(FullscreenPreviewMathHelper.stepZoomButton(wrapper.camera.getZoom(), true));
             wrapper.camera.applyCamera(wrapper.getCurrentRenderer(), wrapper.model.getLayerIndex());
         });
     }
 
     private int zoomPercent() {
-        float zoom = Math.max(0.01F, wrapper.camera.getZoom());
-        return Math.max(5, Math.min(400, Math.round(fitZoom / zoom * 100.0F)));
+        return FullscreenPreviewMathHelper.computeZoomPercent(fitZoom, wrapper.camera.getZoom());
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -741,7 +732,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private int candidatePopupColumns() {
-        return Math.min(9, Math.max(1, candidateChoices.size()));
+        return FullscreenPreviewMathHelper.computeGridColumns(candidateChoices.size(), 9);
     }
 
     private int candidatePopupWidth() {
@@ -749,16 +740,16 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private int candidatePopupHeight() {
-        int rows = (candidateChoices.size() + candidatePopupColumns() - 1) / candidatePopupColumns();
+        int rows = FullscreenPreviewMathHelper.computeTotalRows(candidateChoices.size(), candidatePopupColumns());
         return CARD_HEADER + rows * 18 + PADDING;
     }
 
     private int popupX() {
-        return Math.max(MARGIN, Math.min(candidatePopupX, width - MARGIN - candidatePopupWidth()));
+        return FullscreenPreviewMathHelper.clampPopupCoord(candidatePopupX, MARGIN, width, candidatePopupWidth());
     }
 
     private int popupY() {
-        return Math.max(MARGIN, Math.min(candidatePopupY, height - MARGIN - candidatePopupHeight()));
+        return FullscreenPreviewMathHelper.clampPopupCoord(candidatePopupY, MARGIN, height, candidatePopupHeight());
     }
 
     private void drawCandidatePopup(int mouseX, int mouseY) {
@@ -849,17 +840,16 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private int cellPopupColumns() {
-        return Math.min(9, Math.max(1, cellChoices.size()));
+        return FullscreenPreviewMathHelper.computeGridColumns(cellChoices.size(), 9);
     }
 
     private int cellPopupTotalRows() {
-        int columns = cellPopupColumns();
-        return (cellChoices.size() + columns - 1) / columns;
+        return FullscreenPreviewMathHelper.computeTotalRows(cellChoices.size(), cellPopupColumns());
     }
 
     private int cellPopupVisibleRows() {
-        int maxRows = Math.max(1, (height - MARGIN * 2 - CARD_HEADER - 2 - PADDING) / 18);
-        return Math.min(cellPopupTotalRows(), maxRows);
+        return FullscreenPreviewMathHelper.computeVisibleRows(
+                cellPopupTotalRows(), height - MARGIN * 2 - CARD_HEADER - 2 - PADDING, 18);
     }
 
     private int cellPopupScrollMax() {
@@ -879,11 +869,11 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private int cellPopupX() {
-        return Math.max(MARGIN, Math.min(cellPopupX, width - MARGIN - cellPopupWidth()));
+        return FullscreenPreviewMathHelper.clampPopupCoord(cellPopupX, MARGIN, width, cellPopupWidth());
     }
 
     private int cellPopupY() {
-        return Math.max(MARGIN, Math.min(cellPopupY, height - MARGIN - cellPopupHeight()));
+        return FullscreenPreviewMathHelper.clampPopupCoord(cellPopupY, MARGIN, height, cellPopupHeight());
     }
 
     private void drawCellPopup(int mouseX, int mouseY) {
@@ -940,16 +930,14 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         int trackHeight = visibleRows * 18;
         drawRect(trackX, trackY, trackX + 4, trackY + trackHeight, 0xFFB0B0B0);
         int thumbHeight = cellPopupThumbHeight(trackHeight);
-        int travel = Math.max(1, trackHeight - thumbHeight);
-        int thumbY = trackY;
-        if (cellPopupScrollMax() > 0) {
-            thumbY += (int) Math.round((double) travel * cellScrollRow / cellPopupScrollMax());
-        }
+        int thumbY = trackY + FullscreenPreviewMathHelper.computeScrollThumbOffset(
+                trackHeight, thumbHeight, cellScrollRow, cellPopupScrollMax());
         drawRect(trackX, thumbY, trackX + 4, thumbY + thumbHeight, 0xFF6E6E6E);
     }
 
     private int cellPopupThumbHeight(int trackHeight) {
-        return Math.max(10, trackHeight * cellPopupVisibleRows() / Math.max(1, cellPopupTotalRows()));
+        return FullscreenPreviewMathHelper.computeScrollThumbHeight(
+                trackHeight, cellPopupVisibleRows(), cellPopupTotalRows(), 10);
     }
 
     private void clampCellScroll() {
@@ -965,11 +953,8 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
         int trackY = cellPopupY() + CARD_HEADER + 2;
         int trackHeight = cellPopupVisibleRows() * 18;
         int thumbHeight = cellPopupThumbHeight(trackHeight);
-        int travel = Math.max(1, trackHeight - thumbHeight);
-        int relative = Math.max(0, Math.min(travel, mouseY - trackY - thumbHeight / 2));
-        cellScrollRow = cellPopupScrollMax() == 0 ? 0
-                : (int) Math.round((double) relative * cellPopupScrollMax() / travel);
-        clampCellScroll();
+        cellScrollRow = FullscreenPreviewMathHelper.computeScrollRowFromDrag(
+                mouseY, trackY, trackHeight, thumbHeight, cellPopupScrollMax());
     }
 
     private boolean handleCellPopupClick(int mouseX, int mouseY) {
@@ -1257,12 +1242,10 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
 
     private void stepLayer(int delta) {
         int max = wrapper.scene.getMaxLayerIndex();
-        int current = wrapper.model.getLayerIndex();
-        if (current == -1 && delta < 0) {
-            wrapper.setLayer(Math.max(0, max - 1));
+        if (max < 0) {
             return;
         }
-        wrapper.setLayer(Math.max(-1, Math.min(max, current + delta)));
+        wrapper.setLayer(FullscreenPreviewMathHelper.stepLayer(wrapper.model.getLayerIndex(), delta, max));
     }
 
     private void drawPieceNode(int x, int y, int width, int height, String label, boolean active, boolean optional,
@@ -1457,10 +1440,7 @@ public class MultiblockInfoFullscreenScreen extends GuiScreen {
     }
 
     private static int shadeRgb(int rgb, float shade) {
-        int r = (int) (((rgb >> 16) & 0xFF) * shade);
-        int g = (int) (((rgb >> 8) & 0xFF) * shade);
-        int b = (int) ((rgb & 0xFF) * shade);
-        return (Math.min(255, r) << 16) | (Math.min(255, g) << 8) | Math.min(255, b);
+        return FullscreenPreviewMathHelper.shadeRgb(rgb, shade);
     }
 
     // ---------------------------------------------------------------------------------------------

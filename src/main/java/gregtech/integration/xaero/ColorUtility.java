@@ -1,6 +1,6 @@
 package gregtech.integration.xaero;
 
-import java.awt.*;
+import java.awt.Color;
 
 // ****************************************************************************************
 /**

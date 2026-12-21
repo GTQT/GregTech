@@ -23,7 +23,6 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -54,7 +53,7 @@ public final class PacketMultiblockMover {
             Server packet = new Server();
             packet.action = ACTION_ROTATE;
             packet.sessionId = sessionId;
-            packet.direction = direction < 0 ? -1 : 1;
+            packet.direction = MultiblockMoverCodecHelper.normalizeDirection(direction);
             return packet;
         }
 
@@ -70,7 +69,7 @@ public final class PacketMultiblockMover {
         public void encode(PacketBuffer buf) {
             buf.writeByte(action);
             if (action == ACTION_ROTATE) {
-                if (sessionId == null || (direction != -1 && direction != 1)) {
+                if (sessionId == null || !MultiblockMoverCodecHelper.isValidDirection(direction)) {
                     throw new IllegalArgumentException("Invalid mover rotation request");
                 }
                 buf.writeUniqueId(sessionId);
@@ -88,7 +87,7 @@ public final class PacketMultiblockMover {
             if (action == ACTION_ROTATE) {
                 sessionId = buf.readUniqueId();
                 direction = buf.readByte();
-                if (direction != -1 && direction != 1) {
+                if (!MultiblockMoverCodecHelper.isValidDirection(direction)) {
                     throw new IllegalArgumentException("Invalid mover rotation direction");
                 }
             } else if (action == ACTION_SWITCH_MODE) {
@@ -111,11 +110,6 @@ public final class PacketMultiblockMover {
 
     /** Server -> Client mover preview synchronization: start/update preview or clear preview. */
     public static final class Client implements IPacket, IClientExecutor {
-
-        private static final int MAX_BLOCKS = 16384;
-        private static final int MAX_RELATIVE_COORDINATE = 1024;
-        private static final int MAX_META_TILE_ID_BYTES = 128;
-        private static final int MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 
         private boolean clearOnly;
         private UUID sessionId;
@@ -149,12 +143,18 @@ public final class PacketMultiblockMover {
 
         @Override
         public void encode(PacketBuffer buf) {
+            if (sessionId == null) {
+                throw new IllegalArgumentException("Mover preview session id cannot be null");
+            }
             buf.writeBoolean(clearOnly);
             buf.writeUniqueId(sessionId);
             if (clearOnly) {
                 return;
             }
-            if (blocks.size() > MAX_BLOCKS) {
+            if (sourceController == null || rotation == null) {
+                throw new IllegalArgumentException("Mover preview controller and rotation cannot be null");
+            }
+            if (blocks.size() > MultiblockMoverCodecHelper.MAX_BLOCKS) {
                 throw new IllegalArgumentException("Mover preview is too large");
             }
             int packetStart = buf.writerIndex();
@@ -164,31 +164,27 @@ public final class PacketMultiblockMover {
             buf.writeVarInt(blocks.size());
             for (PreviewBlock block : blocks) {
                 BlockPos relative = block.getRelativePos();
-                if (Math.abs(relative.getX()) > MAX_RELATIVE_COORDINATE
-                        || Math.abs(relative.getY()) > MAX_RELATIVE_COORDINATE
-                        || Math.abs(relative.getZ()) > MAX_RELATIVE_COORDINATE) {
+                if (!MultiblockMoverCodecHelper.isValidRelativePosition(relative.getX(), relative.getY(),
+                        relative.getZ())) {
                     throw new IllegalArgumentException("Mover preview coordinate exceeds protocol limits");
                 }
                 buf.writeShort(relative.getX());
                 buf.writeShort(relative.getY());
                 buf.writeShort(relative.getZ());
                 buf.writeInt(block.getBlockStateId());
-                int flags = block.isController() ? 1 : 0;
-                if (block.getMetaTileEntityId() != null) flags |= 2;
-                if (block.getPaintingColor() >= 0) flags |= 4;
+                int flags = MultiblockMoverCodecHelper.encodePreviewFlags(block.isController(),
+                        block.getMetaTileEntityId() != null, block.getPaintingColor());
                 buf.writeByte(flags);
                 if (block.getMetaTileEntityId() != null) {
-                    writeResourceLocation(buf, block.getMetaTileEntityId());
-                    if (block.getFrontFacing() < 0 || block.getFrontFacing() > 5) {
-                        throw new IllegalArgumentException("Invalid mover MTE facing");
-                    }
+                    MultiblockMoverCodecHelper.writeResourceLocation(buf, block.getMetaTileEntityId());
+                    MultiblockMoverCodecHelper.validateFacing(block.getFrontFacing());
                     buf.writeByte(block.getFrontFacing());
                     if (block.getPaintingColor() >= 0) {
                         buf.writeInt(block.getPaintingColor());
                     }
                 }
             }
-            if (buf.writerIndex() - packetStart > MAX_PAYLOAD_BYTES) {
+            if (buf.writerIndex() - packetStart > MultiblockMoverCodecHelper.MAX_PAYLOAD_BYTES) {
                 throw new IllegalArgumentException("Mover preview payload exceeds protocol limits");
             }
         }
@@ -204,23 +200,16 @@ public final class PacketMultiblockMover {
             dimension = buf.readInt();
             sourceController = buf.readBlockPos();
             int rotationId = buf.readUnsignedByte();
-            if (rotationId > 3) {
-                throw new IllegalArgumentException("Invalid mover preview rotation");
-            }
+            MultiblockMoverCodecHelper.validateRotationId(rotationId);
             rotation = RotationStep.byQuarterTurns(rotationId);
             int count = buf.readVarInt();
-            if (count < 0 || count > MAX_BLOCKS || buf.readableBytes() < count * 11
-                    || buf.readableBytes() > MAX_PAYLOAD_BYTES) {
-                throw new IllegalArgumentException("Invalid mover preview size");
-            }
+            MultiblockMoverCodecHelper.validatePreviewCount(count, buf.readableBytes());
             List<PreviewBlock> decoded = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
                 int x = buf.readShort();
                 int y = buf.readShort();
                 int z = buf.readShort();
-                if (Math.abs(x) > MAX_RELATIVE_COORDINATE
-                        || Math.abs(y) > MAX_RELATIVE_COORDINATE
-                        || Math.abs(z) > MAX_RELATIVE_COORDINATE) {
+                if (!MultiblockMoverCodecHelper.isValidRelativePosition(x, y, z)) {
                     throw new IllegalArgumentException("Invalid mover preview coordinate");
                 }
                 int stateId = buf.readInt();
@@ -229,46 +218,24 @@ public final class PacketMultiblockMover {
                     throw new IllegalArgumentException("Invalid mover preview block state");
                 }
                 int flags = buf.readUnsignedByte();
-                if ((flags & ~7) != 0 || ((flags & 4) != 0 && (flags & 2) == 0)) {
-                    throw new IllegalArgumentException("Invalid mover preview flags");
-                }
+                MultiblockMoverCodecHelper.validatePreviewFlags(flags);
                 ResourceLocation metaTileId = null;
                 int facing = -1;
                 int paintingColor = -1;
-                if ((flags & 2) != 0) {
-                    metaTileId = readResourceLocation(buf);
+                if ((flags & MultiblockMoverCodecHelper.FLAG_META_TILE) != 0) {
+                    metaTileId = MultiblockMoverCodecHelper.readResourceLocation(buf);
                     if (!buf.isReadable()) throw new IllegalArgumentException("Missing mover MTE facing");
                     facing = buf.readUnsignedByte();
-                    if (facing > 5) throw new IllegalArgumentException("Invalid mover MTE facing");
-                    if ((flags & 4) != 0) {
+                    MultiblockMoverCodecHelper.validateFacing(facing);
+                    if ((flags & MultiblockMoverCodecHelper.FLAG_PAINTING_COLOR) != 0) {
                         if (buf.readableBytes() < 4) throw new IllegalArgumentException("Missing mover MTE color");
                         paintingColor = buf.readInt();
                     }
                 }
                 decoded.add(new PreviewBlock(new BlockPos(x, y, z), stateId,
-                        (flags & 1) != 0, metaTileId, facing, paintingColor));
+                        (flags & MultiblockMoverCodecHelper.FLAG_CONTROLLER) != 0, metaTileId, facing, paintingColor));
             }
             blocks = decoded;
-        }
-
-        private static ResourceLocation readResourceLocation(PacketBuffer buf) {
-            if (!buf.isReadable()) throw new IllegalArgumentException("Missing mover MTE id");
-            int length = buf.readUnsignedByte();
-            if (length < 1 || length > MAX_META_TILE_ID_BYTES || buf.readableBytes() < length) {
-                throw new IllegalArgumentException("Invalid mover MTE id length");
-            }
-            byte[] bytes = new byte[length];
-            buf.readBytes(bytes);
-            return new ResourceLocation(new String(bytes, StandardCharsets.UTF_8));
-        }
-
-        private static void writeResourceLocation(PacketBuffer buf, ResourceLocation id) {
-            byte[] bytes = id.toString().getBytes(StandardCharsets.UTF_8);
-            if (bytes.length < 1 || bytes.length > MAX_META_TILE_ID_BYTES) {
-                throw new IllegalArgumentException("Mover MTE id exceeds protocol limits");
-            }
-            buf.writeByte(bytes.length);
-            buf.writeBytes(bytes);
         }
 
         @Override

@@ -5,6 +5,7 @@ import gregtech.api.gui.GuiTextures;
 import gregtech.api.util.GTStringUtils;
 import gregtech.api.worldgen.config.WorldGenRegistry;
 import gregtech.common.items.OrbItems;
+import gregtech.integration.jei.JeiCategoryLayoutHelper;
 import gregtech.integration.jei.utils.JEIResourceDepositCategoryUtils;
 
 import net.minecraft.client.Minecraft;
@@ -165,35 +166,12 @@ public class GTFluidVeinCategory extends BasicRecipeCategory<GTFluidVeinInfo, GT
     @NotNull
     @Override
     public List<String> getTooltipStrings(int mouseX, int mouseY) {
-        if (isPointWithinRange(LEFT_PADDING, START_POS_Y, weightLength, FONT_HEIGHT, mouseX, mouseY)) {
-            return Collections.singletonList(I18n.format("gregtech.jei.fluid.weight_hover"));
-        } else if (isPointWithinRange(LEFT_PADDING, START_POS_Y + FONT_HEIGHT + 1, minYieldLength, FONT_HEIGHT + 1,
-                mouseX, mouseY)) {
-                    return Collections.singletonList(I18n.format("gregtech.jei.fluid.min_hover"));
-                } else
-            if (isPointWithinRange(LEFT_PADDING, START_POS_Y + 2 * FONT_HEIGHT + 1, maxYieldLength, FONT_HEIGHT + 1,
-                    mouseX, mouseY)) {
-                        return Collections.singletonList(I18n.format("gregtech.jei.fluid.max_hover"));
-                    } else
-                if (isPointWithinRange(LEFT_PADDING, START_POS_Y + 3 * FONT_HEIGHT + 1, depletionChanceLength,
-                        FONT_HEIGHT + 1, mouseX, mouseY)) {
-                            return Collections.singletonList(I18n.format("gregtech.jei.fluid.dep_chance_hover"));
-                        } else
-                    if (isPointWithinRange(LEFT_PADDING, START_POS_Y + 4 * FONT_HEIGHT + 1, depletionAmountLength,
-                            FONT_HEIGHT + 1, mouseX, mouseY)) {
-                                return Collections.singletonList(I18n.format("gregtech.jei.fluid.dep_amount_hover"));
-                            } else
-                        if (isPointWithinRange(LEFT_PADDING, START_POS_Y + 5 * FONT_HEIGHT + 1, depletedYieldLength,
-                                FONT_HEIGHT + 1, mouseX, mouseY)) {
-                                    return Collections.singletonList(
-                                            I18n.format("gregtech.jei.fluid.dep_yield_hover"));
-                                }
-
-        return Collections.emptyList();
-    }
-
-    private static boolean isPointWithinRange(int initialX, int initialY, int width, int height, int pointX,
-                                              int pointY) {
-        return initialX <= pointX && pointX <= initialX + width && initialY <= pointY && pointY <= initialY + height;
+        int[] widths = new int[] {
+                weightLength, minYieldLength, maxYieldLength,
+                depletionChanceLength, depletionAmountLength, depletedYieldLength
+        };
+        String key = JeiCategoryLayoutHelper.findFluidVeinTooltipKey(
+                mouseX, mouseY, LEFT_PADDING, START_POS_Y, FONT_HEIGHT, widths);
+        return key == null ? Collections.emptyList() : Collections.singletonList(I18n.format(key));
     }
 }

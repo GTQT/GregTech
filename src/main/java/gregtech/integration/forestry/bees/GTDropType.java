@@ -1,5 +1,7 @@
 package gregtech.integration.forestry.bees;
 
+import gregtech.integration.forestry.ForestryAlleleHelper;
+
 public enum GTDropType {
 
     OIL("oil", 0x19191B, 0x303032),
@@ -20,6 +22,6 @@ public enum GTDropType {
     }
 
     public static GTDropType getDrop(int meta) {
-        return meta < 0 || meta >= VALUES.length ? VALUES[0] : VALUES[meta];
+        return VALUES[ForestryAlleleHelper.resolveMetaIndex(meta, VALUES.length)];
     }
 }

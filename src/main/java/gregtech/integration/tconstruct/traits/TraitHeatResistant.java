@@ -13,7 +13,7 @@ import slimeknights.tconstruct.library.traits.AbstractTrait;
  */
 public class TraitHeatResistant extends AbstractTrait {
 
-    private static final float NETHER_SPEED_BONUS = 0.3f;
+    private static final float NETHER_SPEED_BONUS = TraitMathHelper.HEAT_RESISTANT_BONUS;
 
     public TraitHeatResistant() {
         super("gregtech_heat_resistant", 0xFF6600);
@@ -21,8 +21,10 @@ public class TraitHeatResistant extends AbstractTrait {
 
     @Override
     public void miningSpeed(ItemStack tool, PlayerEvent.BreakSpeed event) {
-        if (event.getEntityPlayer().world.provider.getDimension() == -1) {
-            event.setNewSpeed(event.getNewSpeed() * (1.0f + NETHER_SPEED_BONUS));
+        int dim = event.getEntityPlayer().world.provider.getDimension();
+        float updated = TraitMathHelper.calcHeatResistantSpeed(event.getNewSpeed(), dim);
+        if (updated != event.getNewSpeed()) {
+            event.setNewSpeed(updated);
         }
     }
 }

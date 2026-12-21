@@ -6,6 +6,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessageHandler;
 import net.minecraftforge.fml.common.network.simpleimpl.MessageContext;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import io.netty.buffer.ByteBuf;
 
@@ -41,14 +43,20 @@ public class SPacketWirelessComputationInfo implements IMessage {
     }
 
     public static class Handler implements IMessageHandler<SPacketWirelessComputationInfo, IMessage> {
+
         @Override
         public IMessage onMessage(SPacketWirelessComputationInfo message, MessageContext ctx) {
             if (ctx.side.isClient()) {
-                Minecraft.getMinecraft().addScheduledTask(() ->
-                        ClientWirelessComputationHUD.updateInfo(message.maxCWUt, message.allocatedCWUt,
-                                message.allocatedPerSecond, message.nodeCount));
+                handleClient(message);
             }
             return null;
+        }
+
+        @SideOnly(Side.CLIENT)
+        private static void handleClient(SPacketWirelessComputationInfo message) {
+            Minecraft.getMinecraft().addScheduledTask(() ->
+                    ClientWirelessComputationHUD.updateInfo(message.maxCWUt, message.allocatedCWUt,
+                            message.allocatedPerSecond, message.nodeCount));
         }
     }
 }

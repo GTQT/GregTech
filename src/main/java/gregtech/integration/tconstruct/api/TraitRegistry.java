@@ -7,7 +7,7 @@ import gregtech.integration.tconstruct.traits.GregtechTraits;
 
 import net.minecraft.enchantment.Enchantment;
 
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import slimeknights.tconstruct.library.traits.AbstractTrait;
 import slimeknights.tconstruct.tools.TinkerTraits;
 
@@ -126,7 +126,7 @@ public final class TraitRegistry {
      * @param slot      the part slot, or {@code null} for all slots
      */
     public static void registerCompositionTrait(Material component, AbstractTrait trait,
-                                                @NotNull String slot) {
+                                                @Nullable String slot) {
         if (component == null) throw new IllegalArgumentException("component must not be null");
         if (trait == null) throw new IllegalArgumentException("trait must not be null");
         COMPOSITION_TRAITS.computeIfAbsent(component, k -> new ArrayList<>())
@@ -168,7 +168,7 @@ public final class TraitRegistry {
      * @param slot      the part slot, or {@code null} for all slots
      */
     public static void registerPropertyTrait(TraitCondition condition, AbstractTrait trait,
-                                             @NotNull String slot) {
+                                             @Nullable String slot) {
         if (condition == null) throw new IllegalArgumentException("condition must not be null");
         if (trait == null) throw new IllegalArgumentException("trait must not be null");
         PROPERTY_TRAITS.add(new PropertyEntry(condition, trait, slot));
@@ -241,7 +241,7 @@ public final class TraitRegistry {
         private final AbstractTrait trait;
             private final String slot;
 
-            public TraitEntry(AbstractTrait trait, @NotNull String slot) {
+            public TraitEntry(AbstractTrait trait, @Nullable String slot) {
                 this.trait = trait;
                 this.slot = slot;
             }
@@ -252,7 +252,7 @@ public final class TraitRegistry {
             }
 
             /** The part slot (e.g. {@code "head"}), or {@code null} to apply to all slots. */
-            @NotNull
+            @Nullable
             public String getSlot() {
                 return slot;
             }
@@ -265,7 +265,7 @@ public final class TraitRegistry {
             private final AbstractTrait trait;
             private final String slot;
 
-            public PropertyEntry(TraitCondition condition, AbstractTrait trait, @NotNull String slot) {
+            public PropertyEntry(TraitCondition condition, AbstractTrait trait, @Nullable String slot) {
                 this.condition = condition;
                 this.trait = trait;
                 this.slot = slot;
@@ -282,7 +282,7 @@ public final class TraitRegistry {
             }
 
             /** The part slot, or {@code null} for all slots. */
-            @NotNull
+            @Nullable
             public String getSlot() {
                 return slot;
             }

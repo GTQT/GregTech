@@ -23,7 +23,6 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import mcjty.theoneprobe.api.ElementAlignment;
 import mcjty.theoneprobe.api.IElement;
 import mcjty.theoneprobe.api.IItemStyle;
@@ -37,8 +36,8 @@ import mcjty.theoneprobe.rendering.RenderHelper;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 
-import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -48,7 +47,6 @@ import java.util.function.Function;
  * "https://github.com/Nomi-CEu/Nomi-/blob/main/src/main/java/com/nomiceu/nomi/integration/top/RecipeOutputsProvider.java">Nomi</a>.
  */
 public class RecipeOutputInfoProvider extends CapabilityInfoProvider<IWorkable> {
-    private static final DecimalFormat format = new DecimalFormat("#.#");
 
     public RecipeOutputInfoProvider() {
 
@@ -71,7 +69,8 @@ public class RecipeOutputInfoProvider extends CapabilityInfoProvider<IWorkable> 
 
         if (items.isEmpty() && fluids.isEmpty()) return;
 
-        boolean showDetailed = fluids.size() + items.size() <= ConfigHolder.client.topConfig.itemFluidDetailLimit && !player.isSneaking();
+        boolean showDetailed = RecipeOutputDisplayHelper.shouldShowDetailed(
+                items.size(), fluids.size(), ConfigHolder.client.topConfig.itemFluidDetailLimit, player.isSneaking());
         IProbeInfo mainPanel = probeInfo.vertical()
                 .text(TranslationUtils.topTranslate("gregtech.top.outputs"))
                 .vertical(probeInfo.defaultLayoutStyle().spacing(2));
@@ -92,7 +91,7 @@ public class RecipeOutputInfoProvider extends CapabilityInfoProvider<IWorkable> 
             return;
         }
 
-        boolean condense = items.size() == 1 && fluids.size() == 1;
+        boolean condense = RecipeOutputDisplayHelper.shouldCondense(items.size(), fluids.size());
         IProbeInfo sharedHorizontal = null;
 
         if (condense)
@@ -119,30 +118,34 @@ public class RecipeOutputInfoProvider extends CapabilityInfoProvider<IWorkable> 
         }
 
     }
+
     public static String formatChance(int chance) {
-        return format.format(chance / 100.0) + "%";
+        return RecipeOutputDisplayHelper.formatChance(chance);
     }
 
     private <T> void addOutputs(List<T> list, IProbeInfo panel, Function<T, IElement> getElement) {
-        int idx = 0;
-
-        for (var entry : list) {
-            if (idx >= ConfigHolder.client.topConfig.maxEntriesToShowInRow) break;
-
-            panel.element(getElement.apply(entry));
-            idx++;
+        int limit = RecipeOutputDisplayHelper.rowDisplayLimit(
+                list.size(), ConfigHolder.client.topConfig.maxEntriesToShowInRow);
+        for (int idx = 0; idx < limit; idx++) {
+            panel.element(getElement.apply(list.get(idx)));
         }
     }
 
     private Pair<List<Pair<String, ElementItemStack>>, List<Pair<FluidNameElement, FluidStackElement>>> createItemFluidElementLists(AccessorAbstractRecipeLogic recipe) {
         // Items
-        var outputs = getUnique(recipe.getItemOutputs().subList(0, recipe.getNonChancedItemAmt()),
+        List<ItemStack> rawItems = recipe.getItemOutputs();
+        List<ItemStack> nonChancedItems = rawItems == null ? Collections.emptyList()
+                : rawItems.subList(0, RecipeOutputDisplayHelper.safeNonChancedCount(
+                        rawItems.size(), recipe.getNonChancedItemAmt()));
+        Map<ItemMeta, Integer> outputs = RecipeOutputDisplayHelper.aggregateUnique(nonChancedItems,
                 ItemStack::isEmpty, ItemMeta::new, ItemStack::getCount);
 
-        var chancedOutputs = getUnique(recipe.getChancedItemOutputs(),
-                (chanced) -> chanced.getKey().isEmpty() || chanced.getValue() == 0,
-                (chanced) -> Pair.of(new ItemMeta(chanced.getKey()), chanced.getValue()),
-                (chanced) -> chanced.getKey().getCount());
+        Map<Pair<ItemMeta, Integer>, Integer> chancedOutputs = RecipeOutputDisplayHelper.aggregateUnique(
+                recipe.getChancedItemOutputs(),
+                chanced -> chanced.getKey() == null || chanced.getKey().isEmpty() || chanced.getValue() == null ||
+                        chanced.getValue() <= 0,
+                chanced -> Pair.of(new ItemMeta(chanced.getKey()), chanced.getValue()),
+                chanced -> chanced.getKey().getCount());
 
         IItemStyle style = new ItemStyle().width(16).height(16);
         List<Pair<String, ElementItemStack>> items = new ArrayList<>();
@@ -159,13 +162,19 @@ public class RecipeOutputInfoProvider extends CapabilityInfoProvider<IWorkable> 
         }
 
         // Fluids
-        var fluidOutputs = getUnique(recipe.getFluidOutputs().subList(0, recipe.getNonChancedFluidAmt()),
-                (stack) -> stack.amount == 0, FluidStack::getFluid, (stack) -> stack.amount);
+        List<FluidStack> rawFluids = recipe.getFluidOutputs();
+        List<FluidStack> nonChancedFluids = rawFluids == null ? Collections.emptyList()
+                : rawFluids.subList(0, RecipeOutputDisplayHelper.safeNonChancedCount(
+                        rawFluids.size(), recipe.getNonChancedFluidAmt()));
+        var fluidOutputs = RecipeOutputDisplayHelper.aggregateUnique(nonChancedFluids,
+                stack -> stack.getFluid() == null || stack.amount <= 0,
+                FluidStack::getFluid, stack -> stack.amount);
 
-        var chancedFluidOutputs = getUnique(recipe.getChancedFluidOutputs(),
-                (chanced) -> chanced.getKey().amount == 0 || chanced.getValue() == 0,
-                (chanced) -> Pair.of(chanced.getKey().getFluid(), chanced.getValue()),
-                (chanced) -> chanced.getKey().amount);
+        var chancedFluidOutputs = RecipeOutputDisplayHelper.aggregateUnique(recipe.getChancedFluidOutputs(),
+                chanced -> chanced.getKey() == null || chanced.getKey().getFluid() == null ||
+                        chanced.getKey().amount <= 0 || chanced.getValue() == null || chanced.getValue() <= 0,
+                chanced -> Pair.of(chanced.getKey().getFluid(), chanced.getValue()),
+                chanced -> chanced.getKey().amount);
 
         List<Pair<FluidNameElement, FluidStackElement>> fluids = new ArrayList<>();
 
@@ -180,22 +189,6 @@ public class RecipeOutputInfoProvider extends CapabilityInfoProvider<IWorkable> 
                     new ChancedFluidStackElement(stack, chanced.getKey().getValue())));
         }
         return Pair.of(items, fluids);
-    }
-
-    private <T, K> Map<K, Integer> getUnique(List<T> stacks, Function<T, Boolean> emptyCheck, Function<T, K> getKey,
-                                             Function<T, Integer> getCount) {
-        Map<K, Integer> map = new Object2ObjectLinkedOpenHashMap<>();
-
-        for (T stack : stacks) {
-            if (emptyCheck.apply(stack)) continue;
-
-            map.compute(getKey.apply(stack), (key, count) -> {
-                if (count == null) count = 0;
-                return count + getCount.apply(stack);
-            });
-        }
-
-        return map;
     }
 
     @SideOnly(Side.CLIENT)

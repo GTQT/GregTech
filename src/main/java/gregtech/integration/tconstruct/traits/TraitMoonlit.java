@@ -2,7 +2,6 @@ package gregtech.integration.tconstruct.traits;
 
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.ItemStack;
-import net.minecraft.world.World;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 
 import slimeknights.tconstruct.library.traits.AbstractTrait;
@@ -16,30 +15,22 @@ import slimeknights.tconstruct.library.traits.AbstractTrait;
  */
 public class TraitMoonlit extends AbstractTrait {
 
-    private static final float NIGHT_SPEED_BONUS = 0.5f;  // +50% mining speed
-    private static final float NIGHT_DAMAGE_BONUS = 3.0f;  // +3 flat damage
-
     public TraitMoonlit() {
         super("gregtech_moonlit", 0xE8D44D);
     }
 
-    private static boolean isNight(World world) {
-        return !world.isDaytime();
-    }
-
     @Override
     public void miningSpeed(ItemStack tool, PlayerEvent.BreakSpeed event) {
-        if (isNight(event.getEntityPlayer().world)) {
-            event.setNewSpeed(event.getNewSpeed() * (1.0f + NIGHT_SPEED_BONUS));
+        boolean daytime = event.getEntityPlayer().world.isDaytime();
+        float updated = TraitMathHelper.calcMoonlitSpeed(event.getNewSpeed(), daytime);
+        if (updated != event.getNewSpeed()) {
+            event.setNewSpeed(updated);
         }
     }
 
     @Override
     public float damage(ItemStack tool, EntityLivingBase player, EntityLivingBase target,
                         float damage, float newDamage, boolean isCritical) {
-        if (isNight(player.world)) {
-            return newDamage + NIGHT_DAMAGE_BONUS;
-        }
-        return newDamage;
+        return TraitMathHelper.calcMoonlitDamage(newDamage, player.world.isDaytime());
     }
 }

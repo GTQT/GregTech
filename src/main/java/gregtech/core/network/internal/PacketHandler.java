@@ -10,7 +10,7 @@ public class PacketHandler {
 
     private final IntIdentityHashBiMap<Class<? extends IPacket>> packetMap;
 
-    private PacketHandler(int initialCapacity) {
+    PacketHandler(int initialCapacity) {
         packetMap = new IntIdentityHashBiMap<>(initialCapacity);
     }
 
@@ -21,6 +21,12 @@ public class PacketHandler {
     private int ID = 1;
 
     public void registerPacket(Class<? extends IPacket> packetClass) {
+        if (packetClass == null) {
+            throw new IllegalArgumentException("Packet class cannot be null");
+        }
+        if (packetMap.getId(packetClass) != -1) {
+            throw new IllegalArgumentException("Packet already registered: " + packetClass.getName());
+        }
         packetMap.put(packetClass, ID++);
     }
 

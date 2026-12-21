@@ -33,10 +33,39 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import static gregtech.api.GTValues.*;
-import static gregtech.api.recipes.RecipeMaps.*;
-import static gregtech.api.unification.material.info.MaterialFlags.*;
-import static gregtech.api.unification.ore.OrePrefix.*;
+import static gregtech.api.GTValues.HV;
+import static gregtech.api.GTValues.L;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.M;
+import static gregtech.api.GTValues.MV;
+import static gregtech.api.GTValues.ULV;
+import static gregtech.api.GTValues.VA;
+import static gregtech.api.recipes.RecipeMaps.ALLOY_SMELTER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.COMPRESSOR_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.FORGE_HAMMER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.LARGE_MIXER_RECIPES;
+import static gregtech.api.unification.material.info.MaterialFlags.CRYSTALLIZABLE;
+import static gregtech.api.unification.material.info.MaterialFlags.EXCLUDE_BLOCK_CRAFTING_BY_HAND_RECIPES;
+import static gregtech.api.unification.material.info.MaterialFlags.EXCLUDE_BLOCK_CRAFTING_RECIPES;
+import static gregtech.api.unification.material.info.MaterialFlags.EXCLUDE_PLATE_COMPRESSOR_RECIPE;
+import static gregtech.api.unification.material.info.MaterialFlags.EXPLOSIVE;
+import static gregtech.api.unification.material.info.MaterialFlags.FLAMMABLE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FRAME;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_PLATE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROD;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SHEET;
+import static gregtech.api.unification.material.info.MaterialFlags.IS_MAGNETIC;
+import static gregtech.api.unification.material.info.MaterialFlags.MORTAR_GRINDABLE;
+import static gregtech.api.unification.material.info.MaterialFlags.NO_SMASHING;
+import static gregtech.api.unification.material.info.MaterialFlags.NO_SMELTING;
+import static gregtech.api.unification.material.info.MaterialFlags.NO_WORKING;
+import static gregtech.api.unification.ore.OrePrefix.block;
+import static gregtech.api.unification.ore.OrePrefix.dust;
+import static gregtech.api.unification.ore.OrePrefix.gem;
+import static gregtech.api.unification.ore.OrePrefix.ingot;
+import static gregtech.api.unification.ore.OrePrefix.ingotHot;
+import static gregtech.api.unification.ore.OrePrefix.nugget;
+import static gregtech.api.unification.ore.OrePrefix.plate;
 
 public class MaterialRecipeHandler {
 
@@ -215,53 +244,39 @@ public class MaterialRecipeHandler {
     }
 
     private static void processMixerRecipes(Material material, MixProperty property) {
-        int duration = property.getDurationOverride();
-        int EUt = property.getEUtOverride();
-        int circuit = property.getCircuit();
-        if (EUt <= 0) EUt = VA[MV];
-
-        int amount = 0;
-        int type = 0;
-        // generate builder
-        for (MaterialStack component : material.getMaterialComponents()) {
-            amount += (int) component.amount;
-            type += 1;
-
+        List<MaterialStack> components = material.getMaterialComponents();
+        long[] amounts = new long[components.size()];
+        for (int i = 0; i < components.size(); i++) {
+            amounts[i] = components.get(i).amount;
         }
-        RecipeBuilder<?> builder;
+        int amount = MaterialRecipeHelper.computeMixerTotalAmount(amounts);
+        if (amount <= 0) {
+            return;
+        }
+        int EUt = MaterialRecipeHelper.computeMixerEUt(property.getEUtOverride(), VA[MV]);
+        int circuit = MaterialRecipeHelper.computeMixerCircuit(property.getCircuit(), amount);
+        int duration = MaterialRecipeHelper.computeMixerDuration(property.getDurationOverride(), amount);
 
-        builder = RecipeMaps.MIXER_RECIPES.recipeBuilder();
-        if (type > 6)
-            builder = LARGE_MIXER_RECIPES.recipeBuilder();
+        RecipeBuilder<?> builder = MaterialRecipeHelper.useLargeMixer(components.size()) ?
+                LARGE_MIXER_RECIPES.recipeBuilder() : RecipeMaps.MIXER_RECIPES.recipeBuilder();
 
-        for (MaterialStack component : material.getMaterialComponents()) {
+        for (MaterialStack component : components) {
             builder.input(dust, component.material, (int) component.amount);
         }
 
-        if (circuit <= 0) builder.circuitMeta(amount % 10 == 0 ? 10 : amount % 10);
-        else builder.circuitMeta(circuit);
-
-        builder.output(dust, material, amount)
-                .EUt(EUt);
-
-        if (duration <= 0) {
-            builder.duration(20 * amount);
-        } else {
-            builder.duration(duration);
-        }
-
-        builder.buildAndRegister();
+        builder.circuitMeta(circuit)
+                .output(dust, material, amount)
+                .EUt(EUt)
+                .duration(duration)
+                .buildAndRegister();
     }
 
     private static void processEBFRecipe(Material material, BlastProperty property, ItemStack output) {
         int blastTemp = property.getBlastTemperature();
         BlastProperty.GasTier gasTier = property.getGasTier();
-        int duration = property.getDurationOverride();
-        if (duration <= 0) {
-            duration = Math.max(1, (int) (material.getMass() * blastTemp / 50L));
-        }
-        int EUt = property.getEUtOverride();
-        if (EUt <= 0) EUt = VA[MV];
+        int duration = MaterialRecipeHelper.computeEbfDuration(
+                property.getDurationOverride(), material.getMass(), blastTemp);
+        int EUt = MaterialRecipeHelper.computeMixerEUt(property.getEUtOverride(), VA[MV]);
 
         BlastRecipeBuilder blastBuilder = RecipeMaps.BLAST_RECIPES.recipeBuilder()
                 .input(dust, material)
@@ -275,16 +290,13 @@ public class MaterialRecipeHandler {
                     .duration(duration)
                     .buildAndRegister();
 
-            int baseGasDuration = (int) (duration * 0.75);
-
             for (BlastProperty.GasTier tier : BlastProperty.GasTier.values()) {
                 if (tier.ordinal() >= gasTier.ordinal()) {
                     List<FluidStack> gases = CraftingComponent.EBF_GASES.get(tier);
                     if (gases != null) {
                         for (FluidStack gas : gases) {
                             int tierDiff = tier.ordinal() - gasTier.ordinal();
-                            int newDuration = (int) (baseGasDuration * (1 - 0.1 * tierDiff));
-                            if (newDuration < 1) newDuration = 1;
+                            int newDuration = MaterialRecipeHelper.computeEbfGasDuration(duration, tierDiff);
 
                             blastBuilder.copy()
                                     .circuitMeta(2)
@@ -305,11 +317,11 @@ public class MaterialRecipeHandler {
 
         // Add Vacuum Freezer recipe if required.
         if (ingotHot.doGenerateItem(material)) {
-            int vacuumEUt = property.getVacuumEUtOverride() != -1 ? property.getVacuumEUtOverride() : VA[MV];
-            int vacuumDuration = property.getVacuumDurationOverride() != -1 ? property.getVacuumDurationOverride() :
-                    (int) material.getMass() * 3;
+            int vacuumEUt = MaterialRecipeHelper.computeVacuumEUt(property.getVacuumEUtOverride(), VA[MV]);
+            int vacuumDuration = MaterialRecipeHelper.computeVacuumDuration(
+                    property.getVacuumDurationOverride(), material.getMass());
 
-            if (blastTemp < 5000) {
+            if (!MaterialRecipeHelper.requiresLiquidHelium(blastTemp)) {
                 RecipeMaps.VACUUM_RECIPES.recipeBuilder()
                         .input(ingotHot, material)
                         .output(ingot, material)
@@ -391,7 +403,7 @@ public class MaterialRecipeHandler {
                         .input(ingotPrefix, material)
                         .notConsumable(MetaItems.SHAPE_EXTRUDER_ROD)
                         .outputs(OreDictUnifier.get(OrePrefix.stick, material, 2))
-                        .duration((int) material.getMass() * 2)
+                        .duration(MaterialRecipeHelper.computeMassDuration(material.getMass(), 2))
                         .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                         .buildAndRegister();
             }
@@ -417,11 +429,12 @@ public class MaterialRecipeHandler {
                     .buildAndRegister();
         }
 
+        int singleMassDuration = MaterialRecipeHelper.computeMassDuration(material.getMass(), 1);
         ALLOY_SMELTER_RECIPES.recipeBuilder()
                 .input(ingot, material)
                 .notConsumable(MetaItems.SHAPE_MOLD_NUGGET.getStackForm())
                 .output(nugget, material, 9)
-                .duration((int) material.getMass())
+                .duration(singleMassDuration)
                 .EUt(GTUtility.scaleVoltage(VA[ULV], workingTier))
                 .buildAndRegister();
 
@@ -430,12 +443,13 @@ public class MaterialRecipeHandler {
                     .input(block, material)
                     .notConsumable(MetaItems.SHAPE_MOLD_INGOT.getStackForm())
                     .output(ingot, material, 9)
-                    .duration((int) material.getMass() * 9)
+                    .duration(MaterialRecipeHelper.computeMassDuration(material.getMass(), 9))
                     .EUt(GTUtility.scaleVoltage(VA[ULV], workingTier))
                     .buildAndRegister();
 
             COMPRESSOR_RECIPES.recipeBuilder()
-                    .input(ingot, material, (int) (block.getMaterialAmount(material) / M))
+                    .input(ingot, material,
+                            MaterialRecipeHelper.computeBlockItemCount(block.getMaterialAmount(material), M))
                     .output(block, material)
                     .duration(300)
                     .EUt(GTUtility.scaleVoltage(2, workingTier))
@@ -451,14 +465,14 @@ public class MaterialRecipeHandler {
                             .circuitMeta(1)
                             .input(ingotPrefix, material)
                             .outputs(plateStack)
-                            .duration((int) (material.getMass()))
+                            .duration(singleMassDuration)
                             .EUt(GTUtility.scaleVoltage(24, workingTier))
                             .buildAndRegister();
 
                     RecipeMaps.FORGE_HAMMER_RECIPES.recipeBuilder()
                             .input(ingotPrefix, material, 3)
                             .outputs(GTUtility.copy(2, plateStack))
-                            .duration((int) material.getMass())
+                            .duration(singleMassDuration)
                             .EUt(GTUtility.scaleVoltage(16, workingTier))
                             .buildAndRegister();
 
@@ -475,7 +489,7 @@ public class MaterialRecipeHandler {
                         .input(ingotPrefix, material)
                         .notConsumable(MetaItems.SHAPE_EXTRUDER_PLATE)
                         .outputs(OreDictUnifier.get(OrePrefix.plate, material))
-                        .duration((int) material.getMass())
+                        .duration(singleMassDuration)
                         .EUt(GTUtility.scaleVoltage(8 * voltageMultiplier, workingTier))
                         .buildAndRegister();
 
@@ -484,13 +498,14 @@ public class MaterialRecipeHandler {
                             .input(dust, material)
                             .notConsumable(MetaItems.SHAPE_EXTRUDER_PLATE)
                             .outputs(OreDictUnifier.get(OrePrefix.plate, material))
-                            .duration((int) material.getMass())
+                            .duration(singleMassDuration)
                             .EUt(GTUtility.scaleVoltage(8 * voltageMultiplier, workingTier))
                             .buildAndRegister();
                 }
             }
         }
     }
+
     private static void processDoubleIngot(OrePrefix ingotPrefix, Material material, IngotProperty property) {
         int workingTier = material.getWorkingTier();
 
@@ -502,22 +517,23 @@ public class MaterialRecipeHandler {
 
         processMultiIngot(ingotPrefix, material, 2);
     }
+
     private static void processMultiIngot(OrePrefix ingotPrefix, Material material, int multiplier) {
         int workingTier = material.getWorkingTier();
+        int duration = MaterialRecipeHelper.computeMassDuration(material.getMass(), multiplier);
 
         RecipeMaps.BENDER_RECIPES.recipeBuilder()
                 .input(ingot, material, multiplier)
                 .circuitMeta(multiplier)
                 .output(ingotPrefix, material)
-                .duration((int) Math.max(material.getMass() * (long) multiplier, 1L))
+                .duration(duration)
                 .EUt(GTUtility.scaleVoltage(48, workingTier))
                 .buildAndRegister();
-
 
         RecipeMaps.UNPACKER_RECIPES.recipeBuilder()
                 .input(ingotPrefix, material)
                 .output(ingot, material, multiplier)
-                .duration((int) Math.max(material.getMass() * (long) multiplier, 1L))
+                .duration(duration)
                 .EUt(GTUtility.scaleVoltage(36, workingTier))
                 .buildAndRegister();
     }
@@ -576,11 +592,12 @@ public class MaterialRecipeHandler {
                     .EUt(GTUtility.scaleVoltage(2, workingTier))
                     .buildAndRegister();
 
+            int singleMassDuration = MaterialRecipeHelper.computeMassDuration(material.getMass(), 1);
             ALLOY_SMELTER_RECIPES.recipeBuilder()
                     .input(nugget, material, 9)
                     .notConsumable(MetaItems.SHAPE_MOLD_INGOT.getStackForm())
                     .output(ingot, material)
-                    .duration((int) material.getMass())
+                    .duration(singleMassDuration)
                     .EUt(GTUtility.scaleVoltage(VA[ULV], workingTier))
                     .buildAndRegister();
 
@@ -589,7 +606,7 @@ public class MaterialRecipeHandler {
                         .notConsumable(MetaItems.SHAPE_MOLD_NUGGET)
                         .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(L))
                         .outputs(OreDictUnifier.get(orePrefix, material, 9))
-                        .duration((int) material.getMass())
+                        .duration(singleMassDuration)
                         .EUt(GTUtility.scaleVoltage(VA[ULV], workingTier))
                         .buildAndRegister();
             }
@@ -645,15 +662,16 @@ public class MaterialRecipeHandler {
     public static void processBlock(OrePrefix blockPrefix, Material material, DustProperty property) {
         ItemStack blockStack = OreDictUnifier.get(blockPrefix, material);
         long materialAmount = blockPrefix.getMaterialAmount(material);
+        int blockItemCount = MaterialRecipeHelper.computeBlockItemCount(materialAmount, M);
         int workingTier = material.getWorkingTier();
 
         if (material.hasFluid() && material.getProperty(PropertyKey.FLUID).solidifiesFrom() != null) {
             RecipeMaps.FLUID_SOLIDFICATION_RECIPES.recipeBuilder()
                     .notConsumable(MetaItems.SHAPE_MOLD_BLOCK)
                     .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(
-                            ((int) (materialAmount * L / M))))
+                            MaterialRecipeHelper.computeBlockFluidAmount(materialAmount, L, M)))
                     .outputs(blockStack)
-                    .duration((int) material.getMass())
+                    .duration(MaterialRecipeHelper.computeMassDuration(material.getMass(), 1))
                     .EUt(GTUtility.scaleVoltage(VA[ULV], workingTier))
                     .buildAndRegister();
         }
@@ -663,8 +681,8 @@ public class MaterialRecipeHandler {
             if (!plateStack.isEmpty()) {
                 RecipeMaps.CUTTER_RECIPES.recipeBuilder()
                         .input(blockPrefix, material)
-                        .outputs(GTUtility.copy((int) (materialAmount / M), plateStack))
-                        .duration((int) (material.getMass() * 8L))
+                        .outputs(GTUtility.copy(blockItemCount, plateStack))
+                        .duration(MaterialRecipeHelper.computeMassDuration(material.getMass(), 8))
                         .EUt(GTUtility.scaleVoltage(VA[LV], workingTier))
                         .buildAndRegister();
             }
@@ -680,7 +698,7 @@ public class MaterialRecipeHandler {
         }
 
         ArrayList<Object> result = new ArrayList<>();
-        for (int index = 0; index < materialAmount / M; index++) {
+        for (int index = 0; index < blockItemCount; index++) {
             result.add(blockEntry);
         }
 
@@ -688,20 +706,21 @@ public class MaterialRecipeHandler {
         if (!material.hasFlag(EXCLUDE_BLOCK_CRAFTING_RECIPES)) {
 
             // do not allow hand crafting or uncrafting of blacklisted blocks
-            if (!material.hasFlag(EXCLUDE_BLOCK_CRAFTING_BY_HAND_RECIPES) &&
-                    !ConfigHolder.recipes.disableManualCompression && workingTier <= HV) {
+            if (MaterialRecipeHelper.allowHandCrafting(workingTier, HV,
+                    ConfigHolder.recipes.disableManualCompression,
+                    material.hasFlag(EXCLUDE_BLOCK_CRAFTING_BY_HAND_RECIPES))) {
                 ModHandler.addShapelessRecipe(String.format("block_compress_%s", material), blockStack,
                         result.toArray());
 
                 ModHandler.addShapelessRecipe(String.format("block_decompress_%s", material),
-                        GTUtility.copy((int) (materialAmount / M), OreDictUnifier.get(blockEntry)),
+                        GTUtility.copy(blockItemCount, OreDictUnifier.get(blockEntry)),
                         new UnificationEntry(blockPrefix, material));
             }
 
             if (material.hasProperty(PropertyKey.INGOT)) {
                 long voltageMultiplier = getVoltageMultiplier(material);
                 RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                        .input(OrePrefix.ingot, material, (int) (materialAmount / M))
+                        .input(OrePrefix.ingot, material, blockItemCount)
                         .notConsumable(MetaItems.SHAPE_EXTRUDER_BLOCK)
                         .outputs(blockStack)
                         .duration(10)
@@ -709,7 +728,7 @@ public class MaterialRecipeHandler {
                         .buildAndRegister();
 
                 RecipeMaps.ALLOY_SMELTER_RECIPES.recipeBuilder()
-                        .input(OrePrefix.ingot, material, (int) (materialAmount / M))
+                        .input(OrePrefix.ingot, material, blockItemCount)
                         .notConsumable(MetaItems.SHAPE_MOLD_BLOCK)
                         .outputs(blockStack)
                         .duration(5)
@@ -717,7 +736,7 @@ public class MaterialRecipeHandler {
                         .buildAndRegister();
             } else if (material.hasProperty(PropertyKey.GEM)) {
                 COMPRESSOR_RECIPES.recipeBuilder()
-                        .input(gem, material, (int) (block.getMaterialAmount(material) / M))
+                        .input(gem, material, blockItemCount)
                         .output(block, material)
                         .duration(300)
                         .EUt(GTUtility.scaleVoltage(2, workingTier))
@@ -725,7 +744,7 @@ public class MaterialRecipeHandler {
 
                 FORGE_HAMMER_RECIPES.recipeBuilder()
                         .input(block, material)
-                        .output(gem, material, (int) (block.getMaterialAmount(material) / M))
+                        .output(gem, material, blockItemCount)
                         .duration(100)
                         .EUt(GTUtility.scaleVoltage(24, workingTier))
                         .buildAndRegister();
@@ -734,6 +753,6 @@ public class MaterialRecipeHandler {
     }
 
     private static long getVoltageMultiplier(Material material) {
-        return material.getBlastTemperature() >= 2800 ? VA[LV] : VA[ULV];
+        return MaterialRecipeHelper.getVoltageMultiplier(material.getBlastTemperature(), VA[ULV], VA[LV]);
     }
 }

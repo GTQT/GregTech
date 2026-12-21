@@ -31,18 +31,17 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static gregtech.api.GTValues.L;
 import static gregtech.api.GTValues.M;
-import static gregtech.api.unification.material.info.MaterialFlags.*;
+import static gregtech.api.unification.material.info.MaterialFlags.EXPLOSIVE;
+import static gregtech.api.unification.material.info.MaterialFlags.FLAMMABLE;
+import static gregtech.api.unification.material.info.MaterialFlags.IS_MAGNETIC;
+import static gregtech.api.unification.material.info.MaterialFlags.NO_SMELTING;
 
 public class RecyclingRecipes {
 
@@ -62,15 +61,8 @@ public class RecyclingRecipes {
 
     public static void registerRecyclingRecipes(ItemStack input, List<MaterialStack> components,
                                                 boolean ignoreArcSmelting, @Nullable OrePrefix prefix) {
-        // Gather the valid Materials for use in recycling recipes.
-        // - Filter out Materials that cannot create a Dust
-        // - Filter out Materials that do not equate to at least 1 Nugget worth of Material.
-        // - Sort Materials on a descending material amount
-        List<MaterialStack> materials = components.stream()
-                .filter(stack -> stack.material.hasProperty(PropertyKey.DUST))
-                .filter(stack -> stack.amount >= M / 9)
-                .sorted(Comparator.comparingLong(ms -> -ms.amount))
-                .collect(Collectors.toList());
+        List<MaterialStack> materials = RecyclingRecipeHelper.filterAndSortRecyclable(
+                components, M / 9, material -> material.hasProperty(PropertyKey.DUST));
 
         // Exit if no Materials matching the above requirements exist.
         if (materials.isEmpty()) return;
@@ -88,21 +80,11 @@ public class RecyclingRecipes {
 
         if (components.size() == 1) {
             Material m = components.get(0).material;
-
-            // skip non-ingot materials
-            if (!m.hasProperty(PropertyKey.INGOT)) {
-                return;
-            }
-
-            // Skip Ingot -> Ingot Arc Recipes
-            if (OreDictUnifier.getPrefix(input) == OrePrefix.ingot &&
-                    m.getProperty(PropertyKey.INGOT).getArcSmeltInto() == m) {
-                return;
-            }
-
-            // Prevent Magnetic dust -> Regular Ingot Arc Furnacing, avoiding the EBF recipe
-            // "I will rework magnetic materials soon" - DStrand1
-            if (prefix == OrePrefix.dust && m.hasFlag(IS_MAGNETIC)) {
+            boolean hasIngot = m.hasProperty(PropertyKey.INGOT);
+            boolean ingotSmeltsIntoSelf = hasIngot && OreDictUnifier.getPrefix(input) == OrePrefix.ingot &&
+                    m.getProperty(PropertyKey.INGOT).getArcSmeltInto() == m;
+            boolean dustMagnetic = prefix == OrePrefix.dust && m.hasFlag(IS_MAGNETIC);
+            if (RecyclingRecipeHelper.shouldSkipSingleComponentArc(hasIngot, ingotSmeltsIntoSelf, dustMagnetic)) {
                 return;
             }
         }
@@ -153,10 +135,15 @@ public class RecyclingRecipes {
             if (prefix == OrePrefix.dust && m.hasProperty(PropertyKey.BLAST)) {
                 return;
             }
+            int fluidAmount = RecyclingRecipeHelper.computeExtractorFluidAmount(ms.amount, L, M);
+            if (fluidAmount <= 0) {
+                return;
+            }
+            long weighted = RecyclingRecipeHelper.accumulateWeightedDuration(0L, ms.amount, ms.material.getMass(), 1);
             RecipeMaps.EXTRACTOR_RECIPES.recipeBuilder()
                     .inputs(input.copy())
-                    .fluidOutputs(m.getFluid((int) (ms.amount * L / M)))
-                    .duration((int) Math.max(1, ms.amount * ms.material.getMass() / M))
+                    .fluidOutputs(m.getFluid(fluidAmount))
+                    .duration(RecyclingRecipeHelper.computeRecyclingDuration(weighted, M))
                     .EUt(GTValues.VA[GTValues.LV] * multiplier)
                     .category(RecipeCategories.EXTRACTOR_RECYCLING)
                     .buildAndRegister();
@@ -178,17 +165,20 @@ public class RecyclingRecipes {
                 .orElse(null);
 
         // Calculate the duration based off of those two possible outputs.
-        // - Sum the two Material amounts together (if both exist)
-        // - Divide the sum by M
-        long duration = fluidMs.amount * fluidMs.material.getMass();
-        if (itemMs != null) duration += (itemMs.amount * itemMs.material.getMass());
-        duration = Math.max(1L, duration / M);
+        long weighted = RecyclingRecipeHelper.accumulateWeightedDuration(
+                0L, fluidMs.amount, fluidMs.material.getMass(), 1);
+        if (itemMs != null) {
+            weighted = RecyclingRecipeHelper.accumulateWeightedDuration(
+                    weighted, itemMs.amount, itemMs.material.getMass(), 1);
+        }
+        int fluidAmount = RecyclingRecipeHelper.computeExtractorFluidAmount(fluidMs.amount, L, M);
+        if (fluidAmount <= 0) return;
 
         // Build the final Recipe.
         RecipeBuilder<?> extractorBuilder = RecipeMaps.EXTRACTOR_RECIPES.recipeBuilder()
                 .inputs(input.copy())
-                .fluidOutputs(fluidMs.material.getFluid((int) (fluidMs.amount * L / M)))
-                .duration((int) duration)
+                .fluidOutputs(fluidMs.material.getFluid(fluidAmount))
+                .duration(RecyclingRecipeHelper.computeRecyclingDuration(weighted, M))
                 .EUt(GTValues.VA[GTValues.LV] * multiplier)
                 .category(RecipeCategories.EXTRACTOR_RECYCLING);
 
@@ -209,7 +199,7 @@ public class RecyclingRecipes {
         if (prefix == OrePrefix.dust && ms != null && ms.material.hasProperty(PropertyKey.BLAST)) {
             return;
         } else if (prefix == OrePrefix.block) {
-            if (ms != null && !ms.material.hasProperty(PropertyKey.GEM)) {
+            if (ms != null && !ms.material.hasProperty(PropertyKey.GEM) && ms.material.hasProperty(PropertyKey.INGOT)) {
                 Material arcSmeltInto = ms.material.getProperty(PropertyKey.INGOT).getArcSmeltInto();
 
                 // Check results to see if the material does not arc smelt into itself
@@ -309,32 +299,35 @@ public class RecyclingRecipes {
         Material material = materialStack.material;
         long amount = materialStack.amount;
 
-        if (material.hasFlag(EXPLOSIVE)) {
-            return new MaterialStack(Materials.Ash, amount / 16);
-        }
+        boolean hasGem = material.hasProperty(PropertyKey.GEM);
+        boolean gemHasOxygen = hasGem && material.getMaterialComponents().stream()
+                .anyMatch(stack -> stack.material == Materials.Oxygen);
+        boolean gemHasCarbon = hasGem && !gemHasOxygen && material.getMaterialComponents().stream()
+                .anyMatch(stack -> stack.material == Materials.Carbon);
+        Material arcTarget = material.hasProperty(PropertyKey.INGOT) ?
+                material.getProperty(PropertyKey.INGOT).getArcSmeltInto() : null;
 
-        // If the Material is Flammable, return Ash
-        if (material.hasFlag(FLAMMABLE)) {
-            return new MaterialStack(Materials.Ash, amount / 8);
-        }
-
-        // Else if the Material is a Gem, process its output (see below)
-        if (material.hasProperty(PropertyKey.GEM)) {
-            return getGemArcSmeltResult(materialStack);
-        }
-
-        // Else if the Material has NO_SMELTING, return nothing
-        if (material.hasFlag(NO_SMELTING)) {
+        int rule = RecyclingRecipeHelper.selectArcSmeltRule(
+                material.hasFlag(EXPLOSIVE),
+                material.hasFlag(FLAMMABLE),
+                hasGem, gemHasOxygen, gemHasCarbon,
+                material.hasFlag(NO_SMELTING),
+                arcTarget != null);
+        if (rule == RecyclingRecipeHelper.ARC_NONE) {
             return null;
         }
-
-        // Else if the Material is an Ingot, return the Arc Smelting
-        // result if it exists, otherwise return the Material itself.
-        if (material.hasProperty(PropertyKey.INGOT)) {
-            Material arcSmelt = material.getProperty(PropertyKey.INGOT).getArcSmeltInto();
-            if (arcSmelt != null) {
-                return new MaterialStack(arcSmelt, amount);
-            }
+        long outAmount = RecyclingRecipeHelper.computeArcSmeltAmount(rule, amount);
+        if (rule == RecyclingRecipeHelper.ARC_ASH_DIV_16 || rule == RecyclingRecipeHelper.ARC_ASH_DIV_8) {
+            return new MaterialStack(Materials.Ash, outAmount);
+        }
+        if (rule == RecyclingRecipeHelper.ARC_CARBON_DIV_8) {
+            return new MaterialStack(Materials.Carbon, outAmount);
+        }
+        if (rule == RecyclingRecipeHelper.ARC_DARK_ASH_DIV_8) {
+            return new MaterialStack(Materials.DarkAsh, outAmount);
+        }
+        if (rule == RecyclingRecipeHelper.ARC_TARGET) {
+            return new MaterialStack(arcTarget, outAmount);
         }
         return materialStack;
     }
@@ -344,26 +337,6 @@ public class RecyclingRecipes {
             return OreDictUnifier.getDust(stack);
         }
         return OreDictUnifier.getIngotOrDust(stack);
-    }
-
-    private static MaterialStack getGemArcSmeltResult(MaterialStack materialStack) {
-        Material material = materialStack.material;
-        long amount = materialStack.amount;
-
-        // If the Gem Material has Oxygen in it, return Ash
-        if (material.getMaterialComponents().stream()
-                .anyMatch(stack -> stack.material == Materials.Oxygen)) {
-            return new MaterialStack(Materials.Ash, amount / 8);
-        }
-
-        // Else if the Gem Material has Carbon in it, return Carbon
-        if (material.getMaterialComponents().stream()
-                .anyMatch(stack -> stack.material == Materials.Carbon)) {
-            return new MaterialStack(Materials.Carbon, amount / 8);
-        }
-
-        // Else return Dark Ash
-        return new MaterialStack(Materials.DarkAsh, amount / 8);
     }
 
     private static int calculateVoltageMultiplier(List<MaterialStack> materials) {
@@ -376,24 +349,17 @@ public class RecyclingRecipes {
                 if (prop.getBlastTemperature() > highestTemp) {
                     highestTemp = prop.getBlastTemperature();
                 }
-            } else if (m.hasFlag(IS_MAGNETIC) && m.hasProperty(PropertyKey.INGOT) &&
-                    m.getProperty(PropertyKey.INGOT).getSmeltingInto().hasProperty(PropertyKey.BLAST)) {
-                        BlastProperty prop = m.getProperty(PropertyKey.INGOT).getSmeltingInto()
-                                .getProperty(PropertyKey.BLAST);
-                        if (prop.getBlastTemperature() > highestTemp) {
-                            highestTemp = prop.getBlastTemperature();
-                        }
+            } else if (m.hasFlag(IS_MAGNETIC) && m.hasProperty(PropertyKey.INGOT)) {
+                Material smeltInto = m.getProperty(PropertyKey.INGOT).getSmeltingInto();
+                if (smeltInto != null && smeltInto.hasProperty(PropertyKey.BLAST)) {
+                    BlastProperty prop = smeltInto.getProperty(PropertyKey.BLAST);
+                    if (prop.getBlastTemperature() > highestTemp) {
+                        highestTemp = prop.getBlastTemperature();
                     }
+                }
+            }
         }
-
-        // No blast temperature in the list means no multiplier
-        if (highestTemp == 0) return 1;
-
-        // If less then 2000K, multiplier of 4
-        if (highestTemp < 2000) return 4; // todo make this a better value?
-
-        // If above 2000K, multiplier of 16
-        return 16;
+        return RecyclingRecipeHelper.computeVoltageMultiplier(highestTemp);
     }
 
     /**
@@ -405,24 +371,19 @@ public class RecyclingRecipes {
         long duration = 0;
         for (ItemStack is : materials) {
             MaterialStack ms = OreDictUnifier.getMaterial(is);
-            if (ms != null) duration += ms.amount * ms.material.getMass() * is.getCount();
+            if (ms != null) {
+                duration = RecyclingRecipeHelper.accumulateWeightedDuration(
+                        duration, ms.amount, ms.material.getMass(), is.getCount());
+            }
         }
-        return (int) Math.max(1L, duration / M);
+        return RecyclingRecipeHelper.computeRecyclingDuration(duration, M);
     }
 
     /**
      * Combines any matching Materials in the List into one MaterialStack
      */
     private static List<MaterialStack> combineStacks(List<MaterialStack> rawList) {
-        // Combine any stacks in the List that have the same Item.
-        Map<Material, Long> materialStacksExploded = new HashMap<>();
-        for (MaterialStack ms : rawList) {
-            long amount = materialStacksExploded.getOrDefault(ms.material, 0L);
-            materialStacksExploded.put(ms.material, ms.amount + amount);
-        }
-        return materialStacksExploded.entrySet().stream()
-                .map(e -> new MaterialStack(e.getKey(), e.getValue()))
-                .collect(Collectors.toList());
+        return RecyclingRecipeHelper.combineMaterialAmounts(rawList);
     }
 
     private static List<ItemStack> finalizeOutputs(List<MaterialStack> materials, int maxOutputs,
@@ -432,8 +393,8 @@ public class RecyclingRecipes {
 
         for (MaterialStack ms : materials) {
             ItemStack stack = toItemStackMapper.apply(ms);
-            if (stack == ItemStack.EMPTY) continue;
-            if (stack.getCount() > 64) {
+            if (stack.isEmpty()) continue;
+            if (stack.getCount() > RecyclingRecipeHelper.MAX_STACK_SIZE) {
                 UnificationEntry entry = OreDictUnifier.getUnificationEntry(stack);
                 if (entry != null) { // should always be true
                     OrePrefix prefix = entry.orePrefix;
@@ -450,68 +411,40 @@ public class RecyclingRecipes {
                         splitStacks(split, stack, entry);
                         shrinkStacks(shrink, stack, entry);
 
-                        if (split.get(0).getSecond().amount > shrink.get(0).getSecond().amount) {
+                        if (shrink.isEmpty() || (!split.isEmpty() &&
+                                split.get(0).getSecond().amount > shrink.get(0).getSecond().amount)) {
                             outputs.addAll(split);
-                        } else outputs.addAll(shrink);
+                        } else {
+                            outputs.addAll(shrink);
+                        }
                     }
                 }
-            } else outputs.add(new Tuple<>(stack, ms));
-        }
-
-        // Sort the List by total material amount descending.
-        outputs.sort(Comparator.comparingLong(e -> -e.getSecond().amount));
-
-        // Sort "duplicate" outputs to the end.
-        // For example, if there are blocks of Steel and nuggets of Steel, and the nuggets
-        // are preventing some other output from occupying one of the final slots of the machine,
-        // cut the nuggets out to favor the newer item instead of having 2 slots occupied by Steel.
-        //
-        // There is probably a better way to do this.
-        Map<MaterialStack, ItemStack> temp = new HashMap<>();
-        for (Tuple<ItemStack, MaterialStack> t : outputs) {
-            boolean isInMap = false;
-            for (MaterialStack ms : temp.keySet()) {
-                if (ms.material == t.getSecond().material) {
-                    isInMap = true;
-                    break;
-                }
+            } else {
+                outputs.add(new Tuple<>(stack, ms));
             }
-            if (!isInMap) temp.put(t.getSecond(), t.getFirst());
         }
-        temp.putAll(outputs.stream()
-                .filter(t -> !temp.containsKey(t.getSecond()))
-                .collect(Collectors.toMap(Tuple::getSecond, Tuple::getFirst)));
 
-        // Filter Ash to the very end of the list, after all others
-        List<ItemStack> ashStacks = temp.entrySet().stream()
-                .filter(e -> isAshMaterial(e.getKey()))
-                .sorted(Comparator.comparingLong(e -> -e.getKey().amount))
-                .map(Entry::getValue)
-                .collect(Collectors.toList());
+        List<Tuple<ItemStack, MaterialStack>> prioritized = RecyclingRecipeHelper.prioritizeAndLimitOutputs(
+                outputs,
+                tuple -> tuple.getSecond().material,
+                tuple -> tuple.getSecond().amount,
+                RecyclingRecipes::isAshMaterial,
+                maxOutputs);
 
-        List<ItemStack> returnValues = temp.entrySet().stream()
-                .sorted(Comparator.comparingLong(e -> -e.getKey().amount))
-                .filter(e -> !isAshMaterial(e.getKey()))
-                .limit(maxOutputs)
-                .map(Entry::getValue)
-                .collect(Collectors.toList());
-
-        for (int i = 0; i < ashStacks.size() && returnValues.size() < maxOutputs; i++) {
-            returnValues.add(ashStacks.get(i));
+        List<ItemStack> returnValues = new ArrayList<>(prioritized.size());
+        for (Tuple<ItemStack, MaterialStack> tuple : prioritized) {
+            returnValues.add(tuple.getFirst());
         }
         return returnValues;
     }
 
     private static void splitStacks(List<Tuple<ItemStack, MaterialStack>> list, ItemStack originalStack,
                                     UnificationEntry entry) {
-        int amount = originalStack.getCount();
-        while (amount > 64) {
-            list.add(new Tuple<>(GTUtility.copy(64, originalStack),
-                    new MaterialStack(entry.material, entry.orePrefix.getMaterialAmount(entry.material) * 64)));
-            amount -= 64;
+        long unitAmount = entry.orePrefix.getMaterialAmount(entry.material);
+        for (int chunk : RecyclingRecipeHelper.splitCountChunks(originalStack.getCount())) {
+            list.add(new Tuple<>(GTUtility.copy(chunk, originalStack),
+                    new MaterialStack(entry.material, unitAmount * chunk)));
         }
-        list.add(new Tuple<>(GTUtility.copy(amount, originalStack),
-                new MaterialStack(entry.material, entry.orePrefix.getMaterialAmount(entry.material) * amount)));
     }
 
     private static final List<OrePrefix> DUST_ORDER = ImmutableList.of(OrePrefix.dust, OrePrefix.dustSmall,
@@ -526,61 +459,31 @@ public class RecyclingRecipes {
 
         // noinspection ConstantConditions
         final List<OrePrefix> chosenList = material.hasProperty(PropertyKey.INGOT) ? INGOT_ORDER : DUST_ORDER;
+        OrePrefix largePrefix = chosenList.get(0);
+        OrePrefix mediumPrefix = chosenList.get(1);
+        OrePrefix smallestPrefix = chosenList.get(2);
+        long largeUnit = largePrefix.getMaterialAmount(material);
+        long mediumUnit = mediumPrefix.getMaterialAmount(material);
+        long smallUnit = smallestPrefix.getMaterialAmount(material);
 
-        // Break materialAmount into a maximal stack
-        Map<OrePrefix, MaterialStack> tempList = new HashMap<>();
-        for (OrePrefix prefix : chosenList) {
+        int[] counts = RecyclingRecipeHelper.computeShrunkTierCounts(materialAmount, largeUnit, mediumUnit, smallUnit);
 
-            // Current prefix too large to "compact" into
-            if (materialAmount / prefix.getMaterialAmount(material) == 0) continue;
-
-            long newAmount = materialAmount / prefix.getMaterialAmount(material);
-            tempList.put(prefix, new MaterialStack(material, newAmount * prefix.getMaterialAmount(material)));
-            materialAmount = materialAmount % prefix.getMaterialAmount(material);
+        if (counts[0] > 0) {
+            splitStacks(list, OreDictUnifier.get(largePrefix, material, counts[0]),
+                    new UnificationEntry(largePrefix, material));
         }
-
-        // Split the "highest level" stack (either Blocks or Dusts) if needed, as it is
-        // the only stack that could possibly be above 64.
-        if (tempList.containsKey(chosenList.get(0))) {
-            OrePrefix prefix = chosenList.get(0);
-            MaterialStack ms = tempList.get(prefix);
-            splitStacks(list,
-                    OreDictUnifier.get(chosenList.get(0), ms.material,
-                            (int) (ms.amount / prefix.getMaterialAmount(material))),
-                    new UnificationEntry(prefix, material));
+        if (counts[1] > 0) {
+            list.add(new Tuple<>(OreDictUnifier.get(mediumPrefix, material, counts[1]),
+                    new MaterialStack(material, mediumUnit * counts[1])));
         }
-
-        OrePrefix mediumPrefix = chosenList.get(1); // dustSmall or ingot
-        OrePrefix smallestPrefix = chosenList.get(2); // dustTiny or nugget
-        MaterialStack mediumMS = tempList.get(mediumPrefix); // dustSmall or ingot
-        MaterialStack smallestMS = tempList.get(smallestPrefix); // dustTiny or nugget
-
-        // Try to compact the two "lower form" prefixes into one stack, if it doesn't exceed stack size
-        if (mediumMS != null && smallestMS != null) {
-            long singleStackAmount = mediumMS.amount + smallestMS.amount;
-            if (singleStackAmount / smallestPrefix.getMaterialAmount(material) <= 64) {
-                list.add(new Tuple<>(
-                        OreDictUnifier.get(smallestPrefix, material,
-                                (int) (singleStackAmount / smallestPrefix.getMaterialAmount(material))),
-                        new MaterialStack(material, singleStackAmount)));
-                return;
-            }
+        if (counts[2] > 0) {
+            list.add(new Tuple<>(OreDictUnifier.get(smallestPrefix, material, counts[2]),
+                    new MaterialStack(material, smallUnit * counts[2])));
         }
-
-        // Otherwise simply add the stacks to the List if they exist
-        if (mediumMS != null) list.add(new Tuple<>(
-                OreDictUnifier.get(mediumPrefix, material,
-                        (int) (mediumMS.amount / mediumPrefix.getMaterialAmount(material))),
-                new MaterialStack(material, mediumMS.amount)));
-
-        if (smallestMS != null) list.add(new Tuple<>(
-                OreDictUnifier.get(smallestPrefix, material,
-                        (int) (smallestMS.amount / smallestPrefix.getMaterialAmount(material))),
-                new MaterialStack(material, smallestMS.amount)));
     }
 
-    private static boolean isAshMaterial(MaterialStack ms) {
-        return ms.material == Materials.Ash || ms.material == Materials.DarkAsh || ms.material == Materials.Carbon;
+    private static boolean isAshMaterial(Material material) {
+        return material == Materials.Ash || material == Materials.DarkAsh || material == Materials.Carbon;
     }
 
     /**

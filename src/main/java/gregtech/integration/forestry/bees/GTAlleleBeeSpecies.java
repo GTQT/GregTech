@@ -2,6 +2,7 @@ package gregtech.integration.forestry.bees;
 
 import gregtech.api.GTValues;
 import gregtech.integration.IntegrationModule;
+import gregtech.integration.forestry.ForestryAlleleHelper;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
@@ -30,17 +31,17 @@ public class GTAlleleBeeSpecies extends AlleleBeeSpecies {
     @NotNull
     @Override
     public IAlleleBeeSpeciesBuilder addProduct(@NotNull ItemStack product, @NotNull Float chance) {
-        if (product == ItemStack.EMPTY) {
+        if (product.isEmpty()) {
             IntegrationModule.logger.warn(
                     "GTAlleleBeeSpecies#addProduct() passed an empty ItemStack for allele {}! Setting default",
                     getUID());
             product = new ItemStack(Items.BOAT);
         }
-        if (chance <= 0.0f || chance > 1.0f) {
+        if (!ForestryAlleleHelper.isValidAlleleChance(chance)) {
             IntegrationModule.logger.warn(
                     "GTAlleleBeeSpecies#addProduct() passed a chance value out of bounds for allele {}! Setting to 0.1",
                     getUID());
-            chance = 0.1f;
+            chance = ForestryAlleleHelper.sanitizeAlleleChance(chance);
         }
         return super.addProduct(product, chance);
     }
@@ -48,17 +49,17 @@ public class GTAlleleBeeSpecies extends AlleleBeeSpecies {
     @NotNull
     @Override
     public IAlleleBeeSpeciesBuilder addSpecialty(@NotNull ItemStack specialty, @NotNull Float chance) {
-        if (specialty == ItemStack.EMPTY) {
+        if (specialty.isEmpty()) {
             IntegrationModule.logger.warn(
-                    "GTAlleleBeeSpecies#addProduct() passed an empty ItemStack for allele {}! Setting default",
+                    "GTAlleleBeeSpecies#addSpecialty() passed an empty ItemStack for allele {}! Setting default",
                     getUID());
             specialty = new ItemStack(Items.BOAT);
         }
-        if (chance <= 0.0f || chance > 1.0f) {
+        if (!ForestryAlleleHelper.isValidAlleleChance(chance)) {
             IntegrationModule.logger.warn(
                     "GTAlleleBeeSpecies#addSpecialty() passed a chance value out of bounds for allele {}! Setting to 0.1",
                     getUID());
-            chance = 0.1f;
+            chance = ForestryAlleleHelper.sanitizeAlleleChance(chance);
         }
         return super.addSpecialty(specialty, chance);
     }

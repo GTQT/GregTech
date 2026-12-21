@@ -57,10 +57,11 @@ public class CombRecipes {
                     .duration(Voltage.ULV.getCentrifugeTime()).EUt(Voltage.ULV.getCentrifugeEnergy());
 
             for (Map.Entry<ItemStack, Float> entry : recipe.getAllProducts().entrySet()) {
-                if (entry.getValue() >= 1.0f) {
+                if (CombRecipeMathHelper.isGuaranteedChance(entry.getValue())) {
                     builder.outputs(entry.getKey());
                 } else {
-                    builder.chancedOutput(entry.getKey(), Math.max(1, Math.round(entry.getValue() * 10000)), 0);
+                    builder.chancedOutput(entry.getKey(),
+                            CombRecipeMathHelper.centrifugeChanceFromFloat(entry.getValue()), 0);
                 }
             }
             builder.buildAndRegister();
@@ -298,10 +299,10 @@ public class CombRecipes {
 
         if (Mods.AppliedEnergistics2.isModLoaded()) {
             ItemStack fluixDust = OreDictUnifier.get("dustFluix");
-            if (fluixDust == ItemStack.EMPTY) {
+            if (fluixDust.isEmpty()) {
                 fluixDust = Mods.AppliedEnergistics2.getItem("material", 7);
             }
-            if (fluixDust != ItemStack.EMPTY) {
+            if (!fluixDust.isEmpty()) {
                 addCentrifugeToItemStack(GTCombType.FLUIX,
                         new ItemStack[] { fluixDust, ModuleCore.getItems().beeswax.getItemStack() },
                         new int[] { 25 * 100, 30 * 100 }, Voltage.ULV);
@@ -439,21 +440,17 @@ public class CombRecipes {
     private static void addCentrifugeToMaterial(GTCombType comb, Material[] material, int[] chance, int[] stackSize,
                                                 Voltage volt, int duration, ItemStack beeWax, int waxChance) {
         ItemStack[] output = new ItemStack[material.length + 1];
-        stackSize = Arrays.copyOf(stackSize, material.length);
+        stackSize = CombRecipeMathHelper.normalizeStackSizes(stackSize, material.length);
         chance = Arrays.copyOf(chance, output.length);
         chance[chance.length - 1] = waxChance;
         for (int i = 0; i < material.length; i++) {
             if (chance[i] == 0) continue;
 
-            if (Math.max(1, stackSize[i]) % 9 == 0) {
-                output[i] = OreDictUnifier.get(OrePrefix.dust, material[i], Math.max(1, stackSize[i]) / 9);
-            } else if (Math.max(1, stackSize[i]) % 4 == 0) {
-                output[i] = OreDictUnifier.get(OrePrefix.dustSmall, material[i], Math.max(1, stackSize[i]) / 4);
-            } else {
-                output[i] = OreDictUnifier.get(OrePrefix.dustTiny, material[i], Math.max(1, stackSize[i]));
-            }
+            OrePrefix prefix = CombRecipeMathHelper.resolveDustPrefix(stackSize[i]);
+            int count = CombRecipeMathHelper.resolveDustCount(stackSize[i]);
+            output[i] = OreDictUnifier.get(prefix, material[i], count);
         }
-        if (beeWax != ItemStack.EMPTY) {
+        if (beeWax != null && !beeWax.isEmpty()) {
             output[output.length - 1] = beeWax;
         } else {
             output[output.length - 1] = ModuleCore.getItems().beeswax.getItemStack();
@@ -484,7 +481,7 @@ public class CombRecipes {
 
         int numGTOutputs = 0;
         for (int i = 0; i < item.length; i++) {
-            if (item[i] == null || item[i] == ItemStack.EMPTY) continue;
+            if (item[i] == null || item[i].isEmpty()) continue;
             // Add to Forestry Map
             product.put(item[i], chance[i] / 10000.0f);
             // Add to GregTech Map
@@ -528,12 +525,12 @@ public class CombRecipes {
                 .inputs(combStack.copy())
                 .circuitMeta(2)
                 .fluidInputs(extract.getFluid(extractAmount))
-                .duration(Math.max(1, duration / durationDivisor))
+                .duration(CombRecipeMathHelper.boostedDuration(duration, durationDivisor))
                 .EUt(volt.getCentrifugeEnergy());
 
         int numGTOutputs = 0;
         for (int i = 0; i < item.length; i++) {
-            if (item[i] == null || item[i] == ItemStack.EMPTY || chance[i] <= 0) continue;
+            if (item[i] == null || item[i].isEmpty() || chance[i] <= 0) continue;
             if (numGTOutputs >= RecipeMaps.CENTRIFUGE_RECIPES.getMaxOutputs()) break;
 
             ItemStack output = GTUtility.copy(item[i].getCount() * multiplier, item[i]);
@@ -552,9 +549,9 @@ public class CombRecipes {
     }
 
     private static void addCombProductProcess(GTCombType comb, Material[] material, Voltage volt) {
-        int duration = 200 * (volt.ordinal() + 1);
+        int duration = CombRecipeMathHelper.combProductDuration(volt.ordinal());
 
-        if (volt.ordinal() < 4) {
+        if (CombRecipeMathHelper.useBasicHoneycombExtract(volt.ordinal())) {
             registerCombProductRecipe(comb, material, Materials.HoneycombExtract, 576, 2, duration, volt);
             registerCombProductRecipe(comb, material, Materials.PremiumHoneycombExtract, 288, 4,
                     duration / 2, volt);
@@ -602,47 +599,48 @@ public class CombRecipes {
         MAX;
 
         public int getVoltage() {
-            return (int) GTValues.V[ordinal()];
+            return CombRecipeMathHelper.voltageForTier(ordinal());
         }
 
         public int getChemicalEnergy() {
-            return getVoltage() * 3 / 4;
+            return CombRecipeMathHelper.chemicalEnergy(ordinal());
         }
 
         public int getAutoclaveEnergy() {
-            return (int) ((getVoltage() * 3 / 4) * Math.max(1, Math.pow(2, 5 - ordinal())));
+            return CombRecipeMathHelper.autoclaveEnergy(ordinal());
         }
 
         public int getCentrifugeEnergy() {
-            return this == Voltage.ULV ? 5 : (getVoltage() / 16) * 15;
+            return CombRecipeMathHelper.centrifugeEnergy(ordinal());
         }
 
         public int getChemicalTime() {
-            return 64 + ordinal() * 32;
+            return CombRecipeMathHelper.chemicalTime(ordinal());
         }
 
         public int getCentrifugeTime() {
-            return 128 * (Math.max(1, ordinal()));
+            return CombRecipeMathHelper.centrifugeTime(ordinal());
         }
 
         public FluidStack getFluid() {
+            int amount = CombRecipeMathHelper.chemicalFluidAmount(ordinal());
             if (this.compareTo(Voltage.MV) < 0) {
-                return Materials.Water.getFluid((this.compareTo(Voltage.ULV) > 0) ? 1000 : 500);
+                return Materials.Water.getFluid(amount);
             } else if (this.compareTo(Voltage.HV) < 0) {
-                return Materials.DistilledWater.getFluid(1000);
+                return Materials.DistilledWater.getFluid(amount);
             } else if (this.compareTo(Voltage.EV) < 0) {
-                return Materials.SulfuricAcid.getFluid(125);
+                return Materials.SulfuricAcid.getFluid(amount);
             } else if (this.compareTo(Voltage.IV) < 0) {
-                return Materials.HydrochloricAcid.getFluid(125);
+                return Materials.HydrochloricAcid.getFluid(amount);
             } else if (this.compareTo(Voltage.LUV) < 0) {
-                return Materials.HydrofluoricAcid.getFluid((int) (Math.pow(2, this.compareTo(Voltage.HV)) * 125));
+                return Materials.HydrofluoricAcid.getFluid(amount);
             } else {
-                return Materials.FluoroantimonicAcid.getFluid((int) (Math.pow(2, this.compareTo(Voltage.LUV)) * 125));
+                return Materials.FluoroantimonicAcid.getFluid(amount);
             }
         }
 
         public int getMutagenAmount() {
-            return 9 * ((this.compareTo(Voltage.MV) < 0) ? 10 : 10 * this.compareTo(Voltage.MV));
+            return CombRecipeMathHelper.mutagenAmount(ordinal());
         }
     }
 }

@@ -3,6 +3,7 @@ package gregtech.common.network;
 import net.minecraft.network.PacketBuffer;
 
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigInteger;
@@ -52,17 +53,21 @@ class WirelessInfoPacketCodecTest {
         PacketBuffer zeroLen = new PacketBuffer(Unpooled.buffer());
         PacketBuffer negativeLen = new PacketBuffer(Unpooled.buffer());
         PacketBuffer truncated = new PacketBuffer(Unpooled.buffer());
+        PacketBuffer oversized = new PacketBuffer(Unpooled.buffer());
         try {
             zeroLen.writeInt(0);
-            assertThrows(NumberFormatException.class, () -> new SPacketWirelessNetworkInfo().fromBytes(zeroLen));
+            assertThrows(DecoderException.class, () -> new SPacketWirelessNetworkInfo().fromBytes(zeroLen));
             negativeLen.writeInt(-1);
-            assertThrows(NegativeArraySizeException.class, () -> new SPacketWirelessNetworkInfo().fromBytes(negativeLen));
+            assertThrows(DecoderException.class, () -> new SPacketWirelessNetworkInfo().fromBytes(negativeLen));
             truncated.writeInt(8).writeShort(0x1234);
-            assertThrows(IndexOutOfBoundsException.class, () -> new SPacketWirelessNetworkInfo().fromBytes(truncated));
+            assertThrows(DecoderException.class, () -> new SPacketWirelessNetworkInfo().fromBytes(truncated));
+            oversized.writeInt(Integer.MAX_VALUE).writeByte(1);
+            assertThrows(DecoderException.class, () -> new SPacketWirelessNetworkInfo().fromBytes(oversized));
         } finally {
             zeroLen.release();
             negativeLen.release();
             truncated.release();
+            oversized.release();
         }
     }
 

@@ -27,13 +27,12 @@ public final class FFDDeepslateCompat {
      *         variant can always be baked, even when Farmer's Future Delight has deepslate generation disabled
      */
     public static IBlockState deepslateState() {
-        Block block = deepslate();
-        return block == null ? Blocks.STONE.getDefaultState() : block.getDefaultState();
+        return FFDDeepslateHelper.resolveDeepslateState(deepslate(), Blocks.STONE.getDefaultState());
     }
 
     public static boolean isDeepslate(IBlockState state) {
-        Block block = deepslate();
-        return block != null && state != null && state.getBlock() == block;
+        if (state == null) return false;
+        return FFDDeepslateHelper.matchesBlock(state, deepslate());
     }
 
     /**
@@ -45,8 +44,8 @@ public final class FFDDeepslateCompat {
     }
 
     public static boolean isTuff(IBlockState state) {
-        IBlockState tuff = tuffState();
-        return tuff != null && state != null && state.getBlock() == tuff.getBlock();
+        if (state == null) return false;
+        return FFDDeepslateHelper.matchesStateBlock(state, tuffState());
     }
 }
 
@@ -62,16 +61,19 @@ final class FFDBlockAccess {
         // the deep base to another mod (e.g. Quark), in which case the mod's own deepslate block is not registered.
         IBlockState state = FFDModernStoneProvider.get().deepslate();
         if (state != null) {
-            return state.getBlock();
+            return FFDDeepslateHelper.resolveBlock(state, false, null);
         }
-        return FFDItems.isBlockRegistered(FFDBlocks.DEEPSLATE) ? FFDBlocks.DEEPSLATE : null;
+        return FFDDeepslateHelper.resolveBlock(null, FFDItems.isBlockRegistered(FFDBlocks.DEEPSLATE),
+                FFDBlocks.DEEPSLATE);
     }
 
     static IBlockState tuffState() {
         IBlockState state = FFDModernStoneProvider.get().tuff();
         if (state != null) {
-            return state;
+            return FFDDeepslateHelper.resolveState(state, false, null);
         }
-        return FFDItems.isBlockRegistered(FFDBlocks.TUFF) ? FFDBlocks.TUFF.getDefaultState() : null;
+        boolean registered = FFDItems.isBlockRegistered(FFDBlocks.TUFF);
+        return FFDDeepslateHelper.resolveState(null, registered,
+                registered && FFDBlocks.TUFF != null ? FFDBlocks.TUFF.getDefaultState() : null);
     }
 }

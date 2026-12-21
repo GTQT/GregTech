@@ -20,7 +20,6 @@ import mcjty.theoneprobe.api.IProbeHitData;
 import mcjty.theoneprobe.api.IProbeInfo;
 import mcjty.theoneprobe.api.NumberFormat;
 import mcjty.theoneprobe.api.TextStyleClass;
-import mcjty.theoneprobe.apiimpl.elements.ElementProgress;
 import mcjty.theoneprobe.apiimpl.styles.ProgressStyle;
 import org.jetbrains.annotations.NotNull;
 
@@ -56,12 +55,13 @@ public class HeatContainerInfoProvider extends CapabilityInfoProvider<IHeatable>
         long maxHeat = capability.getHeatCapacity();
         long storedHeat = capability.getHeatStored();
 
-        // 如果容量为0，则不显示进度条
-        if (maxHeat == 0) return;
+        // 如果容量<=0，则不显示进度条
+        if (!ProbeNumberFormatHelper.hasValidCapacity(maxHeat)) return;
 
         // 获取温度信息
         int currentTemp = capability.getTemperature();
         int maxTemp = capability.getMaxTemperature();
+        boolean exact = player.isSneaking();
 
         // 创建水平面板显示基本信息
         IProbeInfo horizontalPane = probeInfo.horizontal(probeInfo.defaultLayoutStyle().alignment(
@@ -75,20 +75,16 @@ public class HeatContainerInfoProvider extends CapabilityInfoProvider<IHeatable>
 
         // 显示热量存储进度条
         probeInfo.progress(storedHeat, maxHeat, probeInfo.defaultProgressStyle()
-                .numberFormat(player.isSneaking() || storedHeat < 10000 ?
-                        NumberFormat.COMMAS :
-                        NumberFormat.COMPACT)
-                .suffix(" / " + (player.isSneaking() || maxHeat < 10000 ?
-                        ElementProgress.format(maxHeat, NumberFormat.COMMAS, " HU") :
-                        ElementProgress.format(maxHeat, NumberFormat.COMPACT, "HU")))
+                .numberFormat(ProbeNumberFormatHelper.selectProgressFormat(storedHeat, exact, NumberFormat.COMMAS))
+                .suffix(ProbeNumberFormatHelper.formatProgressSuffix(maxHeat, exact,
+                        NumberFormat.COMMAS, " HU", "HU"))
                 .filledColor(0xFFCC5500)  // 橙色表示热量
                 .alternateFilledColor(0xFFCC5500)
                 .borderColor(0xFF553300));
 
         // 温度进度条（显示当前温度占最大温度的比例）
         if (maxTemp > 0) {
-            int progress = (int) ((currentTemp / (float) maxTemp) * 100);
-            progress = Math.min(progress, 100); // 确保不超过100%
+            int progress = ProbeNumberFormatHelper.computeTemperaturePercent(currentTemp, maxTemp);
 
             // 根据温度比例设置进度条颜色
             int color = TextColor.getTemperatureProgressColor(currentTemp, maxTemp);
@@ -111,15 +107,11 @@ public class HeatContainerInfoProvider extends CapabilityInfoProvider<IHeatable>
         if (inputPerSec > 0 || outputPerSec > 0) {
             if (inputPerSec > 0) {
                 probeInfo.text("{*gregtech.top.heat.input*} " +
-                        (player.isSneaking() || inputPerSec < 10000 ?
-                                ElementProgress.format(inputPerSec, NumberFormat.COMMAS, " HU/s") :
-                                ElementProgress.format(inputPerSec, NumberFormat.COMPACT, "HU/s")));
+                        ProbeNumberFormatHelper.formatCompactOrExact(inputPerSec, exact, " HU/s", "HU/s"));
             }
             if (outputPerSec > 0) {
                 probeInfo.text("{*gregtech.top.heat.output*} " +
-                        (player.isSneaking() || outputPerSec < 10000 ?
-                                ElementProgress.format(outputPerSec, NumberFormat.COMMAS, " HU/s") :
-                                ElementProgress.format(outputPerSec, NumberFormat.COMPACT, "HU/s")));
+                        ProbeNumberFormatHelper.formatCompactOrExact(outputPerSec, exact, " HU/s", "HU/s"));
             }
         }
 

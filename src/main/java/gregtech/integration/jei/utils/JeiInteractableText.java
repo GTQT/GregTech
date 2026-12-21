@@ -44,7 +44,8 @@ public class JeiInteractableText {
     }
 
     public void render(Minecraft minecraft, int recipeWidth, int recipeHeight, int mouseX, int mouseY) {
-        minecraft.fontRenderer.drawString(currentText, invertX ? recipeWidth - x - textWidth : x, y, color);
+        int drawX = DepositDisplayHelper.computeInteractableTextX(x, textWidth, invertX, recipeWidth);
+        minecraft.fontRenderer.drawString(currentText, drawX, y, color);
     }
 
     public JeiInteractableText setTooltipBuilder(BiConsumer<Integer, List<String>> builder) {
@@ -53,10 +54,8 @@ public class JeiInteractableText {
     }
 
     public boolean isHovering(int mouseX, int mouseY) {
-        if (!(mouseY >= y && mouseY <= y + 10)) return false;
-        // seems like recipeWidth is always 176
-        if (invertX) return 176 - textWidth - x <= mouseX && mouseX <= 176 - x;
-        return mouseX >= x && mouseX <= x + textWidth;
+        return DepositDisplayHelper.isHoveringInteractableText(
+                mouseX, mouseY, x, y, textWidth, invertX, DepositDisplayHelper.DEFAULT_PAGE_WIDTH);
     }
 
     public void setCurrentText(String text) {

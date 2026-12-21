@@ -8,7 +8,6 @@ import gregtech.integration.extratrees.recipes.ExtraTreesWoodRecipe;
 import gregtech.modules.GregTechModules;
 
 import net.minecraftforge.fml.common.event.FMLPostInitializationEvent;
-import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -22,13 +21,14 @@ import java.util.List;
         name = "GregTech Extra Trees(Binnie's Mods) Integration",
         description = "Extra Trees(Binnie's Mods) Integration Module")
 public class ExtraTreesModule extends IntegrationSubmodule {
+
     @NotNull
     @Override
     public List<Class<?>> getEventBusSubscribers() {
-        return Collections.singletonList(ExtraTreesModule.class);
+        return Collections.emptyList();
     }
 
-    @SubscribeEvent
+    @Override
     public void postInit(FMLPostInitializationEvent event) {
         if (ExtraTreesConfig.enableGTWoodenCraftingTable) {
             ExtraTreesWoodRecipe.init();

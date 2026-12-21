@@ -171,15 +171,7 @@ public class GroovyScriptModule extends IntegrationSubmodule implements GroovyPl
     }
 
     public static String[] splitObjectName(String toSplit) {
-        String[] resultSplit = { GTValues.MODID, toSplit };
-        int i = toSplit.indexOf(':');
-        if (i >= 0) {
-            resultSplit[1] = toSplit.substring(i + 1);
-            if (i > 1) {
-                resultSplit[0] = toSplit.substring(0, i);
-            }
-        }
-        return resultSplit;
+        return GroovyScriptHelper.splitObjectName(toSplit);
     }
 
     public static void loadMetaItemBracketHandler() {
@@ -300,16 +292,9 @@ public class GroovyScriptModule extends IntegrationSubmodule implements GroovyPl
 
         container.objectMapperBuilder("element", Element.class)
                 .parser((s, args) -> {
-                    Element element = Elements.get(s);
-                    if (element != null) return Result.some(element);
-                    if (s.length() <= 6) {
-                        for (Element element1 : Elements.getAllElements()) {
-                            if (element1.symbol.equals(s)) {
-                                return Result.some(element1);
-                            }
-                        }
-                    }
-                    return Result.error();
+                    Element element = GroovyScriptHelper.findElementByNameOrSymbol(
+                            s, Elements.get(s), Elements.getAllElements());
+                    return element != null ? Result.some(element) : Result.error();
                 })
                 .completerOfNamed(Elements::getAllElements, Element::getName)
                 .register();
@@ -339,8 +324,8 @@ public class GroovyScriptModule extends IntegrationSubmodule implements GroovyPl
 
     protected static void logError(Material m, String cause, String type) {
         GroovyLog.get().error(
-                "Cannot {0} of a Material with no {1}! Try calling \"add{1}\" in your late material event first if this is intentional. Material: {2}",
-                cause, type, m.getUnlocalizedName());
+                "Cannot {} of a Material with no {}! Try calling \"add{}\" in your late material event first if this is intentional. Material: {}",
+                cause, type, type, m.getUnlocalizedName());
     }
 
     /**

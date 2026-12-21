@@ -4,8 +4,6 @@ import gregtech.api.GTValues;
 import gregtech.api.metatileentity.multiblock.AsyncStructureChecker;
 import gregtech.api.metatileentity.multiblock.MultiblockWorldData;
 
-import net.minecraft.util.EnumFacing;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.event.world.WorldEvent;
@@ -33,40 +31,35 @@ public class BlockChangeListener {
     @SubscribeEvent
     public static void onBlockBreak(BlockEvent.BreakEvent event) {
         World world = (World) event.getWorld();
-        if (world.isRemote) return;
+        if (!BlockChangeEventHelper.shouldProcessServerWorld(world.isRemote)) return;
         MultiblockWorldData.get(world).onBlockChanged(event.getPos(), world.getTotalWorldTime());
     }
 
     @SubscribeEvent
     public static void onBlockPlace(BlockEvent.PlaceEvent event) {
         World world = (World) event.getWorld();
-        if (world.isRemote) return;
+        if (!BlockChangeEventHelper.shouldProcessServerWorld(world.isRemote)) return;
         MultiblockWorldData.get(world).onBlockChanged(event.getPos(), world.getTotalWorldTime());
     }
 
     @SubscribeEvent
     public static void onNeighborNotify(BlockEvent.NeighborNotifyEvent event) {
         World world = (World) event.getWorld();
-        if (world.isRemote) return;
+        if (!BlockChangeEventHelper.shouldProcessServerWorld(world.isRemote)) return;
 
         long gameTick = world.getTotalWorldTime();
         MultiblockWorldData data = MultiblockWorldData.get(world);
 
         // Only propagate to notified neighbors if the source block itself hit a registered multiblock.
         // This avoids iterating neighbor positions for the majority of block changes that are irrelevant.
-        boolean sourceAffected = data.onBlockChanged(event.getPos(), gameTick);
-        if (sourceAffected) {
-            BlockPos sourcePos = event.getPos();
-            for (EnumFacing facing : event.getNotifiedSides()) {
-                data.onBlockChanged(sourcePos.offset(facing), gameTick);
-            }
-        }
+        BlockChangeEventHelper.dispatchNeighborNotify(event.getPos(), event.getNotifiedSides(),
+                pos -> data.onBlockChanged(pos, gameTick));
     }
 
     @SubscribeEvent
     public static void onWorldUnload(WorldEvent.Unload event) {
         World world = (World) event.getWorld();
-        if (world.isRemote) return;
+        if (!BlockChangeEventHelper.shouldProcessServerWorld(world.isRemote)) return;
         MultiblockWorldData.remove(world);
         AsyncStructureChecker.getInstance().clearWorld(world);
     }
@@ -74,9 +67,8 @@ public class BlockChangeListener {
     @SubscribeEvent
     public static void onWorldLoad(WorldEvent.Load event) {
         World world = (World) event.getWorld();
-        if (world.isRemote) return;
-        // Only start async checker if enabled in config
-        if (gregtech.common.ConfigHolder.machines.enableAsyncStructureCheck) {
+        if (BlockChangeEventHelper.shouldStartAsyncChecker(world.isRemote,
+                gregtech.common.ConfigHolder.machines.enableAsyncStructureCheck)) {
             AsyncStructureChecker.getInstance().start();
         }
     }
@@ -88,13 +80,11 @@ public class BlockChangeListener {
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         AsyncStructureChecker checker = AsyncStructureChecker.getInstance();
-        if (!checker.isRunning()) return;
-
-        if (event.phase == TickEvent.Phase.START) {
-            // Prepare block state snapshots for async checking on main thread
+        int action = BlockChangeEventHelper.selectServerTickAction(checker.isRunning(),
+                event.phase == TickEvent.Phase.START);
+        if (action == BlockChangeEventHelper.TICK_ACTION_PREPARE) {
             checker.prepareSnapshots();
-        } else {
-            // Process results from async checks on main thread
+        } else if (action == BlockChangeEventHelper.TICK_ACTION_PROCESS) {
             checker.processResults();
         }
     }

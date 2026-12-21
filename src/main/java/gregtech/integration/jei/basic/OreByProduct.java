@@ -12,6 +12,7 @@ import gregtech.api.unification.material.properties.PropertyKey;
 import gregtech.api.unification.ore.OrePrefix;
 import gregtech.client.utils.TooltipHelper;
 import gregtech.common.metatileentities.MetaTileEntities;
+import gregtech.integration.jei.recipe.JeiOverclockHelper;
 import gregtech.integration.jei.utils.JeiInteractableText;
 
 import net.minecraft.client.Minecraft;
@@ -285,9 +286,7 @@ public class OreByProduct implements IRecipeWrapper {
             addEmptyOutputs(6);
         }
 
-        // just here because if highTier is disabled, if a recipe is (incorrectly) registering
-        // UIV+ recipes, this allows it to go up to the recipe tier for that recipe only
-        int maxTier = GregTechAPI.isHighTier() ? GTValues.UIV : GTValues.MAX_TRUE;
+        int maxTier = JeiOverclockHelper.resolveMaxOverclockTier(GTValues.LV, GregTechAPI.isHighTier());
         // scuffed positioning because we can't have good ui(until mui soontm)
         jeiTexts.add(
                 new JeiInteractableText(0, 160, GTValues.VOCNF[GTValues.LV], 0x111111, GTValues.LV, true)
@@ -296,19 +295,11 @@ public class OreByProduct implements IRecipeWrapper {
                             tooltip.add(TooltipHelper.BLINKING_CYAN + I18n.format("gregtech.jei.overclock_warn"));
                         })
                         .setClickAction((minecraft, text, mouseX, mouseY, mouseButton) -> {
-                            int state = text.getState();
-                            if (mouseButton == 0) {
-                                // increment tier if left click
-                                if (++state > maxTier) state = GTValues.LV;
-                            } else if (mouseButton == 1) {
-                                // decrement tier if right click
-                                if (--state < GTValues.LV) state = maxTier;
-                            } else if (mouseButton == 2) {
-                                // reset tier if middle click
-                                state = GTValues.LV;
-                            } else return false;
-                            text.setCurrentText(GTValues.VOCNF[state]);
-                            text.setState(state);
+                            int nextState = JeiOverclockHelper.cycleTier(
+                                    text.getState(), GTValues.LV, maxTier, mouseButton);
+                            if (nextState < 0) return false;
+                            text.setCurrentText(GTValues.VOCNF[nextState]);
+                            text.setState(nextState);
                             return true;
                         }));
     }
@@ -332,11 +323,8 @@ public class OreByProduct implements IRecipeWrapper {
 
             // Add the total chance to the tooltip
             int tier = jeiTexts.get(0).getState();
-            int tierDifference = tier - GTValues.LV;
-
-            // The total chance may or may not max out at 100%.
-            // TODO possibly change in the future.
-            double totalChance = Math.min(chance + boost * tierDifference, 100);
+            double totalChance = JeiOverclockHelper.calculateTotalChance(
+                    entry.getChance(), entry.getChanceBoost(), tier, GTValues.LV);
             tooltip.add(I18n.format("gregtech.recipe.chance_total", GTValues.VOCNF[tier], totalChance));
         }
     }

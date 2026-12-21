@@ -14,8 +14,6 @@ import slimeknights.tconstruct.library.traits.AbstractTrait;
  */
 public class TraitPiercer extends AbstractTrait {
 
-    private static final float BONUS_MULTIPLIER = 0.5f;
-
     public TraitPiercer() {
         super("gregtech_piercer", 0xA9A9A9);
     }
@@ -23,9 +21,6 @@ public class TraitPiercer extends AbstractTrait {
     @Override
     public float damage(ItemStack tool, EntityLivingBase player, EntityLivingBase target,
                         float damage, float newDamage, boolean isCritical) {
-        if (target.getTotalArmorValue() > 0) {
-            return newDamage + damage * BONUS_MULTIPLIER;
-        }
-        return newDamage;
+        return TraitMathHelper.calcPiercerDamage(damage, newDamage, target.getTotalArmorValue());
     }
 }

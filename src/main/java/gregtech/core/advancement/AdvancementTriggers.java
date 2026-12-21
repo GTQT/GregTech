@@ -8,6 +8,8 @@ import static gregtech.api.GregTechAPI.advancementManager;
 
 public class AdvancementTriggers {
 
+    private AdvancementTriggers() {}
+
     public static IAdvancementTrigger<?> ROTOR_HOLDER_DEATH;
     public static IAdvancementTrigger<?> ELECTROCUTION_DEATH;
     public static IAdvancementTrigger<?> STEAM_VENT_DEATH;

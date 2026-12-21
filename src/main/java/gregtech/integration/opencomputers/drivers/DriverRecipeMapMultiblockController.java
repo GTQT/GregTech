@@ -1,31 +1,23 @@
 package gregtech.integration.opencomputers.drivers;
 
-import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.IRecipeMapHolder;
 import gregtech.api.capability.impl.MultiblockRecipeLogic;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 
-import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.items.IItemHandlerModifiable;
 
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import li.cil.oc.api.machine.Arguments;
 import li.cil.oc.api.machine.Callback;
 import li.cil.oc.api.machine.Context;
 import li.cil.oc.api.network.ManagedEnvironment;
 import li.cil.oc.api.prefab.DriverSidedTileEntity;
 import org.jetbrains.annotations.NotNull;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 
 public class DriverRecipeMapMultiblockController extends DriverSidedTileEntity {
 
@@ -37,8 +29,8 @@ public class DriverRecipeMapMultiblockController extends DriverSidedTileEntity {
     @Override
     public boolean worksWith(World world, BlockPos pos, EnumFacing side) {
         TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return tileEntity.hasCapability(GregtechTileCapabilities.CAPABILITY_WORKABLE, side);
+        if (tileEntity instanceof IGregTechTileEntity gtte) {
+            return gtte.getMetaTileEntity() instanceof IRecipeMapHolder;
         }
         return false;
     }
@@ -104,16 +96,7 @@ public class DriverRecipeMapMultiblockController extends DriverSidedTileEntity {
 
         @NotNull
         private Object[] getInventory(IItemHandlerModifiable handler) {
-            List<Map<String, Object>> result = new ArrayList<>();
-            for (int slot = 0; slot < handler.getSlots(); slot++) {
-                ItemStack itemStack = handler.getStackInSlot(slot);
-                if (itemStack.isEmpty()) continue;
-                Map<String, Object> map = new Object2ObjectOpenHashMap<>();
-                map.put("count", itemStack.getCount());
-                map.put("name", itemStack.getDisplayName());
-                result.add(map);
-            }
-            return new Object[] { result };
+            return new Object[] { RecipeLogicFormatHelper.formatInventory(handler) };
         }
 
         @Callback(doc = "function():table -- Gets the Input Inventory.")
@@ -128,20 +111,7 @@ public class DriverRecipeMapMultiblockController extends DriverSidedTileEntity {
 
         @NotNull
         private Object[] getTank(IMultipleTankHandler handler) {
-            List<Map<String, Object>> result = new ArrayList<>();
-            handler.getFluidTanks().forEach(tank -> {
-                Map<String, Object> map = new Object2ObjectOpenHashMap<>();
-                FluidStack fluid = tank.getFluid();
-                if (fluid == null) {
-                    map.put("amount", 0);
-                    map.put("name", null);
-                } else {
-                    map.put("amount", fluid.amount);
-                    map.put("name", fluid.getFluid().getName());
-                }
-                result.add(map);
-            });
-            return new Object[] { result };
+            return new Object[] { RecipeLogicFormatHelper.formatTanks(handler) };
         }
 
         @Callback(doc = "function():table -- Gets the Input Tank.")

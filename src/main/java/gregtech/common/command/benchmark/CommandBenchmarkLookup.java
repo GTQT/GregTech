@@ -31,7 +31,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.function.ToLongFunction;
@@ -51,20 +50,14 @@ public class CommandBenchmarkLookup extends CommandBase {
     @Override
     public void execute(@NotNull MinecraftServer server, @NotNull ICommandSender sender,
                         String[] args) throws CommandException {
-        int trials = 100;
-        int rate = 10;
-        if (args.length != 0) {
-            try {
-                trials = Integer.parseInt(args[0]);
-                if (trials <= 0) throw new NumberFormatException();
-                if (args.length != 1) {
-                    rate = Integer.parseInt(args[0]);
-                    if (rate <= 0) throw new NumberFormatException();
-                }
-            } catch (NumberFormatException ignored) {
-                throw new WrongUsageException("gregtech.command.benchmark.lookup.usage");
-            }
+        int[] parsed;
+        try {
+            parsed = BenchmarkMathHelper.parseLookupArgs(args);
+        } catch (IllegalArgumentException ignored) {
+            throw new WrongUsageException("gregtech.command.benchmark.lookup.usage");
         }
+        int trials = parsed[0];
+        int rate = parsed[1];
         if (CommandBenchmark.ACTIVE_BENCHMARK != null) {
             throw new CommandException(
                     "A benchmark is currently running! Run '/gregtech benchmark abort' to abort the active benchmark.");
@@ -109,7 +102,7 @@ public class CommandBenchmarkLookup extends CommandBase {
         @Override
         public boolean run() {
             if (trialsCompleted == Integer.MIN_VALUE) return false;
-            for (int i = 0; i < rate; i++) {
+            for (int i = 0; i < rate && trialsCompleted < trials; i++) {
                 for (RecipeMap<?> map : RecipeMap.getRecipeMaps()) {
                     if (recipeLists.computeIfAbsent(map, m -> new ObjectArrayList<>(m.getRecipeList())).isEmpty())
                         continue;
@@ -120,7 +113,7 @@ public class CommandBenchmarkLookup extends CommandBase {
                             }));
                 }
                 trialsCompleted += 1;
-                if ((trialsCompleted > 1) && ((trialsCompleted & (trialsCompleted - 1)) == 0)) {
+                if (BenchmarkMathHelper.isProgressMilestone(trialsCompleted)) {
                     sender.sendMessage(new TextComponentTranslation("gregtech.command.benchmark.lookup.progress",
                             trialsCompleted, trials)
                             .setStyle(new Style().setColor(TextFormatting.GREEN)));
@@ -143,29 +136,37 @@ public class CommandBenchmarkLookup extends CommandBase {
             for (Recipe r : sample) {
                 // if adding an item input would lead to recipe matching, do not add it.
                 if (r.getInputs().size() > 1) {
+                    int beforeSize = items.size();
                     r.getInputs().stream().filter(i -> !seen.contains(i)).findAny()
                             .ifPresent(input -> {
                                 ItemStack stack = input.getInputStacks()[0].copy();
                                 stack.setCount(input.getAmount());
                                 items.add(stack);
                             });
-                    for (Recipe value : sample) {
-                        if (value.matches(false, items, fluids)) {
-                            items.remove(items.size() - 1);
+                    if (items.size() > beforeSize) {
+                        for (Recipe value : sample) {
+                            if (value.matches(false, items, fluids)) {
+                                items.remove(items.size() - 1);
+                                break;
+                            }
                         }
                     }
                 }
                 // if adding a fluid input would lead to recipe matching, do not add it
                 if (r.getFluidInputs().size() > 1) {
+                    int beforeSize = fluids.size();
                     r.getFluidInputs().stream().filter(i -> !seen.contains(i)).findAny()
                             .ifPresent(input -> {
                                 FluidStack stack = input.getInputFluidStack().copy();
                                 stack.amount = input.getAmount();
                                 fluids.add(stack);
                             });
-                    for (Recipe recipe : sample) {
-                        if (recipe.matches(false, items, fluids)) {
-                            fluids.remove(fluids.size() - 1);
+                    if (fluids.size() > beforeSize) {
+                        for (Recipe recipe : sample) {
+                            if (recipe.matches(false, items, fluids)) {
+                                fluids.remove(fluids.size() - 1);
+                                break;
+                            }
                         }
                     }
                 }
@@ -256,27 +257,11 @@ public class CommandBenchmarkLookup extends CommandBase {
         }
 
         private double[] representativeNumbers(List<TrialResults> results, ToLongFunction<TrialResults> func) {
-            results.sort(Comparator.comparingLong(func));
-            double[] numbers = new double[5];
-            numbers[0] = func.applyAsLong(results.get(0));
-            numbers[4] = func.applyAsLong(results.get(results.size() - 1));
-            int offset = 0;
-            if (results.size() % 2 == 1) {
-                numbers[2] = func.applyAsLong(results.get(results.size() / 2));
-                offset = 1;
-            } else {
-                numbers[2] = (func.applyAsLong(results.get(results.size() / 2 - 1)) +
-                        func.applyAsLong(results.get(results.size() / 2))) / 2d;
+            long[] values = new long[results.size()];
+            for (int i = 0; i < results.size(); i++) {
+                values[i] = func.applyAsLong(results.get(i));
             }
-            int s = results.size() / 2;
-            if (s % 2 == 1) {
-                numbers[1] = func.applyAsLong(results.get(s / 2));
-                numbers[3] = func.applyAsLong(results.get(s + offset + s / 2));
-            } else {
-                numbers[1] = (func.applyAsLong(results.get(s / 2 - 1)) + func.applyAsLong(results.get(s / 2))) / 2d;
-                numbers[3] = (func.applyAsLong(results.get(s / 2 - 1)) + func.applyAsLong(results.get(s / 2))) / 2d;
-            }
-            return numbers;
+            return BenchmarkMathHelper.fiveNumberSummary(values);
         }
 
         private BenchmarkResults composeResults(List<TrialResults> results) {
@@ -312,28 +297,21 @@ public class CommandBenchmarkLookup extends CommandBase {
             try (FileWriter writer = new FileWriter(path.toFile())) {
                 writer.append("Recipe Map,Trial Type,Minimum,Q1,Median,Q3,Maximum\n");
                 for (var entry : resultsCache.entrySet()) {
-                    writer.append(entry.getKey().getLocalizedName()).append(',').append("No Match");
-                    for (double d : entry.getValue().noMatchTest()) {
-                        writer.append(',').append(String.valueOf(d));
-                    }
-                    writer.append('\n');
-                    writer.append(entry.getKey().getLocalizedName()).append(',').append("One Match Exact");
-                    for (double d : entry.getValue().oneMatchExactTest()) {
-                        writer.append(',').append(String.valueOf(d));
-                    }
-                    writer.append('\n');
-                    writer.append(entry.getKey().getLocalizedName()).append(',').append("Three Match Excess");
-                    for (double d : entry.getValue().threeMatchExcessTest()) {
-                        writer.append(',').append(String.valueOf(d));
-                    }
-                    writer.append('\n');
+                    String mapName = entry.getKey().getLocalizedName();
+                    writer.append(BenchmarkMathHelper.formatCsvRow(mapName, "No Match",
+                            entry.getValue().noMatchTest()));
+                    writer.append(BenchmarkMathHelper.formatCsvRow(mapName, "One Match Exact",
+                            entry.getValue().oneMatchExactTest()));
+                    writer.append(BenchmarkMathHelper.formatCsvRow(mapName, "Three Match Excess",
+                            entry.getValue().threeMatchExcessTest()));
                 }
                 GTLog.logger.info("[Benchmarking] Output saved to csv file 'benchmark-lookup-results.csv'");
                 sender.sendMessage(new TextComponentTranslation("gregtech.command.benchmark.lookup.written")
                         .setStyle(new Style().setColor(TextFormatting.GREEN)));
             } catch (IOException e) {
-                GTLog.logger.info(
-                        "[Benchmarking] Failed to output to csv file 'benchmark-lookup-results.csv' in the config folder");
+                GTLog.logger.error(
+                        "[Benchmarking] Failed to output to csv file 'benchmark-lookup-results.csv' in the config folder",
+                        e);
             }
             CommandBenchmark.ACTIVE_BENCHMARK = null;
             return false;

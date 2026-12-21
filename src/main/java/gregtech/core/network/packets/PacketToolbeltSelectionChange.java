@@ -94,6 +94,10 @@ public abstract class PacketToolbeltSelectionChange implements IPacket {
         @SideOnly(Side.CLIENT)
         public void executeClient(NetHandlerPlayClient handler) {
             EntityPlayerSP player = Minecraft.getMinecraft().player;
+            if (player == null || player.openContainer == null
+                    || !KeysPressedCodecHelper.isValidSlotIndex(index, player.openContainer.inventorySlots.size())) {
+                return;
+            }
             ItemStack stack = player.openContainer.getSlot(index).getStack();
             if (stack.getItem() instanceof ItemGTToolbelt toolbelt)
                 toolbelt.setSelectedTool(slot, stack);

@@ -21,10 +21,15 @@ public class AdvancementManager implements IAdvancementManager {
 
     @Override
     public <T extends IAdvancementCriterion> IAdvancementTrigger<T> registerTrigger(String id, T criterion) {
-        if (GregTechAPI.moduleManager.hasPassedStage(ModuleStage.PRE_INIT)) {
+        int status = AdvancementTriggerHelper.validateRegistration(
+                GregTechAPI.moduleManager.hasPassedStage(ModuleStage.PRE_INIT), id, criterion);
+        if (status == AdvancementTriggerHelper.REGISTER_PAST_PRE_INIT) {
             CoreModule.logger.error("Could not register advancement trigger {}, as trigger registration has ended!",
                     id);
             return null;
+        }
+        if (status == AdvancementTriggerHelper.REGISTER_INVALID_ARG) {
+            throw new IllegalArgumentException("Advancement trigger id and criterion must be non-null and non-empty");
         }
         IAdvancementTrigger<T> trigger = new AdvancementTrigger<>(id, criterion);
         criterion.setId(trigger.getId());

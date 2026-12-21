@@ -149,19 +149,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
             frontIds = Collections.emptyList();
         }
 
-        return Comparator.<IRecipeCategory<?>>comparingInt(category -> {
-            int index = backIds.indexOf(category.getUid());
-            if (index >= 0) {
-                return index;
-            }
-            return Integer.MIN_VALUE;
-        }).thenComparingInt(category -> {
-            int index = frontIds.indexOf(category.getUid());
-            if (index >= 0) {
-                return index;
-            }
-            return Integer.MAX_VALUE;
-        });
+        return (a, b) -> JeiCategoryLayoutHelper.compareCategoryUids(a.getUid(), b.getUid(), backIds, frontIds);
     }
 
     /**
@@ -183,18 +171,8 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
             }
         }
 
-        metaTileEntities.sort((a, b) -> {
-            String namespaceA = a.metaTileEntityId.getNamespace();
-            String namespaceB = b.metaTileEntityId.getNamespace();
-
-            boolean isGregTechA = namespaceA.equals(GTValues.MODID);
-            boolean isGregTechB = namespaceB.equals(GTValues.MODID);
-
-            if (isGregTechA && !isGregTechB) return -1;
-            if (!isGregTechA && isGregTechB) return 1;
-
-            return namespaceA.compareTo(namespaceB);
-        });
+        metaTileEntities.sort((a, b) -> JeiCategoryLayoutHelper.compareMteNamespaces(
+                a.metaTileEntityId.getNamespace(), b.metaTileEntityId.getNamespace()));
 
         return metaTileEntities;
     }

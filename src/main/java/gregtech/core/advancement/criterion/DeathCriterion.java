@@ -1,5 +1,7 @@
 package gregtech.core.advancement.criterion;
 
+import gregtech.core.advancement.internal.AdvancementTriggerHelper;
+
 import net.minecraft.entity.player.EntityPlayerMP;
 
 /**
@@ -9,6 +11,6 @@ public class DeathCriterion extends AbstractCriterion {
 
     @Override
     public boolean test(EntityPlayerMP player) {
-        return !player.isEntityAlive();
+        return AdvancementTriggerHelper.shouldTriggerDeath(player != null, player != null && player.isEntityAlive());
     }
 }

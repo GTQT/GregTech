@@ -4,27 +4,27 @@ import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.items.toolitem.behavior.IToolBehavior;
 import gregtech.api.unification.material.Materials;
+import gregtech.api.util.GTLog;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.client.util.ITooltipFlag;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
-import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import portablejim.bbw.basics.EnumFluidLock;
-import portablejim.bbw.basics.EnumLock;
 import portablejim.bbw.basics.Point3d;
 import portablejim.bbw.basics.ReplacementTriplet;
 import portablejim.bbw.core.WandWorker;
@@ -42,7 +42,6 @@ import java.util.List;
 public class WandBehavior implements IToolBehavior {
 
     public static final WandBehavior INSTANCE = new WandBehavior();
-    private static final int UNBREAKABLE_BLOCK_LIMIT = 512;
 
     private WandBehavior() {}
 
@@ -55,43 +54,21 @@ public class WandBehavior implements IToolBehavior {
     }
 
     private static int getBlockPlaceLimit(IGTTool gtTool, ItemStack stack) {
-        if (isUnbreakable(gtTool, stack)) {
-            return UNBREAKABLE_BLOCK_LIMIT;
-        }
-        int toolDurability = gtTool.getTotalMaxDurability(stack);
-        if (toolDurability <= 0) {
-            return 64;
-        }
-        // Scale block place limit based on material's tool durability
-        return Math.max(1, (toolDurability / 16) + 1);
+        boolean unbreakable = isUnbreakable(gtTool, stack);
+        return WandLogicHelper.calcBlockPlaceLimit(unbreakable, unbreakable ? 0 : gtTool.getTotalMaxDurability(stack));
     }
 
     private static void storeUndoData(ItemStack itemstack, ArrayList<Point3d> placedBlocks,
                                       ReplacementTriplet sourceTriplet, ItemStack sourceItems) {
-        int[] placedIntArray = new int[placedBlocks.size() * 3];
-        for (int i = 0; i < placedBlocks.size(); i++) {
-            Point3d currentPoint = placedBlocks.get(i);
-            placedIntArray[i * 3] = currentPoint.x;
-            placedIntArray[i * 3 + 1] = currentPoint.y;
-            placedIntArray[i * 3 + 2] = currentPoint.z;
+        ResourceLocation itemRegName = Item.REGISTRY.getNameForObject(sourceItems.getItem());
+        if (itemRegName == null) {
+            GTLog.logger.error("Cannot store BBW undo data for unregistered item {}", sourceItems.getItem());
+            return;
         }
-        NBTTagCompound itemNBT = itemstack.hasTagCompound() ? itemstack.getTagCompound() : new NBTTagCompound();
-        NBTTagCompound bbwCompound = new NBTTagCompound();
-        if (itemNBT.hasKey("bbw", Constants.NBT.TAG_COMPOUND)) {
-            bbwCompound = itemNBT.getCompoundTag("bbw");
-        }
-        if (!bbwCompound.hasKey("mask", Constants.NBT.TAG_SHORT)) {
-            bbwCompound.setShort("mask", (short) EnumLock.HORIZONTAL.mask);
-        }
-        if (!bbwCompound.hasKey("fluidmask", Constants.NBT.TAG_SHORT)) {
-            bbwCompound.setShort("fluidmask", (short) EnumFluidLock.STOPAT.mask);
-        }
-        bbwCompound.setIntArray("lastPlaced", placedIntArray);
-        bbwCompound.setString("lastBlock", sourceTriplet.target.toString());
-        bbwCompound.setString("lastItemBlock",
-                net.minecraft.item.Item.REGISTRY.getNameForObject(sourceItems.getItem()).toString());
-        bbwCompound.setInteger("lastBlockMeta", sourceItems.getItemDamage());
-        bbwCompound.setInteger("lastPerBlock", sourceItems.getCount());
+        int[] placedIntArray = WandLogicHelper.encodePlacedBlocks(placedBlocks);
+        NBTTagCompound bbwCompound = WandLogicHelper.buildUndoTag(
+                itemstack.getTagCompound(), placedIntArray, sourceTriplet.target.toString(),
+                itemRegName.toString(), sourceItems.getItemDamage(), sourceItems.getCount());
         itemstack.setTagInfo("bbw", bbwCompound);
     }
 
@@ -144,10 +121,7 @@ public class WandBehavior implements IToolBehavior {
                         // +1 to ensure the tool breaks on last use
                         // GT's damageItem breaks the tool when newDurability > maxDamage
                         int remaining = itemstack.getMaxDamage() - itemstack.getItemDamage();
-                        int damage = placedBlocks.size();
-                        if (remaining - damage <= 0) {
-                            damage = remaining + 1;
-                        }
+                        int damage = WandLogicHelper.calcToolDamage(remaining, placedBlocks.size());
                         ToolHelper.damageItem(itemstack, player, damage);
                     }
 
@@ -168,83 +142,53 @@ public class WandBehavior implements IToolBehavior {
         if (!(stack.getItem() instanceof IWandItem wandItem)) return;
 
         // Mode tooltip (reuse BBW lang keys)
-        EnumLock mode = wandItem.getMode(stack);
-        switch (mode) {
-            case NORTHSOUTH:
-                tooltip.add(I18n.format("bbw.hover.mode.northsouth"));
-                break;
-            case VERTICAL:
-                tooltip.add(I18n.format("bbw.hover.mode.vertical"));
-                break;
-            case VERTICALEASTWEST:
-                tooltip.add(I18n.format("bbw.hover.mode.verticaleastwest"));
-                break;
-            case EASTWEST:
-                tooltip.add(I18n.format("bbw.hover.mode.eastwest"));
-                break;
-            case HORIZONTAL:
-                tooltip.add(I18n.format("bbw.hover.mode.horizontal"));
-                break;
-            case VERTICALNORTHSOUTH:
-                tooltip.add(I18n.format("bbw.hover.mode.verticalnorthsouth"));
-                break;
-            case NOLOCK:
-                tooltip.add(I18n.format("bbw.hover.mode.nolock"));
-                break;
+        String modeKey = WandLogicHelper.getModeTooltipKey(wandItem.getMode(stack));
+        if (modeKey != null) {
+            tooltip.add(I18n.format(modeKey));
         }
 
         // Fluid mode tooltip
-        EnumFluidLock fluidMode = wandItem.getFluidMode(stack);
-        switch (fluidMode) {
-            case STOPAT:
-                tooltip.add(I18n.format("bbw.hover.fluidmode.stopat"));
-                break;
-            case IGNORE:
-                tooltip.add(I18n.format("bbw.hover.fluidmode.ignore"));
-                break;
+        String fluidModeKey = WandLogicHelper.getFluidModeTooltipKey(wandItem.getFluidMode(stack));
+        if (fluidModeKey != null) {
+            tooltip.add(I18n.format(fluidModeKey));
         }
 
         // Max blocks tooltip
         if (stack.getItem() instanceof IGTTool gtTool) {
-            int blockPlaceLimit = getBlockPlaceLimit(gtTool, stack);
-            if (isUnbreakable(gtTool, stack)) {
-                tooltip.add(I18n.format("bbw.hover.maxblocks", blockPlaceLimit));
-            } else {
-                int remaining = stack.getMaxDamage() - stack.getItemDamage();
-                int maxBlocks = Math.min(remaining, blockPlaceLimit);
-                tooltip.add(I18n.format("bbw.hover.maxblocks", maxBlocks));
-            }
+            boolean unbreakable = isUnbreakable(gtTool, stack);
+            int blockPlaceLimit = WandLogicHelper.calcBlockPlaceLimit(
+                    unbreakable, unbreakable ? 0 : gtTool.getTotalMaxDurability(stack));
+            int remaining = stack.getMaxDamage() - stack.getItemDamage();
+            int maxBlocks = WandLogicHelper.calcMaxBlocks(unbreakable, remaining, blockPlaceLimit);
+            tooltip.add(I18n.format("bbw.hover.maxblocks", maxBlocks));
         }
     }
 
     /**
-         * GT-based wand implementation that uses GT durability instead of vanilla damage. Block placement damage is handled
-         * externally via ToolHelper.damageItem after all blocks are placed.
-         */
-        private static class GTWand implements IWand {
+     * GT-based wand implementation that uses GT durability instead of vanilla damage. Block placement damage is handled
+     * externally via ToolHelper.damageItem after all blocks are placed.
+     */
+    private static class GTWand implements IWand {
 
         private final int blockLimit;
 
-            private GTWand(int blockLimit) {
-                this.blockLimit = blockLimit;
-            }
+        private GTWand(int blockLimit) {
+            this.blockLimit = blockLimit;
+        }
 
         @Override
-            public int getMaxBlocks(ItemStack itemStack) {
-                if (itemStack.getItem() instanceof IGTTool gtTool) {
-                    if (isUnbreakable(gtTool, itemStack)) {
-                        return blockLimit;
-                    }
-                    int remaining = itemStack.getMaxDamage() - itemStack.getItemDamage();
-                    return Math.min(remaining, blockLimit);
-                }
-                return blockLimit;
+        public int getMaxBlocks(ItemStack itemStack) {
+            if (itemStack.getItem() instanceof IGTTool gtTool) {
+                int remaining = itemStack.getMaxDamage() - itemStack.getItemDamage();
+                return WandLogicHelper.calcMaxBlocks(isUnbreakable(gtTool, itemStack), remaining, blockLimit);
             }
-
-            @Override
-            public boolean placeBlock(ItemStack itemStack, EntityLivingBase entityLivingBase) {
-                // Durability is handled externally after all blocks are placed
-                return true;
-            }
+            return Math.max(0, blockLimit);
         }
+
+        @Override
+        public boolean placeBlock(ItemStack itemStack, EntityLivingBase entityLivingBase) {
+            // Durability is handled externally after all blocks are placed
+            return true;
+        }
+    }
 }

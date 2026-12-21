@@ -34,16 +34,8 @@ public class GroovyExpansions {
     }
 
     public static Material.Builder materialBuilder(MaterialEvent event, int id, String s) {
-        String domain, path;
-        if (s.contains(":")) {
-            String[] parts = s.split(":", 2);
-            domain = parts[0];
-            path = parts[1];
-        } else {
-            domain = GroovyScript.getRunConfig().getPackId();
-            path = s;
-        }
-        return materialBuilder(event, id, new ResourceLocation(domain, path));
+        String[] parts = GroovyScriptHelper.splitMaterialResource(s, GroovyScript.getRunConfig().getPackId());
+        return materialBuilder(event, id, new ResourceLocation(parts[0], parts[1]));
     }
 
     public static MaterialToolProperty.Builder toolBuilder(MaterialEvent event, float harvestSpeed, float attackDamage,

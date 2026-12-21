@@ -71,7 +71,7 @@ public final class PreviewCameraController {
     }
 
     static float clampZoom(float zoom) {
-        return MathHelper.clamp(zoom, 3.0F, 999.0F);
+        return FullscreenPreviewMathHelper.clampZoom(zoom);
     }
 
     static float defaultZoom(float largestDimension, float resolutionFactor) {
@@ -229,17 +229,10 @@ public final class PreviewCameraController {
     @SideOnly(Side.CLIENT)
     static void matchBufferAspect(@NotNull StructurePreviewRenderer renderer, int areaWidth, int areaHeight) {
         int scaleFactor = Math.max(1, new ScaledResolution(Minecraft.getMinecraft()).getScaleFactor());
-        int quality = Math.max(256, Math.min(Math.max(1, Math.max(areaWidth, areaHeight)) * scaleFactor,
-                PREVIEW_MAX_RESOLUTION));
-        float aspect = (float) Math.max(1, areaWidth) / Math.max(1, areaHeight);
-        int width = aspect >= 1.0F ? quality : Math.max(96, Math.round(quality * aspect));
-        int height = aspect >= 1.0F ? Math.max(96, Math.round(quality / aspect)) : quality;
-        int currentWidth = renderer.getResolutionWidth();
-        int currentHeight = Math.max(1, renderer.getResolutionHeight());
-        float ratio = Math.abs(width - currentWidth) / (float) Math.max(1, Math.max(width, currentWidth));
-        float aspectDelta = Math.abs(currentWidth / (float) currentHeight - aspect) / Math.max(0.01F, aspect);
-        if (ratio > 0.15F || aspectDelta > 0.06F) {
-            renderer.setFBOSize(width, height);
+        int[] target = FullscreenPreviewMathHelper.computeFboResize(
+                areaWidth, areaHeight, scaleFactor, renderer.getResolutionWidth(), renderer.getResolutionHeight());
+        if (target != null) {
+            renderer.setFBOSize(target[0], target[1]);
         }
     }
 }

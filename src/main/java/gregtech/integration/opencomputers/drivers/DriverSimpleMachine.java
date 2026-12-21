@@ -2,6 +2,7 @@ package gregtech.integration.opencomputers.drivers;
 
 import gregtech.api.metatileentity.SimpleMachineMetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.integration.opencomputers.InputValidator;
 
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
@@ -33,9 +34,9 @@ public class DriverSimpleMachine extends DriverSidedTileEntity {
     @Override
     public ManagedEnvironment createEnvironment(World world, BlockPos pos, EnumFacing side) {
         TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return new EnvironmentSimpleMachine((IGregTechTileEntity) tileEntity,
-                    (SimpleMachineMetaTileEntity) ((IGregTechTileEntity) tileEntity).getMetaTileEntity());
+        if (tileEntity instanceof IGregTechTileEntity gtte &&
+                gtte.getMetaTileEntity() instanceof SimpleMachineMetaTileEntity simpleMachine) {
+            return new EnvironmentSimpleMachine(gtte, simpleMachine);
         }
         return null;
     }
@@ -81,14 +82,12 @@ public class DriverSimpleMachine extends DriverSidedTileEntity {
 
         @Callback(doc = "function():boolean --  Returns is allowInputFromOutputSide enabled for items.")
         public Object[] isAllowInputFromOutputSideItems(final Context context, final Arguments args) {
-            return new Object[] {
-                    tileEntity.isAllowInputFromOutputSideItems() && tileEntity.isAllowInputFromOutputSideFluids() };
+            return new Object[] { tileEntity.isAllowInputFromOutputSideItems() };
         }
 
         @Callback(doc = "function():boolean --  Returns is allowInputFromOutputSide enabled for fluids.")
         public Object[] isAllowInputFromOutputSideFluids(final Context context, final Arguments args) {
-            return new Object[] {
-                    tileEntity.isAllowInputFromOutputSideItems() && tileEntity.isAllowInputFromOutputSideFluids() };
+            return new Object[] { tileEntity.isAllowInputFromOutputSideFluids() };
         }
 
         @Callback(doc = "function(allowInputFromOutputSide:boolean):boolean -- Sets allowInputFromOutputSide enabled for BOTH items and fluids.")
@@ -117,7 +116,7 @@ public class DriverSimpleMachine extends DriverSidedTileEntity {
 
         @Callback(doc = "function(side:number) -- Sets outputFacing.")
         public Object[] setOutputFacing(final Context context, final Arguments args) {
-            tileEntity.setOutputFacing(EnumFacing.values()[args.checkInteger(0)]);
+            tileEntity.setOutputFacing(InputValidator.getEnumArrayIndex(args, 0, EnumFacing.VALUES));
             return new Object[] {};
         }
     }

@@ -6,7 +6,6 @@ import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.util.TextComponentUtil;
-import gregtech.api.util.TextFormattingUtil;
 import gregtech.common.metatileentities.electric.MetaTileEntityBatteryBuffer;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -17,8 +16,6 @@ import net.minecraftforge.common.capabilities.Capability;
 
 import mcjty.theoneprobe.api.IProbeHitData;
 import mcjty.theoneprobe.api.IProbeInfo;
-import mcjty.theoneprobe.api.NumberFormat;
-import mcjty.theoneprobe.apiimpl.elements.ElementProgress;
 import org.jetbrains.annotations.NotNull;
 
 public class BatteryBufferInfoProvider extends CapabilityInfoProvider<IEnergyContainer> {
@@ -40,26 +37,23 @@ public class BatteryBufferInfoProvider extends CapabilityInfoProvider<IEnergyCon
             MetaTileEntity metaTileEntity = iGregTechTileEntity.getMetaTileEntity();
 
             if (metaTileEntity instanceof MetaTileEntityBatteryBuffer) {
-                long averageIn = capability.getInputPerSec() / 20;
+                boolean exact = player.isSneaking();
+                long averageIn = ProbeNumberFormatHelper.averagePerTickFromPerSec(capability.getInputPerSec());
                 ITextComponent averageInFormatted = TextComponentUtil.translationWithColor(
                         TextFormatting.GREEN,
                         "gregtech.battery_buffer.average_input.top",
                         TextComponentUtil.stringWithColor(
                                 TextFormatting.WHITE,
-                                player.isSneaking() || averageIn < 10_000 ?
-                                        TextFormattingUtil.formatNumbers(averageIn) + " EU/t" :
-                                        ElementProgress.format(averageIn, NumberFormat.COMPACT, "EU/t")));
+                                ProbeNumberFormatHelper.formatEuPerTick(averageIn, exact)));
                 probeInfo.text(averageInFormatted.getFormattedText());
 
-                long averageOut = capability.getOutputPerSec() / 20;
+                long averageOut = ProbeNumberFormatHelper.averagePerTickFromPerSec(capability.getOutputPerSec());
                 ITextComponent averageOutFormatted = TextComponentUtil.translationWithColor(
                         TextFormatting.RED,
                         "gregtech.battery_buffer.average_output.top",
                         TextComponentUtil.stringWithColor(
                                 TextFormatting.WHITE,
-                                player.isSneaking() || averageOut < 10_000 ?
-                                        TextFormattingUtil.formatNumbers(averageOut) + " EU/t" :
-                                        ElementProgress.format(averageOut, NumberFormat.COMPACT, "EU/t")));
+                                ProbeNumberFormatHelper.formatEuPerTick(averageOut, exact)));
                 probeInfo.text(averageOutFormatted.getFormattedText());
             }
         }

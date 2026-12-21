@@ -27,28 +27,27 @@ public final class ElasticMaterials {
 
     private static final Map<Material, Entry> ENTRIES = new LinkedHashMap<>();
 
-    // -------------------------------------------------------------------------
-    // Registry
-    // -------------------------------------------------------------------------
-
-    static {
-        // Natural rubber — slimeball-tier baseline
-        registerIfAbsent(Materials.Rubber, 1.0f, 1.0f, 1.0f);
-        // Vulcanised silicone — more durable
-        registerIfAbsent(Materials.SiliconeRubber, 1.05f, 1.0f, 1.05f);
-        // SBR — best synthetic rubber
-        registerIfAbsent(Materials.StyreneButadieneRubber, 1.1f, 1.0f, 1.1f);
-        // Polyethylene — stiffer plastic, lower tier
-        registerIfAbsent(Materials.Polyethylene, 0.8f, 0.9f, 0.8f);
-    }
-
     private ElasticMaterials() {}
+
+    private static void ensureDefaultsRegistered() {
+        // Natural rubber — slimeball-tier baseline
+        if (Materials.Rubber != null) registerIfAbsent(Materials.Rubber, 1.0f, 1.0f, 1.0f);
+        // Vulcanised silicone — more durable
+        if (Materials.SiliconeRubber != null) registerIfAbsent(Materials.SiliconeRubber, 1.05f, 1.0f, 1.05f);
+        // SBR — best synthetic rubber
+        if (Materials.StyreneButadieneRubber != null) {
+            registerIfAbsent(Materials.StyreneButadieneRubber, 1.1f, 1.0f, 1.1f);
+        }
+        // Polyethylene — stiffer plastic, lower tier
+        if (Materials.Polyethylene != null) registerIfAbsent(Materials.Polyethylene, 0.8f, 0.9f, 0.8f);
+    }
 
     /**
      * Returns an unmodifiable view of the elastic-material registry. Used internally by {@code TiCMaterials} when
      * registering BowString/Fletching materials.
      */
     public static Map<Material, Entry> getEntries() {
+        ensureDefaultsRegistered();
         return Collections.unmodifiableMap(ENTRIES);
     }
 
@@ -94,14 +93,24 @@ public final class ElasticMaterials {
         ENTRIES.putIfAbsent(material, new Entry(stringModifier, fletchingAccuracy, fletchingModifier));
     }
 
+    static void unregister(Material material) {
+        ENTRIES.remove(material);
+    }
+
     private static void validate(Material material,
                                  float stringModifier,
                                  float fletchingAccuracy,
                                  float fletchingModifier) {
         if (material == null) throw new IllegalArgumentException("material must not be null");
-        if (stringModifier <= 0) throw new IllegalArgumentException("stringModifier must be > 0");
-        if (fletchingAccuracy <= 0) throw new IllegalArgumentException("fletchingAccuracy must be > 0");
-        if (fletchingModifier <= 0) throw new IllegalArgumentException("fletchingModifier must be > 0");
+        if (!(stringModifier > 0 && Float.isFinite(stringModifier))) {
+            throw new IllegalArgumentException("stringModifier must be finite and > 0");
+        }
+        if (!(fletchingAccuracy > 0 && fletchingAccuracy <= 1.0f)) {
+            throw new IllegalArgumentException("fletchingAccuracy must be in (0, 1]");
+        }
+        if (!(fletchingModifier > 0 && Float.isFinite(fletchingModifier))) {
+            throw new IllegalArgumentException("fletchingModifier must be finite and > 0");
+        }
     }
 
     /** BowString and Fletching stats for a single GT material. */

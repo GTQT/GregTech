@@ -295,7 +295,7 @@ public class ForestryModule extends IntegrationSubmodule {
     private static void registerAlvearyMutator(Method method, Material material, float chance) {
         try {
             ItemStack stack = OreDictUnifier.get(OrePrefix.dust, material);
-            if (stack != ItemStack.EMPTY) {
+            if (!stack.isEmpty()) {
                 method.invoke(null, stack, chance);
             }
         } catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
@@ -403,16 +403,19 @@ public class ForestryModule extends IntegrationSubmodule {
             registerAlvearyMutators();
         }
 
-        if (event.getSide() == Side.CLIENT) {
-            if (areGTBeesEnabled()) {
-                Minecraft.getMinecraft().getItemColors().registerItemColorHandler((stack, tintIndex) -> {
-                    if (stack.getItem() instanceof IColoredItem coloredItem) {
-                        return coloredItem.getColorFromItemstack(stack, tintIndex);
-                    }
-                    return 0xFFFFFF;
-                }, DROPS, COMBS);
-            }
+        if (event.getSide() == Side.CLIENT && areGTBeesEnabled()) {
+            registerBeeItemColors();
         }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void registerBeeItemColors() {
+        Minecraft.getMinecraft().getItemColors().registerItemColorHandler((stack, tintIndex) -> {
+            if (stack.getItem() instanceof IColoredItem coloredItem) {
+                return coloredItem.getColorFromItemstack(stack, tintIndex);
+            }
+            return 0xFFFFFF;
+        }, DROPS, COMBS);
     }
 
     @Override
