@@ -34,13 +34,11 @@ public class BedrockFluidVeinSaveData extends WorldSavedData {
                 BedrockFluidVeinHandler.veinCache.put(coords, info);
             }
         }
-        if (nbt.hasKey("version")) {
-            BedrockFluidVeinHandler.saveDataVersion = nbt.getInteger("version");
-        } else if (fluidList.isEmpty()) {
-            BedrockFluidVeinHandler.saveDataVersion = BedrockFluidVeinHandler.MAX_FLUID_SAVE_DATA_VERSION;
-        } else {
-            BedrockFluidVeinHandler.saveDataVersion = 1;
-        }
+        BedrockFluidVeinHandler.saveDataVersion = BedrockFluidVeinPersistence.resolveSaveDataVersion(
+                nbt.hasKey("version"),
+                nbt.getInteger("version"),
+                fluidList.isEmpty(),
+                BedrockFluidVeinHandler.MAX_FLUID_SAVE_DATA_VERSION);
     }
 
     @Override
