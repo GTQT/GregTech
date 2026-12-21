@@ -12,25 +12,26 @@ import java.util.UUID;
 public class FTBTeamHelper {
 
     public static boolean isSameTeam(UUID first, UUID second) {
-        return Mods.FTB_UTILITIES.isModLoaded() && FTBLibAPI.arePlayersInSameTeam(first, second);
+        if (!FTBPolicyHelper.canCheckSameTeam(Mods.FTB_UTILITIES.isModLoaded(), first, second)) {
+            return false;
+        }
+        return FTBLibAPI.arePlayersInSameTeam(first, second);
     }
 
     public static ForgeTeam getTeam(UUID uuid) {
-        if(!Mods.FTB_UTILITIES.isModLoaded())return null;
-        ForgePlayer p1 = Universe.get().getPlayer(uuid);
+        if (!Mods.FTB_UTILITIES.isModLoaded()) return null;
+        if (!FTBPolicyHelper.canLookupTeam(true, Universe.loaded(), uuid)) return null;
+        Universe universe = Universe.get();
+        if (universe == null) return null;
+        ForgePlayer p1 = universe.getPlayer(uuid);
         if (p1 != null && p1.hasTeam()) {
             return p1.team;
         }
         return null;
     }
-    
 
     public Short getTeamUID(UUID uuid) {
-        if(!Mods.FTB_UTILITIES.isModLoaded())return null;
-        ForgePlayer p1 = Universe.get().getPlayer(uuid);
-        if (p1 != null && p1.hasTeam()) {
-            return p1.team.getUID();
-        }
-        return null;
+        ForgeTeam team = getTeam(uuid);
+        return team != null ? team.getUID() : null;
     }
 }

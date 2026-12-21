@@ -4,6 +4,7 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.properties.PropertyKey;
 import gregtech.api.unification.material.properties.ToolProperty;
+import gregtech.integration.tconstruct.TiCFormulaHelper;
 import gregtech.integration.tconstruct.api.HarvestLevels;
 
 import net.minecraft.block.Block;
@@ -95,6 +96,7 @@ public final class ToolMaterialRegistrar {
     }
 
     /** Registers TiC fluid block models; must be called after {@link #register}. */
+    @SideOnly(Side.CLIENT)
     public static void registerFluidModels() {
         for (MaterialIntegration integration : integrations) {
             integration.registerFluidModel();
@@ -334,7 +336,7 @@ public final class ToolMaterialRegistrar {
         // Level 4 (Cobalt) — no vanilla equivalent, keep TiC's name
 
         HarvestLevels.getNames().forEach((level, name) -> {
-            int colorIndex = Math.min(level - 5, EXTRA_LEVEL_COLORS.length - 1);
+            int colorIndex = TiCFormulaHelper.extraHarvestLevelColorIndex(level, EXTRA_LEVEL_COLORS.length);
             ticNames.put(level, EXTRA_LEVEL_COLORS[colorIndex] + name);
         });
     }

@@ -34,10 +34,39 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static gregtech.api.GTValues.*;
+import static gregtech.api.GTValues.EV;
+import static gregtech.api.GTValues.HV;
+import static gregtech.api.GTValues.IV;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.LuV;
+import static gregtech.api.GTValues.MODID;
+import static gregtech.api.GTValues.MV;
+import static gregtech.api.GTValues.ULV;
+import static gregtech.api.GTValues.UV;
+import static gregtech.api.GTValues.VA;
+import static gregtech.api.GTValues.ZPM;
 import static gregtech.api.recipes.RecipeMaps.LATHE_RECIPES;
-import static gregtech.api.unification.material.Materials.*;
-import static gregtech.api.unification.material.info.MaterialFlags.*;
+import static gregtech.api.unification.material.Materials.Aluminium;
+import static gregtech.api.unification.material.Materials.BlueSteel;
+import static gregtech.api.unification.material.Materials.Darmstadtium;
+import static gregtech.api.unification.material.Materials.HSSE;
+import static gregtech.api.unification.material.Materials.NaquadahAlloy;
+import static gregtech.api.unification.material.Materials.Neutronium;
+import static gregtech.api.unification.material.Materials.RedSteel;
+import static gregtech.api.unification.material.Materials.StainlessSteel;
+import static gregtech.api.unification.material.Materials.Titanium;
+import static gregtech.api.unification.material.Materials.TungstenSteel;
+import static gregtech.api.unification.material.Materials.VanadiumSteel;
+import static gregtech.api.unification.material.Materials.Wood;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_BOLT_SCREW;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_CURVED_PLATE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_GEAR;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_LONG_ROD;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_PLATE;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_RING;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROD;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SMALL_GEAR;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SPRING_SMALL;
 import static gregtech.api.unification.material.properties.PropertyKey.GEM;
 import static gregtech.api.util.Mods.Names.GTQT_TEST;
 import static net.minecraftforge.fml.common.Loader.isModLoaded;
@@ -121,24 +150,36 @@ public class ToolRecipeHandler {
 
     public static void registerPowerUnitRecipes() {
         for (int tier : powerUnitItems.keySet()) {
+            MetaValueItem powerUnitItem = powerUnitItems.get(tier);
             List<MetaValueItem> tieredBatteryItems = batteryItems.get(tier);
+            Material baseMaterial = baseMaterials.get(tier);
+            MetaValueItem motorItem = motorItems.get(tier);
+            if (!ToolRecipeHelper.hasValidPowerUnitData(powerUnitItem != null,
+                    tieredBatteryItems != null && !tieredBatteryItems.isEmpty(),
+                    baseMaterial != null, motorItem != null)) {
+                continue;
+            }
             for (MetaValueItem batteryItem : tieredBatteryItems) {
                 ItemStack batteryStack = batteryItem.getStackForm();
-                long maxCharge = batteryStack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null)
-                        .getMaxCharge();
-                ItemStack powerUnitStack = powerUnitItems.get(tier).getMaxChargeOverrideStack(maxCharge);
-                String recipeName = String.format("%s_%s", powerUnitItems.get(tier).unlocalizedName,
-                        batteryItem.unlocalizedName);
+                IElectricItem electricBattery = batteryStack.getCapability(
+                        GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
+                if (electricBattery == null) {
+                    continue;
+                }
+                long maxCharge = electricBattery.getMaxCharge();
+                ItemStack powerUnitStack = powerUnitItem.getMaxChargeOverrideStack(maxCharge);
+                String recipeName = ToolRecipeHelper.formatPowerUnitRecipeName(
+                        powerUnitItem.unlocalizedName, batteryItem.unlocalizedName);
 
                 ModHandler.addShapedEnergyTransferRecipe(recipeName, powerUnitStack,
                         Ingredient.fromStacks(batteryStack), true, false,
                         "YRf", "PSP", "XPH",
-                        'R', new UnificationEntry(OrePrefix.stick, baseMaterials.get(tier)),
-                        'P', new UnificationEntry(OrePrefix.plate, baseMaterials.get(tier)),
-                        'S', new UnificationEntry(OrePrefix.spring, baseMaterials.get(tier)),
-                        'Y', new UnificationEntry(OrePrefix.screw, baseMaterials.get(tier)),
+                        'R', new UnificationEntry(OrePrefix.stick, baseMaterial),
+                        'P', new UnificationEntry(OrePrefix.plate, baseMaterial),
+                        'S', new UnificationEntry(OrePrefix.spring, baseMaterial),
+                        'Y', new UnificationEntry(OrePrefix.screw, baseMaterial),
                         'H', batteryStack,
-                        'X', motorItems.get(tier).getStackForm());
+                        'X', motorItem.getStackForm());
             }
         }
     }
@@ -243,7 +284,9 @@ public class ToolRecipeHandler {
                     'I', ingot);
 
             // Pocket Multitool
-            if (material.hasFlags(GENERATE_LONG_ROD, GENERATE_RING, GENERATE_BOLT_SCREW)) {
+            if (ToolRecipeHelper.shouldGeneratePocketMultitool(true,
+                    material.hasFlag(GENERATE_LONG_ROD), material.hasFlag(GENERATE_RING),
+                    material.hasFlag(GENERATE_BOLT_SCREW))) {
                 addToolRecipe(material, ToolItems.MULTITOOL_CLOSED, true,
                         "wPR", "PPS", "RSB",
                         'B', new UnificationEntry(OrePrefix.screw, material),
@@ -252,15 +295,18 @@ public class ToolRecipeHandler {
                         'R', new UnificationEntry(OrePrefix.ring, material));
             }
         }
-        if (material.hasFlag(GENERATE_ROD)) {
+        boolean hasRod = material.hasFlag(GENERATE_ROD);
+        boolean hasPlate = material.hasFlag(GENERATE_PLATE);
+        boolean hasBoltScrew = material.hasFlag(GENERATE_BOLT_SCREW);
+        if (hasRod) {
             UnificationEntry rod = new UnificationEntry(OrePrefix.stick, material);
-            if (material.hasFlag(GENERATE_PLATE)) {
+            if (hasPlate) {
                 addToolRecipe(material, ToolItems.BUTCHERY_KNIFE, false,
                         "PPf", "PP ", "Sh ",
                         'P', plate,
                         'S', rod);
 
-                if (material.hasFlag(GENERATE_BOLT_SCREW)) {
+                if (ToolRecipeHelper.shouldGenerateBoltScrewRodTools(true, true, hasBoltScrew)) {
                     addToolRecipe(material, ToolItems.WIRE_CUTTER, false,
                             "PfP", "hPd", "STS",
                             'P', plate,
@@ -283,7 +329,7 @@ public class ToolRecipeHandler {
                 }
             }
 
-            if (material.hasFlag(GENERATE_BOLT_SCREW) && material.hasFlag(GENERATE_RING)) {
+            if (ToolRecipeHelper.shouldGenerateToolbelt(true, hasBoltScrew, material.hasFlag(GENERATE_RING))) {
                 addToolRecipe(material, ToolItems.TOOLBELT, false,
                         "SSS", "LLL", "RSR",
                         'L', Items.LEATHER,
@@ -302,7 +348,7 @@ public class ToolRecipeHandler {
                     'D', new UnificationEntry(OrePrefix.dye, MarkerMaterials.Color.Blue));
         }
 
-        if (material.hasFlag(GENERATE_CURVED_PLATE) && material.hasFlag(GENERATE_BOLT_SCREW)) {
+        if (ToolRecipeHelper.shouldGeneratePincers(material.hasFlag(GENERATE_CURVED_PLATE), hasBoltScrew)) {
             addToolRecipe(material, ToolItems.PINCERS, false,
                     "XhX", " T ", "SdS",
                     'X', new UnificationEntry(OrePrefix.plateCurved, material),
@@ -310,7 +356,7 @@ public class ToolRecipeHandler {
                     'S', stick);
         }
 
-        if (material.hasFlags(GENERATE_PLATE) && material.hasFlags(GENERATE_ROD)) {
+        if (ToolRecipeHelper.shouldGenerateUniversalSpade(hasPlate, hasRod)) {
             // Universal Spade
             addToolRecipe(material, ToolItems.UNIVERSAL_SPADE, true,
                     "hPP", "DRP", "RDf",
@@ -319,10 +365,8 @@ public class ToolRecipeHandler {
                     'D', new UnificationEntry(OrePrefix.dye, MarkerMaterials.Color.Blue));
         }
 
-        if (material.hasFlags(GENERATE_SPRING_SMALL) && material.hasFlags(GENERATE_SMALL_GEAR)
-                && material !=
-                Materials.Steel) // Do not generate Steel Flint And Steel because the vanilla Flint And Steel is Steel yet.
-        {
+        if (ToolRecipeHelper.shouldGenerateFlintAndSteel(material.hasFlag(GENERATE_SPRING_SMALL),
+                material.hasFlag(GENERATE_SMALL_GEAR), material == Materials.Steel)) {
             // Flint And Steel
             addToolRecipe(material, ToolItems.FLINT_AND_STEEL, false,
                     " G ", " F ", " S ",
@@ -331,15 +375,16 @@ public class ToolRecipeHandler {
                     'F', new ItemStack(Items.FLINT));
         }
     }
+
     private static void processTreeTap(OrePrefix orePrefix, Material material, MaterialToolProperty property) {
         // tree tap
         OrePrefix toolPrefix = OrePrefix.pipeSmallFluid;
         addElectricToolRecipe(toolPrefix, material, new IGTTool[] { ToolItems.TREE_TAP_LV, ToolItems.TREE_TAP_HV, ToolItems.TREE_TAP_IV });
     }
 
-
     private static void processElectricTool(OrePrefix prefix, Material material, MaterialToolProperty property) {
-        final long voltageMultiplier = material.getBlastTemperature() > 2800 ? VA[LV] : VA[ULV];
+        final long voltageMultiplier = ToolRecipeHelper.getVoltageMultiplier(
+                material.getBlastTemperature(), VA[ULV], VA[LV]);
         OrePrefix toolPrefix;
 
         if (material.hasFlag(GENERATE_PLATE)) {
@@ -398,7 +443,7 @@ public class ToolRecipeHandler {
                 LATHE_RECIPES.recipeBuilder()
                         .input(OrePrefix.gear, material)
                         .output(toolPrefix, material)
-                        .duration((int) material.getMass() * 4)
+                        .duration(ToolRecipeHelper.computeBuzzsawLatheDuration(material.getMass()))
                         .EUt(GTUtility.scaleVoltage(8 * voltageMultiplier, material.getWorkingTier()))
                         .buildAndRegister();
             }
@@ -505,12 +550,11 @@ public class ToolRecipeHandler {
 
     public static void addToolRecipe(@NotNull Material material, @NotNull IGTTool tool, boolean mirrored,
                                      Object... recipe) {
+        String recipeName = ToolRecipeHelper.formatToolRecipeName(tool.getToolId(), material.toString());
         if (mirrored) {
-            ModHandler.addMirroredShapedRecipe(String.format("%s_%s", tool.getToolId(), material),
-                    tool.get(material), recipe);
+            ModHandler.addMirroredShapedRecipe(recipeName, tool.get(material), recipe);
         } else {
-            ModHandler.addShapedRecipe(String.format("%s_%s", tool.getToolId(), material),
-                    tool.get(material), recipe);
+            ModHandler.addShapedRecipe(recipeName, tool.get(material), recipe);
         }
     }
 

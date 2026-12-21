@@ -5,6 +5,7 @@ import gregtech.api.items.metaitem.stats.IMouseEventHandler;
 import gregtech.api.network.IPacket;
 import gregtech.api.network.IServerExecutor;
 import gregtech.api.util.GTLog;
+import gregtech.core.network.InboundPacketBuffer;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -49,9 +50,9 @@ public class PacketItemMouseEvent implements IPacket, IServerExecutor {
     @Override
     public void executeServer(NetHandlerPlayServer handler) {
         EntityPlayerMP player = handler.player;
-        int ordinal = internalBuffer.isReadable() ? internalBuffer.readUnsignedByte() : -1;
-        if (ordinal < 0 || ordinal >= EnumHand.values().length) {
-            GTLog.logger.error("Invalid mouse event hand {} from {}", ordinal, player.getName());
+        int ordinal = KeysPressedCodecHelper.readHandOrdinal(internalBuffer, EnumHand.values().length);
+        if (ordinal < 0) {
+            GTLog.logger.error("Invalid mouse event hand from {}", player.getName());
             return;
         }
         EnumHand hand = EnumHand.values()[ordinal];
@@ -59,8 +60,8 @@ public class PacketItemMouseEvent implements IPacket, IServerExecutor {
 
         IMouseEventHandler mouseEventHandler = IMouseEventHandler.getHandler(stack);
         if (mouseEventHandler != null) {
-            mouseEventHandler.handleMouseEventServer(new PacketBuffer(internalBuffer.asReadOnly()), player, hand,
-                    stack);
+            mouseEventHandler.handleMouseEventServer(new InboundPacketBuffer(internalBuffer.asReadOnly()), player,
+                    hand, stack);
         }
     }
 }

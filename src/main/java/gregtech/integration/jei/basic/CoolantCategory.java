@@ -49,7 +49,7 @@ public class CoolantCategory extends BasicRecipeCategory<CoolantInfo, CoolantInf
 
         fluidStackGroup.init(0, true, 55, 9);
         fluidStackGroup.set(0, recipeWrapper.coolant);
-        fluidStackGroup.init(1, true, 105, 9);
+        fluidStackGroup.init(1, false, 105, 9);
         fluidStackGroup.set(1, recipeWrapper.hotCoolant);
     }
 

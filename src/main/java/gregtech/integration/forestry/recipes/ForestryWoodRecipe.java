@@ -12,9 +12,7 @@ import forestry.api.arboriculture.EnumForestryWoodType;
 import forestry.api.arboriculture.EnumVanillaWoodType;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import static gregtech.api.GTValues.MODID;
 import static gregtech.loaders.recipe.WoodRecipeLoader.registerWoodTypeRecipe;
@@ -32,35 +30,30 @@ public class ForestryWoodRecipe {
         FIREPROOF_ENTRIES = new ArrayList<>();
         VANILLA_FIREPROOF_ENTRIES = new ArrayList<>();
 
-        int plankId = -1, logId = -1, slabId = -1;
-        List<String> woodNames = Arrays.stream(EnumForestryWoodType.values()).map(Enum::name)
-                .collect(Collectors.toList());
-        for (int i = 0; i < woodNames.size(); i++) {
-            String woodName = woodNames.get(i).toLowerCase();
-            int plankMeta = i % 16;
-            int logMeta = i % 4;
-            int slabMeta = i % 8;
-            if (plankMeta == 0) plankId++;
-            if (logMeta == 0) logId++;
-            if (slabMeta == 0) slabId++;
+        EnumForestryWoodType[] forestryWoods = EnumForestryWoodType.values();
+        for (int i = 0; i < forestryWoods.length; i++) {
+            String woodName = ForestryWoodHelper.normalizeWoodName(forestryWoods[i].name());
+            int plankId = ForestryWoodHelper.plankBlockIndex(i);
+            int plankMeta = ForestryWoodHelper.plankMeta(i);
+            int logId = ForestryWoodHelper.logBlockIndex(i);
+            int logMeta = ForestryWoodHelper.logMeta(i);
+            int slabId = ForestryWoodHelper.slabBlockIndex(i);
+            int slabMeta = ForestryWoodHelper.slabMeta(i);
             DEFAULT_ENTRIES.add(getEntry(woodName, plankMeta, logMeta, slabMeta, plankId, logId, slabId, ""));
             FIREPROOF_ENTRIES
                     .add(getEntry(woodName, plankMeta, logMeta, slabMeta, plankId, logId, slabId, "fireproof."));
         }
 
-        plankId = -1;
-        logId = -1;
-        slabId = -1;
-        List<String> vanillaWoodNames = Arrays.stream(EnumVanillaWoodType.values()).map(Enum::name)
-                .collect(Collectors.toList());
-        for (int i = 0; i < vanillaWoodNames.size(); i++) {
-            int plankMeta = i % 16;
-            int logMeta = i % 4;
-            int slabMeta = i % 8;
-            if (plankMeta == 0) plankId++;
-            if (logMeta == 0) logId++;
-            if (slabMeta == 0) slabId++;
-            VANILLA_FIREPROOF_ENTRIES.add(getEntry(vanillaWoodNames.get(i).toLowerCase(), plankMeta, logMeta,
+        EnumVanillaWoodType[] vanillaWoods = EnumVanillaWoodType.values();
+        for (int i = 0; i < vanillaWoods.length; i++) {
+            String woodName = ForestryWoodHelper.normalizeWoodName(vanillaWoods[i].name());
+            int plankId = ForestryWoodHelper.plankBlockIndex(i);
+            int plankMeta = ForestryWoodHelper.plankMeta(i);
+            int logId = ForestryWoodHelper.logBlockIndex(i);
+            int logMeta = ForestryWoodHelper.logMeta(i);
+            int slabId = ForestryWoodHelper.slabBlockIndex(i);
+            int slabMeta = ForestryWoodHelper.slabMeta(i);
+            VANILLA_FIREPROOF_ENTRIES.add(getEntry(woodName, plankMeta, logMeta,
                     slabMeta, plankId, logId, slabId, "vanilla.fireproof."));
         }
     }
@@ -84,11 +77,13 @@ public class ForestryWoodRecipe {
         String[] types = { "planks_", "slabs_", "fences_", "fence_gates_", "stairs_" };
         for (WoodTypeEntry entry : DEFAULT_ENTRIES) {
             for (String type : types) {
-                ModHandler.removeRecipeByName(Mods.Forestry.getResource(type + entry.woodName));
+                ModHandler.removeRecipeByName(
+                        Mods.Forestry.getResource(ForestryWoodHelper.removalRecipeName("", type, entry.woodName)));
             }
 
             // only for normal woods
-            ModHandler.removeRecipeByName(Mods.Forestry.getResource("doors_" + entry.woodName));
+            ModHandler.removeRecipeByName(
+                    Mods.Forestry.getResource(ForestryWoodHelper.removalRecipeName("", "doors_", entry.woodName)));
 
             registerWoodTypeRecipe("forestry", entry);
             registerWoodUnificationInfo(entry);
@@ -96,7 +91,8 @@ public class ForestryWoodRecipe {
 
         for (WoodTypeEntry entry : FIREPROOF_ENTRIES) {
             for (String type : types) {
-                ModHandler.removeRecipeByName(Mods.Forestry.getResource("fireproof_" + type + entry.woodName));
+                ModHandler.removeRecipeByName(Mods.Forestry.getResource(
+                        ForestryWoodHelper.removalRecipeName("fireproof_", type, entry.woodName)));
             }
 
             registerWoodTypeRecipe("forestry_fireproof", entry);
@@ -105,7 +101,8 @@ public class ForestryWoodRecipe {
 
         for (WoodTypeEntry entry : VANILLA_FIREPROOF_ENTRIES) {
             for (String type : types) {
-                ModHandler.removeRecipeByName(Mods.Forestry.getResource("fireproof_" + type + entry.woodName));
+                ModHandler.removeRecipeByName(Mods.Forestry.getResource(
+                        ForestryWoodHelper.removalRecipeName("fireproof_", type, entry.woodName)));
             }
 
             registerWoodTypeRecipe("forestry_vanilla_fireproof", entry);

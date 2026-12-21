@@ -18,14 +18,11 @@ import net.minecraft.init.Items;
 import net.minecraft.item.EnumDyeColor;
 import net.minecraft.item.ItemStack;
 
-import com.google.common.base.CaseFormat;
 import team.chisel.api.carving.ICarvingGroup;
 import team.chisel.common.carving.Carving;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
 
@@ -33,7 +30,10 @@ import static gregtech.api.GTValues.ULV;
 import static gregtech.api.GTValues.VH;
 import static gregtech.api.unification.ore.OrePrefix.toolHeadBuzzSaw;
 import static gregtech.integration.chisel.loaders.ChiselMachineRegistration.AUTO_CHISEL;
-import static gregtech.loaders.recipe.CraftingComponent.*;
+import static gregtech.loaders.recipe.CraftingComponent.CIRCUIT;
+import static gregtech.loaders.recipe.CraftingComponent.HULL;
+import static gregtech.loaders.recipe.CraftingComponent.MOTOR;
+import static gregtech.loaders.recipe.CraftingComponent.SENSOR;
 
 public class ChiselBlocksRecipe {
 
@@ -43,7 +43,7 @@ public class ChiselBlocksRecipe {
                 new ItemStack(Items.BOOK, 3));
         String[] bookshelf = new String[] { "oak", "spruce", "birch", "jungle", "acacia", "darkoak" };
         for (int i = 0; i < bookshelf.length; i++) {
-            ChiselUtil.addGroup("bookshelf" + bookshelf[i].toUpperCase());
+            ChiselUtil.addGroup(ChiselRecipeHelper.bookshelfGroupName(bookshelf[i]));
             RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
                     .inputs(new ItemStack(Blocks.PLANKS, 6, i))
                     .inputs(new ItemStack(Items.BOOK, 3))
@@ -103,31 +103,30 @@ public class ChiselBlocksRecipe {
         while (i < Materials.CHEMICAL_DYES.length) {
             EnumDyeColor color = EnumDyeColor.byMetadata(i);
             EnumDyeColor dyeColor = EnumDyeColor.values()[i];
-            String colorName = dyeColor.toString().equals("silver") ?
-                    "LightGray" :
-                    CaseFormat.LOWER_UNDERSCORE.to(CaseFormat.UPPER_CAMEL, dyeColor.getName());
+            String lampGroup = ChiselRecipeHelper.lampGroupName(dyeColor, false);
             BlockLamp lamp = MetaBlocks.LAMPS.get(color);
 
-            ChiselUtil.addGroup("lamp" + colorName);
+            ChiselUtil.addGroup(lampGroup);
             {
                 int lampMeta = 0;
                 while (lampMeta < lamp.getItemMetadataStates()) {
                     if (Mods.ProjectRedIllumination.isModLoaded()) {
-                        ChiselUtil.addVariation("lamp" + colorName,
+                        ChiselUtil.addVariation(lampGroup,
                                 ModUtility.getModItem(Mods.Names.PROJECT_RED_ILLUMINATION, "lamp", 1, i));
-                        ChiselUtil.addVariation("lamp" + colorName,
+                        ChiselUtil.addVariation(lampGroup,
                                 ModUtility.getModItem(Mods.Names.PROJECT_RED_ILLUMINATION, "lamp", 1, i + 16));
                     }
-                    ChiselUtil.addVariation("lamp" + colorName, new ItemStack(lamp, 1, lampMeta));
+                    ChiselUtil.addVariation(lampGroup, new ItemStack(lamp, 1, lampMeta));
                     lampMeta++;
                 }
             }
 
             lamp = MetaBlocks.BORDERLESS_LAMPS.get(color);
-            ChiselUtil.addGroup("lampBorderless" + colorName);
+            String borderlessGroup = ChiselRecipeHelper.lampGroupName(dyeColor, true);
+            ChiselUtil.addGroup(borderlessGroup);
             int lampMeta = 0;
             while (lampMeta < lamp.getItemMetadataStates()) {
-                ChiselUtil.addVariation("lampBorderless" + colorName, new ItemStack(lamp, 1, lampMeta));
+                ChiselUtil.addVariation(borderlessGroup, new ItemStack(lamp, 1, lampMeta));
                 lampMeta++;
             }
             i++;
@@ -152,37 +151,15 @@ public class ChiselBlocksRecipe {
             ICarvingGroup group = Carving.chisel.getGroup(groupName);
             if (group == null) continue;
 
-            List<ItemStack> stacks = getUniqueStacks(Carving.chisel.getItemsForChiseling(group));
-
-            for (ItemStack target : stacks) {
-                for (ItemStack input : stacks) {
-                    if (input.isItemEqual(target)) continue;
-
-                    String key = itemKey(input) + ">" + itemKey(target);
-                    if (!registeredRecipes.add(key)) continue;
-
-                    RecipeMaps.AUTO_CHISEL_RECIPES.recipeBuilder()
+            ChiselRecipeHelper.forEachUniqueAutoChiselPair(
+                    Carving.chisel.getItemsForChiseling(group),
+                    registeredRecipes,
+                    (input, target) -> RecipeMaps.AUTO_CHISEL_RECIPES.recipeBuilder()
                             .inputs(input.copy())
                             .notConsumable(target.copy())
                             .outputs(target.copy())
                             .duration(10).EUt(VH[ULV])
-                            .buildAndRegister();
-                }
-            }
+                            .buildAndRegister());
         }
-    }
-
-    private static List<ItemStack> getUniqueStacks(List<ItemStack> stacks) {
-        List<ItemStack> unique = new ArrayList<>();
-        for (ItemStack stack : stacks) {
-            if (!stack.isEmpty() && unique.stream().noneMatch(s -> s.isItemEqual(stack))) {
-                unique.add(stack);
-            }
-        }
-        return unique;
-    }
-
-    private static String itemKey(ItemStack stack) {
-        return stack.getItem().getRegistryName() + "@" + stack.getMetadata();
     }
 }

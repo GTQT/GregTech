@@ -15,8 +15,6 @@ import net.minecraft.util.math.BlockPos;
 
 public class PacketPluginSynced implements IPacket, IServerExecutor {
 
-    private static final double SQRT_TWO = Math.sqrt(2.0D);
-
     private int dimension;
     private BlockPos pos;
     private int id;
@@ -53,8 +51,7 @@ public class PacketPluginSynced implements IPacket, IServerExecutor {
         TileEntity te = ServerPacketTarget.loadedTile(handler.player, dimension, pos);
         if (te instanceof IGregTechTileEntity holder &&
                 holder.getMetaTileEntity() instanceof MetaTileEntityMonitorScreen screen) {
-            double clampedScale = Math.min(Math.max(screen.scale, 1.0F), 8.0F);
-            double maxReach = 8.0D + (clampedScale - 1.0D) * SQRT_TWO;
+            double maxReach = ServerPacketTarget.monitorReach(screen.scale);
             if (!ServerPacketTarget.inReach(handler.player.dimension, dimension,
                     handler.player.getDistanceSqToCenter(pos), maxReach)) {
                 GTLog.logger.error("Rejected monitor plugin action from {} targeting {} at scale {}",

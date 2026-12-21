@@ -15,7 +15,16 @@ import slimeknights.mantle.util.RecipeMatch;
 import slimeknights.tconstruct.library.TinkerRegistry;
 import slimeknights.tconstruct.library.smeltery.CastingRecipe;
 
-import static gregtech.common.items.MetaItems.*;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_BOLT;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_GEAR;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_GEAR_SMALL;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_PLATE;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_RING;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_ROD;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_ROD_LONG;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_ROTOR;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_ROUND;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_SCREW;
 
 /**
  * Registers TiC smeltery casting recipes for GT materials: melting the processed form and casting it on the
@@ -74,8 +83,6 @@ public final class CastingHandler {
     }
 
     private static int calcCooldownTime(Fluid fluid, int amount) {
-        int time = 120;
-        int temperature = fluid.getTemperature() - 300;
-        return time + temperature * amount / 1200;
+        return TiCFormulaHelper.calcCastingCooldown(fluid.getTemperature(), amount);
     }
 }

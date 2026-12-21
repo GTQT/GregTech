@@ -18,35 +18,20 @@ public class ForestryUtil {
 
     @Nullable
     public static IAlleleBeeEffect getEffect(@NotNull Mods mod, @NotNull String name) {
-        String s = switch (mod) {
-            case ExtraBees -> "extrabees.effect." + name;
-            case MagicBees -> "magicbees.effect" + name;
-            case GregTech -> "gregtech.effect." + name;
-            default -> "forestry.effect" + name;
-        };
-        return (IAlleleBeeEffect) AlleleManager.alleleRegistry.getAllele(s);
+        return (IAlleleBeeEffect) AlleleManager.alleleRegistry.getAllele(
+                ForestryAlleleHelper.effectAlleleUid(mod.name(), name));
     }
 
     @Nullable
     public static IAlleleFlowers getFlowers(@NotNull Mods mod, @NotNull String name) {
-        String s = switch (mod) {
-            case ExtraBees -> "extrabees.flower." + name;
-            case MagicBees -> "magicbees.flower" + name;
-            case GregTech -> "gregtech.flower." + name;
-            default -> "forestry.flowers" + name;
-        };
-        return (IAlleleFlowers) AlleleManager.alleleRegistry.getAllele(s);
+        return (IAlleleFlowers) AlleleManager.alleleRegistry.getAllele(
+                ForestryAlleleHelper.flowersAlleleUid(mod.name(), name));
     }
 
     @Nullable
     public static IAlleleBeeSpecies getSpecies(@NotNull Mods mod, @NotNull String name) {
-        String s = switch (mod) {
-            case ExtraBees -> "extrabees.species." + name;
-            case MagicBees -> "magicbees.species" + name;
-            case GregTech -> "gregtech.species." + name;
-            default -> "forestry.species" + name;
-        };
-        return (IAlleleBeeSpecies) AlleleManager.alleleRegistry.getAllele(s);
+        return (IAlleleBeeSpecies) AlleleManager.alleleRegistry.getAllele(
+                ForestryAlleleHelper.speciesAlleleUid(mod.name(), name));
     }
 
     @NotNull

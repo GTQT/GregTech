@@ -51,17 +51,289 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import static gregtech.api.GTValues.*;
-import static gregtech.api.recipes.RecipeMaps.*;
-import static gregtech.api.unification.material.Materials.*;
-import static gregtech.api.unification.ore.OrePrefix.*;
+import static gregtech.api.GTValues.EV;
+import static gregtech.api.GTValues.HV;
+import static gregtech.api.GTValues.IV;
+import static gregtech.api.GTValues.L;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.LuV;
+import static gregtech.api.GTValues.MV;
+import static gregtech.api.GTValues.SECOND;
+import static gregtech.api.GTValues.ULV;
+import static gregtech.api.GTValues.UV;
+import static gregtech.api.GTValues.VA;
+import static gregtech.api.GTValues.ZPM;
+import static gregtech.api.recipes.RecipeMaps.ALLOY_SMELTER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.ASSEMBLER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.BATH_CONDENSER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.BENDER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.BLAST_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.CANNER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.CHEMICAL_BATH_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.COKE_OVEN_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.COMPRESSOR_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.EXTRACTOR_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.EXTRUDER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.FLUID_HEATER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.FLUID_SOLIDFICATION_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.FORGE_HAMMER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.FORMING_PRESS_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.LASER_ENGRAVER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.MACERATOR_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.MIXER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.PRIMITIVE_BLAST_FURNACE_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.ROASTER_RECIPES;
+import static gregtech.api.unification.material.Materials.Acetone;
+import static gregtech.api.unification.material.Materials.Aluminium;
+import static gregtech.api.unification.material.Materials.Andesite;
+import static gregtech.api.unification.material.Materials.AntimonyTrioxide;
+import static gregtech.api.unification.material.Materials.ArsenicTrioxide;
+import static gregtech.api.unification.material.Materials.Ash;
+import static gregtech.api.unification.material.Materials.BandedIron;
+import static gregtech.api.unification.material.Materials.Basalt;
+import static gregtech.api.unification.material.Materials.Bone;
+import static gregtech.api.unification.material.Materials.Brass;
+import static gregtech.api.unification.material.Materials.Bronze;
+import static gregtech.api.unification.material.Materials.Carbon;
+import static gregtech.api.unification.material.Materials.CarbonMonoxide;
+import static gregtech.api.unification.material.Materials.Chalcopyrite;
+import static gregtech.api.unification.material.Materials.Charcoal;
+import static gregtech.api.unification.material.Materials.Chrome;
+import static gregtech.api.unification.material.Materials.Coal;
+import static gregtech.api.unification.material.Materials.CobaltOxide;
+import static gregtech.api.unification.material.Materials.Cobaltite;
+import static gregtech.api.unification.material.Materials.Coke;
+import static gregtech.api.unification.material.Materials.Concrete;
+import static gregtech.api.unification.material.Materials.Copper;
+import static gregtech.api.unification.material.Materials.Creosote;
+import static gregtech.api.unification.material.Materials.CupricOxide;
+import static gregtech.api.unification.material.Materials.DarkAsh;
+import static gregtech.api.unification.material.Materials.Darmstadtium;
+import static gregtech.api.unification.material.Materials.Diamond;
+import static gregtech.api.unification.material.Materials.Diorite;
+import static gregtech.api.unification.material.Materials.DistilledWater;
+import static gregtech.api.unification.material.Materials.Electrum;
+import static gregtech.api.unification.material.Materials.EnderPearl;
+import static gregtech.api.unification.material.Materials.Endstone;
+import static gregtech.api.unification.material.Materials.Ferrosilite;
+import static gregtech.api.unification.material.Materials.Galena;
+import static gregtech.api.unification.material.Materials.Garnierite;
+import static gregtech.api.unification.material.Materials.Glass;
+import static gregtech.api.unification.material.Materials.Glowstone;
+import static gregtech.api.unification.material.Materials.Gold;
+import static gregtech.api.unification.material.Materials.Granite;
+import static gregtech.api.unification.material.Materials.GraniteBlack;
+import static gregtech.api.unification.material.Materials.GraniteRed;
+import static gregtech.api.unification.material.Materials.GreenSapphire;
+import static gregtech.api.unification.material.Materials.HighPressureSteam;
+import static gregtech.api.unification.material.Materials.Ice;
+import static gregtech.api.unification.material.Materials.Iridium;
+import static gregtech.api.unification.material.Materials.Iron;
+import static gregtech.api.unification.material.Materials.Lead;
+import static gregtech.api.unification.material.Materials.Magnesia;
+import static gregtech.api.unification.material.Materials.Magnesite;
+import static gregtech.api.unification.material.Materials.Marble;
+import static gregtech.api.unification.material.Materials.Massicot;
+import static gregtech.api.unification.material.Materials.Meat;
+import static gregtech.api.unification.material.Materials.NaquadahAlloy;
+import static gregtech.api.unification.material.Materials.Netherrack;
+import static gregtech.api.unification.material.Materials.Neutronium;
+import static gregtech.api.unification.material.Materials.Oxygen;
+import static gregtech.api.unification.material.Materials.Paper;
+import static gregtech.api.unification.material.Materials.Pentlandite;
+import static gregtech.api.unification.material.Materials.Platinum;
+import static gregtech.api.unification.material.Materials.Polybenzimidazole;
+import static gregtech.api.unification.material.Materials.Polycaprolactam;
+import static gregtech.api.unification.material.Materials.Polydimethylsiloxane;
+import static gregtech.api.unification.material.Materials.Polyethylene;
+import static gregtech.api.unification.material.Materials.Polytetrafluoroethylene;
+import static gregtech.api.unification.material.Materials.PolyvinylAcetate;
+import static gregtech.api.unification.material.Materials.Pyrite;
+import static gregtech.api.unification.material.Materials.RawRubber;
+import static gregtech.api.unification.material.Materials.Redrock;
+import static gregtech.api.unification.material.Materials.RhodiumPlatedPalladium;
+import static gregtech.api.unification.material.Materials.RoseGold;
+import static gregtech.api.unification.material.Materials.Ruby;
+import static gregtech.api.unification.material.Materials.Sapphire;
+import static gregtech.api.unification.material.Materials.Silicon;
+import static gregtech.api.unification.material.Materials.SiliconDioxide;
+import static gregtech.api.unification.material.Materials.SiliconeRubber;
+import static gregtech.api.unification.material.Materials.Silver;
+import static gregtech.api.unification.material.Materials.Soapstone;
+import static gregtech.api.unification.material.Materials.SolderingAlloy;
+import static gregtech.api.unification.material.Materials.Sphalerite;
+import static gregtech.api.unification.material.Materials.StainlessSteel;
+import static gregtech.api.unification.material.Materials.Steam;
+import static gregtech.api.unification.material.Materials.SteamExhaust;
+import static gregtech.api.unification.material.Materials.Steel;
+import static gregtech.api.unification.material.Materials.Stibnite;
+import static gregtech.api.unification.material.Materials.Stone;
+import static gregtech.api.unification.material.Materials.SulfurDioxide;
+import static gregtech.api.unification.material.Materials.SupercriticalSteam;
+import static gregtech.api.unification.material.Materials.Talc;
+import static gregtech.api.unification.material.Materials.Tetrahedrite;
+import static gregtech.api.unification.material.Materials.Titanium;
+import static gregtech.api.unification.material.Materials.Toluene;
+import static gregtech.api.unification.material.Materials.Tungsten;
+import static gregtech.api.unification.material.Materials.TungstenSteel;
+import static gregtech.api.unification.material.Materials.Water;
+import static gregtech.api.unification.material.Materials.WaterproofPaint;
+import static gregtech.api.unification.material.Materials.Wood;
+import static gregtech.api.unification.material.Materials.WroughtIron;
+import static gregtech.api.unification.material.Materials.Zincite;
+import static gregtech.api.unification.ore.OrePrefix.block;
+import static gregtech.api.unification.ore.OrePrefix.cableGtSingle;
+import static gregtech.api.unification.ore.OrePrefix.circuit;
+import static gregtech.api.unification.ore.OrePrefix.craftingLens;
+import static gregtech.api.unification.ore.OrePrefix.dust;
+import static gregtech.api.unification.ore.OrePrefix.dustImpure;
+import static gregtech.api.unification.ore.OrePrefix.dustTiny;
+import static gregtech.api.unification.ore.OrePrefix.foil;
+import static gregtech.api.unification.ore.OrePrefix.gem;
+import static gregtech.api.unification.ore.OrePrefix.ingot;
+import static gregtech.api.unification.ore.OrePrefix.ingotHot;
+import static gregtech.api.unification.ore.OrePrefix.lampGt;
+import static gregtech.api.unification.ore.OrePrefix.log;
+import static gregtech.api.unification.ore.OrePrefix.nugget;
+import static gregtech.api.unification.ore.OrePrefix.pipeNormalFluid;
+import static gregtech.api.unification.ore.OrePrefix.pipeNormalItem;
+import static gregtech.api.unification.ore.OrePrefix.pipeSmallFluid;
+import static gregtech.api.unification.ore.OrePrefix.plate;
+import static gregtech.api.unification.ore.OrePrefix.plateDouble;
+import static gregtech.api.unification.ore.OrePrefix.ring;
+import static gregtech.api.unification.ore.OrePrefix.rotor;
+import static gregtech.api.unification.ore.OrePrefix.screw;
+import static gregtech.api.unification.ore.OrePrefix.springSmall;
+import static gregtech.api.unification.ore.OrePrefix.stick;
+import static gregtech.api.unification.ore.OrePrefix.stickLong;
+import static gregtech.api.unification.ore.OrePrefix.stone;
+import static gregtech.api.unification.ore.OrePrefix.wireFine;
+import static gregtech.api.unification.ore.OrePrefix.wireGtSingle;
 import static gregtech.api.util.Mods.Names.GTQT_CORE;
 import static gregtech.api.util.Mods.Names.GTQT_TEST;
 import static gregtech.api.util.Mods.Names.GT_STEAM;
 import static gregtech.common.blocks.BlockMetalCasing.MetalCasingType.BRONZE_BRICKS;
 import static gregtech.common.blocks.MetaBlocks.METAL_CASING;
-import static gregtech.common.items.MetaItems.*;
-import static gregtech.common.metatileentities.MetaTileEntities.*;
+import static gregtech.common.items.MetaItems.BASIC_TAPE;
+import static gregtech.common.items.MetaItems.BATTERY_CASE;
+import static gregtech.common.items.MetaItems.CARBON_MESH;
+import static gregtech.common.items.MetaItems.CLIPBOARD;
+import static gregtech.common.items.MetaItems.COKE_OVEN_BRICK;
+import static gregtech.common.items.MetaItems.CONVEYOR_MODULE_HV;
+import static gregtech.common.items.MetaItems.COVER_ACTIVITY_DETECTOR;
+import static gregtech.common.items.MetaItems.COVER_ACTIVITY_DETECTOR_ADVANCED;
+import static gregtech.common.items.MetaItems.COVER_AIR_VENT;
+import static gregtech.common.items.MetaItems.COVER_DRAIN;
+import static gregtech.common.items.MetaItems.COVER_ENDER_FLUID_LINK;
+import static gregtech.common.items.MetaItems.COVER_ENDER_ITEM_LINK;
+import static gregtech.common.items.MetaItems.COVER_ENERGY_DETECTOR;
+import static gregtech.common.items.MetaItems.COVER_ENERGY_DETECTOR_ADVANCED;
+import static gregtech.common.items.MetaItems.COVER_FLUID_DETECTOR;
+import static gregtech.common.items.MetaItems.COVER_FLUID_DETECTOR_ADVANCED;
+import static gregtech.common.items.MetaItems.COVER_FLUID_VOIDING;
+import static gregtech.common.items.MetaItems.COVER_FLUID_VOIDING_ADVANCED;
+import static gregtech.common.items.MetaItems.COVER_INFINITE_WATER_EV;
+import static gregtech.common.items.MetaItems.COVER_INFINITE_WATER_HV;
+import static gregtech.common.items.MetaItems.COVER_INFINITE_WATER_LV;
+import static gregtech.common.items.MetaItems.COVER_INFINITE_WATER_MV;
+import static gregtech.common.items.MetaItems.COVER_ITEM_DETECTOR;
+import static gregtech.common.items.MetaItems.COVER_ITEM_DETECTOR_ADVANCED;
+import static gregtech.common.items.MetaItems.COVER_ITEM_VOIDING;
+import static gregtech.common.items.MetaItems.COVER_ITEM_VOIDING_ADVANCED;
+import static gregtech.common.items.MetaItems.COVER_MAINTENANCE_DETECTOR;
+import static gregtech.common.items.MetaItems.COVER_SCREEN;
+import static gregtech.common.items.MetaItems.COVER_STORAGE;
+import static gregtech.common.items.MetaItems.COVER_STORAGE_HUGE;
+import static gregtech.common.items.MetaItems.COVER_STORAGE_LARGE;
+import static gregtech.common.items.MetaItems.COVER_STORAGE_MEDIUM;
+import static gregtech.common.items.MetaItems.DUCT_TAPE;
+import static gregtech.common.items.MetaItems.ELECTRIC_PISTON_EV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PISTON_HV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PISTON_LV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PISTON_MV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_EV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_HV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_IV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_LuV;
+import static gregtech.common.items.MetaItems.EMITTER_HV;
+import static gregtech.common.items.MetaItems.EMITTER_LV;
+import static gregtech.common.items.MetaItems.FLUID_CELL_LARGE_ALUMINIUM;
+import static gregtech.common.items.MetaItems.FLUID_CELL_LARGE_STAINLESS_STEEL;
+import static gregtech.common.items.MetaItems.FLUID_CELL_LARGE_STEEL;
+import static gregtech.common.items.MetaItems.FLUID_CELL_LARGE_TITANIUM;
+import static gregtech.common.items.MetaItems.FLUID_CELL_LARGE_TUNGSTEN_STEEL;
+import static gregtech.common.items.MetaItems.FLUID_FILTER;
+import static gregtech.common.items.MetaItems.GELLED_TOLUENE;
+import static gregtech.common.items.MetaItems.ITEM_FILTER;
+import static gregtech.common.items.MetaItems.ORE_DICTIONARY_FILTER;
+import static gregtech.common.items.MetaItems.PLANT_BALL;
+import static gregtech.common.items.MetaItems.SEMIFLUID_JETPACK;
+import static gregtech.common.items.MetaItems.SENSOR_HV;
+import static gregtech.common.items.MetaItems.SHAPE_EXTRUDERS;
+import static gregtech.common.items.MetaItems.SHAPE_EXTRUDER_BLOCK;
+import static gregtech.common.items.MetaItems.SHAPE_EXTRUDER_INGOT;
+import static gregtech.common.items.MetaItems.SHAPE_MOLDS;
+import static gregtech.common.items.MetaItems.SHAPE_MOLD_BALL;
+import static gregtech.common.items.MetaItems.SMART_FILTER;
+import static gregtech.common.items.MetaItems.SPRAY_CAN_DYES;
+import static gregtech.common.items.MetaItems.SPRAY_EMPTY;
+import static gregtech.common.items.MetaItems.SPRAY_SOLVENT;
+import static gregtech.common.items.MetaItems.STICKY_RESIN;
+import static gregtech.common.items.MetaItems.TOOL_DATA_MODULE;
+import static gregtech.common.items.MetaItems.TOOL_DATA_ORB;
+import static gregtech.common.items.MetaItems.TOOL_DATA_STICK;
+import static gregtech.common.items.MetaItems.WATERPROOF_SPRAY_CAN;
+import static gregtech.common.metatileentities.MetaTileEntities.ALUMINIUM_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.ALUMINIUM_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.BRONZE_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.BRONZE_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.CHROME_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.COPPER_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.COPPER_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.DARMSTADTIUM_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.DARMSTADTIUM_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.DIAMOND_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.FLUID_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.FLUID_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.GOLD_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.GOLD_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.HUGE_STEAM_EXPORT_BUS;
+import static gregtech.common.metatileentities.MetaTileEntities.HUGE_STEAM_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.HUGE_STEAM_IMPORT_BUS;
+import static gregtech.common.metatileentities.MetaTileEntities.HUGE_STEAM_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.IRIDIUM_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.IRON_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.IRON_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.ITEM_EXPORT_BUS;
+import static gregtech.common.metatileentities.MetaTileEntities.ITEM_IMPORT_BUS;
+import static gregtech.common.metatileentities.MetaTileEntities.LEAD_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.NAQUADAH_ALLOY_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.NAQUADAH_ALLOY_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.NEUTRONIUM_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.NEUTRONIUM_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.NONUPLE_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.NONUPLE_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.QUADRUPLE_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.QUADRUPLE_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.RHODIUM_PLATED_PALLADIUM_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.RHODIUM_PLATED_PALLADIUM_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.SILVER_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.SIXTEEN_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.SIXTEEN_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.STAINLESS_STEEL_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.STAINLESS_STEEL_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.STEAM_EXPORT_BUS;
+import static gregtech.common.metatileentities.MetaTileEntities.STEAM_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.STEAM_IMPORT_BUS;
+import static gregtech.common.metatileentities.MetaTileEntities.STEAM_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.STEEL_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.STEEL_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.TITANIUM_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.TITANIUM_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.TUNGSTENSTEEL_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.TUNGSTENSTEEL_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.TUNGSTEN_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.WOODEN_CRATE;
 
 public class MachineRecipeLoader {
 
@@ -252,6 +524,8 @@ public class MachineRecipeLoader {
     }
 
     public static void PrimitiveBlastFurnaceBuilder(Object fuel, Material dustType, double time) {
+        int ingotDuration = MachineRecipeHelper.computePbfDuration(MachineRecipeHelper.PBF_INGOT_BASE_DURATION, time);
+        int blockDuration = MachineRecipeHelper.computePbfDuration(MachineRecipeHelper.PBF_BLOCK_BASE_DURATION, time);
         if (fuel instanceof Material materialFuel) {
             if (materialFuel.hasProperty(PropertyKey.DUST)) {
                 PRIMITIVE_BLAST_FURNACE_RECIPES.recipeBuilder()
@@ -259,7 +533,7 @@ public class MachineRecipeLoader {
                         .input(dust, materialFuel, 2)
                         .output(ingot, Steel)
                         .output(dustTiny, dustType, 2)
-                        .duration((int) (1800 * time))
+                        .duration(ingotDuration)
                         .buildAndRegister();
             }
             if (materialFuel.hasProperty(PropertyKey.GEM)) {
@@ -268,7 +542,7 @@ public class MachineRecipeLoader {
                         .input(gem, materialFuel, 2)
                         .output(ingot, Steel)
                         .output(dustTiny, dustType, 2)
-                        .duration((int) (1800 * time))
+                        .duration(ingotDuration)
                         .buildAndRegister();
             }
             PRIMITIVE_BLAST_FURNACE_RECIPES.recipeBuilder()
@@ -276,7 +550,7 @@ public class MachineRecipeLoader {
                     .input(block, materialFuel)
                     .output(block, Steel)
                     .output(dust, dustType)
-                    .duration((int) (14400 * time))
+                    .duration(blockDuration)
                     .buildAndRegister();
         }
         if (fuel instanceof ItemStack itemFuel) {
@@ -285,7 +559,7 @@ public class MachineRecipeLoader {
                     .inputs(GTUtility.copy(2, itemFuel))
                     .output(ingot, Steel)
                     .output(dustTiny, dustType, 2)
-                    .duration((int) (1800 * time))
+                    .duration(ingotDuration)
                     .buildAndRegister();
 
             PRIMITIVE_BLAST_FURNACE_RECIPES.recipeBuilder()
@@ -293,7 +567,7 @@ public class MachineRecipeLoader {
                     .inputs(GTUtility.copy(18, itemFuel))
                     .output(block, Steel)
                     .output(dust, dustType)
-                    .duration((int) (14400 * time)).buildAndRegister();
+                    .duration(blockDuration).buildAndRegister();
         }
     }
 
@@ -398,9 +672,10 @@ public class MachineRecipeLoader {
 
     private static void registerAlloyRecipes() {
         for (MaterialStack[] stack : alloySmelterList) {
+            int duration = MachineRecipeHelper.computeAlloySmelterDuration(stack[2].amount);
             if (stack[0].material.hasProperty(PropertyKey.INGOT)) {
                 RecipeMaps.ALLOY_SMELTER_RECIPES.recipeBuilder()
-                        .duration((int) stack[2].amount * 50).EUt(16)
+                        .duration(duration).EUt(16)
                         .input(OrePrefix.ingot, stack[0].material, (int) stack[0].amount)
                         .input(OrePrefix.dust, stack[1].material, (int) stack[1].amount)
                         .outputs(OreDictUnifier.get(OrePrefix.ingot, stack[2].material, (int) stack[2].amount))
@@ -408,7 +683,7 @@ public class MachineRecipeLoader {
             }
             if (stack[1].material.hasProperty(PropertyKey.INGOT)) {
                 RecipeMaps.ALLOY_SMELTER_RECIPES.recipeBuilder()
-                        .duration((int) stack[2].amount * 50).EUt(16)
+                        .duration(duration).EUt(16)
                         .input(OrePrefix.dust, stack[0].material, (int) stack[0].amount)
                         .input(OrePrefix.ingot, stack[1].material, (int) stack[1].amount)
                         .outputs(OreDictUnifier.get(OrePrefix.ingot, stack[2].material, (int) stack[2].amount))
@@ -416,14 +691,14 @@ public class MachineRecipeLoader {
             }
             if (stack[0].material.hasProperty(PropertyKey.INGOT) && stack[1].material.hasProperty(PropertyKey.INGOT)) {
                 RecipeMaps.ALLOY_SMELTER_RECIPES.recipeBuilder()
-                        .duration((int) stack[2].amount * 50).EUt(16)
+                        .duration(duration).EUt(16)
                         .input(OrePrefix.ingot, stack[0].material, (int) stack[0].amount)
                         .input(OrePrefix.ingot, stack[1].material, (int) stack[1].amount)
                         .outputs(OreDictUnifier.get(OrePrefix.ingot, stack[2].material, (int) stack[2].amount))
                         .buildAndRegister();
             }
             RecipeMaps.ALLOY_SMELTER_RECIPES.recipeBuilder()
-                    .duration((int) stack[2].amount * 50).EUt(16)
+                    .duration(duration).EUt(16)
                     .input(OrePrefix.dust, stack[0].material, (int) stack[0].amount)
                     .input(OrePrefix.dust, stack[1].material, (int) stack[1].amount)
                     .outputs(OreDictUnifier.get(OrePrefix.ingot, stack[2].material, (int) stack[2].amount))
@@ -1509,7 +1784,8 @@ public class MachineRecipeLoader {
     }
 
     public static void registerSmoothRecipe(List<ItemStack> roughStack, List<ItemStack> smoothStack) {
-        for (int i = 0; i < roughStack.size(); i++) {
+        int count = MachineRecipeHelper.computePairedListSize(roughStack.size(), smoothStack.size());
+        for (int i = 0; i < count; i++) {
             ModHandler.addSmeltingRecipe(roughStack.get(i), smoothStack.get(i), 0.1f);
 
             EXTRUDER_RECIPES.recipeBuilder()
@@ -1521,7 +1797,8 @@ public class MachineRecipeLoader {
     }
 
     public static void registerCobbleRecipe(List<ItemStack> smoothStack, List<ItemStack> cobbleStack) {
-        for (int i = 0; i < smoothStack.size(); i++) {
+        int count = MachineRecipeHelper.computePairedListSize(smoothStack.size(), cobbleStack.size());
+        for (int i = 0; i < count; i++) {
             FORGE_HAMMER_RECIPES.recipeBuilder()
                     .inputs(smoothStack.get(i))
                     .outputs(cobbleStack.get(i))
@@ -1531,7 +1808,8 @@ public class MachineRecipeLoader {
 
     public static void registerBricksRecipe(List<ItemStack> polishedStack, List<ItemStack> brickStack,
                                              MarkerMaterial color) {
-        for (int i = 0; i < polishedStack.size(); i++) {
+        int count = MachineRecipeHelper.computePairedListSize(polishedStack.size(), brickStack.size());
+        for (int i = 0; i < count; i++) {
             LASER_ENGRAVER_RECIPES.recipeBuilder()
                     .inputs(polishedStack.get(i))
                     .notConsumable(craftingLens, color)
@@ -1541,7 +1819,8 @@ public class MachineRecipeLoader {
     }
 
     public static void registerMossRecipe(List<ItemStack> regularStack, List<ItemStack> mossStack) {
-        for (int i = 0; i < regularStack.size(); i++) {
+        int count = MachineRecipeHelper.computePairedListSize(regularStack.size(), mossStack.size());
+        for (int i = 0; i < count; i++) {
             CHEMICAL_BATH_RECIPES.recipeBuilder()
                     .inputs(regularStack.get(i))
                     .fluidInputs(Water.getFluid(100))

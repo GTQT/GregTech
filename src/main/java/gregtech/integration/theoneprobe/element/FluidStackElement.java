@@ -48,7 +48,7 @@ public class FluidStackElement implements IElement {
 
     @Override
     public void render(int x, int y) {
-        if (this.fluidStack.getFluid() != null) {
+        if (this.fluidStack != null && this.fluidStack.getFluid() != null) {
             GlStateManager.disableBlend();
             RenderUtil.drawFluidForGui(fluidStack, fluidStack.amount,
                     x,
@@ -83,7 +83,7 @@ public class FluidStackElement implements IElement {
 
     @Override
     public void toBytes(ByteBuf buf) {
-        if (this.fluidStack.getFluid() != null) {
+        if (this.fluidStack != null && this.fluidStack.getFluid() != null) {
             buf.writeBoolean(true);
             FluidStackHelper.writeToBuf(buf, this.fluidStack);
         } else {

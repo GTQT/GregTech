@@ -4,6 +4,7 @@ import gregtech.api.GTValues;
 import gregtech.api.recipes.ingredients.IntCircuitIngredient;
 import gregtech.api.util.GTUtility;
 import gregtech.common.items.MetaItems;
+import gregtech.integration.jei.JeiCategoryLayoutHelper;
 import gregtech.integration.jei.JustEnoughItemsModule;
 import gregtech.integration.jei.utils.render.CompositeDrawable;
 import gregtech.integration.jei.utils.render.CompositeRenderer;
@@ -38,7 +39,6 @@ import java.util.Iterator;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 @MethodsReturnNonnullByDefault
 @SideOnly(Side.CLIENT)
@@ -133,19 +133,8 @@ public class IntCircuitCategory implements IRecipeCategory<IntCircuitRecipeWrapp
         return iconDrawable;
     }
 
-    private static final int shortenedRowLength = ROW_LENGTH - FIRST_SLOT_SCALE;
-    private static final int[][] positions = Stream.concat(
-            IntStream.range(0, shortenedRowLength * FIRST_SLOT_SCALE)
-                    .mapToObj(i -> new int[] {
-                            SLOT_SIZE * FIRST_SLOT_SCALE + SLOT_SIZE * (i % shortenedRowLength),
-                            SLOT_SIZE * (i / shortenedRowLength)
-                    }),
-            IntStream.range(0, IntCircuitIngredient.CIRCUIT_MAX - (shortenedRowLength * FIRST_SLOT_SCALE))
-                    .mapToObj(i -> new int[] {
-                            SLOT_SIZE * (i % ROW_LENGTH),
-                            SLOT_SIZE * FIRST_SLOT_SCALE + SLOT_SIZE * (i / ROW_LENGTH)
-                    }))
-            .toArray(int[][]::new);
+    private static final int[][] positions = JeiCategoryLayoutHelper.computeIntCircuitPositions(
+            IntCircuitIngredient.CIRCUIT_MAX, SLOT_SIZE, ROW_LENGTH, FIRST_SLOT_SCALE);
 
     @Override
     public void setRecipe(IRecipeLayout recipeLayout, IntCircuitRecipeWrapper recipeWrapper, IIngredients ingredients) {

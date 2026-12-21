@@ -98,12 +98,15 @@ public class ModifierGTElectric extends ModifierTrait {
         IElectricItem electric = tool.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
         if (electric == null) return newDamage;
 
-        long energyCost = (long) Math.ceil(newDamage * ENERGY_PER_DURABILITY);
-        long discharged = electric.discharge(energyCost, Integer.MAX_VALUE, true, false, false);
+        long energyCost = ElectricBufferMathHelper.calcDamageEnergyCost(newDamage, ENERGY_PER_DURABILITY);
+        long simulated = electric.discharge(energyCost, Integer.MAX_VALUE, true, false, true);
 
-        // Only prevent damage when the full energy cost can be covered.
-        if (discharged >= energyCost) {
-            return 0;
+        // Only discharge and prevent damage when the full energy cost can be covered.
+        if (ElectricBufferMathHelper.shouldPreventDamage(simulated, energyCost)) {
+            long discharged = electric.discharge(energyCost, Integer.MAX_VALUE, true, false, false);
+            if (ElectricBufferMathHelper.shouldPreventDamage(discharged, energyCost)) {
+                return 0;
+            }
         }
 
         return newDamage;
@@ -169,18 +172,26 @@ public class ModifierGTElectric extends ModifierTrait {
 
         /** Override the default maximum charge for this tool. */
         public void setMaxChargeOverride(long maxCharge) {
-            TagUtil.getToolTag(stack).setLong(NBT_MAX_CHARGE, maxCharge);
-            listeners.forEach(l -> l.accept(stack, maxCharge));
+            long validated = ElectricBufferMathHelper.validateMaxCharge(maxCharge);
+            NBTTagCompound tag = TagUtil.getToolTag(stack);
+            tag.setLong(NBT_MAX_CHARGE, validated);
+            TagUtil.setToolTag(stack, tag);
+            listeners.forEach(l -> l.accept(stack, validated));
         }
 
         /** Set the GT voltage tier (determines charger compatibility and transfer limit). */
         public void setTier(int tier) {
-            TagUtil.getToolTag(stack).setInteger(NBT_TIER, tier);
+            int validated = ElectricBufferMathHelper.validateTier(tier, GTValues.V.length);
+            NBTTagCompound tag = TagUtil.getToolTag(stack);
+            tag.setInteger(NBT_TIER, validated);
+            TagUtil.setToolTag(stack, tag);
         }
 
         /** Grant infinite energy — for creative or extreme-endgame use. */
         public void setInfiniteCharge(boolean infinite) {
-            TagUtil.getToolTag(stack).setBoolean(NBT_INFINITE, infinite);
+            NBTTagCompound tag = TagUtil.getToolTag(stack);
+            tag.setBoolean(NBT_INFINITE, infinite);
+            TagUtil.setToolTag(stack, tag);
             listeners.forEach(l -> l.accept(stack, getMaxCharge()));
         }
 
@@ -203,17 +214,12 @@ public class ModifierGTElectric extends ModifierTrait {
 
         @Override
         public long charge(long amount, int chargerTier, boolean ignoreTransferLimit, boolean simulate) {
-            if (stack.getCount() != 1) return 0;
-            if (chargerTier < getTier()) return 0;
-            if (amount <= 0) return 0;
-
-            long canReceive = getMaxCharge() - getCharge();
-            if (!ignoreTransferLimit) {
-                amount = Math.min(amount, getTransferLimit());
-            }
-            long charged = Math.min(amount, canReceive);
-            if (!simulate) {
-                setCharge(getCharge() + charged);
+            long currentCharge = getCharge();
+            long charged = ElectricBufferMathHelper.calcChargeAmount(
+                    stack.getCount(), chargerTier, getTier(), amount,
+                    currentCharge, getMaxCharge(), getTransferLimit(), ignoreTransferLimit);
+            if (!simulate && charged > 0L) {
+                setCharge(currentCharge + charged);
             }
             return charged;
         }
@@ -221,18 +227,12 @@ public class ModifierGTElectric extends ModifierTrait {
         @Override
         public long discharge(long amount, int dischargerTier, boolean ignoreTransferLimit,
                               boolean externally, boolean simulate) {
-            if (stack.getCount() != 1) return 0;
-            if (externally && !canProvideChargeExternally()) return 0;
-            if (dischargerTier < getTier()) return 0;
-            if (amount <= 0) return 0;
-
-            if (!ignoreTransferLimit) {
-                amount = Math.min(amount, getTransferLimit());
-            }
-            long charge = getCharge();
-            long discharged = Math.min(amount, charge);
-            if (!simulate) {
-                setCharge(charge - discharged);
+            long currentCharge = getCharge();
+            long discharged = ElectricBufferMathHelper.calcDischargeAmount(
+                    stack.getCount(), externally, canProvideChargeExternally(), dischargerTier, getTier(),
+                    amount, currentCharge, getTransferLimit(), ignoreTransferLimit);
+            if (!simulate && discharged > 0L && !TagUtil.getToolTag(stack).getBoolean(NBT_INFINITE)) {
+                setCharge(currentCharge - discharged);
             }
             return discharged;
         }
@@ -245,41 +245,44 @@ public class ModifierGTElectric extends ModifierTrait {
         @Override
         public long getMaxCharge() {
             NBTTagCompound tag = TagUtil.getToolTag(stack);
-            if (tag.hasKey(NBT_MAX_CHARGE)) return tag.getLong(NBT_MAX_CHARGE);
-            return DEFAULT_MAX_CHARGE;
+            boolean hasOverride = tag.hasKey(NBT_MAX_CHARGE);
+            return ElectricBufferMathHelper.effectiveMaxCharge(
+                    hasOverride, hasOverride ? tag.getLong(NBT_MAX_CHARGE) : 0L, DEFAULT_MAX_CHARGE);
         }
 
         @Override
         public long getCharge() {
             NBTTagCompound tag = TagUtil.getToolTag(stack);
-            if (tag.getBoolean(NBT_INFINITE)) return getMaxCharge();
-            return Math.min(tag.getLong(NBT_CHARGE), getMaxCharge());
+            return ElectricBufferMathHelper.effectiveCharge(
+                    tag.getBoolean(NBT_INFINITE), tag.getLong(NBT_CHARGE), getMaxCharge());
         }
 
         @Override
         public int getTier() {
             NBTTagCompound tag = TagUtil.getToolTag(stack);
-            if (tag.hasKey(NBT_TIER)) return tag.getInteger(NBT_TIER);
-            return DEFAULT_TIER;
+            int rawTier = tag.hasKey(NBT_TIER) ? tag.getInteger(NBT_TIER) : DEFAULT_TIER;
+            return ElectricBufferMathHelper.clampTier(rawTier, GTValues.V.length);
         }
 
         // --- ICapabilityProvider ---
 
         @Override
         public boolean hasCapability(@NotNull Capability<?> capability, @Nullable EnumFacing facing) {
-            return capability == GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM;
+            return capability != null && capability == GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM;
         }
 
         @Nullable
         @Override
         public <T> T getCapability(@NotNull Capability<T> capability, @Nullable EnumFacing facing) {
-            return capability == GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM ? (T) this : null;
+            return hasCapability(capability, facing) ? (T) this : null;
         }
 
         // --- Internal helpers ---
 
         private void setCharge(long charge) {
-            TagUtil.getToolTag(stack).setLong(NBT_CHARGE, charge);
+            NBTTagCompound tag = TagUtil.getToolTag(stack);
+            tag.setLong(NBT_CHARGE, charge);
+            TagUtil.setToolTag(stack, tag);
             listeners.forEach(l -> l.accept(stack, charge));
         }
     }

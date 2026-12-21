@@ -14,7 +14,6 @@ import net.minecraft.util.text.TextFormatting;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.math.BigInteger;
 import java.util.UUID;
 
 public class CommandWirelessInfo extends CommandBase {
@@ -48,7 +47,7 @@ public class CommandWirelessInfo extends CommandBase {
         String targetName;
 
         if (args.length > 0) {
-            if (getRequiredPermissionLevel() < 2 && !sender.canUseCommand(2, getName())) {
+            if (!sender.canUseCommand(2, getName())) {
                 throw new CommandException("You do not have permission to view other players' networks.");
             }
             EntityPlayerMP target = getPlayer(server, sender, args[0]);
@@ -74,17 +73,13 @@ public class CommandWirelessInfo extends CommandBase {
         sender.sendMessage(new TextComponentString(
                 TextFormatting.WHITE + "Owner: " + TextFormatting.GREEN + targetName));
         sender.sendMessage(new TextComponentString(
-                TextFormatting.WHITE + "Stored: " + TextFormatting.AQUA + formatBigInteger(view.getStored()) + " EU"));
+                TextFormatting.WHITE + "Stored: " + TextFormatting.AQUA
+                        + WirelessCommandHelper.formatBigInteger(view.getStored()) + " EU"));
         sender.sendMessage(new TextComponentString(
-                TextFormatting.WHITE + "Input/s: " + TextFormatting.GREEN + formatBigInteger(view.getInputPerSecond()) + " EU/s"));
+                TextFormatting.WHITE + "Input/s: " + TextFormatting.GREEN
+                        + WirelessCommandHelper.formatBigInteger(view.getInputPerSecond()) + " EU/s"));
         sender.sendMessage(new TextComponentString(
-                TextFormatting.WHITE + "Output/s: " + TextFormatting.RED + formatBigInteger(view.getOutputPerSecond()) + " EU/s"));
-    }
-
-    private static String formatBigInteger(BigInteger value) {
-        if (value.compareTo(BigInteger.valueOf(1_000_000_000L)) >= 0) {
-            return String.format("%.3E", value.doubleValue());
-        }
-        return value.toString();
+                TextFormatting.WHITE + "Output/s: " + TextFormatting.RED
+                        + WirelessCommandHelper.formatBigInteger(view.getOutputPerSecond()) + " EU/s"));
     }
 }

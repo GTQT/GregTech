@@ -368,23 +368,8 @@ public final class CollapsibleItemGroups {
      * slot count first, then the voltage.
      */
     private static String machineGroupKey(ITieredMetaTileEntity tiered) {
-        String key = tiered.getTierlessTooltipKey();
-        int dot = key.lastIndexOf('.');
-        if (dot <= 0) return key;
-        if (!isAllDigits(key.substring(dot + 1))) return key;
-        String withoutCount = key.substring(0, dot);
-        int voltageDot = withoutCount.lastIndexOf('.');
-        if (voltageDot <= 0) return key;
-        if (!ITieredMetaTileEntity.isVoltageName(withoutCount.substring(voltageDot + 1))) return key;
-        return withoutCount.substring(0, voltageDot);
-    }
-
-    private static boolean isAllDigits(String string) {
-        if (string.isEmpty()) return false;
-        for (int i = 0; i < string.length(); i++) {
-            if (!Character.isDigit(string.charAt(i))) return false;
-        }
-        return true;
+        return DepositDisplayHelper.stripTrailingSlotCountAndVoltage(
+                tiered.getTierlessTooltipKey(), ITieredMetaTileEntity::isVoltageName);
     }
 
     /** GT casting molds (empty, saw, hammer, wrench, etc.). */

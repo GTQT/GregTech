@@ -64,6 +64,7 @@ import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.PlayerEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -110,8 +111,9 @@ public class ToolEventHandlers {
                         ((ElectricItem) electricStack).setMaxChargeOverride(def.getMaxCharge(original));
                     }
 
-                    electricStack.charge(Math.min(remainingCharge, def.getMaxCharge(original)),
-                            def.getElectricTier(), true, false);
+                    long chargeToTransfer = ToolEventHandlersHelper.computeBrokenToolTransferCharge(
+                            remainingCharge, def.getMaxCharge(original));
+                    electricStack.charge(chargeToTransfer, def.getElectricTier(), true, false);
                 }
             }
             if (!brokenStack.isEmpty()) {
@@ -158,7 +160,7 @@ public class ToolEventHandlers {
      * event flow in GregTech Lite Core, where progress is tick-based instead of click-based so
      * repeated client clicks cannot double-advance or prematurely finish the mining.
      */
-    private static final Map<UUID, MiningSession> MINING_SESSIONS = new HashMap<>();
+    private static final Map<UUID, ToolEventHandlersHelper.VajraMiningSession> MINING_SESSIONS = new HashMap<>();
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onLeftClickBlock(@NotNull PlayerInteractEvent.LeftClickBlock event) {
@@ -172,79 +174,54 @@ public class ToolEventHandlers {
         event.setCanceled(true);
 
         BlockPos pos = event.getPos();
-        boolean silkTouch = VajraBehavior.isSilkTouchMode(heldItem);
         long energyCost = VajraBehavior.getEnergyCost(heldItem);
-
         int neededTicks = VajraBehavior.getMiningTicks(heldItem);
-        if (neededTicks <= 0) {
-            MiningSession old = MINING_SESSIONS.remove(player.getUniqueID());
-            if (old != null) world.sendBlockBreakProgress(player.getEntityId(), old.pos, -1);
+        ToolEventHandlersHelper.VajraAction action = ToolEventHandlersHelper.handleVajraClick(
+                MINING_SESSIONS, player.getUniqueID(), pos, world.provider.getDimension(), neededTicks);
+        if (action.previousPos != null) {
+            world.sendBlockBreakProgress(player.getEntityId(), action.previousPos, -1);
+        }
+        if (action.type == ToolEventHandlersHelper.ACTION_INSTANT_BREAK) {
             world.sendBlockBreakProgress(player.getEntityId(), pos, -1);
             VajraBehavior.breakBlock(heldItem, player, world, pos, energyCost);
-            return;
-        }
-
-        // Start (or keep) a mining session for the clicked block. Subsequent clicks on the same
-        // block leave the running session untouched, so only the tick handler advances progress.
-        MiningSession session = MINING_SESSIONS.get(player.getUniqueID());
-        if (session == null || !session.pos.equals(pos) ||
-                session.dimension != world.provider.getDimension()) {
-            if (session != null) world.sendBlockBreakProgress(player.getEntityId(), session.pos, -1);
-            session = new MiningSession(pos, world.provider.getDimension());
-            session.neededTicks = neededTicks;
-            MINING_SESSIONS.put(player.getUniqueID(), session);
         }
     }
 
     /**
      * Advances Vajra mining sessions once per server tick until the session's mining time elapses
      * and the block is destroyed. A session is discarded when the player changes dimensions, the
-     * target block disappears, or the Vajra is no longer held in the main hand.
+     * target block disappears or unloads, or the Vajra is no longer held in the main hand.
      */
     @SubscribeEvent
     public static void onVajraMiningTick(@NotNull TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.START || event.side.isClient()) return;
         if (!(event.player instanceof EntityPlayerMP player)) return;
 
-        MiningSession session = MINING_SESSIONS.get(player.getUniqueID());
+        ToolEventHandlersHelper.VajraMiningSession session = MINING_SESSIONS.get(player.getUniqueID());
         if (session == null) return;
 
         World world = player.world;
         ItemStack heldItem = player.getHeldItemMainhand();
-        if (world.provider.getDimension() != session.dimension ||
-                world.getBlockState(session.pos).getBlock() == Blocks.AIR ||
-                !VajraBehavior.isVajra(heldItem)) {
-            MINING_SESSIONS.remove(player.getUniqueID());
-            world.sendBlockBreakProgress(player.getEntityId(), session.pos, -1);
-            return;
-        }
-
-        session.progress++;
-        if (session.progress >= session.neededTicks) {
-            MINING_SESSIONS.remove(player.getUniqueID());
-            world.sendBlockBreakProgress(player.getEntityId(), session.pos, -1);
-            VajraBehavior.breakBlock(heldItem, player, world, session.pos,
+        boolean sameDimension = world.provider.getDimension() == session.dimension;
+        boolean blockLoaded = sameDimension && world.isBlockLoaded(session.pos, false);
+        boolean targetIsAir = blockLoaded && world.getBlockState(session.pos).getBlock() == Blocks.AIR;
+        ToolEventHandlersHelper.VajraAction action = ToolEventHandlersHelper.tickVajraSession(
+                MINING_SESSIONS, player.getUniqueID(), world.provider.getDimension(),
+                blockLoaded, targetIsAir, VajraBehavior.isVajra(heldItem));
+        if (action.type == ToolEventHandlersHelper.ACTION_CANCELLED) {
+            world.sendBlockBreakProgress(player.getEntityId(), action.pos, -1);
+        } else if (action.type == ToolEventHandlersHelper.ACTION_COMPLETED) {
+            world.sendBlockBreakProgress(player.getEntityId(), action.pos, -1);
+            VajraBehavior.breakBlock(heldItem, player, world, action.pos,
                     VajraBehavior.getEnergyCost(heldItem));
-        } else {
-            int stage = Math.max(1, Math.min(9, session.progress * 9 / session.neededTicks));
-            if (stage != session.lastStage) {
-                world.sendBlockBreakProgress(player.getEntityId(), session.pos, stage);
-                session.lastStage = stage;
-            }
+        } else if (action.type == ToolEventHandlersHelper.ACTION_STAGE_UPDATED) {
+            world.sendBlockBreakProgress(player.getEntityId(), action.pos, action.stage);
         }
     }
 
-    private static class MiningSession {
-        final BlockPos pos;
-        final int dimension;
-        int progress;
-        int neededTicks;
-        int lastStage = -1;
-
-        MiningSession(BlockPos pos, int dimension) {
-            this.pos = pos;
-            this.dimension = dimension;
-        }
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(@NotNull PlayerEvent.PlayerLoggedOutEvent event) {
+        ToolEventHandlersHelper.clearVajraSession(MINING_SESSIONS, event.player.getUniqueID());
     }
 
     /**
@@ -311,10 +288,9 @@ public class ToolEventHandlers {
     public static void onAnvilUpdateEvent(AnvilUpdateEvent event) {
         ItemStack left = event.getLeft(), right = event.getRight();
         if (left.getItem() instanceof IGTTool leftTool && right.getItem() instanceof IGTTool rightTool) {
-            if (leftTool.getToolMaterial(left) != rightTool.getToolMaterial(right)) {
-                event.setCanceled(true);
-            }
-            if (leftTool.isElectric() || rightTool.isElectric()) {
+            if (ToolEventHandlersHelper.shouldCancelAnvilCombine(true,
+                    leftTool.getToolMaterial(left) == rightTool.getToolMaterial(right),
+                    leftTool.isElectric(), rightTool.isElectric())) {
                 event.setCanceled(true);
             }
         }
@@ -392,6 +368,7 @@ public class ToolEventHandlers {
     /**
      * Sets up for rendering blocks with break progress
      */
+    @SideOnly(Side.CLIENT)
     private static void preRenderDamagedBlocks() {
         GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.DST_COLOR, GlStateManager.DestFactor.SRC_COLOR,
                 GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
@@ -423,30 +400,32 @@ public class ToolEventHandlers {
                                                     @NotNull ItemStack mainHand, @NotNull ItemStack offHand,
                                                     boolean isSneaking) {
         if (state.getBlock() instanceof BlockPipe<?, ?, ?>pipe) {
-            if (isSneaking &&
-                    (mainHand.isEmpty() || mainHand.getItem().getClass() == Item.getItemFromBlock(pipe).getClass() ||
-                            AbstractSprayBehavior.isSprayCan(mainHand) || AbstractSprayBehavior.isSprayCan(offHand))) {
+            if (isSneaking) {
+                boolean mainEmpty = mainHand.isEmpty();
+                boolean samePipe = !mainEmpty
+                        && mainHand.getItem().getClass() == Item.getItemFromBlock(pipe).getClass();
+                boolean spray = !mainEmpty && !samePipe && (AbstractSprayBehavior.isSprayCan(mainHand)
+                        || AbstractSprayBehavior.isSprayCan(offHand));
+                if (ToolEventHandlersHelper.shouldRenderPipeSneakGrid(true, mainEmpty, samePipe, spray)) {
+                    return true;
+                }
+            }
+            if (pipe.isPipeTool(mainHand) || pipe.isPipeTool(offHand)) {
                 return true;
-            } else {
-                if (pipe.isPipeTool(mainHand) || pipe.isPipeTool(offHand)) return true;
-
-                BooleanSupplier hasCover;
-                Predicate<CoverDefinition> canCover;
-                if (tile instanceof IPipeTile<?, ?>pipeTile) {
-                    final boolean hasAnyCover = pipeTile.getCoverableImplementation().hasAnyCover();
-                    if (hasAnyCover) {
-                        if (ToolHelper.isTool(mainHand, ToolClasses.SCREWDRIVER) ||
-                                ToolHelper.isTool(offHand, ToolClasses.SCREWDRIVER)) return true;
-                    }
-                    hasCover = () -> hasAnyCover;
-
-                    final boolean acceptsCovers = pipeTile.getCoverableImplementation().acceptsCovers();
-                    canCover = coverDefinition -> acceptsCovers;
-
-                    if (GTUtility.isCoverBehaviorItem(mainHand, hasCover, canCover) ||
-                            GTUtility.isCoverBehaviorItem(offHand, hasCover, canCover)) {
-                        return true;
-                    }
+            }
+            if (tile instanceof IPipeTile<?, ?>pipeTile) {
+                final boolean tileHasCover = pipeTile.getCoverableImplementation().hasAnyCover();
+                if (tileHasCover && ToolEventHandlersHelper.shouldRenderPipeScrewdriverGrid(true,
+                        ToolHelper.isTool(mainHand, ToolClasses.SCREWDRIVER) ||
+                                ToolHelper.isTool(offHand, ToolClasses.SCREWDRIVER))) {
+                    return true;
+                }
+                final boolean acceptsCovers = pipeTile.getCoverableImplementation().acceptsCovers();
+                BooleanSupplier hasCover = () -> tileHasCover;
+                Predicate<CoverDefinition> canCover = coverDefinition -> acceptsCovers;
+                if (GTUtility.isCoverBehaviorItem(mainHand, hasCover, canCover) ||
+                        GTUtility.isCoverBehaviorItem(offHand, hasCover, canCover)) {
+                    return true;
                 }
             }
         }
@@ -454,8 +433,13 @@ public class ToolEventHandlers {
         if (tile instanceof IGregTechTileEntity gtte) {
             MetaTileEntity mte = gtte.getMetaTileEntity();
             if (mte != null) {
-                if (mainHand.isEmpty() && isSneaking && mte.hasAnyCover()) return true;
-                if (mte.canRenderMachineGrid(mainHand, offHand)) return true;
+                if (ToolEventHandlersHelper.shouldRenderMteSneakCoverGrid(
+                        mainHand.isEmpty(), isSneaking, mte.hasAnyCover())) {
+                    return true;
+                }
+                if (mte.canRenderMachineGrid(mainHand, offHand)) {
+                    return true;
+                }
             }
         }
 
@@ -501,33 +485,25 @@ public class ToolEventHandlers {
             float boxR = 1, boxG = 1, boxB = 1, boxA = 0.4F;
             if (tile instanceof MetaTileEntityHolder) {
                 int c = BlockHighlightRenderer.getMachineColor(player.world, pos);
-                boxR = ((c >> 16) & 0xFF) / 255.0f;
-                boxG = ((c >> 8) & 0xFF) / 255.0f;
-                boxB = (c & 0xFF) / 255.0f;
+                boxR = ToolEventHandlersHelper.rgbChannelFloat(c, 16);
+                boxG = ToolEventHandlersHelper.rgbChannelFloat(c, 8);
+                boxB = ToolEventHandlersHelper.rgbChannelFloat(c, 0);
                 boxA = 0.55F;
             } else if (tile instanceof TileEntityPipeBase) {
                 int c = BlockHighlightRenderer.getCableColor(player.world, pos);
-                boxR = ((c >> 16) & 0xFF) / 255.0f;
-                boxG = ((c >> 8) & 0xFF) / 255.0f;
-                boxB = (c & 0xFF) / 255.0f;
+                boxR = ToolEventHandlersHelper.rgbChannelFloat(c, 16);
+                boxG = ToolEventHandlersHelper.rgbChannelFloat(c, 8);
+                boxB = ToolEventHandlersHelper.rgbChannelFloat(c, 0);
                 boxA = 0.55F;
             }
             RenderGlobal.drawSelectionBoundingBox(box, boxR, boxG, boxB, boxA);
 
             float pulse = 0.2F +
                     (float) Math.sin((float) (System.currentTimeMillis() % (Math.PI * 800)) / 800) / 2;
-            if (tile instanceof MetaTileEntityHolder) {
-                rColour = Math.min(1.0f, boxR * pulse * 2.5F);
-                gColour = Math.min(1.0f, boxG * pulse * 2.5F);
-                bColour = Math.min(1.0f, boxB * pulse * 2.5F);
-            } else if (tile instanceof TileEntityPipeBase) {
-                int c = BlockHighlightRenderer.getCableColor(player.world, pos);
-                float pR = ((c >> 16) & 0xFF) / 255.0f;
-                float pG = ((c >> 8) & 0xFF) / 255.0f;
-                float pB = (c & 0xFF) / 255.0f;
-                rColour = Math.min(1.0f, pR * pulse * 2.5F);
-                gColour = Math.min(1.0f, pG * pulse * 2.5F);
-                bColour = Math.min(1.0f, pB * pulse * 2.5F);
+            if (tile instanceof MetaTileEntityHolder || tile instanceof TileEntityPipeBase) {
+                rColour = ToolEventHandlersHelper.computePulseColor(boxR, pulse);
+                gColour = ToolEventHandlersHelper.computePulseColor(boxG, pulse);
+                bColour = ToolEventHandlersHelper.computePulseColor(boxB, pulse);
             } else {
                 rColour = gColour = bColour = pulse;
             }
@@ -538,10 +514,12 @@ public class ToolEventHandlers {
                         tepb.getCoverableImplementation().getCoverAtSide(face) != null);
             } else if (tile instanceof MetaTileEntityHolder) {
                 MetaTileEntity mte = ((MetaTileEntityHolder) tile).getMetaTileEntity();
-                drawGridOverlays(facing, box, mte::isSideUsed);
-                if (mte instanceof MultiblockControllerBase multi && multi.allowsExtendedFacing() &&
-                        ToolHelper.isTool(player.getHeldItemMainhand(), ToolClasses.WRENCH)) {
-                    setupRotationMarker(pos, player, multi.getFrontFacing(), facing, d3, d4, d5);
+                if (mte != null) {
+                    drawGridOverlays(facing, box, mte::isSideUsed);
+                    if (mte instanceof MultiblockControllerBase multi && multi.allowsExtendedFacing() &&
+                            ToolHelper.isTool(player.getHeldItemMainhand(), ToolClasses.WRENCH)) {
+                        setupRotationMarker(pos, player, multi.getFrontFacing(), facing, d3, d4, d5);
+                    }
                 }
             } else {
                 ICustomRotationBehavior behavior = CustomBlockRotations.getCustomRotation(state, player.world, pos);

@@ -17,7 +17,17 @@ import java.util.Map;
 
 import static gregtech.api.recipes.RecipeMaps.PACKER_RECIPES;
 import static gregtech.api.recipes.RecipeMaps.UNPACKER_RECIPES;
-import static gregtech.api.unification.ore.OrePrefix.*;
+import static gregtech.api.unification.ore.OrePrefix.cableGtDouble;
+import static gregtech.api.unification.ore.OrePrefix.cableGtHex;
+import static gregtech.api.unification.ore.OrePrefix.cableGtOctal;
+import static gregtech.api.unification.ore.OrePrefix.cableGtQuadruple;
+import static gregtech.api.unification.ore.OrePrefix.cableGtSingle;
+import static gregtech.api.unification.ore.OrePrefix.plate;
+import static gregtech.api.unification.ore.OrePrefix.wireGtDouble;
+import static gregtech.api.unification.ore.OrePrefix.wireGtHex;
+import static gregtech.api.unification.ore.OrePrefix.wireGtOctal;
+import static gregtech.api.unification.ore.OrePrefix.wireGtQuadruple;
+import static gregtech.api.unification.ore.OrePrefix.wireGtSingle;
 
 public class WireCombiningHandler {
 
@@ -50,20 +60,20 @@ public class WireCombiningHandler {
     private static void generateWireCombiningRecipe(OrePrefix wirePrefix, Material material, WireProperties property) {
         int wireIndex = ArrayUtils.indexOf(WIRE_DOUBLING_ORDER, wirePrefix);
 
-        if (wireIndex < WIRE_DOUBLING_ORDER.length - 1) {
+        if (WireRecipeHelper.canDouble(wireIndex, WIRE_DOUBLING_ORDER.length)) {
             ModHandler.addShapelessRecipe(String.format("%s_wire_%s_doubling", material, wirePrefix),
                     OreDictUnifier.get(WIRE_DOUBLING_ORDER[wireIndex + 1], material),
                     new UnificationEntry(wirePrefix, material),
                     new UnificationEntry(wirePrefix, material));
         }
 
-        if (wireIndex > 0) {
+        if (WireRecipeHelper.canSplit(wireIndex, WIRE_DOUBLING_ORDER.length)) {
             ModHandler.addShapelessRecipe(String.format("%s_wire_%s_splitting", material, wirePrefix),
                     OreDictUnifier.get(WIRE_DOUBLING_ORDER[wireIndex - 1], material, 2),
                     new UnificationEntry(wirePrefix, material));
         }
 
-        if (wireIndex < 3) {
+        if (WireRecipeHelper.canQuadruple(wireIndex, WIRE_DOUBLING_ORDER.length)) {
             ModHandler.addShapelessRecipe(String.format("%s_wire_%s_quadrupling", material, wirePrefix),
                     OreDictUnifier.get(WIRE_DOUBLING_ORDER[wireIndex + 2], material),
                     new UnificationEntry(wirePrefix, material),
@@ -76,26 +86,35 @@ public class WireCombiningHandler {
     private static void processWireCompression(OrePrefix prefix, Material material, WireProperties property) {
         for (int startTier = 0; startTier < 4; startTier++) {
             for (int i = 1; i < 5 - startTier; i++) {
+                int count = WireRecipeHelper.compressionCountAndCircuit(i);
                 PACKER_RECIPES.recipeBuilder()
-                        .inputs(OreDictUnifier.get(WIRE_DOUBLING_ORDER[startTier], material, 1 << i))
-                        .circuitMeta((int) Math.pow(2, i))
+                        .inputs(OreDictUnifier.get(WIRE_DOUBLING_ORDER[startTier], material, count))
+                        .circuitMeta(count)
                         .outputs(OreDictUnifier.get(WIRE_DOUBLING_ORDER[startTier + i], material, 1))
                         .buildAndRegister();
 
                 UNPACKER_RECIPES.recipeBuilder()
                         .inputs(OreDictUnifier.get(WIRE_DOUBLING_ORDER[startTier + i], material, 1))
-                        .circuitMeta((int) Math.pow(2, i))
-                        .outputs(OreDictUnifier.get(WIRE_DOUBLING_ORDER[startTier], material, 1 << i))
+                        .circuitMeta(count)
+                        .outputs(OreDictUnifier.get(WIRE_DOUBLING_ORDER[startTier], material, count))
                         .buildAndRegister();
             }
         }
     }
 
     private static void processCableStripping(OrePrefix prefix, Material material, WireProperties property) {
+        OrePrefix wirePrefix = cableToWireMap.get(prefix);
+        if (wirePrefix == null || prefix.secondaryMaterials.isEmpty()) {
+            return;
+        }
+        int rubberCount = WireRecipeHelper.computeRubberPlateCount(prefix.secondaryMaterials.get(0).amount, GTValues.M);
+        if (rubberCount <= 0) {
+            return;
+        }
         UNPACKER_RECIPES.recipeBuilder()
                 .input(prefix, material)
-                .output(cableToWireMap.get(prefix), material)
-                .output(plate, Materials.Rubber, (int) (prefix.secondaryMaterials.get(0).amount / GTValues.M))
+                .output(wirePrefix, material)
+                .output(plate, Materials.Rubber, rubberCount)
                 .duration(100).EUt(GTValues.VA[GTValues.ULV])
                 .buildAndRegister();
     }

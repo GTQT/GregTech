@@ -34,9 +34,9 @@ public class DriverFusionReactor extends DriverSidedTileEntity {
     @Override
     public ManagedEnvironment createEnvironment(World world, BlockPos pos, EnumFacing side) {
         TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return new EnvironmentFusionReactor((IGregTechTileEntity) tileEntity,
-                    (MetaTileEntityFusionReactor) ((IGregTechTileEntity) tileEntity).getMetaTileEntity());
+        if (tileEntity instanceof IGregTechTileEntity gtte &&
+                gtte.getMetaTileEntity() instanceof MetaTileEntityFusionReactor reactor) {
+            return new EnvironmentFusionReactor(gtte, reactor);
         }
         return null;
     }

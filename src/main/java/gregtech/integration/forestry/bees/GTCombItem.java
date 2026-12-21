@@ -2,6 +2,7 @@ package gregtech.integration.forestry.bees;
 
 import gregtech.api.GTValues;
 import gregtech.api.util.Mods;
+import gregtech.integration.forestry.ForestryAlleleHelper;
 
 import net.minecraft.client.util.ITooltipFlag;
 import net.minecraft.creativetab.CreativeTabs;
@@ -62,7 +63,7 @@ public class GTCombItem extends Item implements IColoredItem, IItemModelRegister
     @Override
     public int getColorFromItemstack(ItemStack stack, int tintIndex) {
         GTCombType type = GTCombType.getComb(stack.getItemDamage());
-        return type.color[tintIndex >= 1 ? 1 : 0];
+        return ForestryAlleleHelper.combColor(type.color, tintIndex);
     }
 
     @Override

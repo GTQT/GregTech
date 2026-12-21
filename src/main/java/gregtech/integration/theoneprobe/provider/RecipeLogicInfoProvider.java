@@ -13,8 +13,6 @@ import gregtech.api.capability.impl.RecipeFailureCode;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.unification.material.Materials;
-import gregtech.api.util.GTUtility;
-import gregtech.api.util.TextFormattingUtil;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
@@ -51,19 +49,13 @@ public class RecipeLogicInfoProvider extends CapabilityInfoProvider<AbstractReci
                 return; // do not show info for primitive machines, as they are supposed to appear powerless
             }
             long eut = capability.getInfoProviderEUt();
-            String text = null;
+            boolean isSteam = false;
+            boolean isHeat = false;
 
             if (tileEntity instanceof IGregTechTileEntity gtTileEntity) {
                 MetaTileEntity mte = gtTileEntity.getMetaTileEntity();
-                if (mte instanceof ISteamMachine) {
-                    text = TextFormatting.AQUA + TextFormattingUtil.formatNumbers(eut) +
-                            TextStyleClass.INFO + " L/t {*" +
-                            Materials.Steam.getUnlocalizedName() + "*}";
-                }
-                if (mte instanceof IHeatMachine) {
-                    text = TextFormatting.AQUA + TextFormattingUtil.formatNumbers(eut) +
-                            TextStyleClass.INFO + " H/t 热量";
-                }
+                isSteam = mte instanceof ISteamMachine;
+                isHeat = mte instanceof IHeatMachine;
 
                 if (mte instanceof IBatch iBatch) {
                     if (iBatch.isBatchAllowed())
@@ -77,15 +69,10 @@ public class RecipeLogicInfoProvider extends CapabilityInfoProvider<AbstractReci
                 }
             }
 
-            if (text == null) {
-                // Default behavior, if this TE is not a steam machine (or somehow not instanceof
-                // IGregTechTileEntity...)
-                text = TextFormatting.RED + TextFormattingUtil.formatNumbers(eut) + TextStyleClass.INFO +
-                        " EU/t" + TextFormatting.GREEN +
-                        " (" + GTValues.VOCNF[GTUtility.getOCTierByVoltage(eut)] + TextFormatting.GREEN + ")";
-            }
-
             if (eut == 0) return; // do not display 0 eut
+
+            String text = ProbeStatusHelper.formatRecipeEnergyValue(eut, isSteam, isHeat,
+                    isSteam ? Materials.Steam.getUnlocalizedName() : null);
 
             if (capability.consumesEnergy()) {
                 probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.energy_consumption*} " + text);
@@ -93,12 +80,11 @@ public class RecipeLogicInfoProvider extends CapabilityInfoProvider<AbstractReci
                 probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.energy_production*} " + text);
             }
 
-            if (capability.isActive()) {
-                int parallel = capability.getParallelLimit();
-                if (parallel > 1 && parallel < Integer.MAX_VALUE) {
-                    probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.parallel*} " +
-                            TextFormatting.BLUE + parallel);
-                }
+            boolean active = capability.isActive();
+            int parallel = active ? capability.getParallelLimit() : 0;
+            if (ProbeStatusHelper.shouldDisplayParallel(active, parallel)) {
+                probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.parallel*} " +
+                        TextFormatting.BLUE + parallel);
             }
         } else {
             addFailureProbeInfo(capability, probeInfo, player.isSneaking());

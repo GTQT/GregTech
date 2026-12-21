@@ -14,7 +14,8 @@ import net.minecraft.util.text.TextFormatting;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.util.stream.Collectors;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 输出手持物品所属材料的化学式与组成成分。
@@ -52,21 +53,17 @@ public class CommandMaterialComponent extends CommandBase {
         }
 
         String formula = material.getChemicalFormula();
-        if (formula != null && !formula.isEmpty()) {
+        if (MaterialCommandFormatHelper.hasFormula(formula)) {
             sender.sendMessage(new TextComponentTranslation("gregtech.command.material.component.formula",
                     TextFormatting.YELLOW + formula));
         }
 
-        String components = material.getMaterialComponents().stream()
-                .map(CommandMaterialComponent::formatComponent)
-                .collect(Collectors.joining(", "));
+        List<String> formatted = new ArrayList<>(material.getMaterialComponents().size());
+        for (MaterialStack component : material.getMaterialComponents()) {
+            formatted.add(MaterialCommandFormatHelper.formatComponent(
+                    component.amount, component.material.getLocalizedName()));
+        }
         sender.sendMessage(new TextComponentTranslation("gregtech.command.material.component.components",
-                components));
-    }
-
-    private static String formatComponent(MaterialStack component) {
-        return (component.amount > 1
-                ? TextFormatting.GREEN.toString() + component.amount + "x " + TextFormatting.GOLD
-                : TextFormatting.GOLD.toString()) + component.material.getLocalizedName();
+                MaterialCommandFormatHelper.joinComponents(formatted)));
     }
 }

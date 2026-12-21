@@ -50,15 +50,17 @@ public class DebugPipeNetInfoProvider implements IProbeInfoProvider {
                 PipeNet<?> pipeNet = blockPipe.getWorldPipeNet(world).getNetFromPos(data.getPos());
                 if (pipeNet != null) {
                     probeInfo.text("Net: " + pipeNet.hashCode());
-                    probeInfo.text("Node Info: ");
-                    StringBuilder builder = new StringBuilder();
                     Node<?> node = pipeNet.getAllNodes().get(data.getPos());
-                    builder.append("{")
-                            .append("active: ").append(node.isActive)
-                            .append(", mark: ").append(node.mark)
-                            .append(", open: ").append(node.openConnections)
-                            .append("}");
-                    probeInfo.text(builder.toString());
+                    if (node != null) {
+                        probeInfo.text("Node Info: ");
+                        StringBuilder builder = new StringBuilder();
+                        builder.append("{")
+                                .append("active: ").append(node.isActive)
+                                .append(", mark: ").append(node.mark)
+                                .append(", open: ").append(node.openConnections)
+                                .append("}");
+                        probeInfo.text(builder.toString());
+                    }
                 }
                 probeInfo.text("tile open: " + pipeTile.getConnections());
                 // if (blockPipe instanceof BlockFluidPipe) {

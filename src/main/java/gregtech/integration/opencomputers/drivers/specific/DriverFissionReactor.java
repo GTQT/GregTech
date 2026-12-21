@@ -34,9 +34,9 @@ public class DriverFissionReactor extends DriverSidedTileEntity {
     @Override
     public ManagedEnvironment createEnvironment(World world, BlockPos pos, EnumFacing side) {
         TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return new EnvironmentFissionReactor((IGregTechTileEntity) tileEntity,
-                    (MetaTileEntityFissionReactor) ((IGregTechTileEntity) tileEntity).getMetaTileEntity());
+        if (tileEntity instanceof IGregTechTileEntity gtte &&
+                gtte.getMetaTileEntity() instanceof MetaTileEntityFissionReactor reactor) {
+            return new EnvironmentFissionReactor(gtte, reactor);
         }
         return null;
     }

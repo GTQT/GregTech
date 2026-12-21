@@ -3,6 +3,9 @@ package gregtech.integration.theoneprobe.handler;
 import mcjty.theoneprobe.api.TextStyleClass;
 
 public class TextColor {
+
+    private TextColor() {}
+
     /**
      * 获取温度进度条颜色
      *
@@ -13,7 +16,7 @@ public class TextColor {
     public static int getTemperatureProgressColor(int currentTemp, int maxTemp) {
         if (maxTemp <= 0) return 0xFF00FF00; // 默认绿色
 
-        float ratio = currentTemp / (float) maxTemp;
+        double ratio = (double) currentTemp / maxTemp;
 
         if (ratio < 0.3) {
             return 0xFF00FF00; // 绿色
@@ -35,7 +38,7 @@ public class TextColor {
     public static String getTemperatureColor(int currentTemp, int maxTemp) {
         if (maxTemp <= 0) return TextStyleClass.INFO.toString();
 
-        float ratio = currentTemp / (float) maxTemp;
+        double ratio = (double) currentTemp / maxTemp;
 
         if (ratio < 0.6) {
             return TextStyleClass.OK.toString(); // 绿色 - 低温

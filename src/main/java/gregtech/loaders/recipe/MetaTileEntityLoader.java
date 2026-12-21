@@ -6,7 +6,6 @@ import gregtech.api.metatileentity.ITieredMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.recipes.ModHandler;
 import gregtech.api.recipes.RecipeMaps;
-import gregtech.api.recipes.crafting.Component;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.MarkerMaterials;
 import gregtech.api.unification.material.MarkerMaterials.Tier;
@@ -34,8 +33,6 @@ import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fml.common.Loader;
 
 import org.apache.commons.lang3.ArrayUtils;
-
-import java.util.Arrays;
 
 import static gregtech.api.GTValues.L;
 import static gregtech.api.GTValues.VA;
@@ -1679,7 +1676,7 @@ public class MetaTileEntityLoader {
             // Needed to skip certain tiers if not enabled.
             // Leaves UHV+ machine recipes to be implemented by addons.
             if (metaTileEntity != null) {
-                Object[] prepRecipe = prepareRecipe(metaTileEntity.getTier(), Arrays.copyOf(recipe, recipe.length));
+                Object[] prepRecipe = MachineRecipeHelper.prepareRecipe(metaTileEntity.getTier(), recipe);
                 if (prepRecipe == null) {
                     return;
                 }
@@ -1692,18 +1689,5 @@ public class MetaTileEntityLoader {
     public static <T extends MetaTileEntity & ITieredMetaTileEntity> void registerMachineRecipe(T[] metaTileEntities,
                                                                                                 Object... recipe) {
         registerMachineRecipe(true, metaTileEntities, recipe);
-    }
-
-    private static Object[] prepareRecipe(int tier, Object... recipe) {
-        for (int i = 3; i < recipe.length; i++) {
-            if (recipe[i] instanceof Component craftingComponent) {
-                Object component = craftingComponent.getIngredient(tier);
-                if (component == null) {
-                    return null;
-                }
-                recipe[i] = component;
-            }
-        }
-        return recipe;
     }
 }

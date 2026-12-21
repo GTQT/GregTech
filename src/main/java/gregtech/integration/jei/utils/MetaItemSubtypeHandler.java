@@ -13,12 +13,14 @@ public class MetaItemSubtypeHandler implements ISubtypeInterpreter {
     @NotNull
     @Override
     public String apply(ItemStack itemStack) {
-        MetaItem<?> metaItem = (MetaItem<?>) itemStack.getItem();
+        if (itemStack == null || itemStack.isEmpty() || !(itemStack.getItem() instanceof MetaItem<?> metaItem)) {
+            return ISubtypeInterpreter.NONE;
+        }
         MetaValueItem metaValueItem = metaItem.getItem(itemStack);
         String additionalData = "";
-        if (metaValueItem != null) {
+        if (metaValueItem != null && metaValueItem.getSubItemHandler() != null) {
             additionalData = metaValueItem.getSubItemHandler().getItemSubType(itemStack);
         }
-        return String.format("%d;%s", itemStack.getMetadata(), additionalData);
+        return DepositDisplayHelper.formatSubtypeKey(itemStack.getMetadata(), additionalData);
     }
 }

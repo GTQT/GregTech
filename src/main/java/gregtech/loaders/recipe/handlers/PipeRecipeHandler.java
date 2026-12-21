@@ -18,7 +18,11 @@ import net.minecraft.item.ItemStack;
 
 import com.google.common.base.CaseFormat;
 
-import static gregtech.api.GTValues.*;
+import static gregtech.api.GTValues.HV;
+import static gregtech.api.GTValues.L;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.ULV;
+import static gregtech.api.GTValues.VA;
 import static gregtech.api.recipes.RecipeMaps.ASSEMBLER_RECIPES;
 import static gregtech.api.unification.material.Materials.Glue;
 import static gregtech.api.unification.material.info.MaterialFlags.NO_SMASHING;
@@ -56,12 +60,9 @@ public class PipeRecipeHandler {
     }
 
     private static void processRestrictivePipe(OrePrefix pipePrefix, Material material, ItemPipeProperties property) {
-        OrePrefix unrestrictive;
-        if (pipePrefix == OrePrefix.pipeSmallRestrictive) unrestrictive = OrePrefix.pipeSmallItem;
-        else if (pipePrefix == OrePrefix.pipeNormalRestrictive) unrestrictive = OrePrefix.pipeNormalItem;
-        else if (pipePrefix == OrePrefix.pipeLargeRestrictive) unrestrictive = OrePrefix.pipeLargeItem;
-        else if (pipePrefix == OrePrefix.pipeHugeRestrictive) unrestrictive = OrePrefix.pipeHugeItem;
-        else return;
+        String unrestrictiveName = PipeRecipeHelper.resolveUnrestrictivePipeName(pipePrefix.name());
+        OrePrefix unrestrictive = unrestrictiveName == null ? null : OrePrefix.getPrefix(unrestrictiveName);
+        if (unrestrictive == null) return;
 
         if(!isModLoaded(GTQT_CORE)) {
             RecipeMaps.ASSEMBLER_RECIPES.recipeBuilder()
@@ -84,24 +85,27 @@ public class PipeRecipeHandler {
     private static void processPipeTiny(OrePrefix pipePrefix, Material material, IMaterialProperty property) {
         ItemStack pipeStack = OreDictUnifier.get(pipePrefix, material);
         int workingTier = material.getWorkingTier();
+        int size = PipeRecipeHelper.SIZE_TINY;
+        int ingotCount = PipeRecipeHelper.getIngotCount(size);
+        int extruderDuration = PipeRecipeHelper.computeExtruderDuration(material.getMass(), size);
 
         // Some pipes like wood do not have an ingot
         if (material.hasProperty(PropertyKey.INGOT)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.ingot, material, 1)
+                    .input(OrePrefix.ingot, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_TINY)
                     .outputs(GTUtility.copy(2, pipeStack))
-                    .duration((int) (material.getMass()))
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         }
 
         if (material.hasFlag(NO_SMASHING)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.dust, material, 1)
+                    .input(OrePrefix.dust, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_TINY)
                     .outputs(GTUtility.copy(2, pipeStack))
-                    .duration((int) (material.getMass()))
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         } else {
@@ -114,10 +118,10 @@ public class PipeRecipeHandler {
 
                 ASSEMBLER_RECIPES.recipeBuilder()
                         .input(plate, material)
-                        .circuitMeta(18)
-                        .fluidInputs(Glue.getFluid(10))
+                        .circuitMeta(PipeRecipeHelper.getWoodCircuitMeta(size))
+                        .fluidInputs(Glue.getFluid(PipeRecipeHelper.getWoodGlueAmount(size)))
                         .output(pipePrefix, material, 2)
-                        .duration(200)
+                        .duration(PipeRecipeHelper.getWoodAssemblerDuration(size))
                         .EUt(GTUtility.scaleVoltage(VA[LV], workingTier))
                         .buildAndRegister();
             } else if (workingTier <= HV) {
@@ -130,10 +134,11 @@ public class PipeRecipeHandler {
         if (material.hasFluid() && material.getProperty(PropertyKey.FLUID).solidifiesFrom() != null) {
             RecipeMaps.FLUID_SOLIDFICATION_RECIPES.recipeBuilder()
                     .notConsumable(MetaItems.SHAPE_MOLD_PIPE_TINY)
-                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(L / 2))
+                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(
+                            PipeRecipeHelper.getFluidAmount(size, L)))
                     .output(pipePrefix, material)
                     .EUt(6 * getVoltageMultiplier(material))
-                    .duration((int) Math.max(((int) material.getMass() / 2f) * 0.95f, 1f))
+                    .duration(PipeRecipeHelper.computeSolidificationDuration(material.getMass(), size))
                     .buildAndRegister();
         }
     }
@@ -141,23 +146,26 @@ public class PipeRecipeHandler {
     private static void processPipeSmall(OrePrefix pipePrefix, Material material, IMaterialProperty property) {
         ItemStack pipeStack = OreDictUnifier.get(pipePrefix, material);
         int workingTier = material.getWorkingTier();
+        int size = PipeRecipeHelper.SIZE_SMALL;
+        int ingotCount = PipeRecipeHelper.getIngotCount(size);
+        int extruderDuration = PipeRecipeHelper.computeExtruderDuration(material.getMass(), size);
 
         if (material.hasProperty(PropertyKey.INGOT)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.ingot, material, 1)
+                    .input(OrePrefix.ingot, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_SMALL)
                     .outputs(pipeStack)
-                    .duration((int) (material.getMass()))
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         }
 
         if (material.hasFlag(NO_SMASHING)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.dust, material, 1)
+                    .input(OrePrefix.dust, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_SMALL)
                     .outputs(pipeStack)
-                    .duration((int) (material.getMass()))
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         } else {
@@ -170,10 +178,10 @@ public class PipeRecipeHandler {
 
                 ASSEMBLER_RECIPES.recipeBuilder()
                         .input(plate, material)
-                        .circuitMeta(12)
-                        .fluidInputs(Glue.getFluid(10))
+                        .circuitMeta(PipeRecipeHelper.getWoodCircuitMeta(size))
+                        .fluidInputs(Glue.getFluid(PipeRecipeHelper.getWoodGlueAmount(size)))
                         .output(pipePrefix, material)
-                        .duration(200)
+                        .duration(PipeRecipeHelper.getWoodAssemblerDuration(size))
                         .EUt(GTUtility.scaleVoltage(VA[LV], workingTier))
                         .buildAndRegister();
 
@@ -187,10 +195,11 @@ public class PipeRecipeHandler {
         if (material.hasFluid() && material.getProperty(PropertyKey.FLUID).solidifiesFrom() != null) {
             RecipeMaps.FLUID_SOLIDFICATION_RECIPES.recipeBuilder()
                     .notConsumable(MetaItems.SHAPE_MOLD_PIPE_SMALL)
-                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(L))
+                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(
+                            PipeRecipeHelper.getFluidAmount(size, L)))
                     .output(pipePrefix, material)
                     .EUt(6 * getVoltageMultiplier(material))
-                    .duration((int) Math.max(material.getMass() * 0.95f, 1f))
+                    .duration(PipeRecipeHelper.computeSolidificationDuration(material.getMass(), size))
                     .buildAndRegister();
         }
     }
@@ -198,23 +207,26 @@ public class PipeRecipeHandler {
     private static void processPipeNormal(OrePrefix pipePrefix, Material material, IMaterialProperty property) {
         ItemStack pipeStack = OreDictUnifier.get(pipePrefix, material);
         int workingTier = material.getWorkingTier();
+        int size = PipeRecipeHelper.SIZE_NORMAL;
+        int ingotCount = PipeRecipeHelper.getIngotCount(size);
+        int extruderDuration = PipeRecipeHelper.computeExtruderDuration(material.getMass(), size);
 
         if (material.hasProperty(PropertyKey.INGOT)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.ingot, material, 3)
+                    .input(OrePrefix.ingot, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_NORMAL)
                     .outputs(pipeStack)
-                    .duration((int) material.getMass() * 3)
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         }
 
         if (material.hasFlag(NO_SMASHING)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.dust, material, 3)
+                    .input(OrePrefix.dust, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_NORMAL)
                     .outputs(pipeStack)
-                    .duration((int) material.getMass() * 3)
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         } else {
@@ -227,10 +239,10 @@ public class PipeRecipeHandler {
 
                 ASSEMBLER_RECIPES.recipeBuilder()
                         .input(plate, material, 3)
-                        .circuitMeta(6)
-                        .fluidInputs(Glue.getFluid(20))
+                        .circuitMeta(PipeRecipeHelper.getWoodCircuitMeta(size))
+                        .fluidInputs(Glue.getFluid(PipeRecipeHelper.getWoodGlueAmount(size)))
                         .output(pipePrefix, material)
-                        .duration(200)
+                        .duration(PipeRecipeHelper.getWoodAssemblerDuration(size))
                         .EUt(GTUtility.scaleVoltage(VA[LV], workingTier))
                         .buildAndRegister();
 
@@ -244,10 +256,11 @@ public class PipeRecipeHandler {
         if (material.hasFluid() && material.getProperty(PropertyKey.FLUID).solidifiesFrom() != null) {
             RecipeMaps.FLUID_SOLIDFICATION_RECIPES.recipeBuilder()
                     .notConsumable(MetaItems.SHAPE_MOLD_PIPE_NORMAL)
-                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(L * 3))
+                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(
+                            PipeRecipeHelper.getFluidAmount(size, L)))
                     .output(pipePrefix, material)
                     .EUt(6 * getVoltageMultiplier(material))
-                    .duration((int) Math.max((material.getMass() * 3) * 0.95f, 1f))
+                    .duration(PipeRecipeHelper.computeSolidificationDuration(material.getMass(), size))
                     .buildAndRegister();
         }
     }
@@ -255,23 +268,26 @@ public class PipeRecipeHandler {
     private static void processPipeLarge(OrePrefix pipePrefix, Material material, IMaterialProperty property) {
         ItemStack pipeStack = OreDictUnifier.get(pipePrefix, material);
         int workingTier = material.getWorkingTier();
+        int size = PipeRecipeHelper.SIZE_LARGE;
+        int ingotCount = PipeRecipeHelper.getIngotCount(size);
+        int extruderDuration = PipeRecipeHelper.computeExtruderDuration(material.getMass(), size);
 
         if (material.hasProperty(PropertyKey.INGOT)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.ingot, material, 6)
+                    .input(OrePrefix.ingot, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_LARGE)
                     .outputs(pipeStack)
-                    .duration((int) material.getMass() * 6)
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         }
 
         if (material.hasFlag(NO_SMASHING)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.dust, material, 6)
+                    .input(OrePrefix.dust, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_LARGE)
                     .outputs(pipeStack)
-                    .duration((int) material.getMass() * 6)
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         } else {
@@ -284,10 +300,10 @@ public class PipeRecipeHandler {
 
                 ASSEMBLER_RECIPES.recipeBuilder()
                         .input(plate, material, 6)
-                        .circuitMeta(2)
-                        .fluidInputs(Glue.getFluid(50))
+                        .circuitMeta(PipeRecipeHelper.getWoodCircuitMeta(size))
+                        .fluidInputs(Glue.getFluid(PipeRecipeHelper.getWoodGlueAmount(size)))
                         .output(pipePrefix, material)
-                        .duration(100)
+                        .duration(PipeRecipeHelper.getWoodAssemblerDuration(size))
                         .EUt(GTUtility.scaleVoltage(VA[LV], workingTier))
                         .buildAndRegister();
             } else if (workingTier <= HV) {
@@ -300,10 +316,11 @@ public class PipeRecipeHandler {
         if (material.hasFluid() && material.getProperty(PropertyKey.FLUID).solidifiesFrom() != null) {
             RecipeMaps.FLUID_SOLIDFICATION_RECIPES.recipeBuilder()
                     .notConsumable(MetaItems.SHAPE_MOLD_PIPE_LARGE)
-                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(L * 6))
+                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(
+                            PipeRecipeHelper.getFluidAmount(size, L)))
                     .output(pipePrefix, material)
                     .EUt(6 * getVoltageMultiplier(material))
-                    .duration((int) Math.max((material.getMass() * 6) * 0.95f, 1f))
+                    .duration(PipeRecipeHelper.computeSolidificationDuration(material.getMass(), size))
                     .buildAndRegister();
         }
     }
@@ -311,23 +328,26 @@ public class PipeRecipeHandler {
     private static void processPipeHuge(OrePrefix pipePrefix, Material material, IMaterialProperty property) {
         ItemStack pipeStack = OreDictUnifier.get(pipePrefix, material);
         int workingTier = material.getWorkingTier();
+        int size = PipeRecipeHelper.SIZE_HUGE;
+        int ingotCount = PipeRecipeHelper.getIngotCount(size);
+        int extruderDuration = PipeRecipeHelper.computeExtruderDuration(material.getMass(), size);
 
         if (material.hasProperty(PropertyKey.INGOT)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.ingot, material, 12)
+                    .input(OrePrefix.ingot, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_HUGE)
                     .outputs(pipeStack)
-                    .duration((int) material.getMass() * 24)
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         }
 
         if (material.hasFlag(NO_SMASHING)) {
             RecipeMaps.EXTRUDER_RECIPES.recipeBuilder()
-                    .input(OrePrefix.dust, material, 12)
+                    .input(OrePrefix.dust, material, ingotCount)
                     .notConsumable(MetaItems.SHAPE_EXTRUDER_PIPE_HUGE)
                     .outputs(pipeStack)
-                    .duration((int) material.getMass() * 24)
+                    .duration(extruderDuration)
                     .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         } else if (OrePrefix.plateDouble.doGenerateItem(material)) {
@@ -340,10 +360,10 @@ public class PipeRecipeHandler {
 
                 ASSEMBLER_RECIPES.recipeBuilder()
                         .input(plateDouble, material, 6)
-                        .circuitMeta(24)
-                        .fluidInputs(Glue.getFluid(100))
+                        .circuitMeta(PipeRecipeHelper.getWoodCircuitMeta(size))
+                        .fluidInputs(Glue.getFluid(PipeRecipeHelper.getWoodGlueAmount(size)))
                         .output(pipePrefix, material)
-                        .duration(100)
+                        .duration(PipeRecipeHelper.getWoodAssemblerDuration(size))
                         .EUt(GTUtility.scaleVoltage(VA[LV], workingTier))
                         .buildAndRegister();
             } else if (workingTier <= HV) {
@@ -356,10 +376,11 @@ public class PipeRecipeHandler {
         if (material.hasFluid() && material.getProperty(PropertyKey.FLUID).solidifiesFrom() != null) {
             RecipeMaps.FLUID_SOLIDFICATION_RECIPES.recipeBuilder()
                     .notConsumable(MetaItems.SHAPE_MOLD_PIPE_HUGE)
-                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(L * 12))
+                    .fluidInputs(material.getProperty(PropertyKey.FLUID).solidifiesFrom(
+                            PipeRecipeHelper.getFluidAmount(size, L)))
                     .output(pipePrefix, material)
                     .EUt(6 * getVoltageMultiplier(material))
-                    .duration((int) Math.max((material.getMass() * 24) * 0.95f, 1f))
+                    .duration(PipeRecipeHelper.computeSolidificationDuration(material.getMass(), size))
                     .buildAndRegister();
         }
     }
@@ -413,6 +434,6 @@ public class PipeRecipeHandler {
     }
 
     private static long getVoltageMultiplier(Material material) {
-        return material.getBlastTemperature() >= 2800 ? VA[LV] : VA[ULV];
+        return PipeRecipeHelper.getVoltageMultiplier(material.getBlastTemperature(), VA[ULV], VA[LV]);
     }
 }

@@ -1,7 +1,6 @@
 package gregtech.integration.theoneprobe.provider;
 
 import gregtech.api.GTValues;
-import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityCleanroom;
 
@@ -29,16 +28,12 @@ public class MultiblockCleanroomProvider implements IProbeInfoProvider {
     public void addProbeInfo(ProbeMode probeMode, IProbeInfo iProbeInfo, EntityPlayer entityPlayer, World world, IBlockState iBlockState, IProbeHitData iProbeHitData) {
         if (iBlockState.getBlock().hasTileEntity(iBlockState)) {
             TileEntity te = world.getTileEntity(iProbeHitData.getPos());
-            IProbeInfo horizontalPane = iProbeInfo.horizontal(iProbeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER));
-            if (te instanceof IGregTechTileEntity) {
-                IGregTechTileEntity ignite = (IGregTechTileEntity) te;
-                MetaTileEntity mte = ignite.getMetaTileEntity();
-                if (mte instanceof MetaTileEntityCleanroom) {
-                    boolean isClean = ((MetaTileEntityCleanroom) mte).isClean();
-
-                    horizontalPane.text(TextStyleClass.INFO + "{*gregtech.top.cleanroom*}");
-                    horizontalPane.text(TextStyleClass.INFO + " " + TextFormatting.RED + isClean);
-                }
+            if (te instanceof IGregTechTileEntity ignite &&
+                    ignite.getMetaTileEntity() instanceof MetaTileEntityCleanroom cleanroom) {
+                IProbeInfo horizontalPane = iProbeInfo.horizontal(
+                        iProbeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER));
+                horizontalPane.text(TextStyleClass.INFO + "{*gregtech.top.cleanroom*}");
+                horizontalPane.text(TextStyleClass.INFO + " " + TextFormatting.RED + cleanroom.isClean());
             }
         }
     }

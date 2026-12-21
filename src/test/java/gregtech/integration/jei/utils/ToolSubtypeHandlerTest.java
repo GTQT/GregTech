@@ -46,6 +46,13 @@ class ToolSubtypeHandlerTest {
         assertEquals(ISubtypeInterpreter.NONE, handler.apply(blankMaterial));
         assertEquals(blankBefore, blankMaterial.getTagCompound());
         assertEquals(ISubtypeInterpreter.NONE, handler.apply(ItemStack.EMPTY));
+
+        ItemStack missingMaterialKey = new ItemStack(Items.IRON_PICKAXE);
+        NBTTagCompound rootWithEmptyTool = new NBTTagCompound();
+        rootWithEmptyTool.setTag(ToolHelper.TOOL_TAG_KEY, new NBTTagCompound());
+        missingMaterialKey.setTagCompound(rootWithEmptyTool);
+        assertEquals(ISubtypeInterpreter.NONE, handler.apply(missingMaterialKey));
+        assertEquals(ISubtypeInterpreter.NONE, ToolSubtypeHandler.normalizeMaterialKey(null));
     }
 
     @Test
@@ -104,6 +111,7 @@ class ToolSubtypeHandlerTest {
 
             assertEquals("gregtech:plastic", handler.apply(legacy));
             assertEquals("gregtech:plastic", handler.apply(alias));
+            assertEquals("gregtech:unregistered", handler.apply(toolStack("unregistered")));
             assertEquals(aliasBefore, alias.getTagCompound());
         } finally {
             GregTechAPI.materialManager = previous;

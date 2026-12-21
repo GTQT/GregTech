@@ -32,10 +32,13 @@ public class ForestryScannerLogic implements IScannerRecipeMap.ICustomScannerLog
     @Override
     public Recipe createCustomRecipe(long voltage, List<ItemStack> inputs, List<FluidStack> fluidInputs,
                                      boolean exactVoltage) {
-        FluidStack fluidStack = fluidInputs.get(0);
-        if (fluidStack != null && fluidStack.containsFluid(Fluids.FOR_HONEY.getFluid(HONEY_AMOUNT))) {
+        if (!ForestryScannerHelper.isVoltageCompatible(voltage, EUT, exactVoltage)) {
+            return null;
+        }
+        FluidStack requiredHoney = Fluids.FOR_HONEY.getFluid(HONEY_AMOUNT);
+        if (ForestryScannerHelper.hasRequiredFluid(fluidInputs, requiredHoney) && inputs != null) {
             for (ItemStack stack : inputs) {
-                if (stack != ItemStack.EMPTY) {
+                if (ForestryScannerHelper.isScannableStack(stack)) {
                     IIndividual individual = AlleleManager.alleleRegistry.getIndividual(stack);
                     if (individual != null && individual.analyze()) {
                         NBTTagCompound outputNBT = new NBTTagCompound();
@@ -44,7 +47,7 @@ public class ForestryScannerLogic implements IScannerRecipeMap.ICustomScannerLog
                         outputStack.setTagCompound(outputNBT);
                         return RecipeMaps.SCANNER_RECIPES.recipeBuilder()
                                 .inputs(stack)
-                                .fluidInputs(Fluids.FOR_HONEY.getFluid(HONEY_AMOUNT))
+                                .fluidInputs(requiredHoney)
                                 .outputs(outputStack)
                                 .duration(DURATION).EUt(EUT).build().getResult();
                     }

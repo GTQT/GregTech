@@ -31,7 +31,7 @@ public class OpticalPipeInfoProvider implements IProbeInfoProvider {
                              IBlockState blockState, IProbeHitData hitData) {
         if (!(world.getTileEntity(hitData.getPos()) instanceof TileEntityOpticalPipe pipe)) return;
 
-        int strength = (int) Math.round(pipe.getSignalStrength() * 100.0d);
+        int strength = ProbeNumberFormatHelper.toOpticalSignalPercent(pipe.getSignalStrength());
         probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.optical_pipe.strength*}" + TextStyleClass.INFO + " " +
                 TextStyleClass.OK + strength + " %");
         probeInfo.progress(strength, 100, new ProgressStyle()

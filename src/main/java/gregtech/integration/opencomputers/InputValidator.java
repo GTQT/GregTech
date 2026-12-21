@@ -19,19 +19,11 @@ public class InputValidator {
      * @throws IllegalArgumentException if the argument is not an integer, or if it is out of bounds
      */
     public static int getInteger(Arguments args, int index, int min, int max) {
-        int value = args.checkInteger(index);
-        if (value > max || value < min) {
-            throw new IllegalArgumentException("Passed value must be within " + min + " and " + max);
-        }
-        return value;
+        return InputValidationHelper.validateIntRange(args.checkInteger(index), min, max);
     }
 
     public static <T extends Enum<?>> T getEnumArrayIndex(Arguments args, int argsIndex, T[] array) {
-        int value = args.checkInteger(argsIndex);
-        if (value < 0 || value >= array.length) {
-            throw new IllegalArgumentException("Passed value must be within 0 and " + (array.length - 1));
-        }
-        return array[value];
+        return InputValidationHelper.validateEnumIndex(args.checkInteger(argsIndex), array);
     }
 
     /**

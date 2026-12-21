@@ -9,7 +9,11 @@ import gregtech.integration.RecipeCompatUtil;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.text.*;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.Style;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.util.text.TextFormatting;
 import net.minecraft.util.text.event.ClickEvent;
 import net.minecraft.util.text.event.HoverEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -26,7 +30,9 @@ public class GroovyHandCommand {
         String id = RecipeCompatUtil.getMetaItemId(stackInHand);
         if (id != null) {
             String copyText = "metaitem('" + id + "')";
-            ClipboardUtil.copyToClipboard((EntityPlayerMP) event.player, copyText);
+            if (event.player instanceof EntityPlayerMP playerMP) {
+                ClipboardUtil.copyToClipboard(playerMP, copyText);
+            }
             event.messages
                     .add(TextCopyable.translation(copyText, "gregtech.command.hand.meta_item").build().appendSibling(
                             new TextComponentString(" " + id).setStyle(new Style().setColor(TextFormatting.GREEN))));
@@ -51,7 +57,7 @@ public class GroovyHandCommand {
         OrePrefix orePrefix = OreDictUnifier.getPrefix(stackInHand);
         if (orePrefix != null) {
             String copyText = "oreprefix('" + orePrefix.name + "')";
-            event.messages.add(TextCopyable.translation(copyText, "gregtech.command.hand.ore_prefix", id).build()
+            event.messages.add(TextCopyable.translation(copyText, "gregtech.command.hand.ore_prefix").build()
                     .appendSibling(new TextComponentString(" " + orePrefix.name)
                             .setStyle(new Style().setColor(TextFormatting.GREEN))));
         }

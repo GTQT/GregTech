@@ -45,7 +45,7 @@ public class CommandWirelessSet extends CommandBase {
     @Override
     public void execute(@NotNull MinecraftServer server, @NotNull ICommandSender sender,
                         @NotNull String[] args) throws CommandException {
-        if (args.length < 1 || args.length > 2) {
+        if (!WirelessCommandHelper.isValidArgCount(args.length, 1, 2)) {
             throw new CommandException("Usage: " + getUsage(sender));
         }
 

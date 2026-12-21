@@ -6,9 +6,14 @@ import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.Materials;
 import gregtech.api.unification.material.properties.CoolantProperty;
 import gregtech.api.unification.material.properties.PropertyKey;
+import gregtech.api.util.GTLog;
 import gregtech.common.ConfigHolder;
 
-import static gregtech.api.unification.material.Materials.*;
+import static gregtech.api.unification.material.Materials.DistilledWater;
+import static gregtech.api.unification.material.Materials.HighPressureSteam;
+import static gregtech.api.unification.material.Materials.Steam;
+import static gregtech.api.unification.material.Materials.SteamExhaust;
+import static gregtech.api.unification.material.Materials.SupercriticalSteam;
 
 public class FluidRecipeHandler {
 
@@ -53,38 +58,42 @@ public class FluidRecipeHandler {
      * 低级配方，Core需要重写
      */
     public static void processCoolant(Material mat, CoolantProperty coolant) {
-        int waterAmt = 6;
+        if (mat == null || coolant == null || coolant.getHotHPCoolant() == null ||
+                mat.getFluid() == null || coolant.getHotHPCoolant().getFluid() == null) {
+            GTLog.logger.error("Skipping heat exchanger recipes for invalid coolant material {}", mat);
+            return;
+        }
+
+        Material hotCoolant = coolant.getHotHPCoolant();
         double multiplier = ConfigHolder.nuclear.heatExchangerEfficiencyMultiplier;
+        double heatCapacity = coolant.getSpecificHeatCapacity();
+        int hotTemp = hotCoolant.getFluid().getTemperature();
+        int coldTemp = mat.getFluid().getTemperature();
 
-        // water temp difference * water heat capacity * amount / coolantHeatCapacity * (hotHpTemp - coolantTemp)
-        int coolantAmt = (int) Math.ceil(100 * 4168 * waterAmt * multiplier / (coolant.getSpecificHeatCapacity() *
-                (coolant.getHotHPCoolant().getFluid().getTemperature() - mat.getFluid().getTemperature())));
-
-        RecipeMaps.HEAT_EXCHANGER_RECIPES.recipeBuilder().duration(1).circuitMeta(1)
-                .fluidInputs(coolant.getHotHPCoolant().getFluid(coolantAmt), Materials.Water.getFluid(waterAmt))
-                .fluidOutputs(mat.getFluid(coolantAmt), Materials.Steam.getFluid(waterAmt * 160)).buildAndRegister();
-
-        RecipeMaps.HEAT_EXCHANGER_RECIPES.recipeBuilder().duration(1).circuitMeta(1)
-                .fluidInputs(coolant.getHotHPCoolant().getFluid(coolantAmt),
-                        Materials.DistilledWater.getFluid(waterAmt))
-                .fluidOutputs(mat.getFluid(coolantAmt), Materials.Steam.getFluid(waterAmt * 160)).buildAndRegister();
-        waterAmt = 600;
-        // Slightly more efficient
-        coolantAmt = (int) Math.ceil(100 * 4168 * waterAmt * multiplier / (coolant.getSpecificHeatCapacity() *
-                (coolant.getHotHPCoolant().getFluid().getTemperature() - mat.getFluid().getTemperature())));
-
-        RecipeMaps.HEAT_EXCHANGER_RECIPES.recipeBuilder().duration(1).circuitMeta(2)
-                .fluidInputs(coolant.getHotHPCoolant().getFluid(coolantAmt), Materials.Water.getFluid(waterAmt))
-                .fluidOutputs(mat.getFluid(coolantAmt), Materials.Steam.getFluid(waterAmt * 160)).buildAndRegister();
-
-        RecipeMaps.HEAT_EXCHANGER_RECIPES.recipeBuilder().duration(1).circuitMeta(2)
-                .fluidInputs(coolant.getHotHPCoolant().getFluid(coolantAmt),
-                        Materials.DistilledWater.getFluid(waterAmt))
-                .fluidOutputs(mat.getFluid(coolantAmt), Materials.Steam.getFluid(waterAmt * 160)).buildAndRegister();
+        registerHeatExchangerPair(mat, hotCoolant, 6, 1, multiplier, heatCapacity, hotTemp, coldTemp);
+        registerHeatExchangerPair(mat, hotCoolant, 600, 2, multiplier, heatCapacity, hotTemp, coldTemp);
 
         // Radiator
         RecipeMaps.HEAT_EXCHANGER_RECIPES.recipeBuilder().duration(10).circuitMeta(3)
-                .fluidInputs(coolant.getHotHPCoolant().getFluid(8000)).fluidOutputs(mat.getFluid(8000))
+                .fluidInputs(hotCoolant.getFluid(8000)).fluidOutputs(mat.getFluid(8000))
                 .buildAndRegister();
+    }
+
+    private static void registerHeatExchangerPair(Material mat, Material hotCoolant, int waterAmt, int circuitMeta,
+                                                  double multiplier, double heatCapacity, int hotTemp, int coldTemp) {
+        int coolantAmt = FluidRecipeHelper.computeCoolantAmount(waterAmt, multiplier, heatCapacity, hotTemp, coldTemp);
+        if (coolantAmt <= 0) {
+            GTLog.logger.error("Invalid coolant amount for {} (hotTemp={}, coldTemp={}, heatCapacity={}, mult={})",
+                    mat, hotTemp, coldTemp, heatCapacity, multiplier);
+            return;
+        }
+        int steamAmt = FluidRecipeHelper.computeSteamAmount(waterAmt);
+        RecipeMaps.HEAT_EXCHANGER_RECIPES.recipeBuilder().duration(1).circuitMeta(circuitMeta)
+                .fluidInputs(hotCoolant.getFluid(coolantAmt), Materials.Water.getFluid(waterAmt))
+                .fluidOutputs(mat.getFluid(coolantAmt), Materials.Steam.getFluid(steamAmt)).buildAndRegister();
+
+        RecipeMaps.HEAT_EXCHANGER_RECIPES.recipeBuilder().duration(1).circuitMeta(circuitMeta)
+                .fluidInputs(hotCoolant.getFluid(coolantAmt), Materials.DistilledWater.getFluid(waterAmt))
+                .fluidOutputs(mat.getFluid(coolantAmt), Materials.Steam.getFluid(steamAmt)).buildAndRegister();
     }
 }

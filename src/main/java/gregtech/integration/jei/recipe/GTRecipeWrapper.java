@@ -51,6 +51,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
@@ -178,12 +179,11 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
 
         BoostableChanceEntry<?> entry = null;
         if (!input) {
-            if (!recipe.getChancedOutputs().getChancedEntries().isEmpty()) {
-                int outputIndex = slotIndex - recipeMap.getMaxInputs();
-                if (outputIndex >= recipe.getOutputs().size()) {
-                    entry = recipe.getChancedOutputs().getChancedEntries()
-                            .get(outputIndex - recipe.getOutputs().size());
-                }
+            List<ChancedItemOutput> chancedEntries = recipe.getChancedOutputs().getChancedEntries();
+            int chancedIdx = JeiOverclockHelper.safeChancedSlotIndex(
+                    slotIndex, recipeMap.getMaxInputs(), recipe.getOutputs().size(), chancedEntries.size());
+            if (chancedIdx >= 0) {
+                entry = chancedEntries.get(chancedIdx);
             }
         }
 
@@ -198,11 +198,12 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
         boolean notConsumed = input && isNotConsumedFluid(slotIndex);
 
         BoostableChanceEntry<?> entry = null;
-        if (!recipe.getChancedFluidOutputs().getChancedEntries().isEmpty()) {
-            int outputIndex = slotIndex - recipeMap.getMaxFluidInputs();
-            if (outputIndex >= recipe.getFluidOutputs().size()) {
-                entry = recipe.getChancedFluidOutputs().getChancedEntries()
-                        .get(outputIndex - recipe.getFluidOutputs().size());
+        if (!input) {
+            List<ChancedFluidOutput> chancedEntries = recipe.getChancedFluidOutputs().getChancedEntries();
+            int chancedIdx = JeiOverclockHelper.safeChancedSlotIndex(
+                    slotIndex, recipeMap.getMaxFluidInputs(), recipe.getFluidOutputs().size(), chancedEntries.size());
+            if (chancedIdx >= 0) {
+                entry = chancedEntries.get(chancedIdx);
             }
         }
 
@@ -230,11 +231,8 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
                     if (jeiTexts.isEmpty()) initJeiTexts();
                     int tier = jeiTexts.get(0).getState();
                     int recipeTier = Math.max(GTValues.LV, GTUtility.getTierByVoltage(recipe.getEUt()));
-                    int tierDifference = tier - recipeTier;
-
-                    // The total chance may or may not max out at 100%.
-                    // TODO possibly change in the future.
-                    double totalChance = Math.min(chance + boost * tierDifference, 100);
+                    double totalChance = JeiOverclockHelper.calculateTotalChance(
+                            entry.getChance(), entry.getChanceBoost(), tier, recipeTier);
                     tooltip.add(I18n.format("gregtech.recipe.chance_total", GTValues.VOCNF[tier], totalChance));
                 }
             }
@@ -297,13 +295,14 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
             // sadly we still need a custom override here, since computation uses duration and EU/t very differently
             if (recipe.hasProperty(TotalComputationProperty.getInstance()) &&
                     recipe.hasProperty(ComputationProperty.getInstance())) {
-                long eu = Math.abs(recipe.getEUt()) * recipe.getDuration();
                 int minimumCWUt = recipe.getProperty(ComputationProperty.getInstance(), 1);
-                minecraft.fontRenderer.drawString(I18n.format("gregtech.recipe.max_eu", eu / minimumCWUt), 0, yPosition,
+                long maxEu = JeiOverclockHelper.computeMaxComputationEu(
+                        recipe.getEUt(), recipe.getDuration(), minimumCWUt);
+                minecraft.fontRenderer.drawString(I18n.format("gregtech.recipe.max_eu", maxEu), 0, yPosition,
                         0x111111);
                 yPosition += LINE_HEIGHT;
             } else {
-                totalEU = overclockResult[0] * overclockResult[1];
+                totalEU = JeiOverclockHelper.computeTotalEu(overclockResult[0], overclockResult[1]);
                 minecraft.fontRenderer.drawString(
                         I18n.format("gregtech.recipe.total", totalEU), 0, yPosition,
                         (int) overclockResult[2]);
@@ -321,11 +320,11 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
 
             if (drawCalorific) {
                 if (totalEU == 0) {
-                    totalEU = overclockResult[0] * overclockResult[1];
+                    totalEU = JeiOverclockHelper.computeTotalEu(overclockResult[0], overclockResult[1]);
                 }
                 //计算燃料数量
-                double value = (double) totalEU / getAmount();  // 确保浮点除法
-                String formattedValue = String.format("%.2f", value);
+                double value = JeiOverclockHelper.computeCalorificValue(totalEU, getAmount());
+                String formattedValue = String.format(Locale.ROOT, "%.2f", value);
                 minecraft.fontRenderer.drawString(
                         I18n.format("gregtech.recipe.eu_calorific", formattedValue),
                         0, yPosition, (int) overclockResult[2]
@@ -397,39 +396,11 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
     }
 
     private void buildOverclockTooltip(@NotNull List<String> tooltips) {
-        long recipeEUt = recipe.getEUt();
-        int recipeDuration = recipe.getDuration();
-        int recipeTier = GTUtility.getTierByVoltage(recipeEUt);
-
-        if (recipeTier >= GTValues.V.length - 1) return;
-
-        java.util.List<long[]> ocTiers = new java.util.ArrayList<>();
-
-        for (int tier = Math.max(0, recipeTier - 1); tier <= recipeTier; tier++) {
-            long newEUt = recipeEUt * (long) Math.pow(0.25, recipeTier - tier);
-            int newDuration = (int) (recipeDuration * Math.pow(2.0, recipeTier - tier));
-            if (newEUt >= GTValues.V[tier] && newDuration >= 1) {
-                ocTiers.add(new long[] { tier, newEUt, newDuration });
-            }
-        }
-
-        ocTiers.add(new long[] { recipeTier, recipeEUt, recipeDuration });
-        long eut = recipeEUt;
-        int duration = recipeDuration;
-        for (int tier = recipeTier + 1; tier < GTValues.V.length; tier++) {
-            long newEUt = eut * 4;
-            int newDuration = duration / 2;
-            if (newEUt > GTValues.V[tier] || newDuration < 1) break;
-            eut = newEUt;
-            duration = newDuration;
-            ocTiers.add(new long[] { tier, eut, duration });
-        }
-
+        List<long[]> ocTiers = JeiOverclockHelper.buildOverclockTierTable(recipe.getEUt(), recipe.getDuration());
         if (ocTiers.size() <= 1) return;
 
         int maxVisible = Math.min(6, ocTiers.size());
-        int scrollOffset = ocScrollOffset % ocTiers.size();
-        if (scrollOffset < 0) scrollOffset += ocTiers.size();
+        int scrollOffset = JeiOverclockHelper.computeScrollStartIndex(ocScrollOffset, ocTiers.size());
 
         tooltips.add(TextFormatting.GOLD + I18n.format("gregtech.jei.overclock.title") +
                 TextFormatting.DARK_GRAY + " [Ctrl+Scroll]");
@@ -502,10 +473,8 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
     public void initJeiTexts() {
         if (recipeMap != null && recipeMap.jeiOverclockButtonEnabled()) {
             int recipeTier = Math.max(GTValues.LV, GTUtility.getTierByVoltage(recipe.getEUt()));
-            // just here because if highTier is disabled, if a recipe is (incorrectly) registering
-            // UIV+ recipes, this allows it to go up to the recipe tier for that recipe only
-            int maxTier = Math.max(recipeTier, GregTechAPI.isHighTier() ? GTValues.UIV : GTValues.MAX_TRUE);
-            int minTier = Math.max(GTValues.LV, GTUtility.getTierByVoltage(recipe.getEUt()));
+            int maxTier = JeiOverclockHelper.resolveMaxOverclockTier(recipeTier, GregTechAPI.isHighTier());
+            int minTier = recipeTier;
             // scuffed positioning because we can't have good ui(until mui soontm)
             jeiTexts.add(
                     new JeiInteractableText(0, 90 - LINE_HEIGHT, GTValues.VOCNF[recipeTier], 0x111111, recipeTier, true)
@@ -514,19 +483,11 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
                                 tooltip.add(TooltipHelper.BLINKING_CYAN + I18n.format("gregtech.jei.overclock_warn"));
                             })
                             .setClickAction((minecraft, text, mouseX, mouseY, mouseButton) -> {
-                                int state = text.getState();
-                                if (mouseButton == 0) {
-                                    // increment tier if left click
-                                    if (++state > maxTier) state = minTier;
-                                } else if (mouseButton == 1) {
-                                    // decrement tier if right click
-                                    if (--state < minTier) state = maxTier;
-                                } else if (mouseButton == 2) {
-                                    // reset tier if middle click
-                                    state = minTier;
-                                } else return false;
-                                text.setCurrentText(GTValues.VOCNF[state]);
-                                text.setState(state);
+                                int nextState = JeiOverclockHelper.cycleTier(
+                                        text.getState(), minTier, maxTier, mouseButton);
+                                if (nextState < 0) return false;
+                                text.setCurrentText(GTValues.VOCNF[nextState]);
+                                text.setState(nextState);
                                 return true;
                             }));
         }
@@ -535,28 +496,11 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
     public long[] calculateJeiOverclock() {
         // simple case
         if (!recipeMap.jeiOverclockButtonEnabled())
-            return new long[] { recipe.getEUt(), recipe.getDuration(), 0x111111 };
+            return new long[] { recipe.getEUt(), recipe.getDuration(), JeiOverclockHelper.COLOR_DEFAULT };
 
         if (jeiTexts.isEmpty()) initJeiTexts();
-        // ULV doesn't overclock to LV, so treat ULV recipes as LV
-        int recipeTier = Math.max(GTValues.LV, GTUtility.getTierByVoltage(recipe.getEUt()));
-        // tier difference *should* not be negative here since at least displayOCTier() == recipeTier
-        int tierDifference = jeiTexts.get(0).getState() - recipeTier;
-        // there isn't any overclocking
-        if (tierDifference == 0) return new long[] { recipe.getEUt(), recipe.getDuration(), 0x111111 };
-
-        long[] result = new long[3];
-        // if duration is less than 0.5, that means even with one less overclock, the recipe would still 1 tick
-        // so add the yellow warning
-        // LCR and fusion get manual overrides for now
-        double duration = Math.floor(recipe.getDuration() /
-                Math.pow(2, tierDifference));
-        result[2] = duration <= 0.5 ? 0xFFFF55 : 0x111111;
-        result[0] = Math.abs(recipe.getEUt()) *
-                (int) Math.pow(4, tierDifference);
-        result[1] = Math.max(1, (int) duration);
-
-        return result;
+        return JeiOverclockHelper.calculateJeiOverclock(
+                recipe.getEUt(), recipe.getDuration(), jeiTexts.get(0).getState());
     }
 
     public ChancedItemOutput getOutputChance(int slot) {
@@ -578,10 +522,12 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
     }
 
     public boolean isNotConsumedItem(int slot) {
-        return slot < this.sortedInputs.size() && this.sortedInputs.get(slot).isNonConsumable();
+        return JeiOverclockHelper.isValidSlotIndex(slot, this.sortedInputs.size()) &&
+                this.sortedInputs.get(slot).isNonConsumable();
     }
 
     public boolean isNotConsumedFluid(int slot) {
-        return slot < this.sortedFluidInputs.size() && this.sortedFluidInputs.get(slot).isNonConsumable();
+        return JeiOverclockHelper.isValidSlotIndex(slot, this.sortedFluidInputs.size()) &&
+                this.sortedFluidInputs.get(slot).isNonConsumable();
     }
 }

@@ -73,7 +73,7 @@ public class ChiselModule extends IntegrationSubmodule {
         for (EnumDyeColor color : EnumDyeColor.values()) {
             Block lamp = MetaBlocks.LAMPS.get(color);
             Block lampBorderless = MetaBlocks.BORDERLESS_LAMPS.get(color);
-            String group = "gt_lamp_" + color.getName().toLowerCase();
+            String group = ChiselVariationHelper.lampImcGroupName(color);
             for (int i = 0; i < 8; i++) {
                 addVariation(group, lamp, i);
                 addVariation(group, lampBorderless, i);
@@ -116,7 +116,7 @@ public class ChiselModule extends IntegrationSubmodule {
 
     private void addVariations(String group, StoneType type, boolean enableCobbles) {
         for (StoneVariantBlock.StoneVariant variant : StoneVariant.values()) {
-            if (!enableCobbles && (variant == StoneVariant.COBBLE || variant == StoneVariant.COBBLE_MOSSY)) {
+            if (!ChiselVariationHelper.shouldIncludeStoneVariant(variant, enableCobbles)) {
                 continue;
             }
             StoneVariantBlock block = MetaBlocks.STONE_BLOCKS.get(variant);
@@ -132,10 +132,8 @@ public class ChiselModule extends IntegrationSubmodule {
     }
 
     private void addVariation(String group, Block block, int meta) {
-        NBTTagCompound tag = new NBTTagCompound();
-        tag.setString("group", group);
-        tag.setString("block", Objects.requireNonNull(block.getRegistryName()).toString());
-        tag.setInteger("meta", meta);
+        NBTTagCompound tag = ChiselVariationHelper.buildVariationTag(
+                group, Objects.requireNonNull(block.getRegistryName()), meta);
         FMLInterModComms.sendMessage(Mods.Names.CHISEL, "add_variation", tag);
     }
 

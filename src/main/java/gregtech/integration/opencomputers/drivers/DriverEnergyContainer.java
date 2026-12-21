@@ -34,9 +34,12 @@ public class DriverEnergyContainer extends DriverSidedTileEntity {
     @Override
     public ManagedEnvironment createEnvironment(World world, BlockPos pos, EnumFacing side) {
         TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return new EnvironmentIEnergyContainer((IGregTechTileEntity) tileEntity,
-                    tileEntity.getCapability(GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, side));
+        if (tileEntity instanceof IGregTechTileEntity gtte) {
+            IEnergyContainer capability = tileEntity.getCapability(
+                    GregtechCapabilities.CAPABILITY_ENERGY_CONTAINER, side);
+            if (capability != null) {
+                return new EnvironmentIEnergyContainer(gtte, capability);
+            }
         }
         return null;
     }

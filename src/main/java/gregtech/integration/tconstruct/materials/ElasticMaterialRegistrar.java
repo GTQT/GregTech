@@ -5,6 +5,7 @@ import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.properties.PropertyKey;
 import gregtech.api.unification.ore.OrePrefix;
+import gregtech.integration.tconstruct.TiCFormulaHelper;
 import gregtech.integration.tconstruct.api.ElasticMaterials;
 
 import net.minecraft.block.Block;
@@ -68,12 +69,13 @@ public final class ElasticMaterialRegistrar {
         TinkerRegistry.addMaterialStats(ticMaterial,
                 new FletchingMaterialStats(fletchAcc, fletchMod));
 
-        if (stringMod >= 1.1f) {
+        int stringTier = TiCFormulaHelper.elasticBowstringTraitTier(stringMod);
+        if (stringTier == 2) {
             ticMaterial.addTrait(TinkerTraits.momentum, "bowstring");
-        } else if (stringMod >= 1.05f) {
+        } else if (stringTier == 1) {
             ticMaterial.addTrait(TinkerTraits.stiff, "bowstring");
         }
-        if (fletchMod >= 1.05f) {
+        if (TiCFormulaHelper.shouldAddElasticFletchingHeavy(fletchMod)) {
             ticMaterial.addTrait(TinkerTraits.heavy, "fletching");
         }
 

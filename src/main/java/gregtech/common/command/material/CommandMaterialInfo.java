@@ -50,14 +50,14 @@ public class CommandMaterialInfo extends CommandBase {
         sender.sendMessage(new TextComponentTranslation("gregtech.command.material.info.name", name,
                 TextFormatting.YELLOW + material.getModid()));
 
-        String color = TextFormatting.BLUE + String.format("%06X", material.getMaterialRGB() & 0xFFFFFF);
+        String color = TextFormatting.BLUE + MaterialCommandFormatHelper.formatHexRgb(material.getMaterialRGB());
         MaterialIconSet iconSet = material.getMaterialIconSet();
-        String iconSetName = iconSet == null ? "NONE" : iconSet.name;
+        String iconSetName = MaterialCommandFormatHelper.resolveIconSetName(iconSet == null ? null : iconSet.name);
         sender.sendMessage(new TextComponentTranslation("gregtech.command.material.info.color", color,
                 TextFormatting.GRAY + iconSetName));
 
         String formula = material.getChemicalFormula();
-        if (formula != null && !formula.isEmpty()) {
+        if (MaterialCommandFormatHelper.hasFormula(formula)) {
             sender.sendMessage(new TextComponentTranslation("gregtech.command.material.info.formula",
                     TextFormatting.AQUA + formula));
         }

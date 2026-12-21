@@ -41,7 +41,11 @@ public class MaterialExpansion {
 
     public static void setIconSet(Material m, String iconSetName) {
         if (checkFrozen("set material icon set")) return;
-        m.setMaterialIconSet(MaterialIconSet.getByName(iconSetName));
+        MaterialIconSet iconSet = MaterialIconSet.getByName(iconSetName);
+        if (GroovyScriptModule.validateNonNull(iconSet,
+                () -> "Can't find material icon set for " + iconSetName + " in material expansion")) {
+            m.setMaterialIconSet(iconSet);
+        }
     }
 
     public static String getIconSet(Material m) {
@@ -186,8 +190,8 @@ public class MaterialExpansion {
             prop.setToolSpeed(toolSpeed);
             prop.setToolAttackDamage(toolAttackDamage);
             prop.setToolDurability(toolDurability);
-            prop.setToolHarvestLevel(toolHarvestLevel == 0 ? 2 : toolHarvestLevel);
-            prop.setToolEnchantability(enchantability == 0 ? 10 : enchantability);
+            prop.setToolHarvestLevel(GroovyScriptHelper.normalizeToolHarvestLevel(toolHarvestLevel));
+            prop.setToolEnchantability(GroovyScriptHelper.normalizeToolEnchantability(enchantability));
             prop.setShouldIgnoreCraftingTools(shouldIngoreCraftingTools);
         } else logError(m, "change tool stats", "Tool");
         return m;

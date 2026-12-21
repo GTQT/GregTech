@@ -31,7 +31,7 @@ public class MultiRecipeMapInfoProvider extends CapabilityInfoProvider<IMultiple
     protected void addProbeInfo(@NotNull IMultipleRecipeMaps iMultipleRecipeMaps, @NotNull IProbeInfo iProbeInfo,
                                 @NotNull EntityPlayer player, @NotNull TileEntity tileEntity,
                                 @NotNull IProbeHitData data) {
-        if (iMultipleRecipeMaps.getAvailableRecipeMaps().length == 1) return;
+        if (iMultipleRecipeMaps.getAvailableRecipeMaps().length <= 1) return;
 
         iProbeInfo.text(TextStyleClass.INFO + IProbeInfo.STARTLOC + "gregtech.multiblock.multiple_recipemaps.header" +
                 IProbeInfo.ENDLOC);

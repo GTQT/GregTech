@@ -14,7 +14,6 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.EnumDyeColor;
 import net.minecraft.util.text.TextFormatting;
-import net.minecraft.util.text.translation.I18n;
 import net.minecraft.world.World;
 
 import mcjty.theoneprobe.api.IProbeHitData;
@@ -83,16 +82,15 @@ public class ColorChannelInfoProvider implements IProbeInfoProvider {
 
         if (channels.isEmpty()) return;
 
-        List<String> entries = new ArrayList<>();
+        List<String> entries = new ArrayList<>(channels.size());
         for (EnumDyeColor dye : channels) {
             entries.add(describeChannel(dye));
         }
-        if (uncolored) {
-            entries.add(TextFormatting.GRAY + I18n.translateToLocal("gregtech.top.color_channel.uncolored"));
-        }
 
-        probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.color_channel*} "
-                + String.join(TextFormatting.GRAY + ", ", entries));
+        String summary = ProbeStatusHelper.formatColorChannelSummary(entries, uncolored);
+        if (summary != null) {
+            probeInfo.text(summary);
+        }
     }
 
     /** 输入仓:带 IMPORT_ITEMS / IMPORT_FLUIDS 能力的多方块部件。 */
@@ -110,7 +108,6 @@ public class ColorChannelInfoProvider implements IProbeInfoProvider {
 
     private static String describeChannel(EnumDyeColor dye) {
         TextFormatting formatting = ColorUtil.getTextFormatting(dye.colorValue);
-        String name = I18n.translateToLocal("item.dyePowder." + dye.getName() + ".name");
-        return formatting == null ? name : formatting + name;
+        return ProbeStatusHelper.formatColorChannelEntry(formatting, dye.getName());
     }
 }

@@ -7,7 +7,6 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
 import gregtech.api.recipes.logic.CrossRecipeParallelScheduler;
-import gregtech.api.util.TextFormattingUtil;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
@@ -23,11 +22,7 @@ import mcjty.theoneprobe.api.NumberFormat;
 import mcjty.theoneprobe.api.ProbeMode;
 import mcjty.theoneprobe.api.TextStyleClass;
 
-import java.util.List;
-
 public class MultiblockThreadProvider implements IProbeInfoProvider {
-
-    private static final int MAX_SLOT_DISPLAY = 2;
 
     @Override
     public String getID() {
@@ -45,8 +40,6 @@ public class MultiblockThreadProvider implements IProbeInfoProvider {
     @Override
     public void addProbeInfo(ProbeMode probeMode, IProbeInfo iProbeInfo, EntityPlayer entityPlayer, World world,
                              IBlockState iBlockState, IProbeHitData iProbeHitData) {
-        IProbeInfo horizontalPane = iProbeInfo.horizontal(
-                iProbeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER));
         if (iBlockState.getBlock().hasTileEntity(iBlockState)) {
             TileEntity te = world.getTileEntity(iProbeHitData.getPos());
             if (te instanceof IGregTechTileEntity igtte) {
@@ -57,6 +50,8 @@ public class MultiblockThreadProvider implements IProbeInfoProvider {
 
                     if (threadController.getThread() <= 1) return;
 
+                    IProbeInfo horizontalPane = iProbeInfo.horizontal(
+                            iProbeInfo.defaultLayoutStyle().alignment(ElementAlignment.ALIGN_CENTER));
                     horizontalPane.text(TextStyleClass.INFO + "{*gregtech.top.thread*}");
                     horizontalPane.text(
                             TextStyleClass.INFO + " " + TextFormatting.RED + threadController.getThread() + " ");
@@ -67,24 +62,13 @@ public class MultiblockThreadProvider implements IProbeInfoProvider {
                     IProbeInfo box = newBox(iProbeInfo);
                     IProbeInfo leftInfo = newVertical(box);
 
-                    int currentProgress = logic.getProgress();
-                    int maxProgress = logic.getMaxProgress();
-
-                    String text;
-                    if (maxProgress < 20) {
-                        text = " / " + maxProgress + " t";
-                    } else {
-                        currentProgress = Math.round(currentProgress / 20.0F);
-                        maxProgress = Math.round(maxProgress / 20.0F);
-                        text = " / " + TextFormattingUtil.formatNumbers(maxProgress) + " s";
-                    }
-
-                    if (maxProgress > 0) {
-                        int color = logic.isWorkingEnabled() ? 0xFF4CBB17 : 0xFFBB1C28;
-                        leftInfo.progress(currentProgress, maxProgress, leftInfo.defaultProgressStyle()
-                                .suffix(text)
-                                .filledColor(color)
-                                .alternateFilledColor(color)
+                    WorkableProgressHelper.ProgressDisplay progress = WorkableProgressHelper.buildDurationProgress(
+                            logic.getProgress(), logic.getMaxProgress(), logic.isWorkingEnabled());
+                    if (progress.visible) {
+                        leftInfo.progress(progress.current, progress.max, leftInfo.defaultProgressStyle()
+                                .suffix(progress.suffix)
+                                .filledColor(progress.color)
+                                .alternateFilledColor(progress.color)
                                 .borderColor(0xFF555555).numberFormat(NumberFormat.COMMAS));
                     }
 
@@ -93,7 +77,10 @@ public class MultiblockThreadProvider implements IProbeInfoProvider {
                         // The scheduler's limit is the whole budget the slots are drawing from, not one slot's share
                         leftInfo.text("{*gregtech.top.parallel*}" + TextFormatting.DARK_PURPLE +
                                 scheduler.getParallelLimit());
-                        addCrossRecipeSlotInfo(leftInfo, scheduler);
+                        for (String line : WorkableProgressHelper.buildMergedSlotLines(
+                                scheduler.getMergedDisplaySlots(), WorkableProgressHelper.DEFAULT_MAX_SLOT_DISPLAY)) {
+                            leftInfo.text(line);
+                        }
                     } else {
                         leftInfo.text("{*gregtech.top.parallel*}" + TextFormatting.DARK_PURPLE +
                                 logic.getParallelLimit());
@@ -101,62 +88,5 @@ public class MultiblockThreadProvider implements IProbeInfoProvider {
                 }
             }
         }
-    }
-
-    /**
-     * Appends cross-recipe parallel slot details to the TOP display.
-     * Slots with the same recipe name and duration are merged into a single line.
-     * Shows up to {@link #MAX_SLOT_DISPLAY} merged entries, with "..." if more exist.
-     */
-    private static void addCrossRecipeSlotInfo(IProbeInfo probeInfo, CrossRecipeParallelScheduler scheduler) {
-        List<CrossRecipeParallelScheduler.MergedSlotDisplay> mergedSlots = scheduler.getMergedDisplaySlots();
-        if (mergedSlots.isEmpty()) return;
-
-        int displayed = 0;
-        for (CrossRecipeParallelScheduler.MergedSlotDisplay merged : mergedSlots) {
-            if (displayed >= MAX_SLOT_DISPLAY) {
-                probeInfo.text(TextStyleClass.INFO + TextFormatting.GRAY.toString() + "...");
-                break;
-            }
-            probeInfo.text(TextStyleClass.INFO + formatMergedSlotLine(merged));
-            displayed++;
-        }
-    }
-
-    /**
-     * Formats a merged slot display entry into a compact display line.
-     * Format: "  #1: RecipeName x64(×4) - 3.5s/7.0s (50%)" when batched,
-     *         "  #1: RecipeName x64 - 3.5s/7.0s (50%)" normally.
-     */
-    private static String formatMergedSlotLine(CrossRecipeParallelScheduler.MergedSlotDisplay merged) {
-        float percent = merged.maxProgress > 0
-                ? (float) merged.progress / merged.maxProgress * 100f : 0f;
-
-        int displayCount = Math.max(merged.totalParallelCount, merged.totalOperations);
-        boolean isBatched = merged.totalOperations > merged.totalParallelCount;
-
-        StringBuilder sb = new StringBuilder();
-        sb.append(TextFormatting.GRAY).append("  #").append(merged.slotIndex + 1).append(": ");
-
-        if (!merged.recipeName.isEmpty()) {
-            sb.append(TextFormatting.YELLOW).append(merged.recipeName);
-            if (displayCount > 1) {
-                sb.append(TextFormatting.AQUA).append(" x").append(displayCount);
-                if (isBatched) {
-                    sb.append(TextFormatting.GOLD).append("(×").append(merged.totalOperations / Math.max(1, merged.totalParallelCount)).append(")");
-                }
-            }
-            sb.append(TextFormatting.GRAY).append(" - ");
-        }
-
-        sb.append(TextFormatting.WHITE);
-        if (merged.maxProgress < 20) {
-            sb.append(merged.progress).append("/").append(merged.maxProgress).append("t");
-        } else {
-            sb.append(String.format("%.1fs/%.1fs", merged.progress / 20f, merged.maxProgress / 20f));
-        }
-        sb.append(TextFormatting.GRAY).append(String.format(" (%.0f%%)", percent));
-
-        return sb.toString();
     }
 }

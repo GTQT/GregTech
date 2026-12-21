@@ -16,7 +16,6 @@ import mcjty.theoneprobe.api.IProbeInfo;
 import mcjty.theoneprobe.api.IProbeInfoProvider;
 import mcjty.theoneprobe.api.NumberFormat;
 import mcjty.theoneprobe.api.ProbeMode;
-import mcjty.theoneprobe.apiimpl.elements.ElementProgress;
 
 public class CableInfoProvider implements IProbeInfoProvider {
 
@@ -49,13 +48,12 @@ public class CableInfoProvider implements IProbeInfoProvider {
             String tierStr = GTValues.VNF[GTUtility.getTierByVoltage(peakVoltage)];
             String ratedTierStr = GTValues.VNF[GTUtility.getTierByVoltage(ratedVoltage)];
 
+            boolean exact = player.isSneaking();
             probeInfo.progress(currentPower, maxRatedPower, probeInfo.defaultProgressStyle()
-                    .numberFormat(player.isSneaking() || currentPower < 10000 ?
-                            NumberFormat.COMMAS :
-                            NumberFormat.COMPACT)
-                    .suffix(" / " + (player.isSneaking() || maxRatedPower < 10000 ?
-                            ElementProgress.format(maxRatedPower, NumberFormat.COMMAS, " W") :
-                            ElementProgress.format(maxRatedPower, NumberFormat.COMPACT, "W")))
+                    .numberFormat(ProbeNumberFormatHelper.selectProgressFormat(currentPower, exact,
+                            NumberFormat.COMMAS))
+                    .suffix(ProbeNumberFormatHelper.formatProgressSuffix(maxRatedPower, exact,
+                            NumberFormat.COMMAS, " W", "W"))
                     .filledColor(0xFFEEE600)
                     .alternateFilledColor(0xFFEEE600)
                     .borderColor(0xFF555555));

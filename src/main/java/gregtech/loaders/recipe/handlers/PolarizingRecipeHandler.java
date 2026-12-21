@@ -13,7 +13,11 @@ import gregtech.api.unification.stack.UnificationEntry;
 
 import net.minecraft.item.ItemStack;
 
-import static gregtech.api.GTValues.*;
+import static gregtech.api.GTValues.HV;
+import static gregtech.api.GTValues.IV;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.VA;
+import static gregtech.api.GTValues.VH;
 
 public class PolarizingRecipeHandler {
 
@@ -36,8 +40,8 @@ public class PolarizingRecipeHandler {
             RecipeMaps.POLARIZER_RECIPES.recipeBuilder() // polarizing
                     .input(polarizingPrefix, material)
                     .outputs(magneticStack)
-                    .duration((int) ((int) material.getMass() * polarizingPrefix.getMaterialAmount(material) /
-                            GTValues.M))
+                    .duration(PolarizingRecipeHelper.computeDuration(
+                            material.getMass(), polarizingPrefix.getMaterialAmount(material), GTValues.M))
                     .EUt(getVoltageMultiplier(material))
                     .buildAndRegister();
 
@@ -47,9 +51,15 @@ public class PolarizingRecipeHandler {
     }
 
     private static int getVoltageMultiplier(Material material) {
-        if (material == Materials.Iron || material == Materials.Steel) return VH[LV];
-        if (material == Materials.Neodymium) return VH[HV];
-        if (material == Materials.Samarium) return VH[IV];
-        return material.getBlastTemperature() >= 1200 ? VA[LV] : 2;
+        int category = PolarizingRecipeHelper.MATERIAL_OTHER;
+        if (material == Materials.Iron || material == Materials.Steel) {
+            category = PolarizingRecipeHelper.MATERIAL_IRON_OR_STEEL;
+        } else if (material == Materials.Neodymium) {
+            category = PolarizingRecipeHelper.MATERIAL_NEODYMIUM;
+        } else if (material == Materials.Samarium) {
+            category = PolarizingRecipeHelper.MATERIAL_SAMARIUM;
+        }
+        return PolarizingRecipeHelper.computeEUt(category, material.getBlastTemperature(),
+                VH[LV], VH[HV], VH[IV], VA[LV]);
     }
 }

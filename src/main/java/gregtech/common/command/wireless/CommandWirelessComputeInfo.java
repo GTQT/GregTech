@@ -72,16 +72,9 @@ public class CommandWirelessComputeInfo extends CommandBase {
         sender.sendMessage(new TextComponentString(
                 TextFormatting.GOLD + "=== Wireless Computation Network: " + targetName + " ==="));
         for (WirelessComputationView channel : channels) {
-            sender.sendMessage(new TextComponentString(
-                    TextFormatting.WHITE + "Channel " + TextFormatting.AQUA + channel.getChannelId() + " ("
-                            + channel.getNetworkName() + ")" +
-                            TextFormatting.WHITE + " | Nodes: " + TextFormatting.GREEN + channel.getNodeCount() +
-                            TextFormatting.WHITE + " | Capacity: " + TextFormatting.GREEN + channel.getMaxCWUt() +
-                            " CWU/t" +
-                            TextFormatting.WHITE + " | Allocated: " + TextFormatting.GREEN + channel.getAllocatedCWUt() +
-                            " CWU/t" +
-                            TextFormatting.WHITE + " | Rate: " + TextFormatting.GREEN + channel.getAllocatedPerSecond() +
-                            " CWU/s"));
+            sender.sendMessage(new TextComponentString(WirelessCommandHelper.formatComputeChannelLine(
+                    channel.getChannelId(), channel.getNetworkName(), channel.getNodeCount(),
+                    channel.getMaxCWUt(), channel.getAllocatedCWUt(), channel.getAllocatedPerSecond())));
         }
     }
 }

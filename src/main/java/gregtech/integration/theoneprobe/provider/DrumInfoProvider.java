@@ -19,7 +19,6 @@ import mcjty.theoneprobe.api.IProbeInfoProvider;
 import mcjty.theoneprobe.api.NumberFormat;
 import mcjty.theoneprobe.api.ProbeMode;
 import mcjty.theoneprobe.api.TextStyleClass;
-import mcjty.theoneprobe.apiimpl.elements.ElementProgress;
 import org.jetbrains.annotations.NotNull;
 
 public class DrumInfoProvider implements IProbeInfoProvider {
@@ -61,20 +60,14 @@ public class DrumInfoProvider implements IProbeInfoProvider {
                 TextFormattingUtil.formatNumbers(capacity) + TextStyleClass.INFO + " L");
         if (fluidStack != null) {
             probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.fluid_stored*} " + TextFormatting.AQUA +
-                    formatFluidAmount(amount, exact) + TextStyleClass.INFO + " " +
+                    ProbeNumberFormatHelper.formatFluidAmount(amount, exact) + TextStyleClass.INFO + " " +
                     TextFormatting.WHITE + fluidStack.getLocalizedName());
         }
         probeInfo.progress(amount, capacity, probeInfo.defaultProgressStyle()
-                .numberFormat(exact || amount < 10000 ? NumberFormat.COMMAS : NumberFormat.COMPACT)
-                .suffix(" / " + formatFluidAmount(capacity, exact))
+                .numberFormat(ProbeNumberFormatHelper.selectProgressFormat(amount, exact, NumberFormat.COMMAS))
+                .suffix(" / " + ProbeNumberFormatHelper.formatFluidAmount(capacity, exact))
                 .filledColor(0xFF2F9BFF)
                 .alternateFilledColor(0xFF62C5FF)
                 .borderColor(0xFF555555));
-    }
-
-    private static String formatFluidAmount(int amount, boolean exact) {
-        return exact || amount < 10000 ?
-                TextFormattingUtil.formatNumbers(amount) + " L" :
-                ElementProgress.format(amount, NumberFormat.COMPACT, "L");
     }
 }

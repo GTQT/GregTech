@@ -6,6 +6,7 @@ import gregtech.api.recipes.chance.output.ChancedOutputLogic;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.Materials;
 import gregtech.api.unification.ore.OrePrefix;
+import gregtech.integration.jei.JeiCategoryLayoutHelper;
 import gregtech.integration.jei.utils.render.FluidStackTextRenderer;
 import gregtech.integration.jei.utils.render.ItemStackTextRenderer;
 
@@ -212,8 +213,8 @@ public class OreByProductCategory extends BasicRecipeCategory<OreByProduct, OreB
         slot.draw(minecraft, ITEM_INPUT_LOCATIONS.get(0), ITEM_INPUT_LOCATIONS.get(1));
 
         for (int i = 0; i < ITEM_OUTPUT_LOCATIONS.size(); i += 2) {
-            // stupid hack to show all sifter slots if the first one exists
-            if (itemOutputExists.get(i / 2) || (i >= 28 * 2 && hasSifter)) {
+            if (JeiCategoryLayoutHelper.shouldDrawOreByProductOutputSlot(
+                    i / 2, itemOutputExists.get(i / 2), hasSifter)) {
                 slot.draw(minecraft, ITEM_OUTPUT_LOCATIONS.get(i), ITEM_OUTPUT_LOCATIONS.get(i + 1));
             }
         }

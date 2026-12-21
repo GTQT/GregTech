@@ -7,6 +7,7 @@ import gregtech.api.worldgen.config.OreDepositDefinition;
 import gregtech.api.worldgen.config.WorldGenRegistry;
 import gregtech.api.worldgen.filler.LayeredBlockFiller;
 import gregtech.common.items.OrbItems;
+import gregtech.integration.jei.JeiCategoryLayoutHelper;
 import gregtech.integration.jei.utils.JEIResourceDepositCategoryUtils;
 import gregtech.integration.jei.utils.render.ItemStackTextRenderer;
 
@@ -147,23 +148,8 @@ public class GTOreCategory extends BasicRecipeCategory<GTOreInfo, GTOreInfo> {
             int yPos = baseYPos + SLOT_HEIGHT + i * SLOT_HEIGHT;
 
             if (isLayeredVein) {
-                String layerName;
-                switch (i) {
-                    case 0:
-                        layerName = I18n.format("gregtech.jei.ore.primary_1");
-                        break;
-                    case 1:
-                        layerName = I18n.format("gregtech.jei.ore.secondary_1");
-                        break;
-                    case 2:
-                        layerName = I18n.format("gregtech.jei.ore.between_1");
-                        break;
-                    case 3:
-                        layerName = I18n.format("gregtech.jei.ore.sporadic_1");
-                        break;
-                    default:
-                        layerName = "";
-                }
+                String labelKey = JeiCategoryLayoutHelper.layeredVeinLabelKey(i);
+                String layerName = labelKey.isEmpty() ? "" : I18n.format(labelKey);
                 minecraft.fontRenderer.drawString(layerName, textX, yPos + 1, LINE_KEY_COLOR);
                 if (i < oreDisplayNames.size()) {
                     minecraft.fontRenderer.drawString(

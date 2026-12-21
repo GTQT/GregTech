@@ -4,7 +4,6 @@ import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IMultiblockController;
 import gregtech.api.util.TextComponentUtil;
-import gregtech.api.util.TextFormattingUtil;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityActiveTransformer;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -15,8 +14,6 @@ import net.minecraftforge.common.capabilities.Capability;
 
 import mcjty.theoneprobe.api.IProbeHitData;
 import mcjty.theoneprobe.api.IProbeInfo;
-import mcjty.theoneprobe.api.NumberFormat;
-import mcjty.theoneprobe.apiimpl.elements.ElementProgress;
 import org.jetbrains.annotations.NotNull;
 
 public class ActiveTransformerInfoProvider extends CapabilityInfoProvider<IMultiblockController> {
@@ -44,9 +41,7 @@ public class ActiveTransformerInfoProvider extends CapabilityInfoProvider<IMulti
                 TextFormatting.AQUA,
                 "gregtech.multiblock.active_transformer.average_io",
                 TextComponentUtil.stringWithColor(TextFormatting.WHITE,
-                        player.isSneaking() || averageIO < 10_000 ?
-                                TextFormattingUtil.formatNumbers(averageIO) + " EU/t" :
-                                ElementProgress.format(averageIO, NumberFormat.COMPACT, "EU/t")));
+                        ProbeNumberFormatHelper.formatEuPerTick(averageIO, player.isSneaking())));
 
         probeInfo.text(text.getFormattedText());
     }

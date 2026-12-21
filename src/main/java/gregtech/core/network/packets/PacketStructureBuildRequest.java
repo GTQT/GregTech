@@ -36,7 +36,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -179,7 +178,7 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
                 malformed = true;
                 return;
             }
-            String key = readUtf8String(buf);
+            String key = StructureBuildCodecHelper.readChannelKey(buf);
             int value = buf.readVarInt();
             if (!key.isEmpty() && key.length() <= MAX_CHANNEL_KEY_LENGTH) {
                 readChannels.put(key, value);
@@ -216,23 +215,6 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
             return;
         }
         useNetworkStock = buf.readBoolean();
-    }
-
-    private static String readUtf8String(PacketBuffer buf) {
-        int byteLength = 0;
-        for (int i = 0; i < 2; i++) {
-            int next = buf.readUnsignedByte();
-            byteLength |= (next & 0x7F) << (i * 7);
-            if ((next & 0x80) == 0) {
-                if (byteLength > buf.readableBytes()) {
-                    throw new DecoderException("Channel key length exceeds remaining buffer bytes");
-                }
-                String value = buf.toString(buf.readerIndex(), byteLength, StandardCharsets.UTF_8);
-                buf.skipBytes(byteLength);
-                return value;
-            }
-        }
-        throw new DecoderException("Channel key length prefix exceeds 2 bytes");
     }
 
     @Override
@@ -351,12 +333,11 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
     }
 
     private static boolean readyForNextBuild(@NotNull EntityPlayerMP player) {
-        long[] last = LAST_BUILD.get(player.getUniqueID());
-        if (last == null || last[0] != player.world.provider.getDimension()) {
-            return true;
-        }
-        long elapsed = player.world.getTotalWorldTime() - last[1];
-        return elapsed < 0 || elapsed >= BUILD_COOLDOWN_TICKS;
+        return StructureBuildCodecHelper.isBuildCooldownReady(
+                LAST_BUILD.get(player.getUniqueID()),
+                player.world.provider.getDimension(),
+                player.world.getTotalWorldTime(),
+                BUILD_COOLDOWN_TICKS);
     }
 
     @NotNull
@@ -377,9 +358,8 @@ public final class PacketStructureBuildRequest implements IPacket, IServerExecut
         for (Map.Entry<BlockPos, ItemStack> entry : raw.entrySet()) {
             BlockPos cellPos = entry.getKey();
             if (cellPos == null || !StructureCellOverrides.isUsable(entry.getValue())) continue;
-            if (Math.abs(cellPos.getX()) > StructureCellOverrides.MAX_OFFSET
-                    || Math.abs(cellPos.getY()) > StructureCellOverrides.MAX_OFFSET
-                    || Math.abs(cellPos.getZ()) > StructureCellOverrides.MAX_OFFSET) {
+            if (!StructureBuildCodecHelper.isValidOverrideOffset(cellPos.getX(), cellPos.getY(), cellPos.getZ(),
+                    StructureCellOverrides.MAX_OFFSET)) {
                 continue;
             }
             sanitized.put(cellPos, StructureCellOverrides.normalize(entry.getValue()));

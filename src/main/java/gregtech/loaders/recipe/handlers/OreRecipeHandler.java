@@ -18,14 +18,16 @@ import gregtech.common.ConfigHolder;
 
 import net.minecraft.item.ItemStack;
 
-import com.google.common.math.IntMath;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.util.List;
 
 import static gregtech.api.GTValues.LV;
 import static gregtech.api.GTValues.VA;
-import static gregtech.api.unification.material.Materials.*;
+import static gregtech.api.unification.material.Materials.Copper;
+import static gregtech.api.unification.material.Materials.Iron;
+import static gregtech.api.unification.material.Materials.Stone;
+import static gregtech.api.unification.material.Materials.Tin;
 import static gregtech.api.unification.material.info.MaterialFlags.HIGH_SIFTER_OUTPUT;
 
 public class OreRecipeHandler {
@@ -145,16 +147,19 @@ public class OreRecipeHandler {
         int oreMultiplier = property.getOreMultiplier();
         int crushedCount = oreOutputCount(oreMultiplier, oreTypeMultiplier, false);
         int maceratedCount = oreOutputCount(oreMultiplier, oreTypeMultiplier, true);
-        if (smeltingMaterial.hasProperty(PropertyKey.INGOT)) {
+        int smeltingForm = OreRecipeHelper.selectSmeltingForm(
+                smeltingMaterial.hasProperty(PropertyKey.INGOT),
+                smeltingMaterial.hasProperty(PropertyKey.GEM));
+        if (smeltingForm == OreRecipeHelper.SMELT_INGOT) {
             ingotStack = OreDictUnifier.get(OrePrefix.ingot, smeltingMaterial);
-        } else if (smeltingMaterial.hasProperty(PropertyKey.GEM)) {
+        } else if (smeltingForm == OreRecipeHelper.SMELT_GEM) {
             ingotStack = OreDictUnifier.get(OrePrefix.gem, smeltingMaterial);
         } else {
             ingotStack = OreDictUnifier.get(OrePrefix.dust, smeltingMaterial);
         }
 
         if (!ingotStack.isEmpty()) {
-            ingotStack.setCount(IntMath.saturatedMultiply(ingotStack.getCount(), crushedCount));
+            ingotStack.setCount(OreRecipeHelper.saturatedMultiplyCount(ingotStack.getCount(), crushedCount));
         }
 
         if (crushedCount > 0 && !crushedStack.isEmpty()) {
@@ -190,9 +195,7 @@ public class OreRecipeHandler {
     }
 
     static int oreOutputCount(int materialMultiplier, int oreTypeMultiplier, boolean macerator) {
-        if (materialMultiplier <= 0 || oreTypeMultiplier <= 0) return 0;
-        int crushed = IntMath.saturatedMultiply(materialMultiplier, oreTypeMultiplier);
-        return macerator ? IntMath.saturatedMultiply(crushed, 2) : crushed;
+        return OreRecipeHelper.oreOutputCount(materialMultiplier, oreTypeMultiplier, macerator);
     }
 
     public static void processCrushedOre(OrePrefix crushedPrefix, Material material, OreProperty property) {
@@ -350,37 +353,33 @@ public class OreRecipeHandler {
             ItemStack flawedStack = OreDictUnifier.get(OrePrefix.gemFlawed, material);
             ItemStack chippedStack = OreDictUnifier.get(OrePrefix.gemChipped, material);
 
-            if (material.hasFlag(HIGH_SIFTER_OUTPUT)) {
-                RecipeBuilder<SimpleRecipeBuilder> builder = RecipeMaps.SIFTER_RECIPES.recipeBuilder()
-                        .input(purifiedPrefix, material)
-                        .chancedOutput(exquisiteStack, 500, 150)
-                        .chancedOutput(flawlessStack, 1500, 200)
-                        .chancedOutput(gemStack, 5000, 1000)
-                        .chancedOutput(dustStack, 2500, 500)
-                        .duration(400).EUt(16);
+            boolean highOutput = material.hasFlag(HIGH_SIFTER_OUTPUT);
+            RecipeBuilder<SimpleRecipeBuilder> builder = RecipeMaps.SIFTER_RECIPES.recipeBuilder()
+                    .input(purifiedPrefix, material)
+                    .chancedOutput(exquisiteStack,
+                            OreRecipeHelper.sifterChance(highOutput, OreRecipeHelper.SIFTER_EXQUISITE),
+                            OreRecipeHelper.sifterBoost(highOutput, OreRecipeHelper.SIFTER_EXQUISITE))
+                    .chancedOutput(flawlessStack,
+                            OreRecipeHelper.sifterChance(highOutput, OreRecipeHelper.SIFTER_FLAWLESS),
+                            OreRecipeHelper.sifterBoost(highOutput, OreRecipeHelper.SIFTER_FLAWLESS))
+                    .chancedOutput(gemStack,
+                            OreRecipeHelper.sifterChance(highOutput, OreRecipeHelper.SIFTER_GEM),
+                            OreRecipeHelper.sifterBoost(highOutput, OreRecipeHelper.SIFTER_GEM))
+                    .chancedOutput(dustStack,
+                            OreRecipeHelper.sifterChance(highOutput, OreRecipeHelper.SIFTER_DUST),
+                            OreRecipeHelper.sifterBoost(highOutput, OreRecipeHelper.SIFTER_DUST))
+                    .duration(400).EUt(16);
 
-                if (!flawedStack.isEmpty())
-                    builder.chancedOutput(flawedStack, 2000, 500);
-                if (!chippedStack.isEmpty())
-                    builder.chancedOutput(chippedStack, 3000, 350);
+            if (!flawedStack.isEmpty())
+                builder.chancedOutput(flawedStack,
+                        OreRecipeHelper.sifterChance(highOutput, OreRecipeHelper.SIFTER_FLAWED),
+                        OreRecipeHelper.sifterBoost(highOutput, OreRecipeHelper.SIFTER_FLAWED));
+            if (!chippedStack.isEmpty())
+                builder.chancedOutput(chippedStack,
+                        OreRecipeHelper.sifterChance(highOutput, OreRecipeHelper.SIFTER_CHIPPED),
+                        OreRecipeHelper.sifterBoost(highOutput, OreRecipeHelper.SIFTER_CHIPPED));
 
-                builder.buildAndRegister();
-            } else {
-                RecipeBuilder<SimpleRecipeBuilder> builder = RecipeMaps.SIFTER_RECIPES.recipeBuilder()
-                        .input(purifiedPrefix, material)
-                        .chancedOutput(exquisiteStack, 300, 100)
-                        .chancedOutput(flawlessStack, 1000, 150)
-                        .chancedOutput(gemStack, 3500, 500)
-                        .chancedOutput(dustStack, 5000, 750)
-                        .duration(400).EUt(16);
-
-                if (!flawedStack.isEmpty())
-                    builder.chancedOutput(flawedStack, 2500, 300);
-                if (!chippedStack.isEmpty())
-                    builder.chancedOutput(chippedStack, 3500, 400);
-
-                builder.buildAndRegister();
-            }
+            builder.buildAndRegister();
         }
         processMetalSmelting(purifiedPrefix, material, property);
     }
@@ -392,11 +391,11 @@ public class OreRecipeHandler {
         RecipeBuilder<?> builder = RecipeMaps.CENTRIFUGE_RECIPES.recipeBuilder()
                 .input(dustPrefix, material)
                 .outputs(dustStack)
-                .duration((int) (material.getMass() * 4)).EUt(24);
+                .duration(OreRecipeHelper.computeDirtyDustDuration(material.getMass())).EUt(24);
 
         if (byproduct.hasProperty(PropertyKey.DUST)) {
             builder.chancedOutput(OrePrefix.dust, byproduct, 1111, 0);
-        } else {
+        } else if (byproduct.hasProperty(PropertyKey.FLUID) && byproduct.getFluid() != null) {
             builder.fluidOutputs(byproduct.getFluid(GTValues.L / 9));
         }
 
@@ -416,32 +415,33 @@ public class OreRecipeHandler {
 
     public static void processPureDust(OrePrefix purePrefix, Material material, OreProperty property) {
         ItemStack dustStack = OreDictUnifier.get(OrePrefix.dust, material);
-        Material byproductMaterial = property.getOreByProduct(1, material);
-
-        if (property.getSeparatedInto() != null && !property.getSeparatedInto().isEmpty()) {
-            List<Material> separatedMaterial = property.getSeparatedInto();
-            OrePrefix prefix = (separatedMaterial.get(separatedMaterial.size() - 1).getBlastTemperature() == 0 &&
-                    separatedMaterial.get(separatedMaterial.size() - 1).hasProperty(PropertyKey.INGOT)) ?
-                            OrePrefix.nugget : OrePrefix.dust;
-
-            ItemStack separatedStack2 = OreDictUnifier.get(prefix, separatedMaterial.get(separatedMaterial.size() - 1),
-                    prefix == OrePrefix.nugget ? 2 : 1);
-
-            RecipeMaps.ELECTROMAGNETIC_SEPARATOR_RECIPES.recipeBuilder()
-                    .input(purePrefix, material)
-                    .outputs(dustStack)
-                    .chancedOutput(OrePrefix.dust, separatedMaterial.get(0), 1000, 250)
-                    .chancedOutput(separatedStack2, prefix == OrePrefix.dust ? 500 : 2000,
-                            prefix == OrePrefix.dust ? 150 : 600)
-                    .duration(200).EUt(24)
-                    .buildAndRegister();
-        }
-
         if (dustStack.isEmpty()) {
             // fallback for reduced & cleanGravel
             dustStack = GTUtility.copyFirst(
                     OreDictUnifier.get(OrePrefix.reduced, material),
                     OreDictUnifier.get(OrePrefix.cleanGravel, material));
+        }
+        Material byproductMaterial = property.getOreByProduct(1, material);
+
+        if (property.getSeparatedInto() != null && !property.getSeparatedInto().isEmpty()) {
+            List<Material> separatedMaterial = property.getSeparatedInto();
+            Material lastSeparated = separatedMaterial.get(separatedMaterial.size() - 1);
+            boolean useNugget = OreRecipeHelper.useSeparatorNuggetOutput(
+                    lastSeparated.getBlastTemperature(), lastSeparated.hasProperty(PropertyKey.INGOT));
+            OrePrefix prefix = useNugget ? OrePrefix.nugget : OrePrefix.dust;
+
+            ItemStack separatedStack2 = OreDictUnifier.get(prefix, lastSeparated,
+                    OreRecipeHelper.separatorSecondaryCount(useNugget));
+
+            RecipeMaps.ELECTROMAGNETIC_SEPARATOR_RECIPES.recipeBuilder()
+                    .input(purePrefix, material)
+                    .outputs(dustStack)
+                    .chancedOutput(OrePrefix.dust, separatedMaterial.get(0), 1000, 250)
+                    .chancedOutput(separatedStack2,
+                            OreRecipeHelper.separatorSecondaryChance(useNugget),
+                            OreRecipeHelper.separatorSecondaryBoost(useNugget))
+                    .duration(200).EUt(24)
+                    .buildAndRegister();
         }
 
         RecipeMaps.CENTRIFUGE_RECIPES.recipeBuilder()
@@ -464,6 +464,6 @@ public class OreRecipeHandler {
     }
 
     private static boolean doesMaterialUseNormalFurnace(Material material) {
-        return !material.hasProperty(PropertyKey.BLAST);
+        return OreRecipeHelper.usesNormalFurnace(material.hasProperty(PropertyKey.BLAST));
     }
 }

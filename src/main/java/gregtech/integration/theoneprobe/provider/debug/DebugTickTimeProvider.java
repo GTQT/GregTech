@@ -3,6 +3,7 @@ package gregtech.integration.theoneprobe.provider.debug;
 import gregtech.api.metatileentity.MetaTileEntityHolder;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.common.ConfigHolder;
+import gregtech.integration.theoneprobe.provider.ProbeNumberFormatHelper;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
@@ -28,13 +29,14 @@ public class DebugTickTimeProvider implements IProbeInfoProvider {
             TileEntity tile = world.getTileEntity(data.getPos());
             if (tile instanceof MetaTileEntityHolder holder) {
                 double[] timeStatistics = holder.getTimeStatistics();
-                if (timeStatistics != null) {
-                    double averageTickTime = timeStatistics[0];
+                double averageNanos = ProbeNumberFormatHelper.computeAverageTickNanos(
+                        timeStatistics, MetaTileEntityHolder.TRACKED_TICKS);
+                if (!Double.isNaN(averageNanos)) {
                     double worstTickTime = timeStatistics[1];
 
                     // this is for dev environment debug, so don't worry about translating
                     probeInfo.text("Average: " +
-                            TextFormattingUtil.formatNumbers(averageTickTime / MetaTileEntityHolder.TRACKED_TICKS) +
+                            TextFormattingUtil.formatNumbers(averageNanos) +
                             "ns");
                     probeInfo.text("Worst: " + TextFormattingUtil.formatNumbers(worstTickTime) + "ns");
                 }

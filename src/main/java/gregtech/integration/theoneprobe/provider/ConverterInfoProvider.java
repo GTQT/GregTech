@@ -3,6 +3,7 @@ package gregtech.integration.theoneprobe.provider;
 import gregtech.api.GTValues;
 import gregtech.api.capability.FeCompat;
 import gregtech.api.capability.GregtechCapabilities;
+import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.TextFormattingUtil;
@@ -40,7 +41,14 @@ public class ConverterInfoProvider extends CapabilityInfoProvider<ConverterTrait
                 ((capability.isFeToEu()) ? "{*gregtech.top.convert_fe*}" : "{*gregtech.top.convert_eu*}"));
 
         // Info on the current side of the converter
-        EnumFacing facing = ((IGregTechTileEntity) tileEntity).getMetaTileEntity().getFrontFacing();
+        if (!(tileEntity instanceof IGregTechTileEntity gtte)) {
+            return;
+        }
+        MetaTileEntity mte = gtte.getMetaTileEntity();
+        if (mte == null) {
+            return;
+        }
+        EnumFacing facing = mte.getFrontFacing();
         String voltageN = GTValues.VNF[GTUtility.getTierByVoltage(capability.getVoltage())];
         long amperage = capability.getBaseAmps();
         if (capability.isFeToEu()) {
@@ -48,17 +56,17 @@ public class ConverterInfoProvider extends CapabilityInfoProvider<ConverterTrait
                 probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.transform_output*} " + voltageN +
                         TextFormatting.GREEN + " (" + TextFormattingUtil.formatNumbers(amperage) + "A)");
             } else {
+                long feDisplay = ProbeNumberFormatHelper.toFeDisplay(capability.getVoltage(), amperage,
+                        FeCompat.ratio(true));
                 probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.transform_input*} " + TextFormatting.RED +
-                        TextFormattingUtil.formatNumbers(
-                                FeCompat.toFe(capability.getVoltage() * amperage, FeCompat.ratio(true))) +
-                        " FE");
+                        TextFormattingUtil.formatNumbers(feDisplay) + " FE");
             }
         } else {
             if (data.getSideHit() == facing) {
+                long feDisplay = ProbeNumberFormatHelper.toFeDisplay(capability.getVoltage(), amperage,
+                        FeCompat.ratio(false));
                 probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.transform_output*} " + TextFormatting.RED +
-                        TextFormattingUtil.formatNumbers(
-                                FeCompat.toFe(capability.getVoltage() * amperage, FeCompat.ratio(false))) +
-                        " FE");
+                        TextFormattingUtil.formatNumbers(feDisplay) + " FE");
             } else {
                 probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.transform_input*} " + voltageN +
                         TextFormatting.GREEN + " (" + TextFormattingUtil.formatNumbers(amperage) + "A)");

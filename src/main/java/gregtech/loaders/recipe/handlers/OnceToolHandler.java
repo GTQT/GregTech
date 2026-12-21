@@ -13,41 +13,70 @@ import net.minecraft.item.ItemStack;
 
 import java.util.ArrayList;
 
-import static gregtech.api.GTValues.*;
+import static gregtech.api.GTValues.L;
+import static gregtech.api.GTValues.MV;
+import static gregtech.api.GTValues.SECOND;
+import static gregtech.api.GTValues.VA;
 import static gregtech.api.recipes.RecipeMaps.FORMING_PRESS_RECIPES;
 import static gregtech.api.recipes.RecipeMaps.TOOL_CASTER_RECIPES;
-import static gregtech.api.unification.material.Materials.*;
+import static gregtech.api.unification.material.Materials.Polyethylene;
+import static gregtech.api.unification.material.Materials.Polytetrafluoroethylene;
+import static gregtech.api.unification.material.Materials.Rubber;
 import static gregtech.api.unification.ore.OrePrefix.plate;
-import static gregtech.common.items.MetaItems.*;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_BUTCHERY_KNIFE;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_CROWBAR;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_EMPTY;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_FILE;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_HARD_HAMMER;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_KNIFE;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_MORTAR;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_ROLLING_PIN;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_SAW;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_SCREWDRIVER;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_SOFT_MALLET;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_WIRE_CUTTER;
+import static gregtech.common.items.MetaItems.CASTING_MOLD_WRENCH;
+import static gregtech.common.items.MetaItems.DISPOSABLE_BUTCHERY_KNIFE;
+import static gregtech.common.items.MetaItems.DISPOSABLE_CROWBAR;
+import static gregtech.common.items.MetaItems.DISPOSABLE_FILE;
+import static gregtech.common.items.MetaItems.DISPOSABLE_HARD_HAMMER;
+import static gregtech.common.items.MetaItems.DISPOSABLE_KNIFE;
+import static gregtech.common.items.MetaItems.DISPOSABLE_MORTAR;
+import static gregtech.common.items.MetaItems.DISPOSABLE_ROLLING_PIN;
+import static gregtech.common.items.MetaItems.DISPOSABLE_SAW;
+import static gregtech.common.items.MetaItems.DISPOSABLE_SCREWDRIVER;
+import static gregtech.common.items.MetaItems.DISPOSABLE_SOFT_MALLET;
+import static gregtech.common.items.MetaItems.DISPOSABLE_WIRE_CUTTER;
+import static gregtech.common.items.MetaItems.DISPOSABLE_WRENCH;
 
 public class OnceToolHandler {
 
     private static void processHardToolRecipe(MetaItem.MetaValueItem toolStack, Material material, int cost) {
         if (material.hasProperty(PropertyKey.TOOL) && material.hasProperty(PropertyKey.FLUID)) {
-            int count = ToolHelper.getMaxCraftingDurability(material) / cost;
-            ArrayList<ItemStack> outputStacks = new ArrayList<>();
-
-            int i = count;
-            while (i > 64) {
-                outputStacks.add(toolStack.getStackForm(64));
-                count -= 64;
-                i -= 64;
+            int count = OnceToolRecipeHelper.computeToolOutputCount(
+                    ToolHelper.getMaxCraftingDurability(material), cost);
+            int[] chunks = OnceToolRecipeHelper.splitStackCounts(count, OnceToolRecipeHelper.DEFAULT_MAX_STACK_SIZE);
+            if (!OnceToolRecipeHelper.fitsOutputLimit(chunks.length)) {
+                return;
             }
-            outputStacks.add(toolStack.getStackForm(count));
-
-            if (outputStacks.size() < 9) {
-                TOOL_CASTER_RECIPES.recipeBuilder()
-                        .notConsumable(getCastingMoldByToolStack(toolStack.getStackForm()))
-                        .fluidInputs(material.getFluid(L))
-                        .outputs(outputStacks)
-                        .EUt(VA[MV])
-                        .duration(10 * SECOND)
-                        .buildAndRegister();
+            ArrayList<ItemStack> outputStacks = new ArrayList<>(chunks.length);
+            for (int chunk : chunks) {
+                outputStacks.add(toolStack.getStackForm(chunk));
             }
+            TOOL_CASTER_RECIPES.recipeBuilder()
+                    .notConsumable(getCastingMoldByToolStack(toolStack.getStackForm()))
+                    .fluidInputs(material.getFluid(L))
+                    .outputs(outputStacks)
+                    .EUt(VA[MV])
+                    .duration(10 * SECOND)
+                    .buildAndRegister();
         }
     }
 
     public static ItemStack getCastingMoldByToolStack(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
         if (stack.isItemEqual(DISPOSABLE_SAW.getStackForm())) {
             return CASTING_MOLD_SAW.getStackForm();
         } else if (stack.isItemEqual(DISPOSABLE_HARD_HAMMER.getStackForm())) {

@@ -27,12 +27,13 @@ public class PollutionInfoProvider implements IProbeInfoProvider {
             TileEntity te = world.getTileEntity(iProbeHitData.getPos());
             if (te instanceof IGregTechTileEntity ignite) {
                 MetaTileEntity mte = ignite.getMetaTileEntity();
+                if (mte == null) {
+                    return;
+                }
 
                 double amount = mte.getPollutionPerSecond();
                 if (amount != 0) {
-                    iProbeInfo.text("{*gregtech.top.pollution*}" + " " + String.format(java.util.Locale.ROOT,
-                            "%.2f", amount) + "/s (" + String.format(java.util.Locale.ROOT, "%.3f",
-                            amount / 400.0D) + " flux/s)");
+                    iProbeInfo.text(ProbeNumberFormatHelper.formatPollutionLine(amount));
                 }
             }
         }

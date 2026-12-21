@@ -62,19 +62,9 @@ public class GTOreInfo implements IRecipeWrapper {
     public GTOreInfo(OreDepositDefinition definition) {
         this.definition = definition;
 
-        // Don't default to vanilla Maximums and minimums if the values are not defined and Cubic Chunks is loaded
-        // This could be improved to use the actual minimum and maximum heights, at the cost of including the CC Api
-        if (Mods.CubicChunks.isModLoaded()) {
-            this.maxHeight = definition.getMaximumHeight() == Integer.MAX_VALUE ? Integer.MAX_VALUE :
-                    definition.getMaximumHeight();
-            this.minHeight = definition.getMinimumHeight() == Integer.MIN_VALUE ? Integer.MIN_VALUE :
-                    definition.getMinimumHeight();
-        } else {
-            // Some veins don't have a maximum height, so set it to the maximum world height?
-            this.maxHeight = definition.getMaximumHeight() == Integer.MAX_VALUE ? 255 : definition.getMaximumHeight();
-            // Some veins don't have a minimum height, so set it to 0 in that case
-            this.minHeight = definition.getMinimumHeight() == Integer.MIN_VALUE ? 0 : definition.getMinimumHeight();
-        }
+        boolean cubicChunks = Mods.CubicChunks.isModLoaded();
+        this.maxHeight = OreVeinMathHelper.resolveMaxHeight(definition.getMaximumHeight(), cubicChunks);
+        this.minHeight = OreVeinMathHelper.resolveMinHeight(definition.getMinimumHeight(), cubicChunks);
 
         // Get the Name and trim unneeded information
         if (definition.getAssignedName() == null) {
@@ -111,19 +101,19 @@ public class GTOreInfo implements IRecipeWrapper {
         // Generate list of weights for overlay text
         List<FillerEntry> fillerEntries = blockFiller.getAllPossibleStates();
         for (FillerEntry entries : fillerEntries) {
-            if (entries != null && !entries.getEntries().isEmpty()) {
+            if (entries != null && entries.getEntries() != null && !entries.getEntries().isEmpty()) {
                 for (Pair<Integer, FillerEntry> entry : entries.getEntries()) {
                     totalWeight += entry.getKey();
                 }
             }
         }
 
-        FillerEntry entry = fillerEntries.get(0);
-        if (entry.getEntries() != null && !entry.getEntries().isEmpty()) {
-            for (int i = 0; i < getOutputCount(); i++) {
-                Pair<Integer, FillerEntry> entryWithWeight = entry.getEntries().get(i);
-                oreWeights.add((int) Math.round((entryWithWeight.getKey() / (double) totalWeight) * 100));
+        if (!fillerEntries.isEmpty() && fillerEntries.get(0) != null && fillerEntries.get(0).getEntries() != null) {
+            List<Integer> rawWeights = new ArrayList<>();
+            for (Pair<Integer, FillerEntry> pair : fillerEntries.get(0).getEntries()) {
+                rawWeights.add(pair.getKey());
             }
+            oreWeights.addAll(OreVeinMathHelper.computeOreWeightPercents(rawWeights, totalWeight, getOutputCount()));
         }
     }
 
@@ -191,35 +181,9 @@ public class GTOreInfo implements IRecipeWrapper {
 
     // Condenses the List of ores down to group together ores that share the same material but only vary in stone type.
     public List<List<ItemStack>> findUniqueBlocksAsItemStack(List<ItemStack> itemList) {
-        List<List<ItemStack>> groupedItems = new ArrayList<>();
-        int entries = itemList.size();
-
-        // Return early for Fluid Generation.
-        if (veinPopulator instanceof FluidSpringPopulator || veinPopulator instanceof FluidBallPopulator ) {
-            groupedItems.add(new ArrayList<>(itemList));
-            return groupedItems;
-        }
-
-        ItemStack firstItem = itemList.get(0);
-        List<ItemStack> oreList = new ArrayList<>();
-        oreList.add(firstItem);
-
-        // Separate the ores ignoring their Stone Variants.
-        for (int counter = 1; counter < entries; counter++) {
-            ItemStack item = itemList.get(counter);
-
-            if (firstItem.getItem() != item.getItem()) {
-                groupedItems.add(new ArrayList<>(oreList));
-                oreList.clear();
-            }
-            oreList.add(item);
-            firstItem = item;
-
-        }
-        // Add the last generated list.
-        groupedItems.add(new ArrayList<>(oreList));
-
-        return groupedItems;
+        boolean singleGroup = veinPopulator instanceof FluidSpringPopulator ||
+                veinPopulator instanceof FluidBallPopulator;
+        return OreVeinMathHelper.groupByConsecutiveKey(itemList, ItemStack::getItem, singleGroup);
     }
 
     // Finds the generated surface block or material. In the case of Fluid generation, finds a bucket of the fluid.
@@ -245,9 +209,8 @@ public class GTOreInfo implements IRecipeWrapper {
         // Fluid generation support
         else if (veinPopulator instanceof FluidSpringPopulator) {
             state = ((FluidSpringPopulator) veinPopulator).getFluidState();
-            Block temp = state.getBlock();
-            if (temp instanceof IFluidBlock) {
-                Fluid fluid = ((IFluidBlock) temp).getFluid();
+            if (state != null && state.getBlock() instanceof IFluidBlock fluidBlock) {
+                Fluid fluid = fluidBlock.getFluid();
                 fStack = new FluidStack(fluid, 1000);
                 stack = FluidUtil.getFilledBucket(fStack);
                 return stack;
@@ -255,9 +218,8 @@ public class GTOreInfo implements IRecipeWrapper {
         }
         else if (veinPopulator instanceof FluidBallPopulator) {
             state = ((FluidBallPopulator) veinPopulator).getFluidState();
-            Block temp = state.getBlock();
-            if (temp instanceof IFluidBlock) {
-                Fluid fluid = ((IFluidBlock) temp).getFluid();
+            if (state != null && state.getBlock() instanceof IFluidBlock fluidBlock) {
+                Fluid fluid = fluidBlock.getFluid();
                 fStack = new FluidStack(fluid, 1000);
                 stack = FluidUtil.getFilledBucket(fStack);
                 return stack;
@@ -295,15 +257,16 @@ public class GTOreInfo implements IRecipeWrapper {
     // Creates a tooltip show the weighting of the individual ores in the ore vein
     public List<String> createOreWeightingTooltip(int slotIndex) {
         List<String> tooltip = new ArrayList<>();
-        double weight;
-
         List<FillerEntry> fillerEntries = blockFiller.getAllPossibleStates();
 
         for (FillerEntry entry : fillerEntries) {
-            if (entry.getEntries() != null && !entry.getEntries().isEmpty()) {
-                Pair<Integer, FillerEntry> entryWithWeight = entry.getEntries().get(slotIndex - 2);
-                weight = Math.round((entryWithWeight.getKey() / (double) totalWeight) * 100);
-                tooltip.add(I18n.format("gregtech.jei.ore.ore_weight", weight));
+            if (entry != null && entry.getEntries() != null && !entry.getEntries().isEmpty()) {
+                int idx = OreVeinMathHelper.computeWeightTooltipEntryIndex(slotIndex, entry.getEntries().size());
+                if (idx >= 0) {
+                    Pair<Integer, FillerEntry> entryWithWeight = entry.getEntries().get(idx);
+                    double pct = OreVeinMathHelper.computeWeightPercent(entryWithWeight.getKey(), totalWeight);
+                    tooltip.add(I18n.format("gregtech.jei.ore.ore_weight", pct));
+                }
             }
         }
 
@@ -312,30 +275,29 @@ public class GTOreInfo implements IRecipeWrapper {
 
     private List<String> createOreLayeringTooltip(int slotIndex) {
         List<String> tooltip = new ArrayList<>();
+        String headerKey = OreVeinMathHelper.layeredTooltipHeaderKey(slotIndex);
+        String detailKey = OreVeinMathHelper.layeredTooltipDetailKey(slotIndex);
+        if (headerKey == null || detailKey == null) {
+            return tooltip;
+        }
         FillerConfigUtils.LayeredFillerEntry filler = (FillerConfigUtils.LayeredFillerEntry) blockFiller
                 .getAllPossibleStates().get(0);
+        tooltip.add(I18n.format(headerKey));
         switch (slotIndex) {
-            // cases are offset by 2, being the "Ore Input" and the Surface Indicator
-            case 2: {
-                tooltip.add(I18n.format("gregtech.jei.ore.primary_1"));
-                tooltip.add(I18n.format("gregtech.jei.ore.primary_2", filler.getPrimaryLayers()));
+            case 2:
+                tooltip.add(I18n.format(detailKey, filler.getPrimaryLayers()));
                 break;
-            }
-            case 3: {
-                tooltip.add(I18n.format("gregtech.jei.ore.secondary_1"));
-                tooltip.add(I18n.format("gregtech.jei.ore.secondary_2", filler.getSecondaryLayers()));
+            case 3:
+                tooltip.add(I18n.format(detailKey, filler.getSecondaryLayers()));
                 break;
-            }
-            case 4: {
-                tooltip.add(I18n.format("gregtech.jei.ore.between_1"));
-                tooltip.add(I18n.format("gregtech.jei.ore.between_2", filler.getBetweenLayers()));
+            case 4:
+                tooltip.add(I18n.format(detailKey, filler.getBetweenLayers()));
                 break;
-            }
-            case 5: {
-                tooltip.add(I18n.format("gregtech.jei.ore.sporadic_1"));
-                tooltip.add(I18n.format("gregtech.jei.ore.sporadic_2"));
+            case 5:
+                tooltip.add(I18n.format(detailKey));
                 break;
-            }
+            default:
+                break;
         }
         return tooltip;
     }
@@ -366,6 +328,6 @@ public class GTOreInfo implements IRecipeWrapper {
     }
 
     public int getOreWeight(int index) {
-        return oreWeights.size() > index ? oreWeights.get(index) : -1;
+        return OreVeinMathHelper.safeGetOreWeight(oreWeights, index);
     }
 }

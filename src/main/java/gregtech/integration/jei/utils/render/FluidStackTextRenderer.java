@@ -39,6 +39,7 @@ public class FluidStackTextRenderer extends FluidStackRenderer {
     public FluidStackTextRenderer(int capacityMb, boolean showCapacity, int width, int height,
                                   @Nullable IDrawable overlay,
                                   BoostableChanceEntry<FluidStack> chance, ChancedOutputLogic chanceLogic) {
+        super(capacityMb, showCapacity, width, height, overlay);
         if (chance != null) {
             this.chanceBase = chance.getChance();
             this.chanceBoost = chance.getChanceBoost();
@@ -63,35 +64,25 @@ public class FluidStackTextRenderer extends FluidStackRenderer {
         String s = TextFormattingUtil.formatLongToCompactString(fluidStack.amount, 4) + "L";
 
         FontRenderer fontRenderer = Minecraft.getMinecraft().fontRenderer;
-        fontRenderer.drawStringWithShadow(s, (xPosition + 6) * 2 - fontRenderer.getStringWidth(s) + 19,
-                (yPosition + 11) * 2, 0xFFFFFF);
+        fontRenderer.drawStringWithShadow(s,
+                ChanceOverlayHelper.computeOverlayRightX(xPosition, fontRenderer.getStringWidth(s)),
+                ChanceOverlayHelper.computeBottomOverlayY(yPosition), 0xFFFFFF);
 
         GlStateManager.popMatrix();
 
-        if (this.chanceBase >= 0) {
+        String badge = ChanceOverlayHelper.formatOverlayBadge(
+                this.chanceBase, this.chanceBoost, this.chanceLogic, this.notConsumed);
+        if (badge != null) {
             GlStateManager.pushMatrix();
             GlStateManager.scale(0.5, 0.5, 1);
-            // z hackery to render the text above the item
-            GlStateManager.translate(0, 0, 160);
-
-            String s2 = (this.chanceBase / 100) + "%";
-            if (this.chanceLogic != null && this.chanceLogic != ChancedOutputLogic.NONE &&
-                    this.chanceLogic != ChancedOutputLogic.OR) {
-                s2 += "*";
-            } else if (this.chanceBoost > 0) {
-                s2 += "+";
+            if (this.chanceBase >= 0) {
+                // z hackery to render the text above the item
+                GlStateManager.translate(0, 0, 160);
             }
 
-            fontRenderer.drawStringWithShadow(s2, (xPosition + 6) * 2 - fontRenderer.getStringWidth(s2) + 19,
-                    (yPosition + 1) * 2, 0xFFFF00);
-
-            GlStateManager.popMatrix();
-        } else if (notConsumed) {
-            GlStateManager.pushMatrix();
-            GlStateManager.scale(0.5, 0.5, 1);
-
-            fontRenderer.drawStringWithShadow("NC", (xPosition + 6) * 2 - fontRenderer.getStringWidth("NC") + 19,
-                    (yPosition + 1) * 2, 0xFFFF00);
+            fontRenderer.drawStringWithShadow(badge,
+                    ChanceOverlayHelper.computeOverlayRightX(xPosition, fontRenderer.getStringWidth(badge)),
+                    ChanceOverlayHelper.computeTopOverlayY(yPosition), 0xFFFF00);
 
             GlStateManager.popMatrix();
         }

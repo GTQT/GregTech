@@ -118,10 +118,6 @@ public final class TiCSmeltery {
      * to query this value without depending on internal classes.
      */
     public static int getMeltingTemperature(Material material) {
-        int blastTemp = material.getBlastTemperature();
-        if (blastTemp >= 5000) return 1200;
-        if (blastTemp >= 2500) return 900;
-        if (blastTemp >= 1000) return 600;
-        return 300;
+        return TiCFormulaHelper.meltingTemperatureFromBlastTemp(material.getBlastTemperature());
     }
 }

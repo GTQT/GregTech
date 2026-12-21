@@ -19,7 +19,11 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.text.*;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.Style;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.util.text.TextFormatting;
 import net.minecraft.util.text.event.ClickEvent;
 import net.minecraft.util.text.event.ClickEvent.Action;
 import net.minecraft.util.text.event.HoverEvent;
@@ -85,12 +89,13 @@ public class CommandHand extends CommandBase {
             if (fluidHandlerItem != null) {
                 for (IFluidTankProperties properties : fluidHandlerItem.getTankProperties()) {
                     FluidStack contents = properties.getContents();
-                    String fluidName = contents == null ? "empty" : contents.getFluid().getName();
+                    boolean hasFluid = contents != null && contents.getFluid() != null;
+                    String fluidName = hasFluid ? contents.getFluid().getName() : "empty";
                     player.sendMessage(new TextComponentTranslation("gregtech.command.hand.fluid",
                             contents == null ? 0 : contents.amount,
                             properties.getCapacity(),
                             Boolean.toString(properties.canFill()), Boolean.toString(properties.canDrain())));
-                    if (contents != null) {
+                    if (hasFluid) {
                         player.sendMessage(new TextComponentTranslation("gregtech.command.hand.fluid2", fluidName)
                                 .appendSibling(new TextComponentString(" " + fluidName)
                                         .setStyle(new Style().setColor(TextFormatting.GREEN)))

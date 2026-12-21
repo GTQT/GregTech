@@ -34,9 +34,11 @@ public class DriverWorkable extends DriverSidedTileEntity {
     @Override
     public ManagedEnvironment createEnvironment(World world, BlockPos pos, EnumFacing side) {
         TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return new EnvironmentIWorkable((IGregTechTileEntity) tileEntity,
-                    tileEntity.getCapability(GregtechTileCapabilities.CAPABILITY_WORKABLE, side));
+        if (tileEntity instanceof IGregTechTileEntity gtte) {
+            IWorkable capability = tileEntity.getCapability(GregtechTileCapabilities.CAPABILITY_WORKABLE, side);
+            if (capability != null) {
+                return new EnvironmentIWorkable(gtte, capability);
+            }
         }
         return null;
     }

@@ -1,6 +1,5 @@
 package gregtech.loaders.recipe;
 
-import gregtech.api.GTValues;
 import gregtech.api.items.OreDictNames;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.recipes.ModHandler;
@@ -8,25 +7,181 @@ import gregtech.api.recipes.ingredients.GTRecipeInput;
 import gregtech.api.recipes.ingredients.GTRecipeItemInput;
 import gregtech.api.recipes.ingredients.GTRecipeOreInput;
 import gregtech.api.unification.stack.UnificationEntry;
-import gregtech.api.util.GTUtility;
-import gregtech.api.util.Mods;
 import gregtech.common.pipelike.laser.LaserPipeType;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fml.common.Loader;
 
-import static gregtech.api.GTValues.*;
+import static gregtech.api.GTValues.CWT;
+import static gregtech.api.GTValues.EV;
+import static gregtech.api.GTValues.HV;
+import static gregtech.api.GTValues.IV;
+import static gregtech.api.GTValues.L;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.LuV;
+import static gregtech.api.GTValues.MV;
+import static gregtech.api.GTValues.UHV;
+import static gregtech.api.GTValues.ULV;
+import static gregtech.api.GTValues.UV;
+import static gregtech.api.GTValues.VA;
+import static gregtech.api.GTValues.ZPM;
 import static gregtech.api.recipes.RecipeMaps.ASSEMBLER_RECIPES;
 import static gregtech.api.recipes.RecipeMaps.ASSEMBLY_LINE_RECIPES;
 import static gregtech.api.unification.material.MarkerMaterials.Tier;
-import static gregtech.api.unification.material.Materials.*;
-import static gregtech.api.unification.ore.OrePrefix.*;
+import static gregtech.api.unification.material.Materials.Aluminium;
+import static gregtech.api.unification.material.Materials.Bronze;
+import static gregtech.api.unification.material.Materials.Copper;
+import static gregtech.api.unification.material.Materials.Diamond;
+import static gregtech.api.unification.material.Materials.Europium;
+import static gregtech.api.unification.material.Materials.Glue;
+import static gregtech.api.unification.material.Materials.Gold;
+import static gregtech.api.unification.material.Materials.HSSS;
+import static gregtech.api.unification.material.Materials.HighGradeSolderingAlloy;
+import static gregtech.api.unification.material.Materials.Iridium;
+import static gregtech.api.unification.material.Materials.Lead;
+import static gregtech.api.unification.material.Materials.Lubricant;
+import static gregtech.api.unification.material.Materials.NiobiumTitanium;
+import static gregtech.api.unification.material.Materials.Osmiridium;
+import static gregtech.api.unification.material.Materials.Platinum;
+import static gregtech.api.unification.material.Materials.Polybenzimidazole;
+import static gregtech.api.unification.material.Materials.Polyethylene;
+import static gregtech.api.unification.material.Materials.Polytetrafluoroethylene;
+import static gregtech.api.unification.material.Materials.RedAlloy;
+import static gregtech.api.unification.material.Materials.Ruridit;
+import static gregtech.api.unification.material.Materials.RutheniumTriniumAmericiumNeutronate;
+import static gregtech.api.unification.material.Materials.SodiumPotassium;
+import static gregtech.api.unification.material.Materials.SolderingAlloy;
+import static gregtech.api.unification.material.Materials.Steel;
+import static gregtech.api.unification.material.Materials.Tin;
+import static gregtech.api.unification.material.Materials.Titanium;
+import static gregtech.api.unification.material.Materials.Tungsten;
+import static gregtech.api.unification.material.Materials.TungstenCarbide;
+import static gregtech.api.unification.material.Materials.TungstenSteel;
+import static gregtech.api.unification.material.Materials.VanadiumGallium;
+import static gregtech.api.unification.material.Materials.VanadiumSteel;
+import static gregtech.api.unification.material.Materials.YttriumBariumCuprate;
+import static gregtech.api.unification.ore.OrePrefix.cableGtDouble;
+import static gregtech.api.unification.ore.OrePrefix.cableGtHex;
+import static gregtech.api.unification.ore.OrePrefix.cableGtOctal;
+import static gregtech.api.unification.ore.OrePrefix.cableGtQuadruple;
+import static gregtech.api.unification.ore.OrePrefix.cableGtSingle;
+import static gregtech.api.unification.ore.OrePrefix.circuit;
+import static gregtech.api.unification.ore.OrePrefix.frameGt;
+import static gregtech.api.unification.ore.OrePrefix.gear;
+import static gregtech.api.unification.ore.OrePrefix.lens;
+import static gregtech.api.unification.ore.OrePrefix.pipeLargeFluid;
+import static gregtech.api.unification.ore.OrePrefix.pipeLargeItem;
+import static gregtech.api.unification.ore.OrePrefix.pipeNonupleFluid;
+import static gregtech.api.unification.ore.OrePrefix.pipeQuadrupleFluid;
+import static gregtech.api.unification.ore.OrePrefix.plate;
+import static gregtech.api.unification.ore.OrePrefix.spring;
+import static gregtech.api.unification.ore.OrePrefix.springSmall;
+import static gregtech.api.unification.ore.OrePrefix.wireGtDouble;
+import static gregtech.api.unification.ore.OrePrefix.wireGtHex;
+import static gregtech.api.unification.ore.OrePrefix.wireGtOctal;
+import static gregtech.api.unification.ore.OrePrefix.wireGtQuadruple;
+import static gregtech.api.util.MaterialHelper.Cable;
+import static gregtech.api.util.MaterialHelper.Pipe;
+import static gregtech.api.util.MaterialHelper.Plastic;
+import static gregtech.api.util.MaterialHelper.Plate;
 import static gregtech.api.util.Mods.Names.GTQT_TEST;
-import static gregtech.common.blocks.MetaBlocks.*;
-import static gregtech.common.items.MetaItems.*;
-import static gregtech.common.metatileentities.MetaTileEntities.*;
-import static gregtech.api.util.MaterialHelper.*;
+import static gregtech.common.blocks.MetaBlocks.LASER_PIPES;
+import static gregtech.common.blocks.MetaBlocks.LD_FLUID_PIPE;
+import static gregtech.common.blocks.MetaBlocks.LD_ITEM_PIPE;
+import static gregtech.common.items.MetaItems.CONVEYOR_MODULE_EV;
+import static gregtech.common.items.MetaItems.CONVEYOR_MODULE_IV;
+import static gregtech.common.items.MetaItems.CONVEYOR_MODULE_LuV;
+import static gregtech.common.items.MetaItems.COVER_INFINITE_WATER_EV;
+import static gregtech.common.items.MetaItems.ELECTRIC_MOTOR_EV;
+import static gregtech.common.items.MetaItems.ELECTRIC_MOTOR_IV;
+import static gregtech.common.items.MetaItems.ELECTRIC_MOTOR_LuV;
+import static gregtech.common.items.MetaItems.ELECTRIC_MOTOR_MV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_EV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_HV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_IV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_LV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_LuV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_MV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_UV;
+import static gregtech.common.items.MetaItems.ELECTRIC_PUMP_ZPM;
+import static gregtech.common.items.MetaItems.EMITTER_IV;
+import static gregtech.common.items.MetaItems.EMITTER_LuV;
+import static gregtech.common.items.MetaItems.EMITTER_UV;
+import static gregtech.common.items.MetaItems.EMITTER_ZPM;
+import static gregtech.common.items.MetaItems.HIGH_POWER_INTEGRATED_CIRCUIT;
+import static gregtech.common.items.MetaItems.LOW_POWER_INTEGRATED_CIRCUIT;
+import static gregtech.common.items.MetaItems.POWER_INTEGRATED_CIRCUIT;
+import static gregtech.common.items.MetaItems.SENSOR_IV;
+import static gregtech.common.items.MetaItems.SENSOR_LuV;
+import static gregtech.common.items.MetaItems.SENSOR_UV;
+import static gregtech.common.items.MetaItems.SENSOR_ZPM;
+import static gregtech.common.items.MetaItems.ULTRA_HIGH_POWER_INTEGRATED_CIRCUIT;
+import static gregtech.common.items.MetaItems.ULTRA_LOW_POWER_INTEGRATED_CIRCUIT;
+import static gregtech.common.items.MetaItems.VOLTAGE_COIL_EV;
+import static gregtech.common.items.MetaItems.VOLTAGE_COIL_HV;
+import static gregtech.common.items.MetaItems.VOLTAGE_COIL_IV;
+import static gregtech.common.items.MetaItems.VOLTAGE_COIL_LV;
+import static gregtech.common.items.MetaItems.VOLTAGE_COIL_LuV;
+import static gregtech.common.items.MetaItems.VOLTAGE_COIL_MV;
+import static gregtech.common.items.MetaItems.VOLTAGE_COIL_ULV;
+import static gregtech.common.items.MetaItems.VOLTAGE_COIL_UV;
+import static gregtech.common.items.MetaItems.VOLTAGE_COIL_ZPM;
+import static gregtech.common.metatileentities.MetaTileEntities.ADVANCED_FLUID_DRILLING_RIG;
+import static gregtech.common.metatileentities.MetaTileEntities.ADVANCED_LARGE_MINER;
+import static gregtech.common.metatileentities.MetaTileEntities.ALUMINIUM_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.ALUMINIUM_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.BASIC_FLUID_DRILLING_RIG;
+import static gregtech.common.metatileentities.MetaTileEntities.BASIC_LARGE_MINER;
+import static gregtech.common.metatileentities.MetaTileEntities.BRONZE_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.BRONZE_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.ENERGY_INPUT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.ENERGY_INPUT_HATCH_16A;
+import static gregtech.common.metatileentities.MetaTileEntities.ENERGY_INPUT_HATCH_4A;
+import static gregtech.common.metatileentities.MetaTileEntities.ENERGY_OUTPUT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.ENERGY_OUTPUT_HATCH_16A;
+import static gregtech.common.metatileentities.MetaTileEntities.ENERGY_OUTPUT_HATCH_4A;
+import static gregtech.common.metatileentities.MetaTileEntities.FLUID_DRILLING_RIG;
+import static gregtech.common.metatileentities.MetaTileEntities.FLUID_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.FLUID_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.HI_AMP_TRANSFORMER;
+import static gregtech.common.metatileentities.MetaTileEntities.HULL;
+import static gregtech.common.metatileentities.MetaTileEntities.ITEM_EXPORT_BUS;
+import static gregtech.common.metatileentities.MetaTileEntities.ITEM_IMPORT_BUS;
+import static gregtech.common.metatileentities.MetaTileEntities.LARGE_MINER;
+import static gregtech.common.metatileentities.MetaTileEntities.LASER_INPUT_HATCH_1024;
+import static gregtech.common.metatileentities.MetaTileEntities.LASER_INPUT_HATCH_256;
+import static gregtech.common.metatileentities.MetaTileEntities.LASER_INPUT_HATCH_4096;
+import static gregtech.common.metatileentities.MetaTileEntities.LASER_OUTPUT_HATCH_1024;
+import static gregtech.common.metatileentities.MetaTileEntities.LASER_OUTPUT_HATCH_256;
+import static gregtech.common.metatileentities.MetaTileEntities.LASER_OUTPUT_HATCH_4096;
+import static gregtech.common.metatileentities.MetaTileEntities.LONG_DIST_FLUID_ENDPOINT;
+import static gregtech.common.metatileentities.MetaTileEntities.LONG_DIST_ITEM_ENDPOINT;
+import static gregtech.common.metatileentities.MetaTileEntities.MAINTENANCE_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.NAQUADAH_ALLOY_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.NAQUADAH_ALLOY_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.NONUPLE_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.NONUPLE_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.PASSTHROUGH_HATCH_LASER;
+import static gregtech.common.metatileentities.MetaTileEntities.POWER_TRANSFORMER;
+import static gregtech.common.metatileentities.MetaTileEntities.QUADRUPLE_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.QUADRUPLE_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.RESERVOIR_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.RHODIUM_PLATED_PALLADIUM_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.RHODIUM_PLATED_PALLADIUM_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.SIXTEEN_EXPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.SIXTEEN_IMPORT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.STAINLESS_STEEL_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.STAINLESS_STEEL_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.STEEL_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.STEEL_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.SUBSTATION_ENERGY_INPUT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.SUBSTATION_ENERGY_OUTPUT_HATCH;
+import static gregtech.common.metatileentities.MetaTileEntities.TITANIUM_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.TITANIUM_DRUM;
+import static gregtech.common.metatileentities.MetaTileEntities.TRANSFORMER;
+import static gregtech.common.metatileentities.MetaTileEntities.TUNGSTENSTEEL_CRATE;
+import static gregtech.common.metatileentities.MetaTileEntities.TUNGSTENSTEEL_DRUM;
 
 public class MetaTileEntityMachineRecipeLoader {
 
@@ -670,12 +825,12 @@ public class MetaTileEntityMachineRecipeLoader {
 
         // Glue recipe for ULV and LV
         // 250L for ULV, 500L for LV
-        if (tier <= GTValues.LV) {
-            int fluidAmount = tier == GTValues.ULV ? 250 : 500;
+        int glueAmount = HatchBusRecipeHelper.getGlueAmount(tier);
+        if (glueAmount > 0) {
             ASSEMBLER_RECIPES.recipeBuilder()
                     .input(HULL[tier])
                     .inputs(extra)
-                    .fluidInputs(Glue.getFluid(fluidAmount))
+                    .fluidInputs(Glue.getFluid(glueAmount))
                     .circuitMeta(1)
                     .output(inputBus)
                     .duration(300).EUt(VA[tier]).buildAndRegister();
@@ -683,7 +838,7 @@ public class MetaTileEntityMachineRecipeLoader {
             ASSEMBLER_RECIPES.recipeBuilder()
                     .input(HULL[tier])
                     .inputs(extra)
-                    .fluidInputs(Glue.getFluid(fluidAmount))
+                    .fluidInputs(Glue.getFluid(glueAmount))
                     .circuitMeta(2)
                     .output(outputBus)
                     .duration(300).EUt(VA[tier]).buildAndRegister();
@@ -691,8 +846,8 @@ public class MetaTileEntityMachineRecipeLoader {
 
         // Polyethylene recipe for HV and below
         // 72L for ULV, 144L for LV, 288L for MV, 432L for HV
-        if (tier <= GTValues.HV) {
-            int peAmount = getFluidAmount(tier + 4);
+        int peAmount = HatchBusRecipeHelper.getPolyethyleneAmount(tier);
+        if (peAmount > 0) {
             ASSEMBLER_RECIPES.recipeBuilder()
                     .input(HULL[tier])
                     .inputs(extra)
@@ -712,8 +867,8 @@ public class MetaTileEntityMachineRecipeLoader {
 
         // Polytetrafluoroethylene recipe for LuV and below
         // 36L for ULV, 72L for LV, 144L for MV, 288L for HV, 432L for EV, 576L for IV, 720L for LuV
-        if (tier <= GTValues.LuV) {
-            int ptfeAmount = getFluidAmount(tier + 3);
+        int ptfeAmount = HatchBusRecipeHelper.getPtfeAmount(tier);
+        if (ptfeAmount > 0) {
             ASSEMBLER_RECIPES.recipeBuilder()
                     .input(HULL[tier])
                     .inputs(extra)
@@ -735,7 +890,8 @@ public class MetaTileEntityMachineRecipeLoader {
         // 4L for ULV, 9L for LV, 18L for MV, 36L for HV, 72L for EV, 144L for IV,
         // 288L for LuV, 432L for ZPM, 576L for UV, 720L for UHV
         // Use a Math.min() call on tier so that UHV hatches are still UV voltage
-        int pbiAmount = getFluidAmount(tier);
+        int pbiAmount = HatchBusRecipeHelper.getPbiAmount(tier);
+        int pbiVoltageTier = HatchBusRecipeHelper.getPbiVoltageTier(tier);
         ASSEMBLER_RECIPES.recipeBuilder()
                 .input(HULL[tier])
                 .inputs(extra)
@@ -743,7 +899,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .circuitMeta(1)
                 .output(inputBus)
                 .withItemRecycling()
-                .duration(300).EUt(VA[Math.min(GTValues.UV, tier)]).buildAndRegister();
+                .duration(300).EUt(VA[pbiVoltageTier]).buildAndRegister();
 
         ASSEMBLER_RECIPES.recipeBuilder()
                 .input(HULL[tier])
@@ -752,22 +908,7 @@ public class MetaTileEntityMachineRecipeLoader {
                 .circuitMeta(2)
                 .output(outputBus)
                 .withItemRecycling()
-                .duration(300).EUt(VA[Math.min(GTValues.UV, tier)]).buildAndRegister();
-    }
-
-    private static int getFluidAmount(int offsetTier) {
-        return switch (offsetTier) {
-            case 0 -> 4;
-            case 1 -> 9;
-            case 2 -> 18;
-            case 3 -> 36;
-            case 4 -> 72;
-            case 5 -> 144;
-            case 6 -> 288;
-            case 7 -> 432;
-            case 8 -> 576;
-            default -> 720;
-        };
+                .duration(300).EUt(VA[pbiVoltageTier]).buildAndRegister();
     }
 
     // TODO clean this up with a CraftingComponent rework

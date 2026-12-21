@@ -4,10 +4,22 @@ import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.cover.Cover;
 import gregtech.api.cover.CoverHolder;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
-import gregtech.common.covers.*;
+import gregtech.common.covers.CoverConveyor;
+import gregtech.common.covers.CoverFluidFilter;
+import gregtech.common.covers.CoverFluidRegulator;
+import gregtech.common.covers.CoverItemFilter;
+import gregtech.common.covers.CoverPump;
+import gregtech.common.covers.CoverRoboticArm;
 import gregtech.common.covers.ender.CoverEnderFluidLink;
 import gregtech.integration.opencomputers.InputValidator;
-import gregtech.integration.opencomputers.values.*;
+import gregtech.integration.opencomputers.values.ValueCoverBehavior;
+import gregtech.integration.opencomputers.values.ValueCoverConveyor;
+import gregtech.integration.opencomputers.values.ValueCoverEnderFluidLink;
+import gregtech.integration.opencomputers.values.ValueCoverFluidFilter;
+import gregtech.integration.opencomputers.values.ValueCoverFluidRegulator;
+import gregtech.integration.opencomputers.values.ValueCoverItemFilter;
+import gregtech.integration.opencomputers.values.ValueCoverPump;
+import gregtech.integration.opencomputers.values.ValueCoverRoboticArm;
 
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
@@ -39,9 +51,11 @@ public class DriverCoverHolder extends DriverSidedTileEntity {
     @Override
     public ManagedEnvironment createEnvironment(World world, BlockPos pos, EnumFacing side) {
         TileEntity tileEntity = world.getTileEntity(pos);
-        if (tileEntity instanceof IGregTechTileEntity) {
-            return new EnvironmentICoverable((IGregTechTileEntity) tileEntity,
-                    tileEntity.getCapability(GregtechTileCapabilities.CAPABILITY_COVER_HOLDER, null));
+        if (tileEntity instanceof IGregTechTileEntity gtte) {
+            CoverHolder capability = tileEntity.getCapability(GregtechTileCapabilities.CAPABILITY_COVER_HOLDER, null);
+            if (capability != null) {
+                return new EnvironmentICoverable(gtte, capability);
+            }
         }
         return null;
     }

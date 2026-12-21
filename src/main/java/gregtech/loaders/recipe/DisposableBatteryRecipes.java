@@ -5,9 +5,75 @@ import gregtech.common.items.MetaItems;
 import gregtech.common.metatileentities.MetaTileEntities;
 import gregtech.common.metatileentities.multi.electric.BatteryAccumulatorFluidMapping;
 
-import static gregtech.api.GTValues.*;
-import static gregtech.api.recipes.RecipeMaps.*;
-import static gregtech.api.unification.material.Materials.*;
+import static gregtech.api.GTValues.EV;
+import static gregtech.api.GTValues.HV;
+import static gregtech.api.GTValues.IV;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.LuV;
+import static gregtech.api.GTValues.MV;
+import static gregtech.api.GTValues.UV;
+import static gregtech.api.GTValues.VA;
+import static gregtech.api.GTValues.ZPM;
+import static gregtech.api.recipes.RecipeMaps.ASSEMBLER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.BATTERY_ACCUMULATOR_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.CANNER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.CHEMICAL_BATH_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.CHEMICAL_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.LARGE_CHEMICAL_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.LARGE_MIXER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.MIXER_RECIPES;
+import static gregtech.api.unification.material.Materials.Boron;
+import static gregtech.api.unification.material.Materials.Cadmium;
+import static gregtech.api.unification.material.Materials.Carbon;
+import static gregtech.api.unification.material.Materials.CarbonNanotubeFilm;
+import static gregtech.api.unification.material.Materials.ChargedLeadAcidElectrolyte;
+import static gregtech.api.unification.material.Materials.ChargedLithiumBisoxalatoborate;
+import static gregtech.api.unification.material.Materials.ChargedLithiumBistriflimide;
+import static gregtech.api.unification.material.Materials.ChargedLithiumHexafluorophosphate;
+import static gregtech.api.unification.material.Materials.ChargedLithiumManganeseElectrolyte;
+import static gregtech.api.unification.material.Materials.ChargedNickelCadmiumElectrolyte;
+import static gregtech.api.unification.material.Materials.ChargedVanadiumElectrolyte;
+import static gregtech.api.unification.material.Materials.ChargedZincManganeseElectrolyte;
+import static gregtech.api.unification.material.Materials.CobaltOxide;
+import static gregtech.api.unification.material.Materials.Fluorine;
+import static gregtech.api.unification.material.Materials.Graphite;
+import static gregtech.api.unification.material.Materials.HydrofluoricAcid;
+import static gregtech.api.unification.material.Materials.Hydrogen;
+import static gregtech.api.unification.material.Materials.Iron;
+import static gregtech.api.unification.material.Materials.IronIIIPhosphate;
+import static gregtech.api.unification.material.Materials.LFPCathodePowder;
+import static gregtech.api.unification.material.Materials.Lead;
+import static gregtech.api.unification.material.Materials.LeadAcidElectrode;
+import static gregtech.api.unification.material.Materials.LeadAcidElectrolyte;
+import static gregtech.api.unification.material.Materials.Lithium;
+import static gregtech.api.unification.material.Materials.LithiumBisoxalatoborate;
+import static gregtech.api.unification.material.Materials.LithiumBistriflimide;
+import static gregtech.api.unification.material.Materials.LithiumCobaltOxide;
+import static gregtech.api.unification.material.Materials.LithiumHexafluorophosphate;
+import static gregtech.api.unification.material.Materials.LithiumManganeseElectrolyte;
+import static gregtech.api.unification.material.Materials.LithiumManganeseMix;
+import static gregtech.api.unification.material.Materials.Manganese;
+import static gregtech.api.unification.material.Materials.Methane;
+import static gregtech.api.unification.material.Materials.NMCCathodePowder;
+import static gregtech.api.unification.material.Materials.Nickel;
+import static gregtech.api.unification.material.Materials.NickelCadmiumElectrolyte;
+import static gregtech.api.unification.material.Materials.NickelHydroxide;
+import static gregtech.api.unification.material.Materials.Nitrogen;
+import static gregtech.api.unification.material.Materials.Oxygen;
+import static gregtech.api.unification.material.Materials.PhosphoricAcid;
+import static gregtech.api.unification.material.Materials.Polybenzimidazole;
+import static gregtech.api.unification.material.Materials.Polytetrafluoroethylene;
+import static gregtech.api.unification.material.Materials.Pyrolusite;
+import static gregtech.api.unification.material.Materials.SodiumHydroxide;
+import static gregtech.api.unification.material.Materials.Sulfur;
+import static gregtech.api.unification.material.Materials.SulfuricAcid;
+import static gregtech.api.unification.material.Materials.Vanadium;
+import static gregtech.api.unification.material.Materials.VanadiumElectrolyte;
+import static gregtech.api.unification.material.Materials.VanadiumPentoxide;
+import static gregtech.api.unification.material.Materials.Water;
+import static gregtech.api.unification.material.Materials.Zinc;
+import static gregtech.api.unification.material.Materials.ZincManganeseElectrolyte;
+import static gregtech.api.unification.material.Materials.ZincManganeseMix;
 import static gregtech.api.unification.ore.OrePrefix.dust;
 import static gregtech.api.unification.ore.OrePrefix.plate;
 
@@ -407,8 +473,6 @@ public class DisposableBatteryRecipes {
     // Battery Accumulator — JEI display recipes
     // -------------------------------------------------------------------------
 
-    private static final double DISPLAY_LOSS_RATIO = 0.10;
-
     private static void batteryAccumulatorRecipes() {
         for (BatteryAccumulatorFluidMapping mapping : BatteryAccumulatorFluidMapping.values()) {
             registerChargeRecipe(mapping);
@@ -417,12 +481,12 @@ public class DisposableBatteryRecipes {
     }
 
     private static void registerChargeRecipe(BatteryAccumulatorFluidMapping mapping) {
-        long euPerBucket = mapping.getEuPerBucket();
-        long euCostPerBucket = (long) (euPerBucket / (1.0 - DISPLAY_LOSS_RATIO));
+        long euCostPerBucket = DisposableBatteryRecipeHelper.computeChargeEuCost(
+                mapping.getEuPerBucket(), DisposableBatteryRecipeHelper.DISPLAY_LOSS_RATIO);
 
-        int tier = getTierForMapping(mapping);
+        int tier = DisposableBatteryRecipeHelper.tierForMappingName(mapping.name());
         long euT = GTValues.V[tier];
-        int duration = (int) Math.max(1, euCostPerBucket / euT);
+        int duration = DisposableBatteryRecipeHelper.computeDuration(euCostPerBucket, euT);
 
         BATTERY_ACCUMULATOR_RECIPES.recipeBuilder()
                 .fluidInputs(mapping.getUnchargedFluidStack(1000))
@@ -433,12 +497,12 @@ public class DisposableBatteryRecipes {
     }
 
     private static void registerDischargeRecipe(BatteryAccumulatorFluidMapping mapping) {
-        long euPerBucket = mapping.getEuPerBucket();
-        long euOutputPerBucket = (long) (euPerBucket * (1.0 - DISPLAY_LOSS_RATIO));
+        long euOutputPerBucket = DisposableBatteryRecipeHelper.computeDischargeEuOutput(
+                mapping.getEuPerBucket(), DisposableBatteryRecipeHelper.DISPLAY_LOSS_RATIO);
 
-        int tier = getTierForMapping(mapping);
+        int tier = DisposableBatteryRecipeHelper.tierForMappingName(mapping.name());
         long euT = GTValues.V[tier];
-        int duration = (int) Math.max(1, euOutputPerBucket / euT);
+        int duration = DisposableBatteryRecipeHelper.computeDuration(euOutputPerBucket, euT);
 
         BATTERY_ACCUMULATOR_RECIPES.recipeBuilder()
                 .fluidInputs(mapping.getChargedFluidStack(1000))
@@ -446,28 +510,5 @@ public class DisposableBatteryRecipes {
                 .duration(duration)
                 .EUt(euT)
                 .buildAndRegister();
-    }
-
-    private static int getTierForMapping(BatteryAccumulatorFluidMapping mapping) {
-        switch (mapping) {
-            case ZINC_MANGANESE:
-                return LV;
-            case LITHIUM_MANGANESE:
-                return MV;
-            case NICKEL_CADMIUM:
-                return HV;
-            case LEAD_ACID:
-                return EV;
-            case VANADIUM_FLOW:
-                return IV;
-            case LFP:
-                return LuV;
-            case LCO:
-                return ZPM;
-            case NMC:
-                return UV;
-            default:
-                throw new IllegalArgumentException("Unknown battery accumulator mapping: " + mapping);
-        }
     }
 }

@@ -23,10 +23,12 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.Set;
 
 public final class ChestGenHooks {
 
@@ -63,18 +65,21 @@ public final class ChestGenHooks {
             }
         }
 
-        if (rollValues.containsKey(event.getName())) {
-            RandomValueRange rangeAdd = rollValues.get(event.getName());
+        if (rollValues.containsKey(name)) {
+            RandomValueRange rangeAdd = rollValues.get(name);
             RandomValueRange range = mainPool.getRolls();
-            mainPool.setRolls(
-                    new RandomValueRange(range.getMin() + rangeAdd.getMin(), range.getMax() + rangeAdd.getMax()));
+            float[] merged = ChestGenHooksHelper.mergeRollBounds(
+                    range.getMin(), range.getMax(), rangeAdd.getMin(), rangeAdd.getMax());
+            mainPool.setRolls(new RandomValueRange(merged[0], merged[1]));
         }
     }
 
     public static void addItem(@NotNull ResourceLocation lootTable, @NotNull ItemStack stack, int minAmount,
                                int maxAmount, int weight) {
-        if (stack.isEmpty() || stack.getItem().getRegistryName() == null || weight <= 0 ||
-                minAmount < 0 || maxAmount < minAmount) {
+        boolean stackMissingOrEmpty = stack == null || stack.isEmpty();
+        boolean hasRegistryName = !stackMissingOrEmpty && stack.getItem().getRegistryName() != null;
+        if (!ChestGenHooksHelper.isValidLootEntry(lootTable != null, stackMissingOrEmpty, hasRegistryName,
+                minAmount, maxAmount, weight)) {
             GTLog.logger.error("Invalid loot {} for table {} with weight {} and range {} to {}",
                     stack, lootTable, weight, minAmount, maxAmount);
             return;
@@ -84,26 +89,37 @@ public final class ChestGenHooks {
         String modid = Objects.requireNonNull(template.getItem().getRegistryName()).getNamespace();
         String entryName = createEntryName(template, modid, weight, lootFunction);
         List<GTLootEntryItem> entries = lootEntryItems.computeIfAbsent(lootTable, k -> new ArrayList<>());
-        boolean nameUsed = false;
+        Set<String> existingNames = new HashSet<>(entries.size());
         for (GTLootEntryItem existing : entries) {
             if (existing.matches(template, weight, minAmount, maxAmount)) return;
-            nameUsed |= existing.getEntryName().equals(entryName);
+            existingNames.add(existing.getEntryName());
         }
-        if (nameUsed) entryName += "_" + entries.size();
+        entryName = ChestGenHooksHelper.resolveUniqueEntryName(entryName, existingNames);
         entries.add(new GTLootEntryItem(template, weight, lootFunction, entryName));
     }
 
     public static void addRolls(ResourceLocation tableLocation, int minAdd, int maxAdd) {
-        rollValues.put(tableLocation, new RandomValueRange(minAdd, maxAdd));
+        if (!ChestGenHooksHelper.isValidRollAddition(tableLocation != null, minAdd, maxAdd)) {
+            GTLog.logger.error("Invalid roll addition for table {} with range {} to {}",
+                    tableLocation, minAdd, maxAdd);
+            return;
+        }
+        RandomValueRange existing = rollValues.get(tableLocation);
+        if (existing == null) {
+            rollValues.put(tableLocation, new RandomValueRange(minAdd, maxAdd));
+        } else {
+            float[] merged = ChestGenHooksHelper.mergeRollBounds(
+                    existing.getMin(), existing.getMax(), minAdd, maxAdd);
+            rollValues.put(tableLocation, new RandomValueRange(merged[0], merged[1]));
+        }
     }
 
     private static final ItemStackHashStrategy HASH_STRATEGY = ItemStackHashStrategy.comparingAllButCount();
 
     private static @NotNull String createEntryName(@NotNull ItemStack stack, @NotNull String modid, int weight,
                                                    @NotNull RandomWeightLootFunction function) {
-        int hashCode = Objects.hash(HASH_STRATEGY.hashCode(stack), modid, weight, function.getMinAmount(),
-                function.getMaxAmount());
-        return String.format("#%s:loot_%s", modid, hashCode);
+        return ChestGenHooksHelper.formatEntryName(HASH_STRATEGY.hashCode(stack), modid, weight,
+                function.getMinAmount(), function.getMaxAmount());
     }
 
     private static class GTLootEntryItem extends LootEntryItem {
@@ -132,10 +148,7 @@ public final class ChestGenHooks {
     }
 
     static int rollStackSize(Random random, int minAmount, int maxAmount, int stackLimit) {
-        if (minAmount == maxAmount) return Math.min(minAmount, stackLimit);
-        long choices = (long) maxAmount - minAmount + 1;
-        int offset = choices > Integer.MAX_VALUE ? random.nextInt() & Integer.MAX_VALUE : random.nextInt((int) choices);
-        return Math.min(minAmount + offset, stackLimit);
+        return ChestGenHooksHelper.rollStackSize(random, minAmount, maxAmount, stackLimit);
     }
 
     private static class RandomWeightLootFunction extends LootFunction {

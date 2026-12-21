@@ -39,12 +39,11 @@ public final class DualToolHandler {
             if (!canHarvestForDrops(player, mainhand, state) && ToolHelper.canHarvest(offhand, state)) {
                 float speed = ToolHelper.calcDigSpeed(offhand, state);
                 BlockPos pos = event.getPos();
-                if (pos == null || !ForgeHooks.canHarvestBlock(state.getBlock(), player, player.world, pos)) {
-                    // Block hardness is divided by 100 instead of 30 when canHarvestBlock
-                    // returns false; multiply to restore TiC's intended mining speed.
-                    speed *= (100.0f / 30.0f);
-                }
-                event.setNewSpeed(speed);
+                boolean canVanillaHarvest = pos != null &&
+                        ForgeHooks.canHarvestBlock(state.getBlock(), player, player.world, pos);
+                // Block hardness is divided by 100 instead of 30 when canHarvestBlock
+                // returns false; multiply to restore TiC's intended mining speed.
+                event.setNewSpeed(TiCFormulaHelper.compensateOffhandBreakSpeed(speed, canVanillaHarvest));
             }
         }
     }

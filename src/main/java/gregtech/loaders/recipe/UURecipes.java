@@ -17,14 +17,20 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
-import static gregtech.api.GTValues.*;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.MV;
+import static gregtech.api.GTValues.SECOND;
+import static gregtech.api.GTValues.VA;
 import static gregtech.api.recipes.RecipeMaps.REPLICATOR_RECIPES;
 import static gregtech.api.recipes.RecipeMaps.SCANNER_RECIPES;
 import static gregtech.api.unification.material.info.MaterialFlags.DISABLE_REPLICATE;
 import static gregtech.api.unification.ore.OrePrefix.dust;
-import static gregtech.common.items.MetaItems.*;
+import static gregtech.common.items.MetaItems.SCRAP;
+import static gregtech.common.items.MetaItems.SCRAP_BOX;
+import static gregtech.common.items.MetaItems.UU_MATER;
 
 public class UURecipes {
 
@@ -94,11 +100,13 @@ public class UURecipes {
         //扫描和复制配方
         Set<String> registered = new HashSet<>();
         for (Material material : GregTechAPI.materialManager.getRegisteredMaterials()) {
-
-            if (!registered.add(material.getName()) || material.hasFlag(DISABLE_REPLICATE) ||
-                    material.getMaterialComponents().isEmpty() ||
-                    material.getMaterialComponents().size() > 15)
+            List<MaterialStack> components = material.getMaterialComponents();
+            if (!UURecipeHelper.shouldGenerateUuRecipe(
+                    registered.add(material.getName()),
+                    material.hasFlag(DISABLE_REPLICATE),
+                    components.size())) {
                 continue;
+            }
 
             // 先解析代表产物：部分材料带有 DUST/FLUID 属性却没有实际注册出来的物品或流体，
             // 直接注册会得到没有任何输出的配方，被 RecipeMap 的校验拒绝。
@@ -119,12 +127,20 @@ public class UURecipes {
                 continue;
             }
 
-            int mass = 0;
-
-            // compute outputs
-            for (MaterialStack component : material.getMaterialComponents()) {
-                mass += (int) (component.amount * component.material.getMass());
+            long[] amounts = new long[components.size()];
+            long[] masses = new long[components.size()];
+            for (int i = 0; i < components.size(); i++) {
+                MaterialStack component = components.get(i);
+                amounts[i] = component.amount;
+                masses[i] = component.material.getMass();
             }
+            int mass = UURecipeHelper.computeTotalMass(amounts, masses);
+            if (mass <= 0) {
+                GTLog.logger.warn("Skipping UU recipe for material {}: non-positive total mass",
+                        material.getName());
+                continue;
+            }
+            int duration = UURecipeHelper.computeUuDuration(mass);
 
             ItemStack itemStack = MetaItems.TOOL_DATA_STICK.getStackForm();
             NBTTagCompound compound = new NBTTagCompound();
@@ -137,13 +153,13 @@ public class UURecipes {
             var build = SCANNER_RECIPES.recipeBuilder()
                     .input(MetaItems.TOOL_DATA_STICK)
                     .outputs(itemStack)
-                    .duration(100 * mass)
+                    .duration(duration)
                     .EUt(VA[LV]);
 
             var copyBuild = REPLICATOR_RECIPES.recipeBuilder()
                     .notConsumable(itemStack)
                     .fluidInputs(Materials.UUMatter.getFluid(mass))
-                    .duration(100 * mass)
+                    .duration(duration)
                     .EUt(VA[LV]);
 
             if (!primaryOutput.isEmpty()) {

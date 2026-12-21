@@ -1,6 +1,7 @@
 package gregtech.integration.tconstruct.traits;
 
 import net.minecraft.enchantment.Enchantment;
+import net.minecraft.util.ResourceLocation;
 
 import slimeknights.tconstruct.library.modifiers.Modifier;
 import slimeknights.tconstruct.library.traits.AbstractTrait;
@@ -68,10 +69,17 @@ public final class GregtechTraits {
      * {@code getLocalizedDesc()} methods.
      */
     public static AbstractTrait getOrCreateEnchantmentTrait(Enchantment enchantment, int level) {
-        String id = "gregtech_ench_" + enchantment.getRegistryName().getPath() +
-                (level > 1 ? "_" + level : "");
+        if (enchantment == null) {
+            throw new IllegalArgumentException("enchantment must not be null");
+        }
+        ResourceLocation registryName = enchantment.getRegistryName();
+        if (registryName == null) {
+            throw new IllegalArgumentException("enchantment must be registered: " + enchantment);
+        }
+        String id = TraitMathHelper.enchantmentTraitId(registryName.getPath(), level);
         return enchantmentTraitCache.computeIfAbsent(id, k -> {
-            int color = enchantment.type != null ? enchantment.type.ordinal() * 0x112233 + 0x4488BB : 0xFFD700;
+            int typeOrdinal = enchantment.type != null ? enchantment.type.ordinal() : -1;
+            int color = TraitMathHelper.enchantmentTraitColor(typeOrdinal);
             return new TraitEnchantment(id, color, enchantment, level);
         });
     }

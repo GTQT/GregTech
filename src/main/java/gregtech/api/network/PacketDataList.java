@@ -6,6 +6,7 @@ import net.minecraft.nbt.NBTTagList;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * An optimised data structure backed by two arrays.
@@ -49,6 +50,7 @@ public class PacketDataList {
      * @param data          data
      */
     public void add(int discriminator, byte[] data) {
+        Objects.requireNonNull(data, "data");
         ensureSize(this.size + 1);
         this.discriminators[this.size] = discriminator;
         this.data[this.size] = data;
@@ -62,6 +64,7 @@ public class PacketDataList {
      * @param dataList other data list
      */
     public void addAll(PacketDataList dataList) {
+        Objects.requireNonNull(dataList, "dataList");
         ensureSize(this.size + dataList.size);
         System.arraycopy(dataList.discriminators, 0, this.discriminators, this.size, dataList.size);
         System.arraycopy(dataList.data, 0, this.data, this.size, dataList.size);

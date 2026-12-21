@@ -41,7 +41,8 @@ public class SteamBoilerInfoProvider implements IProbeInfoProvider {
                         // Creating steam
                         if (steamOutput > 0 && boiler.hasWater()) {
                             probeInfo.text(TextStyleClass.INFO + "{*gregtech.top.energy_production*} " +
-                                    TextFormatting.AQUA + TextFormattingUtil.formatNumbers(steamOutput / 10) +
+                                    TextFormatting.AQUA +
+                                    TextFormattingUtil.formatNumbers(ProbeNumberFormatHelper.toSteamPerTick(steamOutput)) +
                                     TextStyleClass.INFO + " L/t" + " {*" +
                                     Materials.Steam.getUnlocalizedName() + "*}");
                         }
@@ -63,12 +64,13 @@ public class SteamBoilerInfoProvider implements IProbeInfoProvider {
                         //配方时间
 
                         if (boiler.isBurning()) {
-                            int color = boiler.isBurning() ? 0xFF4CBB17 : 0xFFBB1C28;
-                            probeInfo.progress((int)(boiler.getFuelLeftPercent()*100.0), 100, probeInfo.defaultProgressStyle()
-                                    .suffix(" % Fuel remains")
-                                    .filledColor(color)
-                                    .alternateFilledColor(color)
-                                    .borderColor(0xFF555555).numberFormat(NumberFormat.COMMAS));
+                            int color = WorkableProgressHelper.COLOR_ACTIVE_WORK;
+                            probeInfo.progress(ProbeNumberFormatHelper.toFuelPercent(boiler.getFuelLeftPercent()),
+                                    100, probeInfo.defaultProgressStyle()
+                                            .suffix(" % Fuel remains")
+                                            .filledColor(color)
+                                            .alternateFilledColor(color)
+                                            .borderColor(0xFF555555).numberFormat(NumberFormat.COMMAS));
                         }
 
                         // No water

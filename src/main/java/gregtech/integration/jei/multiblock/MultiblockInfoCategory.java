@@ -76,12 +76,9 @@ public class MultiblockInfoCategory implements IRecipeCategory<MultiblockInfoRec
      */
     private static int backgroundHeight() {
         GuiScreen screen = Minecraft.getMinecraft().currentScreen;
-        if (!(screen instanceof RecipesGui recipesGui) || recipesGui.getYSize() <= 0) {
-            return MAX_RECIPE_HEIGHT;
-        }
-        // Header/tab area reserved by JEI inside its window; slightly over-estimated to stay conservative.
-        int available = Math.max(1, recipesGui.getYSize() - 40);
-        return currentRecipeHeight + 14 > available / 2 ? currentRecipeHeight : MAX_RECIPE_HEIGHT;
+        int ySize = screen instanceof RecipesGui recipesGui ? recipesGui.getYSize() : 0;
+        return FullscreenPreviewMathHelper.computeCategoryBackgroundHeight(
+                ySize, currentRecipeHeight, MAX_RECIPE_HEIGHT);
     }
 
     /** Called when JEI builds the layout of a multiblock recipe, i.e. whenever the displayed recipe changes. */

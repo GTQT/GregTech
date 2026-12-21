@@ -40,32 +40,24 @@ class GregTechCommand extends CommandTreeBase {
     @Override
     public void execute(@NotNull MinecraftServer server, @NotNull ICommandSender sender,
                         String[] args) throws CommandException {
-        if (args.length > 0) {
-            if (args[0].equals("copy")) {
-                StringBuilder message = new StringBuilder();
-
-                for (int i = 1; i < args.length; i++) {
-                    message.append(args[i]);
-                    if (i != args.length - 1)
-                        message.append(" ");
-                }
-
-                if (sender.getCommandSenderEntity() instanceof EntityPlayerMP) {
-                    ClipboardUtil.copyToClipboard((EntityPlayerMP) sender.getCommandSenderEntity(), message.toString());
-                    sender.sendMessage(new TextComponentTranslation("gregtech.command.copy.copied_start")
-                            .appendSibling(new TextComponentString(message.toString())
-                                    .setStyle(new Style().setColor(TextFormatting.GOLD)))
-                            .appendSibling(new TextComponentTranslation("gregtech.command.copy.copied_end")));
-                }
-                return;
+        int action = GregTechCommandHelper.classifyRootSubcommand(args);
+        if (action == GregTechCommandHelper.ACTION_COPY) {
+            String message = GregTechCommandHelper.joinCopyArgs(args);
+            if (sender.getCommandSenderEntity() instanceof EntityPlayerMP) {
+                ClipboardUtil.copyToClipboard((EntityPlayerMP) sender.getCommandSenderEntity(), message);
+                sender.sendMessage(new TextComponentTranslation("gregtech.command.copy.copied_start")
+                        .appendSibling(new TextComponentString(message)
+                                .setStyle(new Style().setColor(TextFormatting.GOLD)))
+                        .appendSibling(new TextComponentTranslation("gregtech.command.copy.copied_end")));
             }
-            if (args[0].equals("util")) {
-                if (sender.getCommandSenderEntity() instanceof EntityPlayerMP) {
-                    sender.sendMessage(new TextComponentString(
-                            "\u00A76/gt util hand\u00A7r was yeeted. The new command is \u00A76/gt hand\u00A7r"));
-                }
-                return;
+            return;
+        }
+        if (action == GregTechCommandHelper.ACTION_UTIL) {
+            if (sender.getCommandSenderEntity() instanceof EntityPlayerMP) {
+                sender.sendMessage(new TextComponentString(
+                        "\u00A76/gt util hand\u00A7r was yeeted. The new command is \u00A76/gt hand\u00A7r"));
             }
+            return;
         }
         super.execute(server, sender, args);
     }

@@ -10,16 +10,35 @@ import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.unification.stack.UnificationEntry;
 import gregtech.api.util.GTUtility;
 
-import com.google.common.collect.ImmutableMap;
-
-import java.util.Map;
-
-import static gregtech.api.GTValues.*;
-import static gregtech.api.recipes.RecipeMaps.*;
-import static gregtech.api.unification.material.Materials.*;
+import static gregtech.api.GTValues.EV;
+import static gregtech.api.GTValues.HV;
+import static gregtech.api.GTValues.L;
+import static gregtech.api.GTValues.LV;
+import static gregtech.api.GTValues.LuV;
+import static gregtech.api.GTValues.ULV;
+import static gregtech.api.GTValues.VA;
+import static gregtech.api.recipes.RecipeMaps.EXTRUDER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.LAMINATOR_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.LOOM_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.PACKER_RECIPES;
+import static gregtech.api.recipes.RecipeMaps.WIREMILL_RECIPES;
+import static gregtech.api.unification.material.Materials.PolyphenyleneSulfide;
+import static gregtech.api.unification.material.Materials.PolyvinylChloride;
+import static gregtech.api.unification.material.Materials.Rubber;
+import static gregtech.api.unification.material.Materials.SiliconeRubber;
+import static gregtech.api.unification.material.Materials.StyreneButadieneRubber;
 import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_PLATE;
 import static gregtech.api.unification.material.info.MaterialFlags.NO_WORKING;
-import static gregtech.api.unification.ore.OrePrefix.*;
+import static gregtech.api.unification.ore.OrePrefix.dust;
+import static gregtech.api.unification.ore.OrePrefix.foil;
+import static gregtech.api.unification.ore.OrePrefix.gem;
+import static gregtech.api.unification.ore.OrePrefix.ingot;
+import static gregtech.api.unification.ore.OrePrefix.plate;
+import static gregtech.api.unification.ore.OrePrefix.wireGtDouble;
+import static gregtech.api.unification.ore.OrePrefix.wireGtHex;
+import static gregtech.api.unification.ore.OrePrefix.wireGtOctal;
+import static gregtech.api.unification.ore.OrePrefix.wireGtQuadruple;
+import static gregtech.api.unification.ore.OrePrefix.wireGtSingle;
 import static gregtech.common.items.MetaItems.SHAPE_EXTRUDER_WIRE;
 
 /**
@@ -40,13 +59,6 @@ import static gregtech.common.items.MetaItems.SHAPE_EXTRUDER_WIRE;
  * - Material Foil: At IV, an extra foil of the Material is needed to make the cable with SiR.
  */
 public class WireRecipeHandler {
-
-    private static final Map<OrePrefix, Integer> INSULATION_AMOUNT = ImmutableMap.of(
-            cableGtSingle, 1,
-            cableGtDouble, 1,
-            cableGtQuadruple, 2,
-            cableGtOctal, 3,
-            cableGtHex, 5);
 
     public static void register() {
         // Generate 1x Wire creation recipes (Wiremill, Extruder, Wire Cutters)
@@ -71,7 +83,7 @@ public class WireRecipeHandler {
                 .input(prefix, material)
                 .notConsumable(SHAPE_EXTRUDER_WIRE)
                 .output(wireGtSingle, material, 2)
-                .duration((int) material.getMass() * 2)
+                .duration(WireRecipeHelper.computeWireDuration(material.getMass(), 2))
                 .EUt(GTUtility.scaleVoltage(6 * getVoltageMultiplier(material), workingTier))
                 .buildAndRegister();
 
@@ -79,36 +91,37 @@ public class WireRecipeHandler {
                 .input(prefix, material)
                 .circuitMeta(1)
                 .output(wireGtSingle, material, 2)
-                .duration((int) material.getMass())
+                .duration(WireRecipeHelper.computeWireDuration(material.getMass(), 1))
                 .EUt(GTUtility.scaleVoltage(getVoltageMultiplier(material), workingTier))
                 .buildAndRegister();
 
-        if(material.hasFluid()) {
+        if (material.hasFluid()) {
             LOOM_RECIPES.recipeBuilder()
-                    .fluidInputs(material.getFluid(144))
+                    .fluidInputs(material.getFluid(WireRecipeHelper.computeLoomFluidAmount(1, L)))
                     .circuitMeta(1)
                     .output(wireGtSingle, material, 2)
-                    .duration((int) material.getMass())
+                    .duration(WireRecipeHelper.computeWireDuration(material.getMass(), 1))
                     .EUt(GTUtility.scaleVoltage(getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
         }
 
         for (OrePrefix wireSize : wireSizes) {
             final int multiplier = (int) (wireSize.getMaterialAmount(material) / GTValues.M);
+            int wireDuration = WireRecipeHelper.computeWireDuration(material.getMass(), multiplier);
             WIREMILL_RECIPES.recipeBuilder()
                     .input(prefix, material, multiplier)
                     .circuitMeta(multiplier * 2)
                     .output(wireSize, material)
-                    .duration((int) (material.getMass() * multiplier))
+                    .duration(wireDuration)
                     .EUt(GTUtility.scaleVoltage(getVoltageMultiplier(material), workingTier))
                     .buildAndRegister();
 
-            if(material.hasFluid()) {
+            if (material.hasFluid()) {
                 LOOM_RECIPES.recipeBuilder()
-                        .fluidInputs(material.getFluid(multiplier * 144))
+                        .fluidInputs(material.getFluid(WireRecipeHelper.computeLoomFluidAmount(multiplier, L)))
                         .circuitMeta(multiplier * 2)
                         .output(wireSize, material)
-                        .duration((int) (material.getMass() * multiplier))
+                        .duration(wireDuration)
                         .EUt(GTUtility.scaleVoltage(getVoltageMultiplier(material), workingTier))
                         .buildAndRegister();
             }
@@ -125,24 +138,27 @@ public class WireRecipeHandler {
         // Superconductors have no Cables, so exit early
         if (property.isSuperconductor()) return;
 
-        int cableAmount = (int) (wirePrefix.getMaterialAmount(material) * 2 / GTValues.M);
-        OrePrefix cablePrefix = OrePrefix.getPrefix("cable" + wirePrefix.name().substring(4));
+        String cablePrefixName = WireRecipeHelper.deriveCablePrefixName(wirePrefix.name());
+        OrePrefix cablePrefix = cablePrefixName == null ? null : OrePrefix.getPrefix(cablePrefixName);
+        int insulationAmount = WireRecipeHelper.getInsulationAmount(cablePrefixName);
+        if (cablePrefix == null || insulationAmount <= 0) return;
+
+        int cableAmount = WireRecipeHelper.computeCableAmount(wirePrefix.getMaterialAmount(material), GTValues.M);
         int voltageTier = GTUtility.getTierByVoltage(property.getVoltage());
-        int insulationAmount = INSULATION_AMOUNT.get(cablePrefix);
 
         // Generate hand-crafting recipes for ULV and LV cables
-        if (voltageTier <= GTValues.LV) {
-            generateManualRecipe(wirePrefix, material, cablePrefix, cableAmount);
+        if (WireRecipeHelper.needsManualCableRecipe(voltageTier, LV)) {
+            generateManualRecipe(wirePrefix, material, cablePrefix, cableAmount, insulationAmount);
         }
 
         // Rubber Recipe (ULV-EV cables)
-        if (voltageTier <= GTValues.EV) {
+        if (WireRecipeHelper.allowsRubberCovering(voltageTier, EV)) {
             var builder = LAMINATOR_RECIPES.recipeBuilder().EUt(VA[ULV]).duration(100)
                     .input(wirePrefix, material)
                     .output(cablePrefix, material)
-                    .fluidInputs(Rubber.getFluid(GTValues.L * insulationAmount));
+                    .fluidInputs(Rubber.getFluid(WireRecipeHelper.computeRubberFluid(insulationAmount, L)));
 
-            if (voltageTier == GTValues.EV) {
+            if (WireRecipeHelper.needsPvcFoilForRubber(voltageTier, EV)) {
                 builder.input(foil, PolyvinylChloride, insulationAmount);
             }
             builder.buildAndRegister();
@@ -154,16 +170,16 @@ public class WireRecipeHandler {
                 .output(cablePrefix, material);
 
         // Apply a Polyphenylene Sulfate Foil if LuV or above.
-        if (voltageTier >= GTValues.LuV) {
+        if (WireRecipeHelper.needsPpsFoil(voltageTier, LuV)) {
             builder.input(foil, PolyphenyleneSulfide, insulationAmount);
         }
 
         // Apply a PVC Foil if EV or above.
-        if (voltageTier >= GTValues.EV) {
+        if (WireRecipeHelper.needsPvcFoilForSynthetic(voltageTier, EV)) {
             builder.input(foil, PolyvinylChloride, insulationAmount);
         }
 
-        builder.fluidInputs(SiliconeRubber.getFluid(GTValues.L * insulationAmount / 2))
+        builder.fluidInputs(SiliconeRubber.getFluid(WireRecipeHelper.computeSiliconeFluid(insulationAmount, L)))
                 .buildAndRegister();
 
         // Styrene Butadiene Rubber Recipe (all cables)
@@ -172,22 +188,21 @@ public class WireRecipeHandler {
                 .output(cablePrefix, material);
 
         // Apply a Polyphenylene Sulfate Foil if LuV or above.
-        if (voltageTier >= GTValues.LuV) {
+        if (WireRecipeHelper.needsPpsFoil(voltageTier, LuV)) {
             builder.input(foil, PolyphenyleneSulfide, insulationAmount);
         }
 
         // Apply a PVC Foil if EV or above.
-        if (voltageTier >= GTValues.EV) {
+        if (WireRecipeHelper.needsPvcFoilForSynthetic(voltageTier, EV)) {
             builder.input(foil, PolyvinylChloride, insulationAmount);
         }
 
-        builder.fluidInputs(StyreneButadieneRubber.getFluid(GTValues.L * insulationAmount / 4))
+        builder.fluidInputs(StyreneButadieneRubber.getFluid(WireRecipeHelper.computeSbrFluid(insulationAmount, L)))
                 .buildAndRegister();
     }
 
     private static void generateManualRecipe(OrePrefix wirePrefix, Material material, OrePrefix cablePrefix,
-                                             int cableAmount) {
-        int insulationAmount = INSULATION_AMOUNT.get(cablePrefix);
+                                             int cableAmount, int insulationAmount) {
         Object[] ingredients = new Object[insulationAmount + 1];
         ingredients[0] = new UnificationEntry(wirePrefix, material);
         for (int i = 1; i <= insulationAmount; i++) {
@@ -206,6 +221,6 @@ public class WireRecipeHandler {
     }
 
     private static long getVoltageMultiplier(Material material) {
-        return material.getBlastTemperature() >= 2800 ? VA[LV] : VA[ULV];
+        return WireRecipeHelper.getVoltageMultiplier(material.getBlastTemperature(), VA[ULV], VA[LV]);
     }
 }
