@@ -18,8 +18,6 @@ import net.minecraft.world.IBlockAccess;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Locale;
-
 import static gregtech.api.GTValues.VOLTAGE_NAMES;
 
 public class BlockMachineCasing extends VariantBlock<BlockMachineCasing.MachineCasingType> {
@@ -42,8 +40,10 @@ public class BlockMachineCasing extends VariantBlock<BlockMachineCasing.MachineC
 
     @Override
     public void getSubBlocks(@NotNull CreativeTabs tab, @NotNull NonNullList<ItemStack> list) {
+        boolean highTier = GregTechAPI.isHighTier();
+        int uhvOrdinal = MachineCasingType.UHV.ordinal();
         for (MachineCasingType variant : VALUES) {
-            if (variant.ordinal() <= MachineCasingType.UHV.ordinal() || GregTechAPI.isHighTier()) {
+            if (CasingBlockHelper.shouldShowMachineCasingInTab(variant.ordinal(), uhvOrdinal, highTier)) {
                 list.add(getItemVariant(variant));
             }
         }
@@ -81,7 +81,7 @@ public class BlockMachineCasing extends VariantBlock<BlockMachineCasing.MachineC
         }
 
         private static String makeName(String voltageName) {
-            return voltageName.toLowerCase(Locale.ROOT).replace(' ', '_');
+            return CasingBlockHelper.formatVoltageCasingName(voltageName);
         }
     }
 }

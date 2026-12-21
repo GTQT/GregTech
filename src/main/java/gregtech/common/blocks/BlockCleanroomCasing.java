@@ -3,7 +3,6 @@ package gregtech.common.blocks;
 import gregtech.api.block.ICleanroomFilter;
 import gregtech.api.block.IStateHarvestLevel;
 import gregtech.api.block.VariantBlock;
-import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.api.metatileentity.multiblock.CleanroomType;
 
 import net.minecraft.block.SoundType;
@@ -82,13 +81,13 @@ public class BlockCleanroomCasing extends VariantBlock<BlockCleanroomCasing.Casi
 
     @Override
     public int getHarvestLevel(@NotNull IBlockState state) {
-        return state == getState(CasingType.PLASCRETE) ? 2 : 1;
+        return CasingBlockHelper.getCleanroomHarvestLevel(state == getState(CasingType.PLASCRETE));
     }
 
     @Nullable
     @Override
     public String getHarvestTool(@NotNull IBlockState state) {
-        return state == getState(CasingType.PLASCRETE) ? ToolClasses.PICKAXE : ToolClasses.WRENCH;
+        return CasingBlockHelper.getCleanroomHarvestTool(state == getState(CasingType.PLASCRETE));
     }
 
     @Override
@@ -96,9 +95,12 @@ public class BlockCleanroomCasing extends VariantBlock<BlockCleanroomCasing.Casi
     public void addInformation(@NotNull ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag advanced) {
         super.addInformation(stack, player, tooltip, advanced);
-        if (stack.isItemEqual(getItemVariant(CasingType.FILTER_CASING)))
-            tooltip.add(I18n.format("tile.cleanroom_casing.filter.tooltip"));
-        if (stack.isItemEqual(getItemVariant(CasingType.FILTER_CASING_STERILE)))
-            tooltip.add(I18n.format("tile.cleanroom_casing.filter_sterile.tooltip"));
+        CasingType type = stack.isItemEqual(getItemVariant(CasingType.FILTER_CASING)) ? CasingType.FILTER_CASING :
+                stack.isItemEqual(getItemVariant(CasingType.FILTER_CASING_STERILE)) ? CasingType.FILTER_CASING_STERILE :
+                        CasingType.PLASCRETE;
+        String filterTooltip = CasingBlockHelper.getCleanroomFilterTooltipKey(type);
+        if (filterTooltip != null) {
+            tooltip.add(I18n.format(filterTooltip));
+        }
     }
 }

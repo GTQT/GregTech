@@ -98,7 +98,7 @@ public abstract class BlockSurfaceRock extends BlockMaterialBase {
     @Override
     public void getDrops(NonNullList<ItemStack> drops, @NotNull IBlockAccess world, @NotNull BlockPos pos,
                          @NotNull IBlockState state, int fortune) {
-        int amount = 3 + GTValues.RNG.nextInt((int) (2 + fortune * 1.5));
+        int amount = BlockOreHelper.rollSurfaceRockDropAmount(fortune, GTValues.RNG);
         drops.add(getDropStack(state, amount));
     }
 

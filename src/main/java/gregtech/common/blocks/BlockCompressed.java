@@ -1,6 +1,5 @@
 package gregtech.common.blocks;
 
-import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.info.MaterialIconType;
 import gregtech.api.unification.material.properties.PropertyKey;
@@ -54,11 +53,13 @@ public abstract class BlockCompressed extends BlockMaterialBase {
     @SuppressWarnings("deprecation")
     public net.minecraft.block.material.Material getMaterial(@NotNull IBlockState state) {
         Material material = getGtMaterial(state);
-        if (material.hasProperty(PropertyKey.GEM)) {
-            return net.minecraft.block.material.Material.ROCK;
-        } else if (material.hasProperty(PropertyKey.INGOT)) {
+        int kind = MaterialBlockHelper.classifyCompressedMaterialKind(
+                material.hasProperty(PropertyKey.GEM),
+                material.hasProperty(PropertyKey.INGOT),
+                material.hasProperty(PropertyKey.DUST));
+        if (kind == MaterialBlockHelper.COMPRESSED_KIND_METAL) {
             return net.minecraft.block.material.Material.IRON;
-        } else if (material.hasProperty(PropertyKey.DUST)) {
+        } else if (kind == MaterialBlockHelper.COMPRESSED_KIND_SAND) {
             return net.minecraft.block.material.Material.SAND;
         }
         return net.minecraft.block.material.Material.ROCK;
@@ -69,11 +70,13 @@ public abstract class BlockCompressed extends BlockMaterialBase {
     public SoundType getSoundType(@NotNull IBlockState state, @NotNull World world, @NotNull BlockPos pos,
                                   @Nullable Entity entity) {
         Material material = getGtMaterial(state);
-        if (material.hasProperty(PropertyKey.GEM)) {
-            return SoundType.STONE;
-        } else if (material.hasProperty(PropertyKey.INGOT)) {
+        int kind = MaterialBlockHelper.classifyCompressedMaterialKind(
+                material.hasProperty(PropertyKey.GEM),
+                material.hasProperty(PropertyKey.INGOT),
+                material.hasProperty(PropertyKey.DUST));
+        if (kind == MaterialBlockHelper.COMPRESSED_KIND_METAL) {
             return SoundType.METAL;
-        } else if (material.hasProperty(PropertyKey.DUST)) {
+        } else if (kind == MaterialBlockHelper.COMPRESSED_KIND_SAND) {
             return SoundType.SAND;
         }
         return SoundType.STONE;
@@ -82,21 +85,16 @@ public abstract class BlockCompressed extends BlockMaterialBase {
     @Override
     public String getHarvestTool(@NotNull IBlockState state) {
         Material material = getGtMaterial(state);
-        if (material.isSolid()) {
-            return ToolClasses.PICKAXE;
-        } else if (material.hasProperty(PropertyKey.DUST)) {
-            return ToolClasses.SHOVEL;
-        }
-        return ToolClasses.PICKAXE;
+        return MaterialBlockHelper.resolveCompressedHarvestTool(
+                material.isSolid(), material.hasProperty(PropertyKey.DUST));
     }
 
     @Override
     public int getHarvestLevel(@NotNull IBlockState state) {
         Material material = getGtMaterial(state);
-        if (material.hasProperty(PropertyKey.DUST)) {
-            return material.getBlockHarvestLevel();
-        }
-        return 0;
+        boolean hasDust = material.hasProperty(PropertyKey.DUST);
+        return MaterialBlockHelper.resolveCompressedHarvestLevel(
+                hasDust, hasDust ? material.getBlockHarvestLevel() : 0);
     }
 
     @Override
@@ -104,7 +102,7 @@ public abstract class BlockCompressed extends BlockMaterialBase {
     public void addInformation(@NotNull ItemStack stack, @Nullable World worldIn, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag flagIn) {
         if (ConfigHolder.misc.debug) {
-            tooltip.add("MetaItem Id: block" + getGtMaterial(stack).toCamelCaseString());
+            tooltip.add(MaterialBlockHelper.formatDebugMetaItemId("block", getGtMaterial(stack).toCamelCaseString()));
         }
     }
 

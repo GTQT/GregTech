@@ -1,6 +1,5 @@
 package gregtech.common.blocks;
 
-import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.api.recipes.ModHandler;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.info.MaterialIconType;
@@ -74,11 +73,7 @@ public abstract class BlockSheet extends BlockMaterialBase {
 
     @Override
     public String getHarvestTool(@NotNull IBlockState state) {
-        Material material = getGtMaterial(state);
-        if (ModHandler.isMaterialWood(material)) {
-            return ToolClasses.AXE;
-        }
-        return ToolClasses.WRENCH;
+        return MaterialBlockHelper.resolveWoodOrMetalHarvestTool(ModHandler.isMaterialWood(getGtMaterial(state)));
     }
 
     @Override
@@ -91,7 +86,7 @@ public abstract class BlockSheet extends BlockMaterialBase {
     public void addInformation(@NotNull ItemStack stack, @Nullable World worldIn, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag flagIn) {
         if (ConfigHolder.misc.debug) {
-            tooltip.add("MetaItem Id: block" + getGtMaterial(stack).toCamelCaseString());
+            tooltip.add(MaterialBlockHelper.formatDebugMetaItemId("sheet", getGtMaterial(stack).toCamelCaseString()));
         }
     }
 

@@ -32,10 +32,8 @@ public abstract class BlockMaterialBase extends Block {
 
     @NotNull
     public Material getGtMaterial(int meta) {
-        if (meta >= getVariantProperty().getAllowedValues().size()) {
-            meta = 0;
-        }
-        return getVariantProperty().getAllowedValues().get(meta);
+        int resolved = MaterialBlockHelper.resolveMaterialMetaIndex(meta, getVariantProperty().getAllowedValues().size());
+        return getVariantProperty().getAllowedValues().get(resolved);
     }
 
     @NotNull
@@ -98,18 +96,16 @@ public abstract class BlockMaterialBase extends Block {
     @Override
     public int getFlammability(@NotNull IBlockAccess world, @NotNull BlockPos pos, @NotNull EnumFacing face) {
         Material material = getGtMaterial(world.getBlockState(pos));
-        if (material.hasFlag(MaterialFlags.FLAMMABLE)) {
-            return 20; // flammability of things like Wood Planks
-        }
-        return super.getFlammability(world, pos, face);
+        boolean flammable = material.hasFlag(MaterialFlags.FLAMMABLE);
+        return MaterialBlockHelper.resolveFlammability(flammable,
+                flammable ? 0 : super.getFlammability(world, pos, face));
     }
 
     @Override
     public int getFireSpreadSpeed(@NotNull IBlockAccess world, @NotNull BlockPos pos, @NotNull EnumFacing face) {
         Material material = getGtMaterial(world.getBlockState(pos));
-        if (material.hasFlag(MaterialFlags.FLAMMABLE)) {
-            return 5; // encouragement of things like Wood Planks
-        }
-        return super.getFireSpreadSpeed(world, pos, face);
+        boolean flammable = material.hasFlag(MaterialFlags.FLAMMABLE);
+        return MaterialBlockHelper.resolveFireSpreadSpeed(flammable,
+                flammable ? 0 : super.getFireSpreadSpeed(world, pos, face));
     }
 }

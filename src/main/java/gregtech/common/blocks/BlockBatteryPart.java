@@ -49,10 +49,12 @@ public class BlockBatteryPart extends VariantBlock<BlockBatteryPart.BatteryPartT
         super.addInformation(stack, world, tooltip, advanced);
 
         BatteryPartType batteryType = getState(stack);
-        if (batteryType.getCapacity() != 0) {
-            tooltip.add(I18n.format("gregtech.universal.tooltip.energy_storage_capacity", batteryType.getCapacity()));
+        long capacity = batteryType.getCapacity();
+        String tooltipKey = CasingBlockHelper.getBatteryTooltipKey(capacity);
+        if (capacity != 0) {
+            tooltip.add(I18n.format(tooltipKey, capacity));
         } else {
-            tooltip.add(I18n.format("tile.battery_block.tooltip_empty"));
+            tooltip.add(I18n.format(tooltipKey));
         }
     }
 
@@ -108,7 +110,7 @@ public class BlockBatteryPart extends VariantBlock<BlockBatteryPart.BatteryPartT
         @NotNull
         @Override
         public String getBatteryName() {
-            return name().toLowerCase();
+            return CasingBlockHelper.formatBatteryName(name());
         }
 
         @NotNull

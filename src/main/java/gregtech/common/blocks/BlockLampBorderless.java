@@ -17,7 +17,9 @@ public class BlockLampBorderless extends BlockLamp {
 
     @Override
     public boolean canRenderInLayer(@NotNull IBlockState state, @NotNull BlockRenderLayer layer) {
-        return layer == BloomEffectUtil.getEffectiveBloomLayer(isLightActive(state) && state.getValue(BLOOM),
+        return layer == BloomEffectUtil.getEffectiveBloomLayer(
+                BlockLampHelper.isBloomRenderActive(state.getValue(BLOOM), state.getValue(INVERTED),
+                        state.getValue(POWERED)),
                 BlockRenderLayer.SOLID);
     }
 
