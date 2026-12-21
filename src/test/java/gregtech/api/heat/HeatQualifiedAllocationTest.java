@@ -15,6 +15,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HeatQualifiedAllocationTest {
 
     @Test
+    void lockUsesOnlyEarnedOverclocksAndTheFirstEquivalentRoundedBonus() {
+        assertEquals(573, HeatAllocation.minimumOperatingTempK(573, 650, 0, 100, 100));
+        assertEquals(573, HeatAllocation.minimumOperatingTempK(573, 1000, 0, 1, 1));
+        assertEquals(773, HeatAllocation.minimumOperatingTempK(573, 1000, 0, 3, 2));
+        assertEquals(973, HeatAllocation.minimumOperatingTempK(573, 1000, 0, 100, 81));
+        assertEquals(873, HeatAllocation.minimumOperatingTempK(573, 1000, 2, 3, 2));
+        assertEquals(1073, HeatAllocation.minimumOperatingTempK(573, 1200, 3, 100, 81));
+        assertEquals(573, HeatAllocation.restoredOperatingTempK(573, 650));
+        assertEquals(773, HeatAllocation.restoredOperatingTempK(573, 850));
+        assertEquals(873, HeatAllocation.restoredOperatingTempK(573, 951));
+        assertEquals(973, HeatAllocation.restoredOperatingTempK(573, 973));
+    }
+
+    @Test
     void traceOfHighTemperatureHeatCannotUpgradeCoolInventory() {
         EndpointSnapshot[] mixed = {
                 new EndpointSnapshot(1, 1673, 100),

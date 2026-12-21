@@ -1,9 +1,10 @@
 package gregtech.api.util;
 
 import gregtech.api.capability.IHeatable;
-import gregtech.api.heat.HeatAllocation;
-import gregtech.api.heat.HeatAllocation.EndpointSnapshot;
+import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.api.heat.IThermalEndpoint;
+import gregtech.api.heat.OverheatWarning;
+import gregtech.api.heat.SensibleHeatLedger;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -31,38 +32,50 @@ public final class HeatHatchUtil {
     public static long getUsableHeat(@Nullable List<IHeatable> hatches, int requiredTemperature) {
         if (hatches == null) return 0;
         long total = 0;
-        for (IHeatable hatch : hatches) {
-            if (hatch == null || hatch.getTemperature() < requiredTemperature) continue;
-            long usable = usableHeat(hatch, requiredTemperature);
+        double fractions = 0;
+        for (int i = 0; i < hatches.size(); i++) {
+            IHeatable hatch = hatches.get(i);
+            SensibleHeatLedger ledger = ledger(hatch);
+            long usable;
+            if (ledger != null) {
+                double heat = ledger.usableHeatHu(requiredTemperature);
+                usable = (long) heat;
+                fractions += heat - usable;
+            } else {
+                usable = legacyHeat(hatch, requiredTemperature);
+            }
             if (Long.MAX_VALUE - total < usable) return Long.MAX_VALUE;
             total += usable;
         }
-        return total;
+        return total + Math.min(Long.MAX_VALUE - total, (long) fractions);
     }
 
-    private static long usableHeat(IHeatable hatch, int requiredTemperature) {
+    private static @Nullable SensibleHeatLedger ledger(@Nullable IHeatable hatch) {
+        return hatch instanceof IThermalEndpoint ? ((IThermalEndpoint) hatch).getSensibleHeatLedger() : null;
+    }
+
+    private static long legacyHeat(@Nullable IHeatable hatch, int requiredK) {
+        if (hatch == null || hatch.getTemperature() < requiredK) return 0;
         return Math.max(0L, hatch instanceof IThermalEndpoint ?
-                ((IThermalEndpoint) hatch).getUsableHeat(requiredTemperature) : hatch.getHeatStored());
-    }
-
-    private static EndpointSnapshot[] snapshots(List<IHeatable> hatches, int requiredTemperature) {
-        EndpointSnapshot[] endpoints = new EndpointSnapshot[hatches.size()];
-        for (int i = 0; i < endpoints.length; i++) {
-            IHeatable hatch = hatches.get(i);
-            int temperature = hatch == null ? 0 : hatch.getTemperature();
-            long usable = hatch == null || temperature < requiredTemperature ? 0 :
-                    usableHeat(hatch, requiredTemperature);
-            // A receiver's zero pipe output rate does not restrict its own multiblock.
-            endpoints[i] = new EndpointSnapshot(usable, temperature, Long.MAX_VALUE);
-        }
-        return endpoints;
+                ((IThermalEndpoint) hatch).getUsableHeat(requiredK) : hatch.getHeatStored());
     }
 
     public static int getQualifiedOperatingTemperature(@Nullable List<IHeatable> hatches, int requiredTemperature,
                                                        long requestedHeat) {
         if (hatches == null || hatches.isEmpty() || requestedHeat <= 0) return 0;
-        return HeatAllocation.qualifiedOperatingTempK(snapshots(hatches, requiredTemperature),
-                requiredTemperature, requestedHeat);
+        if (getUsableHeat(hatches, requiredTemperature) < requestedHeat) return 0;
+        int lo = requiredTemperature;
+        int hi = lo;
+        for (int i = 0; i < hatches.size(); i++) {
+            IHeatable hatch = hatches.get(i);
+            if (hatch != null) hi = Math.max(hi, hatch.getTemperature());
+        }
+        while (lo < hi) {
+            int mid = lo + (int) (((long) hi - lo + 1) / 2);
+            if (getUsableHeat(hatches, mid) >= requestedHeat) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo;
     }
 
     public static boolean consumeQualifiedHeat(@Nullable List<IHeatable> hatches, long amount,
@@ -70,38 +83,76 @@ public final class HeatHatchUtil {
         if (amount == 0) return true;
         if (amount < 0 || hatches == null || hatches.isEmpty()) return false;
         if (hatches.size() == 1) {
-            IHeatable hatch = hatches.get(0);
-            if (hatch == null || hatch.getTemperature() < requiredTemperature) return false;
-            if (hatch instanceof IThermalEndpoint) {
-                return ((IThermalEndpoint) hatch).tryConsumeHeat(amount, requiredTemperature, simulate) == amount;
-            }
-            if (hatch.getHeatStored() < amount) return false;
-            if (!simulate) debit(hatch, amount, requiredTemperature);
-            return true;
+            return debit(hatches.get(0), amount, requiredTemperature, simulate);
         }
-        EndpointSnapshot[] endpoints = snapshots(hatches, requiredTemperature);
-        int operating = HeatAllocation.qualifiedOperatingTempK(endpoints, requiredTemperature, amount);
+        int operating = getQualifiedOperatingTemperature(hatches, requiredTemperature, amount);
         if (operating == 0) return false;
-        long[] debits = HeatAllocation.allocateDebit(endpoints, operating, amount);
-        for (int i = 0; i < debits.length; i++) {
-            if (debits[i] == 0) continue;
-            IHeatable hatch = hatches.get(i);
-            if (hatch instanceof IThermalEndpoint &&
-                    ((IThermalEndpoint) hatch).tryConsumeHeat(debits[i], operating, true) != debits[i]) return false;
+
+        // Find the largest equal whole-HU share. Redistribute capped shares without per-tick scratch arrays.
+        long share = amount / hatches.size();
+        long extra;
+        int active;
+        while (true) {
+            extra = amount;
+            active = 0;
+            for (int i = 0; i < hatches.size(); i++) {
+                IHeatable hatch = hatches.get(i);
+                SensibleHeatLedger ledger = ledger(hatch);
+                long available = ledger == null ? legacyHeat(hatch, operating) : (long) ledger.usableHeatHu(operating);
+                if (available > share) active++;
+                extra -= Math.min(available, share);
+            }
+            if (active == 0 || extra < active) break;
+            share += extra / active;
         }
-        if (simulate) return true;
-        for (int i = 0; i < debits.length; i++) {
-            if (debits[i] > 0) debit(hatches.get(i), debits[i], operating);
+        if (!applyDebits(hatches, operating, share, extra, active == 0, true)) return false;
+        if (!simulate && !applyDebits(hatches, operating, share, extra, active == 0, false)) {
+            throw new IllegalStateException("Heat hatch did not honor its simulated debit");
         }
         return true;
     }
 
-    private static void debit(IHeatable hatch, long amount, int operating) {
-        long consumed = hatch instanceof IThermalEndpoint ?
-                ((IThermalEndpoint) hatch).tryConsumeHeat(amount, operating, false) : -hatch.changeHeat(-amount);
-        if (consumed != amount) {
+    private static boolean applyDebits(List<IHeatable> hatches, int operating, long share, long extra,
+                                       boolean needFractions, boolean simulate) {
+        double paidFractions = 0;
+        for (int i = 0; i < hatches.size(); i++) {
+            IHeatable hatch = hatches.get(i);
+            SensibleHeatLedger ledger = ledger(hatch);
+            double exact = ledger == null ? 0 : ledger.usableHeatHu(operating);
+            long available = ledger == null ? legacyHeat(hatch, operating) : (long) exact;
+            long whole = Math.min(available, share);
+            if (available > share && extra > 0) {
+                whole++;
+                extra--;
+            }
+            if (needFractions && ledger != null && paidFractions < extra) {
+                double fraction = Math.min(exact - whole, extra - paidFractions);
+                double payment = whole + fraction;
+                if (payment - whole != fraction) {
+                    // Preserve a last payment smaller than one ulp of this hatch's whole-HU share.
+                    if (!debit(hatch, whole, operating, simulate)) return false;
+                    payment = fraction;
+                }
+                paidFractions += fraction;
+                IThermalEndpoint endpoint = (IThermalEndpoint) hatch;
+                if (payment > 0 && endpoint.tryConsumeHeatExact(payment, operating, simulate) != payment) return false;
+            } else if (whole > 0 && !debit(hatch, whole, operating, simulate)) {
+                return false;
+            }
+        }
+        return paidFractions == extra;
+    }
+
+    private static boolean debit(@Nullable IHeatable hatch, long amount, int operating, boolean simulate) {
+        if (hatch == null || hatch.getTemperature() < operating) return false;
+        if (hatch instanceof IThermalEndpoint) {
+            return ((IThermalEndpoint) hatch).tryConsumeHeat(amount, operating, simulate) == amount;
+        }
+        if (hatch.getHeatStored() < amount) return false;
+        if (!simulate && hatch.changeHeat(-amount) != -amount) {
             throw new IllegalStateException("Heat hatch did not honor its simulated debit");
         }
+        return true;
     }
 
     /**
@@ -200,5 +251,44 @@ public final class HeatHatchUtil {
             if (!progressed) break;
         }
         return removed;
+    }
+
+    public static long packActiveOverheat(@Nullable List<IHeatable> hatches, long worldTick) {
+        if (hatches == null || hatches.isEmpty()) return 0L;
+        OverheatWarning selected = null;
+        int worstMargin = Integer.MAX_VALUE;
+        for (IHeatable hatch : hatches) {
+            if (!(hatch instanceof IThermalEndpoint endpoint)) continue;
+            OverheatWarning warning = endpoint.getOverheatWarning();
+            if (warning == null || !warning.isActive(worldTick)) continue;
+            int margin = warning.getLimitTemperature() - warning.getSourceTemperature();
+            if (selected == null || margin < worstMargin ||
+                    (margin == worstMargin && warning.getTriggerTick() > selected.getTriggerTick())) {
+                selected = warning;
+                worstMargin = margin;
+            }
+        }
+        return selected == null ? 0L : ((long) selected.getSourceTemperature() << 32) |
+                (selected.getLimitTemperature() & 0xFFFFFFFFL);
+    }
+
+    public static int getTrendMaxTemperatureK(@Nullable List<IHeatable> hatches, long worldTick) {
+        if (hatches == null || hatches.isEmpty()) return HeatContainerHandler.AMBIENT_TEMPERATURE;
+        long packed = packActiveOverheat(hatches, worldTick);
+        if (packed != 0L) {
+            return (int) packed;
+        }
+        int maxTemp = HeatContainerHandler.AMBIENT_TEMPERATURE;
+        for (IHeatable hatch : hatches) {
+            if (hatch != null) {
+                maxTemp = Math.max(maxTemp, hatch.getMaxTemperature());
+            }
+        }
+        return maxTemp;
+    }
+
+    public static int getTrendOverheatAttemptK(@Nullable List<IHeatable> hatches, long worldTick) {
+        long packed = packActiveOverheat(hatches, worldTick);
+        return packed == 0L ? 0 : (int) (packed >>> 32);
     }
 }

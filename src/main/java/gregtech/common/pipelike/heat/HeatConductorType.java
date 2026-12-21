@@ -9,19 +9,19 @@ import org.jetbrains.annotations.NotNull;
 
 public enum HeatConductorType implements IMaterialPipeType<HeatConductorProperties> {
 
-    // 普通热导管道系列：传导率按管径翻倍，但热损失系数也更大
-    HEAT_CONDUCTOR_SINGLE("heat_conductor_single", 0.125f, 1, 2, OrePrefix.pipeHeatConductorSingle, -1),
-    HEAT_CONDUCTOR_DOUBLE("heat_conductor_double", 0.25f, 2, 2, OrePrefix.pipeHeatConductorDouble, -1),
-    HEAT_CONDUCTOR_QUADRUPLE("heat_conductor_quadruple", 0.375f, 4, 3, OrePrefix.pipeHeatConductorQuadruple, -1),
-    HEAT_CONDUCTOR_OCTAL("heat_conductor_octal", 0.5f, 8, 3, OrePrefix.pipeHeatConductorOctal, -1),
-    HEAT_CONDUCTOR_HEX("heat_conductor_hex", 0.75f, 16, 3, OrePrefix.pipeHeatConductorHex, -1),
+    // 裸热导管道系列：管径只决定吞吐倍率（1x..16x），每格热损失保持材料基础值（lossFactor = 1.0f）
+    HEAT_CONDUCTOR_SINGLE("heat_conductor_single", 0.125f, 1, 1.0f, OrePrefix.pipeHeatConductorSingle, -1),
+    HEAT_CONDUCTOR_DOUBLE("heat_conductor_double", 0.25f, 2, 1.0f, OrePrefix.pipeHeatConductorDouble, -1),
+    HEAT_CONDUCTOR_QUADRUPLE("heat_conductor_quadruple", 0.375f, 4, 1.0f, OrePrefix.pipeHeatConductorQuadruple, -1),
+    HEAT_CONDUCTOR_OCTAL("heat_conductor_octal", 0.5f, 8, 1.0f, OrePrefix.pipeHeatConductorOctal, -1),
+    HEAT_CONDUCTOR_HEX("heat_conductor_hex", 0.75f, 16, 1.0f, OrePrefix.pipeHeatConductorHex, -1),
 
-    // 隔热热导管道系列：传导率与普通系列相同，但热损失系数固定为 1（即材料本身的损失），厚度更大
-    INSULATED_HEAT_CONDUCTOR_SINGLE("insulated_heat_conductor_single", 0.25f, 1, 1, OrePrefix.insulatedHeatConductorSingle, 0),
-    INSULATED_HEAT_CONDUCTOR_DOUBLE("insulated_heat_conductor_double", 0.375f, 2, 1, OrePrefix.insulatedHeatConductorDouble, 1),
-    INSULATED_HEAT_CONDUCTOR_QUADRUPLE("insulated_heat_conductor_quadruple", 0.5f, 4, 1, OrePrefix.insulatedHeatConductorQuadruple, 2),
-    INSULATED_HEAT_CONDUCTOR_OCTAL("insulated_heat_conductor_octal", 0.75f, 8, 1, OrePrefix.insulatedHeatConductorOctal, 3),
-    INSULATED_HEAT_CONDUCTOR_HEX("insulated_heat_conductor_hex", 1.0f, 16, 1, OrePrefix.insulatedHeatConductorHex, 4);
+    // 隔热热导管道系列：吞吐倍率与裸管相同，隔热层统一把每格热损失降低到 0.255 倍（10 格总损耗 2.02%..4.99%）
+    INSULATED_HEAT_CONDUCTOR_SINGLE("insulated_heat_conductor_single", 0.25f, 1, 0.255f, OrePrefix.insulatedHeatConductorSingle, 0),
+    INSULATED_HEAT_CONDUCTOR_DOUBLE("insulated_heat_conductor_double", 0.375f, 2, 0.255f, OrePrefix.insulatedHeatConductorDouble, 1),
+    INSULATED_HEAT_CONDUCTOR_QUADRUPLE("insulated_heat_conductor_quadruple", 0.5f, 4, 0.255f, OrePrefix.insulatedHeatConductorQuadruple, 2),
+    INSULATED_HEAT_CONDUCTOR_OCTAL("insulated_heat_conductor_octal", 0.75f, 8, 0.255f, OrePrefix.insulatedHeatConductorOctal, 3),
+    INSULATED_HEAT_CONDUCTOR_HEX("insulated_heat_conductor_hex", 1.0f, 16, 0.255f, OrePrefix.insulatedHeatConductorHex, 4);
 
     public static final HeatConductorType[] VALUES = values();
 

@@ -84,6 +84,7 @@ class HeatNetHandlerContractTest {
         server.putTile(pipe.getPos(), pipe);
         IHeatable sink = mock(IHeatable.class);
         when(sink.canAcceptHeat()).thenReturn(true);
+        pipe.getNodeData().setHeatLossPerBlock(0.5f);
         when(sink.transferHeat(50L, 800)).thenReturn(0L);
         HeatRoutePath route = new StubRoute(EnumFacing.EAST, new TileEntityHeatConductor[] { pipe }, 0.5f, 100, sink);
         StubHeatNet net = new StubHeatNet(Collections.singletonList(route), 293, 0, 0);
@@ -103,7 +104,8 @@ class HeatNetHandlerContractTest {
         TestConductor otherPipe = new TestConductor(new BlockPos(14, 64, 0), 1600, 100);
         server.putTile(pipe.getPos(), pipe);
         server.putTile(otherPipe.getPos(), otherPipe);
-
+        pipe.getNodeData().setHeatLossPerBlock(0);
+        otherPipe.getNodeData().setHeatLossPerBlock(0);
         IHeatable sourceLoop = mock(IHeatable.class);
         when(sourceLoop.canAcceptHeat()).thenReturn(true);
         IHeatable sink = mock(IHeatable.class);

@@ -55,7 +55,9 @@ class HeatEndpointRoutingTest {
     @AfterEach
     void restore() {
         ConfigHolder.machines.gt6StylePipesCables = previousGt6;
-        TaskScheduler.onWorldUnload(new WorldEvent.Unload(world));
+        WorldEvent.Unload unload = new WorldEvent.Unload(world);
+        HeatNet.onWorldUnload(unload);
+        TaskScheduler.onWorldUnload(unload);
     }
 
     @Test
@@ -65,6 +67,7 @@ class HeatEndpointRoutingTest {
         source.setHeatStored(80L);
         source.setTemperature(473);
         source.update();
+        HeatNet.settleWorld(world);
         List<HeatRoutePath> routes = net().getNetData(HUB);
         assertEquals(1, routes.size());
         assertSame(source, routes.get(0).getHandler());
@@ -74,8 +77,10 @@ class HeatEndpointRoutingTest {
         sink.setFrontFacing(WEST);
         assertTrue(pipe.isConnected(EAST));
         source.update();
+        HeatNet.settleWorld(world);
         assertEquals(80L, container(sink).getHeatStored());
-        assertEquals(473, container(sink).getTemperature());
+        assertEquals(312, container(sink).getTemperature());
+        assertEquals(0L, container(sink).getUsableHeat(473));
         assertEquals(0L, source.getHeatStored());
     }
 
@@ -96,6 +101,9 @@ class HeatEndpointRoutingTest {
         assertEquals(3, net().getNetData(HUB).size());
         assertEquals(firstLimit, first.getHeatStored());
         assertEquals(40L, container(second).getHeatStored());
+        long remaining = pipe.getRemainingTransferBudget();
+        assertEquals(0L, inlet.transferHeat(40L, 300));
+        assertEquals(remaining, pipe.getRemainingTransferBudget());
     }
 
     @Test

@@ -1903,6 +1903,12 @@ public final class GregTechMetaItem extends StandardMetaItem {
         REACTOR_PLATING_ADVANCED = addItem(3138, "reactor_plating.advanced")
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_NUCLEAR)
                 .addComponents(new ReactorPlatingBehavior(1, Materials.Lead, 2500, 0.25f));
+
+        COVER_HEAT_REGULATOR = addItem(3140, "cover.heat.regulator")
+                .addComponents(new TooltipBehavior(lines -> {
+                    lines.add(I18n.format("metaitem.cover.heat.regulator.tooltip.1"));
+                    lines.add(I18n.format("metaitem.cover.heat.regulator.tooltip.2"));
+                }));
     }
 
     private void registerWirelessCoverInput(int baseId) {

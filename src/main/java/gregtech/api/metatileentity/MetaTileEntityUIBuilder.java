@@ -71,7 +71,7 @@ public final class MetaTileEntityUIBuilder {
     public void initSidePanel(@NotNull PosGuiData guiData, @NotNull PanelSyncManager syncManager,
                               @NotNull ModularPanel mainPanel) {
         CoverIndexPage.registerOpenAction(this.machine, syncManager);
-        SidePanel sidePanel = new SidePanel(guiData, syncManager);
+        SidePanel sidePanel = SidePanel.resolve(guiData, syncManager, mainPanel);
         this.machine.registerSidePanelButtons(sidePanel);
         sidePanel.attachTo(mainPanel);
     }

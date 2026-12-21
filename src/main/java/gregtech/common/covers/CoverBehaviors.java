@@ -244,7 +244,7 @@ public final class CoverBehaviors {
         registerBehavior(gregtechId("storage_large"), MetaItems.COVER_STORAGE_LARGE,   (def, tile, side) -> new CoverStorage(def, tile, side,27));
         registerBehavior(gregtechId("storage_huge"), MetaItems.COVER_STORAGE_HUGE,   (def, tile, side) -> new CoverStorage(def, tile, side,36));
 
-
+        registerBehavior(gregtechId("heat.regulator"), MetaItems.COVER_HEAT_REGULATOR, CoverHeatRegulator::new);
     }
 
     private static void registerWirelessEnergyCovers() {

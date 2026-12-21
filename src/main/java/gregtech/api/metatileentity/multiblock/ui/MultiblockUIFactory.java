@@ -78,6 +78,7 @@ public class MultiblockUIFactory {
     protected BiFunction<PosGuiData, PanelSyncManager, IWidget> threadButton = (guiData, syncManager) -> null;
     protected BiFunction<PosGuiData, PanelSyncManager, IWidget> overclockButton = (guiData, syncManager) -> null;
     protected BiFunction<PosGuiData, PanelSyncManager, IWidget> accelerateButton = (guiData, syncManager) -> null;
+    private final List<BiFunction<PosGuiData, PanelSyncManager, IWidget>> extraSideButtons = new ArrayList<>();
     private int width = 198, height = 202;
     private int screenHeight = 109;
     private ScreenFunction screenFunction;
@@ -363,8 +364,8 @@ public class MultiblockUIFactory {
         }
 
         // 原来夹在信息区和玩家背包之间的按钮行，改成面板右侧的竖排侧边栏
-        if (mte.hasSideUI()) {
-            SidePanel sidePanel = new SidePanel(guiData, panelSyncManager);
+        if (mte.hasSideUI() || !extraSideButtons.isEmpty()) {
+            SidePanel sidePanel = SidePanel.resolve(guiData, panelSyncManager, panel);
             if (!disableButtons) {
                 List<IWidget> sideButtons = createSideButtonWidgets(panel, panelSyncManager, guiData);
                 // SidePanel 的列是 reverseLayout，按从下到上注册；这里倒序添加以保持原来从左到右的顺序
@@ -656,7 +657,15 @@ public class MultiblockUIFactory {
         addIfNotNull(buttons, this.threadButton.apply(guiData, panelSyncManager));
         addIfNotNull(buttons, this.overclockButton.apply(guiData, panelSyncManager));
         addIfNotNull(buttons, this.accelerateButton.apply(guiData, panelSyncManager));
+        for (BiFunction<PosGuiData, PanelSyncManager, IWidget> factory : this.extraSideButtons) {
+            addIfNotNull(buttons, factory.apply(guiData, panelSyncManager));
+        }
         return buttons;
+    }
+
+    public MultiblockUIFactory addSideButton(@NotNull BiFunction<PosGuiData, PanelSyncManager, IWidget> buttonFactory) {
+        this.extraSideButtons.add(buttonFactory);
+        return this;
     }
 
     private static void addIfNotNull(@NotNull List<IWidget> buttons, @Nullable IWidget button) {

@@ -56,11 +56,12 @@ class HeatNetHandlerConservationTest {
         StubConductor pipe = new StubConductor(new BlockPos(0, 64, 0), 1600, 100);
         server.putTile(pipe.getPos(), pipe);
 
+        pipe.getNodeData().setHeatLossPerBlock(0.1875f);
         IHeatable nonAccept = mock(IHeatable.class);
         IHeatable negSink = acceptingSink();
-        when(negSink.transferHeat(40L, 1000)).thenReturn(-5L);
+        when(negSink.transferHeat(81L, 1000)).thenReturn(-5L);
         IHeatable zeroSink = acceptingSink();
-        when(zeroSink.transferHeat(40L, 1000)).thenReturn(0L);
+        when(zeroSink.transferHeat(81L, 1000)).thenReturn(0L);
 
         List<HeatRoutePath> routes = Arrays.asList(
                 new StubRoute(EnumFacing.EAST, new TileEntityHeatConductor[] { pipe }, 0.8f, 50, null),
@@ -85,13 +86,16 @@ class HeatNetHandlerConservationTest {
         StubConductor pipe = new StubConductor(new BlockPos(0, 64, 0), 1600, 100);
         server.putTile(pipe.getPos(), pipe);
 
+        StubConductor branch = new StubConductor(new BlockPos(1, 64, 0), 1600, 40);
+        branch.getNodeData().setHeatLossPerBlock(0.1875f);
+        server.putTile(branch.getPos(), branch);
         IHeatable greedySink = acceptingSink();
         when(greedySink.transferHeat(32L, 1000)).thenReturn(999L);
         IHeatable secondSink = acceptingSink();
         when(secondSink.transferHeat(60L, 1000)).thenReturn(60L);
 
         List<HeatRoutePath> routes = Arrays.asList(
-                new StubRoute(EnumFacing.EAST, new TileEntityHeatConductor[] { pipe }, 0.8f, 40, greedySink),
+                new StubRoute(EnumFacing.EAST, new TileEntityHeatConductor[] { pipe, branch }, 0.8f, 40, greedySink),
                 new StubRoute(EnumFacing.NORTH, new TileEntityHeatConductor[] { pipe }, 1.0f, 100, secondSink),
                 new StubRoute(EnumFacing.SOUTH, new TileEntityHeatConductor[] { pipe }, 1.0f, 100, secondSink));
         StubHeatNet net = new StubHeatNet(routes);
@@ -115,7 +119,7 @@ class HeatNetHandlerConservationTest {
 
         private StubConductor(BlockPos pos, int maxTemp, int transfer) {
             setPos(pos);
-            this.props = new HeatConductorProperties(maxTemp, transfer, 0.05f);
+            this.props = new HeatConductorProperties(maxTemp, transfer, 0);
         }
 
         @Override public HeatConductorProperties getNodeData() { return props; }

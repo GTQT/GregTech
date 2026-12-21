@@ -1,5 +1,7 @@
 package gregtech.common.pipelike.heat.net;
 
+import gregtech.api.GTValues;
+import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.api.pipenet.Node;
 import gregtech.api.pipenet.PipeNet;
 import gregtech.api.pipenet.WorldPipeNet;
@@ -12,19 +14,22 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraftforge.event.world.WorldEvent;
+import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 import com.google.common.math.LongMath;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
-import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 热导管道网络。
@@ -38,7 +43,60 @@ import java.util.Set;
  * （那样会随管道数量线性增长，而且区块卸载后任务还攥着 TileEntity）：
  * 这里改成整个网络共用一个任务，并且用 {@link WeakReference} 持有网络本身。
  */
+@EventBusSubscriber(modid = GTValues.MODID)
 public class HeatNet extends PipeNet<HeatConductorProperties> {
+
+    private static final Map<World, HeatNetHandler.Dispatch> DISPATCH = new IdentityHashMap<>();
+
+    public static void enqueueSource(World world, HeatContainerHandler source) {
+        if (world.isRemote || !source.getMetaTileEntity().isValid() || TaskScheduler.isPreviewWorld(world.getClass())) {
+            return;
+        }
+        DISPATCH.computeIfAbsent(world, key -> new HeatNetHandler.Dispatch()).enqueue(source);
+    }
+
+    @SubscribeEvent
+    public static void onWorldTick(TickEvent.WorldTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && !event.world.isRemote) settleWorld(event.world);
+    }
+
+    public static void settleWorld(World world) {
+        HeatNetHandler.Dispatch dispatch = DISPATCH.get(world);
+        if (dispatch != null) dispatch.settle(world);
+    }
+
+    @SubscribeEvent
+    public static void onWorldUnload(WorldEvent.Unload event) {
+        if (!event.getWorld().isRemote) DISPATCH.remove(event.getWorld());
+    }
+
+    @Override
+    protected void addNodeSilently(BlockPos pos, Node<HeatConductorProperties> node) {
+        // PipeNet deduplicates equal property records in NBT. A later material update can split that group.
+        broadcastPositions = null;
+        super.addNodeSilently(pos, new Node<>(node.data.copy(), node.openConnections, node.mark, node.isActive));
+    }
+
+    public void refreshProperties(BlockPos pos, HeatConductorProperties actual) {
+        Node<HeatConductorProperties> node = getNodeAt(pos);
+        if (node == null || actual.equals(node.data)) return;
+        node.data.setMaxTemperature(actual.getMaxTemperature())
+                .setHeatTransfer(actual.getHeatTransfer()).setHeatLossPerBlock(actual.getHeatLossPerBlock());
+        NET_DATA.clear();
+        worldData.markDirty();
+    }
+
+    private double inputFraction;
+    private double outputFraction;
+
+    void recordTransfer(double spent, double gained) {
+        inputFraction += spent;
+        outputFraction += gained;
+        addHeatInput((long) inputFraction);
+        addHeatOutput((long) outputFraction);
+        inputFraction -= (long) inputFraction;
+        outputFraction -= (long) outputFraction;
+    }
 
     /** 环境温度（K）。没有热源时全网回到这个温度。 */
     public static final int AMBIENT_TEMPERATURE = HeatTransferMath.AMBIENT_TEMPERATURE;
@@ -49,10 +107,12 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
 
     private static final class HeatSource {
 
+        final BlockPos position;
         int temperature;
         long lastReportTick;
 
-        HeatSource(int temperature, long lastReportTick) {
+        HeatSource(BlockPos position, int temperature, long lastReportTick) {
+            this.position = position;
             this.temperature = temperature;
             this.lastReportTick = lastReportTick;
         }
@@ -60,6 +120,8 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
 
     /** 位置 -> 该处热源的最近一次上报。 */
     private final Map<BlockPos, HeatSource> heatSources = new HashMap<>();
+    private final List<HeatSource> activeSources = new ArrayList<>();
+    private BlockPos[] broadcastPositions;
 
     private final Map<BlockPos, List<HeatRoutePath>> NET_DATA = new Object2ObjectOpenHashMap<>();
 
@@ -73,22 +135,21 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
 
     private boolean ticking = false;
     private boolean transferring;
-    private final Set<TileEntityHeatConductor> transferSegments = Collections.newSetFromMap(new IdentityHashMap<>());
 
     protected HeatNet(WorldPipeNet<HeatConductorProperties, HeatNet> world) {
         super(world);
     }
 
     // A target can re-enter through another face before the shared segments have been charged.
-    @Nullable
-    Set<TileEntityHeatConductor> beginTransfer() {
-        if (transferring) return null;
+    boolean isTransferring() {
+        return transferring;
+    }
+
+    void beginTransfer() {
         transferring = true;
-        return transferSegments;
     }
 
     void endTransfer() {
-        transferSegments.clear();
         transferring = false;
     }
 
@@ -116,7 +177,9 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
 
         HeatSource source = heatSources.get(pos);
         if (source == null) {
-            heatSources.put(pos.toImmutable(), new HeatSource(temperature, now));
+            source = new HeatSource(pos.toImmutable(), temperature, now);
+            heatSources.put(source.position, source);
+            activeSources.add(source);
         } else {
             source.temperature = temperature;
             source.lastReportTick = now;
@@ -181,7 +244,12 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
         }
 
         // 过期热源
-        heatSources.values().removeIf(source -> now - source.lastReportTick > HEAT_SOURCE_TIMEOUT);
+        for (int i = activeSources.size() - 1; i >= 0; i--) {
+            HeatSource source = activeSources.get(i);
+            if (now - source.lastReportTick <= HEAT_SOURCE_TIMEOUT) continue;
+            heatSources.remove(source.position);
+            activeSources.remove(i);
+        }
         recomputeNetworkTemperature();
 
         // 每秒结算一次热流量
@@ -204,7 +272,8 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
 
     private void recomputeNetworkTemperature() {
         int hottest = AMBIENT_TEMPERATURE;
-        for (HeatSource source : heatSources.values()) {
+        for (int i = 0; i < activeSources.size(); i++) {
+            HeatSource source = activeSources.get(i);
             if (source.temperature > hottest) hottest = source.temperature;
         }
         if (hottest != networkTemperature) {
@@ -218,11 +287,21 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
         return world == null ? -1L : world.getTotalWorldTime();
     }
 
+    @Override
+    protected void onNodeConnectionsUpdate() {
+        super.onNodeConnectionsUpdate();
+        broadcastPositions = null;
+        NET_DATA.clear();
+    }
+
     private void notifyPipesOfTemperatureChange() {
         World world = getWorldData();
         if (world == null || world.isRemote) return;
 
-        for (BlockPos pos : getAllNodes().keySet()) {
+        if (broadcastPositions == null) {
+            broadcastPositions = getAllNodes().keySet().toArray(new BlockPos[getAllNodes().size()]);
+        }
+        for (BlockPos pos : broadcastPositions) {
             if (!world.isBlockLoaded(pos)) continue;
             TileEntity tile = world.getTileEntity(pos);
             if (tile instanceof TileEntityHeatConductor pipe && !pipe.isInvalid()) {
@@ -276,7 +355,10 @@ public class HeatNet extends PipeNet<HeatConductorProperties> {
             for (BlockPos pos : transferredNodes.keySet()) {
                 HeatSource moved = parent.heatSources.remove(pos);
                 if (moved != null) {
-                    heatSources.put(pos.toImmutable(), moved);
+                    parent.activeSources.remove(moved);
+                    HeatSource previous = heatSources.put(moved.position, moved);
+                    if (previous != null) activeSources.remove(previous);
+                    activeSources.add(moved);
                     movedAny = true;
                 }
             }

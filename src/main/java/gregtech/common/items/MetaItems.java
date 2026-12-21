@@ -492,6 +492,7 @@ public final class MetaItems {
     public static MetaItem<?>.MetaValueItem SMART_FILTER;
 
     public static MetaItem<?>.MetaValueItem COVER_SHUTTER;
+    public static MetaItem<?>.MetaValueItem COVER_HEAT_REGULATOR;
     public static MetaItem<?>.MetaValueItem COVER_MACHINE_CONTROLLER;
     public static MetaItem<?>.MetaValueItem COVER_FACADE;
 

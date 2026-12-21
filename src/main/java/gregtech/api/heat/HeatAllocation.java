@@ -10,6 +10,30 @@ public final class HeatAllocation {
 
     private HeatAllocation() {}
 
+    public static int minimumOperatingTempK(int requiredK, int qualifiedK, int overclockTier,
+                                            int durationBeforeBonus, int durationAfterBonus) {
+        int minimum = overclockTier > 0 ? Math.max(requiredK, 473 + 200 * overclockTier) : requiredK;
+        if (durationAfterBonus < durationBeforeBonus) {
+            int steps = (qualifiedK - requiredK) / 200;
+            for (int step = 1; step <= steps; step++) {
+                int ticks = Math.max(1, (int) (durationBeforeBonus * Math.pow(0.9, step)));
+                if (ticks <= durationAfterBonus) {
+                    minimum = Math.max(minimum, requiredK + 200 * step);
+                    break;
+                }
+            }
+        }
+        return minimum;
+    }
+
+    public static int restoredOperatingTempK(int requiredK, int savedK) {
+        if (savedK <= requiredK) return requiredK;
+        // Old saves recorded the exact reading. Only full bonus steps and MV+ OCs can depend on it.
+        int bonusK = requiredK + (savedK - requiredK) / 200 * 200;
+        int ocK = savedK < 873 ? 0 : 473 + (savedK - 473) / 200 * 200;
+        return Math.max(bonusK, ocK);
+    }
+
     public static final class EndpointSnapshot {
 
         public final long storedHu;

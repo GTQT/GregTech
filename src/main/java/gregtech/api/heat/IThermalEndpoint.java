@@ -11,6 +11,16 @@ public interface IThermalEndpoint {
 
     long tryConsumeHeat(long amount, int requiredTemperature, boolean simulate);
 
+    @Nullable
+    default SensibleHeatLedger getSensibleHeatLedger() {
+        return null;
+    }
+
+    default double tryConsumeHeatExact(double amount, int requiredTemperature, boolean simulate) {
+        if (amount <= 0 || amount >= 0x1p63 || amount != (long) amount) return 0;
+        return tryConsumeHeat((long) amount, requiredTemperature, simulate);
+    }
+
     @NotNull
     RecipeFailureCode getLastThermalFailure();
 

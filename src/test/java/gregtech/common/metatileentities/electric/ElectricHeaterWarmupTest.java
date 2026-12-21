@@ -4,6 +4,7 @@ import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IEnergyContainer;
+import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.testutil.HeadlessMteTestExtension;
 import gregtech.testutil.HeadlessServerWorld;
 import gregtech.testutil.HeatConductorTestSupport;
@@ -42,31 +43,27 @@ class ElectricHeaterWarmupTest {
         heater.tick(1);
         assertEquals(0, heater.energy().getEnergyStored());
         assertEquals(8, heater.writeToNBT(new NBTTagCompound()).getLong("WarmupHu"));
-        assertEquals(0, heater.heatable.getHeatStored());
+        assertEquals(8, heater.heatable.getHeatStored());
         assertTrue(heater.isActive());
     }
 
     @Test
-    void ulvUsesThirtyTwoExactVoltagePaymentsBeforeProducingHeat() {
+    void ulvReachesItsPlateauAfterFortyEightPaymentsAndChargesTheEntireReserve() {
         TestHeater heater = new TestHeater(GTValues.ULV);
+        HeatContainerHandler emitter = (HeatContainerHandler) heater.heatable;
         assertTrue(heater.isWorkingEnabled());
-        assertEquals(256, heater.energy().addEnergy(256));
-        heater.tick(31);
-        assertEquals(8, heater.energy().getEnergyStored());
+        assertEquals(512, heater.energy().addEnergy(512));
+        heater.tick(47);
+        assertEquals(376, emitter.getHeatStored());
         assertTrue(heater.heatable.getTemperature() < 473);
         heater.tick(1);
+        assertEquals(473, emitter.getTemperature());
+        assertEquals(0, emitter.getUsableHeat(473));
+        heater.tick(16);
         assertEquals(0, heater.energy().getEnergyStored());
-        assertEquals(473, heater.heatable.getTemperature());
-        assertEquals(0, heater.heatable.getHeatStored());
-        assertEquals(256, heater.writeToNBT(new NBTTagCompound()).getLong("WarmupHu"));
-
-        for (int tick = 1; tick <= 5; tick++) {
-            heater.energy().addEnergy(8);
-            heater.tick(1);
-            assertEquals(0, heater.energy().getEnergyStored());
-            assertEquals(8L * tick, heater.heatable.getHeatStored());
-            assertEquals(473, heater.heatable.getTemperature());
-        }
+        assertEquals(512, emitter.getHeatStored());
+        assertEquals(473, emitter.getTemperature());
+        assertEquals(128, emitter.getUsableHeat(473));
     }
 
     @Test
@@ -74,41 +71,45 @@ class ElectricHeaterWarmupTest {
         TestHeater before = new TestHeater(GTValues.LV);
         before.energy().addEnergy(1024);
         before.tick(16);
-        assertEquals(483, before.heatable.getTemperature());
+        assertEquals(512, before.heatable.getHeatStored());
         NBTTagCompound saved = before.writeToNBT(new NBTTagCompound());
         assertEquals(512, saved.getLong("WarmupHu"));
         TestHeater heater = new TestHeater(GTValues.LV);
         heater.readFromNBT(saved);
+        assertEquals(before.heatable.getTemperature(), heater.heatable.getTemperature());
         heater.tick(16);
-        assertEquals(673, heater.heatable.getTemperature());
+        assertEquals(1024, heater.heatable.getHeatStored());
+        assertTrue(heater.heatable.getTemperature() < 673);
         assertEquals(0, heater.energy().getEnergyStored());
-        assertEquals(0, heater.heatable.getHeatStored());
 
-        heater.heatable.changeHeat(heater.heatable.getHeatCapacity() - 3);
+        HeatContainerHandler emitter = (HeatContainerHandler) heater.heatable;
+        emitter.changeHeatExact(1020.5);
         heater.energy().addEnergy(64);
         heater.tick(2);
         assertEquals(61, heater.energy().getEnergyStored());
-        assertEquals(heater.heatable.getHeatCapacity(), heater.heatable.getHeatStored());
+        assertEquals(2047.5, emitter.getSensibleHeatLedger().storedHu());
+        assertEquals(673, emitter.getTemperature());
     }
 
     @Test
-    void legacyTemperatureCreditsWarmupAndOnlyTheRemainderBecomesOutput() {
+    void preWarmupSaveKeepsLegacyEnablementWithoutConvertingTemperatureIntoCredit() {
         TestHeater legacy = new TestHeater(GTValues.ULV);
         legacy.setWorkingEnabled(false);
-        legacy.heatable.setTemperature(471);
         NBTTagCompound saved = legacy.writeToNBT(new NBTTagCompound());
+        NBTTagCompound trait = saved.getCompoundTag("HeatContainerHandler");
+        trait.removeTag("ThermalModelVersion");
+        trait.setInteger("Temperature", 471);
         saved.removeTag("WarmupHu");
         assertFalse(saved.getBoolean("isWorkingEnabled"));
         TestHeater heater = new TestHeater(GTValues.ULV);
         heater.readFromNBT(saved);
         assertTrue(heater.isWorkingEnabled());
-        assertEquals(471, heater.heatable.getTemperature());
-        assertEquals(253, heater.writeToNBT(new NBTTagCompound()).getLong("WarmupHu"));
+        assertEquals(293, heater.heatable.getTemperature());
+        assertEquals(0, heater.heatable.getHeatStored());
         heater.energy().addEnergy(8);
         heater.tick(1);
-        assertEquals(473, heater.heatable.getTemperature());
         assertEquals(0, heater.energy().getEnergyStored());
-        assertEquals(5, heater.heatable.getHeatStored());
+        assertEquals(8, heater.heatable.getHeatStored());
     }
 
     @Test
@@ -155,7 +156,7 @@ class ElectricHeaterWarmupTest {
     }
 
     @Test
-    void unpoweredEmptyHeaterCoolsOnlyOnTwentyTickBoundaries() {
+    void unpoweredHeaterCoolsOnlyOnTwentyTickBoundaries() {
         TestHeater heater = new TestHeater(GTValues.ULV);
         heater.energy().addEnergy(8);
         heater.tick(1);

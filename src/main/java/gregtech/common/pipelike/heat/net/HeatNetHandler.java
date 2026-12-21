@@ -1,22 +1,35 @@
 package gregtech.common.pipelike.heat.net;
 
+import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
+import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.api.capability.impl.RecipeFailureCode;
+import gregtech.api.heat.HeatDispatchPlan;
+import gregtech.api.heat.HeatPhysicsKernel;
+import gregtech.api.heat.IHeatPriorityProvider;
+import gregtech.api.heat.IHeatRegulatorCover;
 import gregtech.api.heat.IThermalEndpoint;
 import gregtech.api.heat.OverheatWarning;
+import gregtech.api.heat.SensibleHeatLedger;
+import gregtech.api.heat.ThermalPriority;
+import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
-import gregtech.common.pipelike.heat.tile.HeatTransferMath;
+import gregtech.api.util.TaskScheduler;
 import gregtech.common.pipelike.heat.tile.TileEntityHeatConductor;
 
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * 管道某一面暴露出去的 {@link IHeatable}。
@@ -48,129 +61,1235 @@ public class HeatNetHandler implements IHeatable {
         this.net = net;
     }
 
-    /**
-     * 接收上游热量并把它转交给网络里可达的端点。
-     * <p>
-     * 关键点：{@code heatToTransfer} 是<b>整次调用的总预算</b>，不是每个端点各拿一份。
-     * 早期版本对每条路由都用同一个 {@code heatToTransfer} 去试，结果一台只有 100 HU 的机器
-     * 能同时喂饱 50 个端点、凭空生成 4900 HU。现在每交付一份就从预算里扣掉源头实际消耗的部分。
-     *
-     * @param heatToTransfer   上游愿意给出的热量（源头实际要扣掉的量）
-     * @param sourceTemperature 上游温度（K）
-     * @return 管道从上游<b>实际取走</b>的热量（含沿途损耗）。
-     *         这里必须返回"取走量"而不是"送达量"，否则损耗就没人买单了：
-     *         调用方按返回值扣自己的库存，返回送达量等于把损耗算成凭空消失的免费热量。
-     */
+    private Dispatch synchronous;
+
     @Override
-    public long transferHeat(long heatToTransfer, int sourceTemperature) {
-        lastTransferOverheatLimit = 0;
-        HeatNet network = net;
-        if (network == null || facing == null || heatToTransfer <= 0 || conductor.isInvalid()) return 0;
-        World world = conductor.getWorld();
-        if (world == null || world.isRemote) return 0;
-
-        Set<TileEntityHeatConductor> segments = network.beginTransfer();
-        if (segments == null) return 0;
-        lastTransferFailure = RecipeFailureCode.NONE;
-        int rejectedLimit = 0;
-        long budget = heatToTransfer;
-        long delivered = 0L;
-        long consumed = 0L;
-        try {
-            long tick = world.getTotalWorldTime();
-            for (HeatRoutePath path : network.getNetData(conductor.getPos())) {
-                if (budget <= 0) break;
-                if (path.getTargetPipe() == null || path.getTargetPipe().isInvalid()) continue;
-                if (facing == path.getTargetFacing() &&
-                        GTUtility.arePosEqual(conductor.getPos(), path.getTargetPipePos())) continue;
-
-                if (!collectSegments(path, segments)) continue;
-                IHeatable target = path.getHandler();
-                if (target == null || !target.canAcceptHeat()) continue;
-
-                TileEntityHeatConductor blocked = firstOverheatedSegment(path, sourceTemperature);
-                if (blocked != null) {
-                    rejectedLimit = blocked.getNodeData().getMaxTemperature();
-                    lastTransferFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
-                    blocked.getOverheatWarning().record(sourceTemperature, rejectedLimit, tick, false);
-                    continue;
-                }
-                long routeBudget = routeBudget(path, segments, budget);
-                if (routeBudget <= 0) continue;
-
-                int targetLimit = target.getMaxTemperature();
-                if (targetLimit > 0 && sourceTemperature > targetLimit) {
-                    rejectedLimit = targetLimit;
-                    lastTransferFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
-                    if (target instanceof IThermalEndpoint endpoint) {
-                        OverheatWarning warning = endpoint.getOverheatWarning();
-                        if (warning != null) warning.record(sourceTemperature, targetLimit, tick, false);
-                    }
-                    continue;
-                }
-
-                float efficiency = path.getEfficiency();
-                long offered = HeatTransferMath.computeOfferedHeat(routeBudget, efficiency);
-                if (offered <= 0) continue;
-
-                long accepted = target.transferHeat(offered, sourceTemperature);
-                if (accepted < 0 || accepted > offered) {
-                    GTLog.logger.error("Heat container {} returned {} HU from a {} HU pipe transfer at {}",
-                            target.getClass().getName(), accepted, offered, path.getTargetPipePos());
-                    accepted = Math.max(0L, Math.min(accepted, offered));
-                }
-                if (accepted == 0) continue;
-
-                long spent = HeatTransferMath.computeSourceHeatConsumed(accepted, routeBudget, efficiency);
-
-                for (TileEntityHeatConductor segment : segments) {
-                    segment.consumeTransferBudget(spent);
-                }
-                budget -= spent;
-                consumed += spent;
-                delivered += accepted;
-            }
-
-            if (consumed > 0 && delivered > 0) {
-                lastTransferFailure = RecipeFailureCode.NONE;
-                network.addHeatInput(consumed);
-                network.addHeatOutput(delivered);
-                network.reportHeatSource(conductor.getPos(), sourceTemperature);
-            }
-            if (rejectedLimit > 0) overheatWarning.record(sourceTemperature, rejectedLimit, tick, true);
-            lastTransferOverheatLimit = rejectedLimit;
-            return consumed;
-        } finally {
-            network.endTransfer();
-        }
+    public long transferHeat(long amount, int sourceTemperature) {
+        return transferHeat(amount, sourceTemperature, null);
     }
 
-    private boolean collectSegments(HeatRoutePath path, Set<TileEntityHeatConductor> segments) {
-        segments.clear();
-        segments.add(conductor);
-        for (TileEntityHeatConductor segment : path.getPath()) {
-            if (segment == null || segment.isInvalid()) return false;
-            segments.add(segment);
-        }
-        return true;
+    public long transferHeat(long amount, int sourceTemperature, @Nullable IHeatRegulatorCover sourceCover) {
+        lastTransferOverheatLimit = 0;
+        if (net == null || facing == null || amount <= 0 || conductor.isInvalid()) return 0;
+        World world = conductor.getWorld();
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return 0;
+        if (synchronous == null) synchronous = new Dispatch();
+        return synchronous.transfer(this, amount, sourceTemperature, sourceCover, world.getTotalWorldTime());
+    }
+
+    public static long filter(IHeatRegulatorCover cover, long offer, int temperature, long tick, boolean simulate) {
+        if (cover == null || offer <= 0) return offer;
+        long allowed = cover.filterHeatOffer(offer, temperature, tick, simulate);
+        if (!simulate && allowed != offer) throw new IllegalStateException("Regulator violated simulated quota");
+        return Math.max(0, Math.min(allowed, offer));
+    }
+
+    private void reject(int temperature, int limit, long tick) {
+        lastTransferOverheatLimit = limit;
+        lastTransferFailure = RecipeFailureCode.PIPE_TEMP_MISMATCH;
+        overheatWarning.record(temperature, limit, tick, true);
     }
 
     @Nullable
-    private TileEntityHeatConductor firstOverheatedSegment(HeatRoutePath path, int sourceTemperature) {
-        if (sourceTemperature > conductor.getNodeData().getMaxTemperature()) return conductor;
-        for (TileEntityHeatConductor segment : path.getPath()) {
-            if (segment != conductor && sourceTemperature > segment.getNodeData().getMaxTemperature()) return segment;
-        }
-        return null;
+    private IHeatRegulatorCover inletCover() {
+        return conductor.getCoverableImplementation().getCoverAtSide(facing) instanceof IHeatRegulatorCover cover ?
+                cover : null;
     }
 
-    private long routeBudget(HeatRoutePath path, Set<TileEntityHeatConductor> segments, long budget) {
-        long remaining = Math.min(budget, path.getMinHeatTransfer());
-        for (TileEntityHeatConductor segment : segments) {
-            remaining = Math.min(remaining, segment.getRemainingTransferBudget());
+    private boolean blocked(TileEntityHeatConductor pipe, int temperature, long tick) {
+        if (pipe == null || pipe.isInvalid()) return true;
+        int limit = pipe.getNodeData().getMaxTemperature();
+        if (temperature <= limit) return false;
+        reject(temperature, limit, tick);
+        pipe.getOverheatWarning().record(temperature, limit, tick, false);
+        return true;
+    }
+
+    static final class Dispatch {
+
+        private final List<HeatContainerHandler> sources = new ArrayList<>();
+        private final IdentityHashMap<HeatContainerHandler, Boolean> queued = new IdentityHashMap<>();
+        private final List<HeatNet> locked = new ArrayList<>();
+        private final List<Delivery> deliveries = new ArrayList<>();
+        private final HeatDispatchPlan plan = new HeatDispatchPlan();
+        private CeilingKey[] ceilingPool = new CeilingKey[8];
+        private int ceilingCount;
+        private TargetGroup[] targetPool = new TargetGroup[8];
+        private int targetCount;
+        private SourceGroup[] sourcePool = new SourceGroup[8];
+        private int sourceCount;
+        private ComponentGroup[] componentPool = new ComponentGroup[8];
+        private int componentCount;
+        private int[] ufParent = new int[16];
+        private int[] rootComponentIndex = new int[16];
+        private int[] bfsQueue = new int[32];
+        private int[] bfsPrevNode = new int[32];
+        private Delivery[] bfsPrevEdge = new Delivery[32];
+        private Delivery[] ordered = new Delivery[16];
+        private Delivery[] sortScratch = new Delivery[16];
+        private int orderedCount;
+        private int count;
+        private long tick;
+
+        void registerCeiling(HeatContainerHandler target, double limitK, double ceilingRoom) {
+            for (int i = 0; i < ceilingCount; i++) {
+                CeilingKey key = ceilingPool[i];
+                if (key.target == target && Double.compare(key.limitK, limitK) == 0) return;
+            }
+            if (ceilingCount == ceilingPool.length) {
+                ceilingPool = Arrays.copyOf(ceilingPool, ceilingPool.length << 1);
+            }
+            CeilingKey key = ceilingPool[ceilingCount];
+            if (key == null) {
+                key = new CeilingKey();
+                ceilingPool[ceilingCount] = key;
+            }
+            key.target = target;
+            key.limitK = limitK;
+            key.budget = plan.budget(key, ceilingRoom, null);
+            ceilingCount++;
         }
-        if (remaining <= 0) lastTransferFailure = RecipeFailureCode.PIPE_THROTTLED;
-        return remaining;
+
+        private TargetGroup targetGroupFor(IHeatable target, double demandCap) {
+            for (int i = 0; i < targetCount; i++) {
+                TargetGroup g = targetPool[i];
+                if (g.target == target) return g;
+            }
+            if (targetCount == targetPool.length) {
+                targetPool = Arrays.copyOf(targetPool, targetPool.length << 1);
+            }
+            TargetGroup g = targetPool[targetCount];
+            if (g == null) {
+                g = new TargetGroup();
+                targetPool[targetCount] = g;
+            }
+            g.target = target;
+            g.index = targetCount;
+            g.remainingDemand = demandCap;
+            targetCount++;
+            return g;
+        }
+
+        private SourceGroup sourceGroupFor(Object owner) {
+            for (int i = 0; i < sourceCount; i++) {
+                SourceGroup g = sourcePool[i];
+                if (g.owner == owner) return g;
+            }
+            if (sourceCount == sourcePool.length) {
+                sourcePool = Arrays.copyOf(sourcePool, sourcePool.length << 1);
+            }
+            SourceGroup g = sourcePool[sourceCount];
+            if (g == null) {
+                g = new SourceGroup();
+                sourcePool[sourceCount] = g;
+            }
+            g.owner = owner;
+            g.index = sourceCount;
+            sourceCount++;
+            return g;
+        }
+
+        private int ufFind(int x) {
+            while (ufParent[x] != x) {
+                ufParent[x] = ufParent[ufParent[x]];
+                x = ufParent[x];
+            }
+            return x;
+        }
+
+        private void ufUnion(int a, int b) {
+            int ra = ufFind(a);
+            int rb = ufFind(b);
+            if (ra != rb) ufParent[rb] = ra;
+        }
+
+        private ComponentGroup componentForRoot(int root) {
+            int idx = rootComponentIndex[root];
+            if (idx >= 0) return componentPool[idx];
+            if (componentCount == componentPool.length) {
+                componentPool = Arrays.copyOf(componentPool, componentPool.length << 1);
+            }
+            ComponentGroup comp = componentPool[componentCount];
+            if (comp == null) {
+                comp = new ComponentGroup();
+                componentPool[componentCount] = comp;
+            }
+            rootComponentIndex[root] = componentCount++;
+            return comp;
+        }
+
+        Object orderedBufferRef() {
+            return ordered;
+        }
+
+        Object sortScratchRef() {
+            return sortScratch;
+        }
+
+        CeilingKey[] ceilingPoolRef() {
+            return ceilingPool;
+        }
+
+        Object ufParentRef() {
+            return ufParent;
+        }
+
+        Object componentPoolRef() {
+            return componentPool;
+        }
+
+        void enqueue(HeatContainerHandler source) {
+            if (queued.put(source, Boolean.TRUE) == null) sources.add(source);
+        }
+
+        void settle(World world) {
+            tick = world.getTotalWorldTime();
+            try {
+                for (int i = 0; i < sources.size(); i++) {
+                    HeatContainerHandler source = sources.get(i);
+                    MetaTileEntity machine = source.getMetaTileEntity();
+                    if (machine.getWorld() != world || !machine.isValid() ||
+                            !world.isBlockLoaded(machine.getPos(), false) || source.outputBudget() <= 0) continue;
+                    SensibleHeatLedger sourceLedger = source.getSensibleHeatLedger();
+                    double temperature = sourceLedger != null ? sourceLedger.temperatureK() : source.getTemperature();
+                    for (EnumFacing side : EnumFacing.VALUES) {
+                        if (!source.canOutputHeat(side)) continue;
+                        TileEntity tile = machine.getNeighbor(side);
+                        if (tile == null || tile.isInvalid()) continue;
+                        IHeatable next = tile.getCapability(GregtechCapabilities.CAPABILITY_HEAT_CONTAINER,
+                                side.getOpposite());
+                        if (next instanceof HeatNetHandler pipe) {
+                            collect(pipe, source, source.outputBudget(), temperature, source.getRegulator(side));
+                        } else if (next != null) {
+                            offer(source, source.outputBudget(), temperature, source.getRegulator(side), null, null,
+                                    next);
+                        }
+                    }
+                }
+                execute();
+            } finally {
+                clear();
+                sources.clear();
+                queued.clear();
+            }
+        }
+
+        long transfer(HeatNetHandler pipe, long amount, int temperature, IHeatRegulatorCover cover, long worldTick) {
+            if (pipe.net.isTransferring()) return 0;
+            tick = worldTick;
+            try {
+                collect(pipe, null, amount, temperature, cover);
+                return (long) execute();
+            } finally {
+                clear();
+            }
+        }
+
+        private void clear() {
+            for (int i = 0; i < locked.size(); i++) locked.get(i).endTransfer();
+            locked.clear();
+            for (int i = 0; i < count; i++) deliveries.get(i).clear();
+            Arrays.fill(ordered, 0, orderedCount, null);
+            Arrays.fill(sortScratch, 0, orderedCount, null);
+            orderedCount = 0;
+            for (int i = 0; i < ceilingCount; i++) {
+                ceilingPool[i].target = null;
+                ceilingPool[i].budget = null;
+            }
+            ceilingCount = 0;
+            for (int i = 0; i < targetCount; i++) targetPool[i].clear();
+            targetCount = 0;
+            for (int i = 0; i < sourceCount; i++) sourcePool[i].clear();
+            sourceCount = 0;
+            for (int i = 0; i < componentCount; i++) componentPool[i].clear();
+            componentCount = 0;
+            Arrays.fill(bfsPrevEdge, null);
+            count = 0;
+            plan.clear();
+        }
+
+        private void collect(HeatNetHandler inlet, HeatContainerHandler source, double amount,
+                             double sourceK, IHeatRegulatorCover cover) {
+            HeatNet network = inlet.net;
+            if (network == null || inlet.facing == null || inlet.conductor.isInvalid()) return;
+            if (!network.isTransferring()) {
+                network.beginTransfer();
+                locked.add(network);
+            } else if (!locked.contains(network)) return;
+            inlet.lastTransferFailure = RecipeFailureCode.NONE;
+            inlet.lastTransferOverheatLimit = 0;
+            List<HeatRoutePath> paths = network.getNetData(inlet.conductor.getPos());
+            for (int i = 0; i < paths.size(); i++) {
+                HeatRoutePath path = paths.get(i);
+                if (path.getTargetPipe() == null || path.getTargetPipe().isInvalid()) continue;
+                if (inlet.facing == path.getTargetFacing() &&
+                        GTUtility.arePosEqual(inlet.conductor.getPos(), path.getTargetPipePos())) continue;
+                IHeatable target = path.getHandler();
+                if (target == null || target instanceof HeatNetHandler || !target.canAcceptHeat()) continue;
+                int warningK = (int) Math.ceil(sourceK);
+                boolean blocked = inlet.blocked(inlet.conductor, warningK, tick);
+                if (!blocked) {
+                    for (TileEntityHeatConductor segment : path.segments()) {
+                        if (inlet.blocked(segment, warningK, tick)) {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                }
+                if (!blocked) offer(source, amount, sourceK, cover, inlet, path, target);
+            }
+            if (source != null && inlet.lastTransferOverheatLimit > 0) {
+                source.getOverheatWarning().record((int) Math.ceil(sourceK), inlet.lastTransferOverheatLimit,
+                        tick, true);
+            }
+        }
+
+        private void offer(HeatContainerHandler source, double amount, double sourceK, IHeatRegulatorCover cover,
+                           HeatNetHandler pipe, HeatRoutePath path, IHeatable target) {
+            if (target == source || !target.canAcceptHeat()) return;
+            int warningK = (int) Math.ceil(sourceK);
+            int rating = target.getMaxTemperature();
+            if (rating > 0 && sourceK > rating) {
+                if (pipe != null) pipe.reject(warningK, rating, tick);
+                if (source != null) source.getOverheatWarning().record(warningK, rating, tick, true);
+                if (target instanceof HeatContainerHandler handler) {
+                    World targetWorld = handler.getMetaTileEntity() == null ? null :
+                            handler.getMetaTileEntity().getWorld();
+                    long targetTick = (pipe == null && targetWorld == null) ? 0L : tick;
+                    handler.rejectOverheat(warningK, targetTick);
+                } else if (target instanceof IThermalEndpoint endpoint && endpoint.getOverheatWarning() != null) {
+                    endpoint.getOverheatWarning().record(warningK, rating, tick, false);
+                }
+                return;
+            }
+            if (count == deliveries.size()) deliveries.add(new Delivery());
+            Delivery delivery = deliveries.get(count);
+            if (delivery.prepare(this, source, amount, sourceK, cover, pipe, path, target, tick)) {
+                count++;
+            } else {
+                delivery.clear();
+            }
+        }
+
+        private void bindNestedCeilings() {
+            if (ceilingCount == 0) return;
+            for (int i = 0; i < count; i++) {
+                Delivery d = deliveries.get(i);
+                if (d.route == null || d.receiver == null || !d.hasActiveCeiling) continue;
+                for (int c = 0; c < ceilingCount; c++) {
+                    CeilingKey key = ceilingPool[c];
+                    if (key.target == d.receiver && Double.compare(key.limitK, d.thermalCeilingK) >= 0) {
+                        d.route.limitBy(key.budget, d.efficiency);
+                    }
+                }
+            }
+        }
+
+        private static int compareCommitOrder(Delivery a, Delivery b) {
+            int prio = Integer.compare(a.priority.ordinal(), b.priority.ordinal());
+            return prio != 0 ? prio : Double.compare(a.thermalCeilingK, b.thermalCeilingK);
+        }
+
+        private void ensureBfsCapacity(int vCount) {
+            if (vCount <= bfsQueue.length) return;
+            int nextCap = Math.max(vCount, bfsQueue.length << 1);
+            bfsQueue = new int[nextCap];
+            bfsPrevNode = new int[nextCap];
+            bfsPrevEdge = new Delivery[nextCap];
+        }
+
+        private void augmentComponent(ComponentGroup comp, boolean useHardCap) {
+            int sCount = comp.sourceCount;
+            int vCount = sCount + comp.targetCount;
+            ensureBfsCapacity(vCount);
+            for (int s = 0; s < sCount; s++) {
+                SourceGroup rootSource = comp.sources[s];
+                while (rootSource.remQuanta > 0) {
+                    Arrays.fill(bfsPrevNode, 0, vCount, -1);
+                    Arrays.fill(bfsPrevEdge, 0, vCount, null);
+                    int head = 0;
+                    int tail = 0;
+                    bfsPrevNode[s] = s;
+                    bfsQueue[tail++] = s;
+                    int sinkNode = -1;
+                    while (head < tail && sinkNode < 0) {
+                        int node = bfsQueue[head++];
+                        if (node < sCount) {
+                            SourceGroup sg = comp.sources[node];
+                            int start = (int) Math.floorMod(tick + sg.localIndex, (long) sg.count);
+                            for (int step = 0; step < sg.count; step++) {
+                                Delivery e = sg.members[(start + step) % sg.count];
+                                if (e.component != comp) continue;
+                                long cap = useHardCap ? e.hardCap : e.unitCap;
+                                if (e.assignedQuanta >= cap) continue;
+                                int tNode = sCount + e.targetGroup.localIndex;
+                                if (bfsPrevNode[tNode] >= 0) continue;
+                                bfsPrevNode[tNode] = node;
+                                bfsPrevEdge[tNode] = e;
+                                if (e.targetGroup.remQuanta > 0) {
+                                    sinkNode = tNode;
+                                    break;
+                                }
+                                bfsQueue[tail++] = tNode;
+                            }
+                        } else {
+                            TargetGroup tg = comp.targets[node - sCount];
+                            int start = (int) Math.floorMod(tick + tg.localIndex, (long) tg.wholeCount);
+                            for (int step = 0; step < tg.wholeCount; step++) {
+                                Delivery e = tg.wholeMembers[(start + step) % tg.wholeCount];
+                                if (e.component != comp || e.assignedQuanta <= e.baseQuanta) continue;
+                                int sNode = e.sourceGroup.localIndex;
+                                if (bfsPrevNode[sNode] >= 0) continue;
+                                bfsPrevNode[sNode] = node;
+                                bfsPrevEdge[sNode] = e;
+                                bfsQueue[tail++] = sNode;
+                            }
+                        }
+                    }
+                    if (sinkNode < 0) break;
+                    long delta = Math.min(rootSource.remQuanta, comp.targets[sinkNode - sCount].remQuanta);
+                    for (int cur = sinkNode; cur != s; cur = bfsPrevNode[cur]) {
+                        Delivery e = bfsPrevEdge[cur];
+                        if (bfsPrevNode[cur] < sCount) {
+                            long cap = useHardCap ? e.hardCap : e.unitCap;
+                            delta = Math.min(delta, cap - e.assignedQuanta);
+                        } else {
+                            delta = Math.min(delta, e.assignedQuanta - e.baseQuanta);
+                        }
+                    }
+                    for (int cur = sinkNode; cur != s; cur = bfsPrevNode[cur]) {
+                        Delivery e = bfsPrevEdge[cur];
+                        if (bfsPrevNode[cur] < sCount) {
+                            e.assignedQuanta += delta;
+                        } else {
+                            e.assignedQuanta -= delta;
+                        }
+                    }
+                    rootSource.remQuanta -= delta;
+                    rootSource.assignedLoad += delta;
+                    TargetGroup sinkTg = comp.targets[sinkNode - sCount];
+                    sinkTg.remQuanta -= delta;
+                    sinkTg.assignedLoad += delta;
+                }
+            }
+            Arrays.fill(bfsPrevEdge, 0, vCount, null);
+        }
+
+        private boolean trySparseSwap(ComponentGroup comp, boolean preserveSource, boolean useHardCap) {
+            int sCount = comp.sourceCount;
+            int tCount = comp.targetCount;
+            int vCount = sCount + tCount;
+            ensureBfsCapacity(vCount);
+            Arrays.fill(bfsPrevNode, 0, vCount, -1);
+            Arrays.fill(bfsPrevEdge, 0, vCount, null);
+            int head = 0;
+            int tail = 0;
+            int sStart = (int) Math.floorMod(tick, (long) sCount);
+            for (int k = 0; k < sCount; k++) {
+                int sIdx = (sStart + k) % sCount;
+                SourceGroup sg = comp.sources[sIdx];
+                boolean eligible = preserveSource ? sg.remQuanta > 0 :
+                        (sg.remQuanta == 0 && sg.assignedLoad < sg.maxQuanta);
+                if (eligible) {
+                    bfsPrevNode[sIdx] = sIdx;
+                    bfsQueue[tail++] = sIdx;
+                }
+            }
+            int sinkNode = -1;
+            while (head < tail && sinkNode < 0) {
+                int node = bfsQueue[head++];
+                if (node < sCount) {
+                    SourceGroup sg = comp.sources[node];
+                    int start = (int) Math.floorMod(tick + sg.localIndex, (long) sg.count);
+                    for (int step = 0; step < sg.count; step++) {
+                        Delivery e = sg.members[(start + step) % sg.count];
+                        if (e.component != comp) continue;
+                        long cap = useHardCap ? e.hardCap : e.unitCap;
+                        if (e.assignedQuanta >= cap) continue;
+                        int tNode = sCount + e.targetGroup.localIndex;
+                        if (bfsPrevNode[tNode] >= 0) continue;
+                        bfsPrevNode[tNode] = node;
+                        bfsPrevEdge[tNode] = e;
+                        TargetGroup tg = e.targetGroup;
+                        boolean goal = preserveSource ? (tg.remQuanta == 0 && tg.assignedLoad < tg.maxQuanta) :
+                                tg.remQuanta > 0;
+                        if (goal) {
+                            sinkNode = tNode;
+                            break;
+                        }
+                        bfsQueue[tail++] = tNode;
+                    }
+                } else {
+                    TargetGroup tg = comp.targets[node - sCount];
+                    int start = (int) Math.floorMod(tick + tg.localIndex, (long) tg.wholeCount);
+                    for (int step = 0; step < tg.wholeCount; step++) {
+                        Delivery e = tg.wholeMembers[(start + step) % tg.wholeCount];
+                        long floorBound = useHardCap ? 0L : e.baseQuanta;
+                        if (e.component != comp || e.assignedQuanta <= floorBound) continue;
+                        int sNode = e.sourceGroup.localIndex;
+                        if (bfsPrevNode[sNode] >= 0) continue;
+                        bfsPrevNode[sNode] = node;
+                        bfsPrevEdge[sNode] = e;
+                        bfsQueue[tail++] = sNode;
+                    }
+                }
+            }
+            if (sinkNode < 0) {
+                Arrays.fill(bfsPrevEdge, 0, vCount, null);
+                return false;
+            }
+            int cur = sinkNode;
+            while (bfsPrevNode[cur] != cur) {
+                Delivery e = bfsPrevEdge[cur];
+                int prev = bfsPrevNode[cur];
+                if (prev < sCount) {
+                    e.assignedQuanta += 1L;
+                } else {
+                    e.assignedQuanta -= 1L;
+                }
+                cur = prev;
+            }
+            SourceGroup startSg = comp.sources[cur];
+            TargetGroup endTg = comp.targets[sinkNode - sCount];
+            if (preserveSource) {
+                int tStart = (int) Math.floorMod(tick, (long) tCount);
+                TargetGroup donorTg = null;
+                for (int k = 0; k < tCount; k++) {
+                    TargetGroup cand = comp.targets[(tStart + k) % tCount];
+                    if (cand.remQuanta > 0) {
+                        donorTg = cand;
+                        break;
+                    }
+                }
+                if (donorTg != null) donorTg.remQuanta--;
+                startSg.remQuanta--;
+                startSg.assignedLoad++;
+                endTg.assignedLoad++;
+            } else {
+                SourceGroup donorSg = null;
+                for (int k = 0; k < sCount; k++) {
+                    SourceGroup cand = comp.sources[(sStart + k) % sCount];
+                    if (cand.remQuanta > 0) {
+                        donorSg = cand;
+                        break;
+                    }
+                }
+                if (donorSg != null) donorSg.remQuanta--;
+                startSg.assignedLoad++;
+                endTg.remQuanta--;
+                endTg.assignedLoad++;
+            }
+            Arrays.fill(bfsPrevEdge, 0, vCount, null);
+            return true;
+        }
+
+        private static long gcd(long a, long b) {
+            while (b != 0) {
+                long t = a % b;
+                a = b;
+                b = t;
+            }
+            return a;
+        }
+
+        private void relaxSparseResidual(ComponentGroup comp) {
+            long unmatchedS = 0;
+            for (int s = 0; s < comp.sourceCount; s++) unmatchedS += comp.sources[s].remQuanta;
+            long unmatchedT = 0;
+            for (int t = 0; t < comp.targetCount; t++) unmatchedT += comp.targets[t].remQuanta;
+            if (unmatchedS <= 0 || unmatchedT <= 0) return;
+            long sc = Math.max(1L, comp.sourceCount);
+            long tc = Math.max(1L, comp.targetCount);
+            long period = (sc / gcd(sc, tc)) * tc;
+            long cycle = period > 0 ? Math.floorDiv(tick, period) : tick;
+            int step = 0;
+            while (unmatchedS > 0 && unmatchedT > 0) {
+                boolean preferSource = ((cycle + step) & 1L) == 0L;
+                boolean progressed = trySparseSwap(comp, preferSource, false) ||
+                        trySparseSwap(comp, !preferSource, false) ||
+                        trySparseSwap(comp, preferSource, true) ||
+                        trySparseSwap(comp, !preferSource, true);
+                if (!progressed) break;
+                unmatchedS--;
+                unmatchedT--;
+                step++;
+            }
+            if (unmatchedS > 0 && unmatchedT > 0) {
+                comp.unspentQuanta += Math.min(unmatchedS, unmatchedT);
+            }
+        }
+
+        private static boolean hasRemainingDemand(ComponentGroup comp) {
+            boolean hasSrc = false;
+            for (int s = 0; s < comp.sourceCount; s++) {
+                if (comp.sources[s].remQuanta > 0) {
+                    hasSrc = true;
+                    break;
+                }
+            }
+            if (!hasSrc) return false;
+            for (int t = 0; t < comp.targetCount; t++) {
+                if (comp.targets[t].remQuanta > 0) return true;
+            }
+            return false;
+        }
+
+        private void assignQuantaBeforeSort() {
+            for (int i = 0; i < count; i++) {
+                Delivery d = deliveries.get(i);
+                if (d.route == null) continue;
+                double planned = d.route.spentHu();
+                if (!(planned > 0)) continue;
+                TargetGroup tg = targetGroupFor(d.target, d.targetDemandCap);
+                d.targetGroup = tg;
+                if (d.wholeSource()) {
+                    SourceGroup sg = sourceGroupFor(d.source == null ? d.pipe : d.source);
+                    d.sourceGroup = sg;
+                    d.plannedSpend = planned;
+                    tg.addWhole(d);
+                    sg.add(d);
+                    tg.totalPlanned += planned;
+                    sg.totalPlanned += planned;
+                } else {
+                    d.assignedSpend = planned;
+                }
+            }
+            if (sourceCount == 0) return;
+            int totalNodes = targetCount + sourceCount;
+            if (totalNodes > ufParent.length) {
+                int nextCap = Math.max(totalNodes, ufParent.length << 1);
+                ufParent = new int[nextCap];
+                rootComponentIndex = new int[nextCap];
+            }
+            for (int n = 0; n < totalNodes; n++) {
+                ufParent[n] = n;
+                rootComponentIndex[n] = -1;
+            }
+            for (int g = 0; g < targetCount; g++) {
+                TargetGroup tg = targetPool[g];
+                tg.maxQuanta = tg.totalPlanned > 0 ? (long) Math.ceil(tg.totalPlanned - 1e-9) : 0L;
+                for (int m = 0; m < tg.wholeCount; m++) {
+                    ufUnion(tg.index, targetCount + tg.wholeMembers[m].sourceGroup.index);
+                }
+            }
+            for (int s = 0; s < sourceCount; s++) {
+                SourceGroup sg = sourcePool[s];
+                sg.maxQuanta = sg.totalPlanned > 0 ? (long) Math.ceil(sg.totalPlanned - 1e-9) : 0L;
+                componentForRoot(ufFind(targetCount + sg.index)).addSource(sg);
+            }
+            for (int g = 0; g < targetCount; g++) {
+                TargetGroup tg = targetPool[g];
+                if (tg.wholeCount == 0) continue;
+                ComponentGroup comp = componentForRoot(ufFind(tg.index));
+                comp.addTarget(tg);
+                for (int m = 0; m < tg.wholeCount; m++) {
+                    Delivery d = tg.wholeMembers[m];
+                    d.component = comp;
+                    comp.addMember(d);
+                }
+            }
+            for (int c = 0; c < componentCount; c++) {
+                ComponentGroup comp = componentPool[c];
+                if (comp.count == 0 || comp.targetCount == 0 || comp.sourceCount == 0) continue;
+                // Step 1: Compute exact rotated component marginals (targetQuanta & sourceQuanta).
+                for (int t = 0; t < comp.targetCount; t++) {
+                    TargetGroup tg = comp.targets[t];
+                    double dt = Math.min((double) tg.maxQuanta, tg.totalPlanned);
+                    tg.targetQuanta = (long) Math.floor(dt + 1e-9);
+                    tg.remFrac = Math.max(0.0, dt - tg.targetQuanta);
+                }
+                int tStart = (int) Math.floorMod(tick, (long) comp.targetCount);
+                double tCarry = 0.0;
+                for (int step = 0; step < comp.targetCount; step++) {
+                    TargetGroup tg = comp.targets[(tStart + step) % comp.targetCount];
+                    tCarry += tg.remFrac;
+                    if (tCarry + 1e-9 >= 1.0 && tg.targetQuanta < tg.maxQuanta) {
+                        tg.targetQuanta++;
+                        tCarry -= 1.0;
+                    }
+                }
+                for (int t = 0; t < comp.targetCount; t++) {
+                    comp.targets[t].remQuanta = comp.targets[t].targetQuanta;
+                }
+                for (int s = 0; s < comp.sourceCount; s++) {
+                    SourceGroup sg = comp.sources[s];
+                    double ss = Math.min((double) sg.maxQuanta, sg.totalPlanned);
+                    sg.sourceQuanta = (long) Math.floor(ss + 1e-9);
+                    sg.remFrac = Math.max(0.0, ss - sg.sourceQuanta);
+                }
+                int sStart = (int) Math.floorMod(tick, (long) comp.sourceCount);
+                double sCarry = 0.0;
+                for (int step = 0; step < comp.sourceCount; step++) {
+                    SourceGroup sg = comp.sources[(sStart + step) % comp.sourceCount];
+                    sCarry += sg.remFrac;
+                    if (sCarry + 1e-9 >= 1.0 && sg.sourceQuanta < sg.maxQuanta) {
+                        sg.sourceQuanta++;
+                        sCarry -= 1.0;
+                    }
+                }
+                for (int s = 0; s < comp.sourceCount; s++) {
+                    comp.sources[s].remQuanta = comp.sources[s].sourceQuanta;
+                }
+                // Step 2: Realize (sourceQuanta, targetQuanta) onto component edges via staggered greedy + BFS.
+                for (int m = 0; m < comp.count; m++) {
+                    Delivery e = comp.members[m];
+                    long floorQ = (long) Math.floor(e.plannedSpend + 1e-9);
+                    long ceilQ = (long) Math.ceil(e.plannedSpend - 1e-9);
+                    long edgeMax = Math.max(ceilQ, Math.min(e.sourceGroup.maxQuanta, e.targetGroup.maxQuanta));
+                    long base = Math.min(floorQ, Math.min(edgeMax,
+                            Math.min(e.sourceGroup.remQuanta, e.targetGroup.remQuanta)));
+                    e.baseQuanta = base;
+                    e.assignedQuanta = base;
+                    e.unitCap = Math.max(base, Math.min(ceilQ, edgeMax));
+                    e.hardCap = Math.max(e.unitCap, edgeMax);
+                    e.sourceGroup.remQuanta -= base;
+                    e.sourceGroup.assignedLoad += base;
+                    e.targetGroup.remQuanta -= base;
+                    e.targetGroup.assignedLoad += base;
+                }
+                for (int stepT = 0; stepT < comp.targetCount; stepT++) {
+                    TargetGroup tg = comp.targets[(tStart + stepT) % comp.targetCount];
+                    if (tg.remQuanta <= 0 || tg.wholeCount == 0) continue;
+                    int eStart = (int) Math.floorMod(tick + tg.localIndex, (long) tg.wholeCount);
+                    for (int stepE = 0; stepE < tg.wholeCount && tg.remQuanta > 0; stepE++) {
+                        Delivery e = tg.wholeMembers[(eStart + stepE) % tg.wholeCount];
+                        long room = Math.min(e.unitCap - e.assignedQuanta,
+                                Math.min(e.sourceGroup.remQuanta, tg.remQuanta));
+                        if (room > 0) {
+                            e.assignedQuanta += room;
+                            e.sourceGroup.remQuanta -= room;
+                            e.sourceGroup.assignedLoad += room;
+                            tg.remQuanta -= room;
+                            tg.assignedLoad += room;
+                        }
+                    }
+                }
+                if (hasRemainingDemand(comp)) {
+                    augmentComponent(comp, false);
+                    if (hasRemainingDemand(comp)) augmentComponent(comp, true);
+                    if (hasRemainingDemand(comp)) relaxSparseResidual(comp);
+                }
+                for (int m = 0; m < comp.count; m++) {
+                    Delivery e = comp.members[m];
+                    e.assignedSpend = e.assignedQuanta;
+                }
+            }
+        }
+
+        private void buildOrderedDeliveries() {
+            if (count > ordered.length) {
+                int nextCap = Math.max(count, ordered.length << 1);
+                ordered = new Delivery[nextCap];
+                sortScratch = new Delivery[nextCap];
+            }
+            orderedCount = 0;
+            for (int offset = 0; offset < count; offset++) {
+                Delivery delivery = deliveries.get(HeatDispatchPlan.rotatedIndex(tick, offset, count));
+                if (delivery.route != null && delivery.route.spentHu() > 0) {
+                    ordered[orderedCount++] = delivery;
+                }
+            }
+            boolean alreadySorted = true;
+            for (int i = 1; i < orderedCount; i++) {
+                if (compareCommitOrder(ordered[i - 1], ordered[i]) > 0) {
+                    alreadySorted = false;
+                    break;
+                }
+            }
+            if (alreadySorted) return;
+            Delivery[] src = ordered;
+            Delivery[] dst = sortScratch;
+            for (int width = 1; width < orderedCount; width <<= 1) {
+                for (int left = 0; left < orderedCount; left += (width << 1)) {
+                    int mid = Math.min(left + width, orderedCount);
+                    int right = Math.min(left + (width << 1), orderedCount);
+                    int l = left;
+                    int r = mid;
+                    for (int k = left; k < right; k++) {
+                        if (l < mid && (r >= right || compareCommitOrder(src[l], src[r]) <= 0)) {
+                            dst[k] = src[l++];
+                        } else {
+                            dst[k] = src[r++];
+                        }
+                    }
+                }
+                Delivery[] swap = src;
+                src = dst;
+                dst = swap;
+            }
+            if (src != ordered) {
+                System.arraycopy(src, 0, ordered, 0, orderedCount);
+            }
+        }
+
+        private double execute() {
+            bindNestedCeilings();
+            plan.solve();
+            assignQuantaBeforeSort();
+            buildOrderedDeliveries();
+            double consumed = 0;
+            for (int i = 0; i < orderedCount; i++) {
+                Delivery delivery = ordered[i];
+                double spend = delivery.assignedSpend;
+                if (delivery.wholeSource()) {
+                    double plannedWhole = spend;
+                    double cap = delivery.source == null ? Math.max(0.0, delivery.budget - consumed) :
+                            delivery.source.outputBudget();
+                    spend = Math.min(spend, Math.floor(cap));
+                    double committed = spend > 0 ? delivery.commit(spend, tick) : 0.0;
+                    consumed += committed;
+                    long shortfall = Math.round(plannedWhole - committed);
+                    if (shortfall > 0 && delivery.targetGroup != null) {
+                        delivery.targetGroup.unspentQuanta += shortfall;
+                    }
+                } else if (spend > 0) {
+                    consumed += delivery.commit(spend, tick);
+                }
+            }
+            for (int g = 0; g < targetCount; g++) {
+                TargetGroup tg = targetPool[g];
+                if (tg.unspentQuanta <= 0) continue;
+                if (tg.wholeCount >= 2) {
+                    int start = (int) Math.floorMod(tick, (long) tg.wholeCount);
+                    boolean progressed = true;
+                    while (tg.unspentQuanta > 0 && progressed) {
+                        progressed = false;
+                        for (int step = 0; step < tg.wholeCount && tg.unspentQuanta > 0; step++) {
+                            Delivery d = tg.wholeMembers[(start + step) % tg.wholeCount];
+                            double cap = d.source == null ? Math.max(0.0, d.budget - consumed) :
+                                    d.source.outputBudget();
+                            if (cap < 1.0) continue;
+                            double committed = d.commit(1.0, tick);
+                            if (committed >= 1.0 - 1e-9) {
+                                consumed += committed;
+                                tg.unspentQuanta--;
+                                progressed = true;
+                            }
+                        }
+                    }
+                }
+                if (tg.unspentQuanta > 0 && tg.wholeCount > 0 && tg.wholeMembers[0].component != null) {
+                    tg.wholeMembers[0].component.unspentQuanta += tg.unspentQuanta;
+                    tg.unspentQuanta = 0;
+                }
+            }
+            for (int c = 0; c < componentCount; c++) {
+                ComponentGroup comp = componentPool[c];
+                if (comp.unspentQuanta <= 0 || comp.count < 2) continue;
+                int start = (int) Math.floorMod(tick, (long) comp.count);
+                boolean progressed = true;
+                while (comp.unspentQuanta > 0 && progressed) {
+                    progressed = false;
+                    for (int step = 0; step < comp.count && comp.unspentQuanta > 0; step++) {
+                        Delivery d = comp.members[(start + step) % comp.count];
+                        double cap = d.source == null ? Math.max(0.0, d.budget - consumed) :
+                                d.source.outputBudget();
+                        if (cap < 1.0) continue;
+                        double committed = d.commit(1.0, tick);
+                        if (committed >= 1.0 - 1e-9) {
+                            consumed += committed;
+                            comp.unspentQuanta--;
+                            progressed = true;
+                        }
+                    }
+                }
+            }
+            // A legacy capability without a capacity contract can only be probed synchronously.
+            for (int i = 0; i < count; i++) {
+                Delivery delivery = deliveries.get(HeatDispatchPlan.rotatedIndex(tick, i, count));
+                if (delivery.route != null) continue;
+                double available = delivery.budget - consumed;
+                if (available > 0) consumed += delivery.commit(available, tick);
+            }
+            return consumed;
+        }
+    }
+
+    static final class CeilingKey {
+
+        HeatContainerHandler target;
+        double limitK;
+        HeatDispatchPlan.Budget budget;
+    }
+
+    private static final class TargetGroup {
+
+        IHeatable target;
+        int index;
+        int localIndex;
+        double remainingDemand;
+        double totalPlanned;
+        double remFrac;
+        long maxQuanta;
+        long targetQuanta;
+        long remQuanta;
+        long assignedLoad;
+        Delivery[] wholeMembers = new Delivery[4];
+        int wholeCount;
+        long unspentQuanta;
+
+        void addWhole(Delivery d) {
+            if (wholeCount == wholeMembers.length) {
+                wholeMembers = Arrays.copyOf(wholeMembers, wholeMembers.length << 1);
+            }
+            wholeMembers[wholeCount++] = d;
+        }
+
+        void clear() {
+            target = null;
+            index = 0;
+            localIndex = 0;
+            remainingDemand = 0;
+            totalPlanned = 0;
+            remFrac = 0;
+            maxQuanta = 0;
+            targetQuanta = 0;
+            remQuanta = 0;
+            assignedLoad = 0;
+            Arrays.fill(wholeMembers, 0, wholeCount, null);
+            wholeCount = 0;
+            unspentQuanta = 0;
+        }
+    }
+
+    private static final class SourceGroup {
+
+        Object owner;
+        int index;
+        int localIndex;
+        double totalPlanned;
+        double remFrac;
+        long maxQuanta;
+        long sourceQuanta;
+        long remQuanta;
+        long assignedLoad;
+        Delivery[] members = new Delivery[4];
+        int count;
+
+        void add(Delivery d) {
+            if (count == members.length) {
+                members = Arrays.copyOf(members, members.length << 1);
+            }
+            members[count++] = d;
+        }
+
+        void clear() {
+            owner = null;
+            index = 0;
+            localIndex = 0;
+            totalPlanned = 0;
+            remFrac = 0;
+            maxQuanta = 0;
+            sourceQuanta = 0;
+            remQuanta = 0;
+            assignedLoad = 0;
+            Arrays.fill(members, 0, count, null);
+            count = 0;
+        }
+    }
+
+    private static final class ComponentGroup {
+
+        TargetGroup[] targets = new TargetGroup[4];
+        int targetCount;
+        SourceGroup[] sources = new SourceGroup[4];
+        int sourceCount;
+        Delivery[] members = new Delivery[4];
+        int count;
+        long unspentQuanta;
+
+        void addTarget(TargetGroup tg) {
+            if (targetCount == targets.length) {
+                targets = Arrays.copyOf(targets, targets.length << 1);
+            }
+            tg.localIndex = targetCount;
+            targets[targetCount++] = tg;
+        }
+
+        void addSource(SourceGroup sg) {
+            if (sourceCount == sources.length) {
+                sources = Arrays.copyOf(sources, sources.length << 1);
+            }
+            sg.localIndex = sourceCount;
+            sources[sourceCount++] = sg;
+        }
+
+        void addMember(Delivery d) {
+            if (count == members.length) {
+                members = Arrays.copyOf(members, members.length << 1);
+            }
+            members[count++] = d;
+        }
+
+        void clear() {
+            Arrays.fill(targets, 0, targetCount, null);
+            targetCount = 0;
+            Arrays.fill(sources, 0, sourceCount, null);
+            sourceCount = 0;
+            Arrays.fill(members, 0, count, null);
+            count = 0;
+            unspentQuanta = 0;
+        }
+    }
+
+    private static final class Delivery {
+
+        private HeatContainerHandler source;
+        private HeatContainerHandler receiver;
+        private IHeatable target;
+        private HeatNetHandler pipe;
+        private HeatRoutePath path;
+        private HeatDispatchPlan.Route route;
+        private IHeatRegulatorCover[] covers = new IHeatRegulatorCover[4];
+        private double[] coverFactors = new double[4];
+        private HeatDispatchPlan.Budget[] meters = new HeatDispatchPlan.Budget[4];
+        private int coverCount;
+        private int limitK;
+        private boolean hasActiveCeiling;
+        private ThermalPriority priority;
+        private TargetGroup targetGroup;
+        private SourceGroup sourceGroup;
+        private ComponentGroup component;
+        private double targetDemandCap;
+        private double plannedSpend;
+        private double assignedSpend;
+        private long baseQuanta;
+        private long assignedQuanta;
+        private long unitCap;
+        private long hardCap;
+        private int warningK;
+        private double sourceK;
+        private double thermalCeilingK;
+        private double efficiency;
+        private double budget;
+
+        boolean wholeSource() {
+            return source == null || source.getSensibleHeatLedger() == null;
+        }
+
+        boolean prepare(Dispatch dispatch, HeatContainerHandler source, double amount, double temperature,
+                        IHeatRegulatorCover cover, HeatNetHandler pipe, HeatRoutePath path, IHeatable target,
+                        long tick) {
+            HeatDispatchPlan plan = dispatch.plan;
+            this.source = source;
+            this.pipe = pipe;
+            this.path = path;
+            this.target = target;
+            sourceK = temperature;
+            warningK = (int) Math.ceil(temperature);
+            budget = amount;
+            limitK = Integer.MAX_VALUE;
+            addCover(plan, cover, 1, amount, tick);
+            efficiency = 1;
+            if (path != null) {
+                addCover(plan, pipe.inletCover(), 1, pipe.conductor.remainingTransferHu(), tick);
+                TileEntityHeatConductor[] segments = path.segments();
+                for (int i = 0; i < segments.length; i++) {
+                    double local = segments[i].remainingTransferHu();
+                    if (i > 0) addCover(plan, path.regulator(i, false), efficiency, local, tick);
+                    double retained = 1.0 - segments[i].getNodeData().getHeatLossPerBlock();
+                    efficiency *= retained;
+                    addCover(plan, path.regulator(i, true), efficiency, local * retained, tick);
+                }
+            }
+            receiver = target instanceof HeatContainerHandler handler && handler.getSensibleHeatLedger() != null ?
+                    handler : null;
+            IHeatPriorityProvider provider = target instanceof IHeatPriorityProvider p ? p : null;
+            if (!(efficiency > 0 && efficiency <= 1) || (receiver == null && sourceK > limitK)) return false;
+            double maximum = remaining(amount);
+            if (maximum <= 0) {
+                if (pipe != null && pipe.lastTransferOverheatLimit == 0) {
+                    pipe.lastTransferFailure = RecipeFailureCode.PIPE_THROTTLED;
+                }
+                return false;
+            }
+            if (source == null && provider == null && target.getHeatCapacity() <= 0) return true;
+            SensibleHeatLedger from = source == null ? null : source.getSensibleHeatLedger();
+            SensibleHeatLedger to = receiver == null ? null : receiver.getSensibleHeatLedger();
+            boolean plateau = false;
+            if (from != null && to != null) {
+                plateau = sourceK == from.spec().maxTemperature && sourceK == to.spec().maxTemperature &&
+                        sourceK == to.temperatureK();
+                maximum = HeatPhysicsKernel.conductionLimit(from.spec(), from.storedHu(), to.spec(), to.storedHu(),
+                        source.getConductance(), plateau ? Math.min(maximum, source.getPlatformRate()) : maximum);
+            }
+            double demand = receiver == null ? target.getHeatCapacity() - (double) target.getHeatStored() :
+                    receiver.inputBudget();
+            if (receiver == null && target.getHeatCapacity() <= 0) demand = amount;
+            if (provider != null) demand = Math.min(demand, provider.getHeatDemandHu());
+            IHeatRegulatorCover receiverCover = null;
+            double receiverQuota = 0;
+            int effectiveLimitK = limitK;
+            if (receiver != null) {
+                double accepted = receiver.receiveHeat(maximum * efficiency, sourceK, limitK, true);
+                maximum = Math.min(maximum, accepted / efficiency);
+                receiverCover = receiver.getRegulator(receiver.getMetaTileEntity().getFrontFacing());
+                if (receiverCover != null) {
+                    effectiveLimitK = Math.min(effectiveLimitK, receiverCover.getMaxAllowedTargetTempK());
+                    receiverQuota = receiver.receiveHeat(receiver.inputBudget(), receiver.getMaxTemperature(),
+                            Integer.MAX_VALUE, true);
+                    if (!(receiverQuota > 0)) return false;
+                }
+            }
+            thermalCeilingK = Math.min(sourceK, effectiveLimitK);
+            hasActiveCeiling = to != null && thermalCeilingK < to.spec().maxTemperature;
+            double ceilingRoom = hasActiveCeiling ?
+                    Math.max(0.0, SensibleHeatLedger.maximumHu(to.spec(), thermalCeilingK) - to.storedHu()) :
+                    Double.POSITIVE_INFINITY;
+            if (!(demand > 0 && maximum > 0 && ceilingRoom > 0)) return false;
+            priority = provider == null ? ThermalPriority.PREHEAT_READY : provider.getThermalPriority();
+            targetDemandCap = demand;
+            int weight = provider == null ? 1 : provider.getHeatWeight();
+            if (weight <= 0) return false;
+            route = plan.offer(plan.budget(source == null ? pipe : source, amount, from),
+                    plan.budget(target, demand, to), priority, weight, efficiency, maximum);
+            if (plateau) route.limitBy(plan.budget(from, source.getPlatformRate(), null), 1);
+            if (receiverCover != null) {
+                route.limitBy(plan.budget(receiverCover, receiverQuota, null), efficiency);
+            }
+            if (hasActiveCeiling) {
+                dispatch.registerCeiling(receiver, thermalCeilingK, ceilingRoom);
+            }
+            for (int i = 0; i < coverCount; i++) {
+                route.limitBy(meters[i], coverFactors[i]);
+            }
+            if (path != null) {
+                double factor = 1;
+                boolean includesEntry = false;
+                for (TileEntityHeatConductor segment : path.segments()) {
+                    includesEntry |= segment == pipe.conductor;
+                    route.limitBy(plan.budget(segment, segment.remainingTransferHu(), null), factor);
+                    factor *= 1.0 - segment.getNodeData().getHeatLossPerBlock();
+                }
+                if (!includesEntry) {
+                    route.limitBy(plan.budget(pipe.conductor, pipe.conductor.remainingTransferHu(), null), 1);
+                }
+            }
+            return true;
+        }
+
+        private void addCover(HeatDispatchPlan plan, IHeatRegulatorCover cover, double factor, double local,
+                              long tick) {
+            if (cover == null) return;
+            if (coverCount == covers.length) {
+                covers = Arrays.copyOf(covers, coverCount * 2);
+                meters = Arrays.copyOf(meters, coverCount * 2);
+                coverFactors = Arrays.copyOf(coverFactors, coverCount * 2);
+            }
+            limitK = Math.min(limitK, cover.getMaxAllowedTargetTempK());
+            long quota = filter(cover, (long) Math.ceil(local), warningK, tick, true);
+            meters[coverCount] = plan.budget(cover, quota, null);
+            covers[coverCount] = cover;
+            coverFactors[coverCount++] = factor;
+        }
+
+        private double remaining(double available) {
+            if (source != null) available = Math.min(available, source.outputBudget());
+            if (path == null) return available;
+            available = Math.min(available, pipe.conductor.remainingTransferHu());
+            double factor = 1;
+            for (TileEntityHeatConductor segment : path.segments()) {
+                available = Math.min(available, segment.remainingTransferHu() / factor);
+                factor *= 1.0 - segment.getNodeData().getHeatLossPerBlock();
+            }
+            return available;
+        }
+
+        double commit(double spend, long tick) {
+            spend = remaining(spend);
+            if (targetGroup != null) {
+                spend = Math.min(spend, targetGroup.remainingDemand / efficiency);
+            }
+            for (int i = 0; i < coverCount; i++) {
+                double flow = spend * coverFactors[i];
+                double credit = meters[i].prepaidHu();
+                if (flow <= credit) continue;
+                long request = (long) Math.ceil(flow - credit);
+                long quota = filter(covers[i], request, warningK, tick, true);
+                double allowed = credit + quota;
+                if (allowed < flow || (flow - credit) > quota) {
+                    spend = allowed / coverFactors[i];
+                    while (spend > 0 && (spend * coverFactors[i] > allowed ||
+                            (spend * coverFactors[i] - credit) > quota)) {
+                        spend = Math.nextDown(spend);
+                    }
+                }
+            }
+            if (wholeSource()) {
+                spend = Math.floor(spend);
+                if (receiver != null && spend >= 1.0) {
+                    double maxAccept = receiver.receiveHeat(spend * efficiency, sourceK, limitK, true);
+                    if (maxAccept + 1e-9 < spend * efficiency) {
+                        spend = Math.floor((maxAccept + 1e-9) / efficiency);
+                    }
+                }
+            }
+            if (!(spend > 0)) return 0;
+            double offered = spend * efficiency;
+            double gain;
+            if (receiver != null) {
+                gain = Math.min(offered, receiver.receiveHeat(offered, sourceK, limitK, false));
+            } else {
+                long whole = (long) offered;
+                if (whole <= 0) return 0;
+                long accepted = target.transferHeat(whole, (int) sourceK);
+                if (accepted < 0 || accepted > whole) {
+                    GTLog.logger.error("Heat container {} returned {} HU for a {} HU offer",
+                            target.getClass().getName(), accepted, whole);
+                }
+                gain = Math.min(whole, Math.max(0, accepted));
+            }
+            if (!(gain > 0)) return 0;
+            if (targetGroup != null) {
+                targetGroup.remainingDemand = Math.max(0.0, targetGroup.remainingDemand - gain);
+            }
+            double spent = gain == offered ? spend : Math.min(spend, gain / efficiency);
+            if (wholeSource()) spent = Math.min(spend, Math.ceil(spent));
+            if (source != null) source.debitOutput(spent);
+            for (int i = 0; i < coverCount; i++) {
+                double flow = coverFactors[i] == efficiency ? gain : spent * coverFactors[i];
+                long charge = meters[i].chargeWholeHu(flow);
+                filter(covers[i], charge, warningK, tick, false);
+            }
+            if (path != null) {
+                double factor = 1;
+                boolean includesEntry = false;
+                for (TileEntityHeatConductor segment : path.segments()) {
+                    includesEntry |= segment == pipe.conductor;
+                    segment.consumeTransferHu(spent * factor);
+                    factor *= 1.0 - segment.getNodeData().getHeatLossPerBlock();
+                }
+                if (!includesEntry) pipe.conductor.consumeTransferHu(spent);
+                pipe.net.recordTransfer(spent, gain);
+                pipe.net.reportHeatSource(pipe.conductor.getPos(), warningK);
+                pipe.lastTransferFailure = RecipeFailureCode.NONE;
+            }
+            return spent;
+        }
+
+        void clear() {
+            source = null;
+            receiver = null;
+            target = null;
+            pipe = null;
+            path = null;
+            route = null;
+            priority = null;
+            targetGroup = null;
+            sourceGroup = null;
+            component = null;
+            targetDemandCap = 0;
+            plannedSpend = 0;
+            assignedSpend = 0;
+            baseQuanta = 0;
+            assignedQuanta = 0;
+            unitCap = 0;
+            hardCap = 0;
+            hasActiveCeiling = false;
+            Arrays.fill(covers, 0, coverCount, null);
+            Arrays.fill(meters, 0, coverCount, null);
+            coverCount = 0;
+        }
     }
 
     @Override

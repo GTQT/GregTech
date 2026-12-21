@@ -1131,6 +1131,9 @@ metaitem.cover.screen.name=电脑屏幕覆盖板
 metaitem.cover.screen.tooltip=作§f覆盖板§7时显示§f数据§7。
 metaitem.cover.shutter.name=扇板
 metaitem.cover.shutter.tooltip=作§f覆盖板§7时§f阻止§7机器侧面的任何§f传输§7行为。
+metaitem.cover.heat.regulator.name=热流调节覆盖板
+metaitem.cover.heat.regulator.tooltip.1=作§f覆盖板§7时§f限制热流量（HU/t）与目标温度上限（K）§7。
+metaitem.cover.heat.regulator.tooltip.2=§7可安装在热仓与热导管道侧面，不改变管网拓扑连通性。
 
 metaitem.cover.solar.panel.name=太阳能板
 metaitem.cover.solar.panel.ulv.name=超低压太阳能板（§8ULV§r）
@@ -1765,6 +1768,11 @@ cover.voiding.message.enabled=已启用销毁覆盖板
 
 cover.shutter.message.disabled=扇板已禁用
 cover.shutter.message.enabled=扇板已启用
+cover.heat.regulator.message.disabled=热流调节覆盖板已禁用
+cover.heat.regulator.message.enabled=热流调节覆盖板已启用
+cover.heat.regulator.status=调节器状态
+cover.heat.regulator.flux_limit=最大热流量（HU/t）
+cover.heat.regulator.temp_limit=目标温度上限（K）
 
 cover.smart_item_filter.title=智能物品过滤
 cover.smart_item_filter.filtering_mode.electrolyzer=电解机
@@ -8993,7 +9001,7 @@ gregtech.fluid_pipe.not_gas_proof=§4气体可能泄漏！
 
 gregtech.heat_conductor.max_temperature=§c温度上限：§f%,d K
 gregtech.heat_conductor.heat_transfer=§e热传导率：§f%,d HU/t
-gregtech.heat_conductor.heat_loss=§c热损失/米：§f%.1f%%
+gregtech.heat_conductor.heat_loss=§c热损失/米：§f%.2f%%
 
 gregtech.item_pipe.priority=§9优先级：§f%,d
 
@@ -10470,3 +10478,37 @@ gregtech.mui.machine_side.set_fluids=设为流体输出口
 gregtech.mui.machine_side.is_front=当前正面
 gregtech.mui.machine_side.is_items=当前物品输出面
 gregtech.mui.machine_side.is_fluids=当前流体输出面
+
+# Thermal Trend Panel
+gregtech.heat.trend.button.tooltip=热力诊断与 30 秒趋势
+gregtech.heat.trend.title=热力趋势（30 秒）
+gregtech.heat.trend.pause=暂停
+gregtech.heat.trend.resume=继续
+gregtech.heat.trend.pause.tooltip=冻结或继续客户端曲线采样
+gregtech.heat.trend.none=无
+gregtech.heat.trend.header.temp=温度：%1$s / %2$s K（需求：%3$s）
+gregtech.heat.trend.header.margin=安全裕度：%1$s
+gregtech.heat.trend.header.stored=热存量：%1$s / %2$s HU
+gregtech.heat.trend.header.flux=净热流：%1$s HU/t（输入 %2$s / 输出 %3$s）
+gregtech.heat.trend.legend=§b温度 §6热存量 §a净热流 §e需求 §c上限
+gregtech.heat.trend.axis.past=-30秒
+gregtech.heat.trend.axis.now=当前
+gregtech.heat.trend.cursor.time=§7采样时刻：§f%1$s
+gregtech.heat.trend.cursor.temp=§b温度：§f%1$s / %2$s K
+gregtech.heat.trend.cursor.required=§e配方需求：§f%1$s K
+gregtech.heat.trend.cursor.margin=安全裕度：%1$s K
+gregtech.heat.trend.cursor.stored=§6存储热量：§f%1$s / %2$s HU
+gregtech.heat.trend.cursor.supply=§2供热输入：§f%1$s HU/t
+gregtech.heat.trend.cursor.demand=§d耗热需求：§f%1$s HU/t
+gregtech.heat.trend.cursor.flux=§a净热流量：§f%1$s HU/t
+gregtech.heat.trend.trace.temp=温度
+gregtech.heat.trend.trace.stored=存量
+gregtech.heat.trend.trace.supply=供热
+gregtech.heat.trend.trace.demand=需热
+gregtech.heat.trend.trace.net=净流
+gregtech.heat.trend.trace.margin=裕度
+gregtech.heat.trend.trace.toggle.tooltip=点击显示或隐藏该曲线
+gregtech.heat.ui.temperature=温度：%1$s / %2$s K
+gregtech.heat.ui.energy=能量：%1$s / %2$s EU
+gregtech.heat.ui.working_enabled=工作已启用
+gregtech.heat.ui.working_disabled=工作已停用

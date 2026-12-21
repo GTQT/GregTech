@@ -49,6 +49,13 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     private WeakReference<HeatNet> currentHeatNet = new WeakReference<>(null);
     private int temperature = HeatNet.AMBIENT_TEMPERATURE;
     private final OverheatWarning overheatWarning = new OverheatWarning();
+    private HeatConductorProperties operatingProperties;
+
+    @Override
+    public HeatConductorProperties getNodeData() {
+        if (operatingProperties == null) operatingProperties = getPipeBlock().createProperties(this);
+        return operatingProperties;
+    }
 
     public OverheatWarning getOverheatWarning() {
         return overheatWarning;
@@ -78,6 +85,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     @Override
     public void onLoad() {
         super.onLoad();
+        operatingProperties = null;
         if (world != null && !world.isRemote && !TaskScheduler.isPreviewWorld(world.getClass())) {
             // 区块重新加载时把网络当前温度捡回来
             syncNetworkTemperature();
@@ -90,6 +98,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     private void syncNetworkTemperature() {
         HeatNet net = getHeatNet();
         if (net != null) {
+            net.refreshProperties(getPos(), getNodeData());
             setTemperature(net.getNetworkTemperature());
         }
     }
@@ -106,13 +115,17 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     // 热传导率是"这根管子每 tick 能过多少热"，是管子整体的属性，
     // 不能因为接了 6 个面就变成 6 倍。所以额度记在 TileEntity 上，同一个 tick 内所有面共用。
 
-    private long transferBudgetUsed;
+    private double transferBudgetUsed;
     private long transferBudgetTick = -1L;
 
     /**
      * 本 tick 这根管子还能通过多少热量（HU）。额度在每个世界 tick 开始时重置。
      */
     public long getRemainingTransferBudget() {
+        return (long) remainingTransferHu();
+    }
+
+    public double remainingTransferHu() {
         World world = getWorld();
         if (world == null) return 0L;
         long now = world.getTotalWorldTime();
@@ -120,14 +133,19 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
             transferBudgetTick = now;
             transferBudgetUsed = 0L;
         }
-        return HeatTransferMath.computeRemainingBudget(getNodeData().getHeatTransfer(), transferBudgetUsed);
+        return Math.max(0, getNodeData().getHeatTransfer() - transferBudgetUsed);
     }
 
     /** 记下本 tick 实际通过的热量。 */
     public void consumeTransferBudget(long amount) {
-        if (amount > 0) {
-            transferBudgetUsed += amount;
+        if (amount > 0) consumeTransferHu(amount);
+    }
+
+    public void consumeTransferHu(double amount) {
+        if (!(amount >= 0) || amount > Math.nextUp(remainingTransferHu())) {
+            throw new IllegalStateException("Heat transfer exceeded pipe budget at " + pos);
         }
+        transferBudgetUsed += amount;
     }
 
     public void setTemperature(int temperature) {
@@ -226,6 +244,7 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
     @Override
     public void readFromNBT(@NotNull NBTTagCompound compound) {
         super.readFromNBT(compound);
+        operatingProperties = null;
         // 缺键时 getInteger 会给出 0，那不是环境温度
         temperature = compound.hasKey("Temp") ? compound.getInteger("Temp") : HeatNet.AMBIENT_TEMPERATURE;
     }
