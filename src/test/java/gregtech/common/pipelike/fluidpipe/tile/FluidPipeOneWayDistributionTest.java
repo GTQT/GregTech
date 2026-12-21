@@ -1,11 +1,7 @@
 package gregtech.common.pipelike.fluidpipe.tile;
 
-import gregtech.api.GregTechAPI;
-import gregtech.api.unification.material.MarkerMaterials;
-import gregtech.api.unification.material.Material;
-import gregtech.api.unification.material.Materials;
+import gregtech.api.modules.IModuleManager;
 import gregtech.api.unification.material.properties.FluidPipeProperties;
-import gregtech.api.unification.material.registry.MarkerMaterialRegistry;
 import gregtech.common.pipelike.fluidpipe.net.PipeTankList;
 import gregtech.testutil.HeadlessServerWorld;
 import gregtech.testutil.RecipeUnitTestFixtures;
@@ -32,18 +28,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class FluidPipeOneWayDistributionTest {
 
-    private static MarkerMaterialRegistry prevMarkerRegistry;
-    private static Material prevStone;
+    private static IModuleManager prevModuleManager;
     private static Capability<IFluidHandler> prevFluidCap;
     private static Fluid water;
 
     @SuppressWarnings("unchecked")
     @BeforeAll
     static void registerFluid() {
-        prevMarkerRegistry = GregTechAPI.markerMaterialRegistry;
-        if (GregTechAPI.markerMaterialRegistry == null) GregTechAPI.markerMaterialRegistry = MarkerMaterialRegistry.getInstance();
-        prevStone = Materials.Stone;
-        if (Materials.Stone == null) Materials.Stone = MarkerMaterials.Empty;
+        prevModuleManager = RecipeUnitTestFixtures.initHeadless();
         prevFluidCap = CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY;
         if (CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY == null) {
             CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY = Mockito.mock(Capability.class, Mockito.CALLS_REAL_METHODS);
@@ -54,8 +46,7 @@ class FluidPipeOneWayDistributionTest {
     @AfterAll
     static void restoreStatics() {
         CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY = prevFluidCap;
-        Materials.Stone = prevStone;
-        GregTechAPI.markerMaterialRegistry = prevMarkerRegistry;
+        RecipeUnitTestFixtures.restoreModuleManager(prevModuleManager);
     }
 
     @Test

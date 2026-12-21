@@ -25,6 +25,7 @@ public class WirelessComputationNetwork {
     private String networkName;
     private final Map<Integer, WirelessComputationChannel> channels = new LinkedHashMap<>();
     private int nextChannelId = 1;
+    private boolean dirty;
 
     public WirelessComputationNetwork(UUID networkId, String networkName) {
         this.networkId = networkId;
@@ -47,6 +48,7 @@ public class WirelessComputationNetwork {
         int id = nextChannelId++;
         WirelessComputationChannel channel = new WirelessComputationChannel(id, normalizeChannelName(name, id));
         channels.put(id, channel);
+        dirty = true;
         return channel;
     }
 
@@ -61,6 +63,7 @@ public class WirelessComputationNetwork {
     public boolean deleteChannel(int channelId) {
         if (channels.size() <= 1 || !channels.containsKey(channelId)) return false;
         channels.remove(channelId);
+        dirty = true;
         return true;
     }
 
@@ -119,14 +122,15 @@ public class WirelessComputationNetwork {
     }
 
     public boolean checkAndClearDirty() {
-        boolean dirty = false;
+        boolean wasDirty = dirty;
+        dirty = false;
         for (WirelessComputationChannel channel : channels.values()) {
-            dirty |= channel.checkAndClearDirty();
+            wasDirty |= channel.checkAndClearDirty();
         }
-        return dirty;
+        return wasDirty;
     }
 
     public UUID getNetworkId() { return networkId; }
     public String getNetworkName() { return networkName; }
-    public void setNetworkName(String networkName) { this.networkName = networkName; }
+    public void setNetworkName(String networkName) { this.networkName = networkName; dirty = true; }
 }

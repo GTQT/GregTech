@@ -28,6 +28,7 @@ public class WirelessEnergyNetwork {
     private final Map<Integer, WirelessEnergyChannel> channels = new LinkedHashMap<>();
     private NBTTagList rejectedChannels = new NBTTagList();
     private int nextChannelId = 1;
+    private boolean dirty;
 
     public WirelessEnergyNetwork(UUID networkId, String networkName) {
         this.networkId = networkId;
@@ -54,6 +55,7 @@ public class WirelessEnergyNetwork {
         int id = nextChannelId++;
         WirelessEnergyChannel channel = new WirelessEnergyChannel(id, normalizeChannelName(name, id));
         channels.put(id, channel);
+        dirty = true;
         return channel;
     }
 
@@ -79,6 +81,7 @@ public class WirelessEnergyNetwork {
             if (remainder-- > 0) allocation = allocation.add(BigInteger.ONE);
             channel.insert(allocation);
         }
+        dirty = true;
         return true;
     }
 
@@ -169,16 +172,17 @@ public class WirelessEnergyNetwork {
     }
 
     public boolean checkAndClearDirty() {
-        boolean dirty = false;
+        boolean wasDirty = dirty;
+        dirty = false;
         for (WirelessEnergyChannel channel : channels.values()) {
-            dirty |= channel.checkAndClearDirty();
+            wasDirty |= channel.checkAndClearDirty();
         }
-        return dirty;
+        return wasDirty;
     }
 
     public UUID getNetworkId() { return networkId; }
     public String getNetworkName() { return networkName; }
-    public void setNetworkName(String networkName) { this.networkName = networkName; }
+    public void setNetworkName(String networkName) { this.networkName = networkName; dirty = true; }
     public BigInteger getStored() {
         WirelessEnergyChannel channel = getDefaultChannel();
         return channel == null ? BigInteger.ZERO : channel.getStored();

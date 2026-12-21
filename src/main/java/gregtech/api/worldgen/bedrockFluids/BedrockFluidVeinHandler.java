@@ -2,7 +2,6 @@ package gregtech.api.worldgen.bedrockFluids;
 
 import gregtech.api.GTValues;
 import gregtech.api.GregTechAPI;
-import gregtech.api.util.FileUtility;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.random.XoShiRo256PlusPlusRandom;
 import gregtech.api.worldgen.VeinSelection;
@@ -21,6 +20,7 @@ import net.minecraftforge.fml.relauncher.Side;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -149,10 +149,17 @@ public class BedrockFluidVeinHandler {
     public static void addFluidDeposit(BedrockFluidDepositDefinition definition) {
         veinList.put(definition, definition.getWeight());
         totalWeightMap.clear();
+        if (!veinCache.isEmpty()) {
+            BedrockFluidVeinPersistence.resolveUnresolvedEntries(
+                    veinCache.values(), Collections.singletonList(definition));
+        }
     }
 
     public static void recalculateChances(boolean mutePackets) {
         totalWeightMap.clear();
+        if (!veinCache.isEmpty() && !veinList.isEmpty()) {
+            BedrockFluidVeinPersistence.resolveUnresolvedEntries(veinCache.values(), veinList.keySet());
+        }
         if (!mutePackets && FMLCommonHandler.instance().getEffectiveSide() == Side.SERVER) {
             HashMap<FluidVeinWorldEntry, Integer> packetMap = new HashMap<>();
             for (Map.Entry<ChunkPosDimension, FluidVeinWorldEntry> entry : BedrockFluidVeinHandler.veinCache
@@ -235,8 +242,11 @@ public class BedrockFluidVeinHandler {
         if (info == null) return;
 
         if (ignoreVeinStats) {
+            int before = info.getOperationsRemaining();
             info.decreaseOperations(amount);
-            BedrockFluidVeinSaveData.setDirty();
+            if (info.getOperationsRemaining() != before) {
+                BedrockFluidVeinSaveData.setDirty();
+            }
             return;
         }
 
@@ -247,8 +257,11 @@ public class BedrockFluidVeinHandler {
             return;
 
         if (definition.getDepletionChance() == 100 || GTValues.RNG.nextInt(100) < definition.getDepletionChance()) {
+            int before = info.getOperationsRemaining();
             info.decreaseOperations(definition.getDepletionAmount());
-            BedrockFluidVeinSaveData.setDirty();
+            if (info.getOperationsRemaining() != before) {
+                BedrockFluidVeinSaveData.setDirty();
+            }
         }
     }
 
@@ -263,6 +276,7 @@ public class BedrockFluidVeinHandler {
 
         private BedrockFluidDepositDefinition vein;
         private String unresolvedVeinName;
+        private NBTTagCompound unresolvedNbt;
         private int fluidYield;
         private int operationsRemaining;
 
@@ -278,6 +292,34 @@ public class BedrockFluidVeinHandler {
             return this.vein;
         }
 
+        @Nullable
+        public String getUnresolvedVeinName() {
+            return this.unresolvedVeinName;
+        }
+
+        public boolean isUnresolved() {
+            return this.unresolvedNbt != null;
+        }
+
+        public void setDefinition(@Nullable BedrockFluidDepositDefinition definition) {
+            this.vein = definition;
+            this.unresolvedVeinName = null;
+            this.unresolvedNbt = null;
+        }
+
+        public boolean tryResolve(@NotNull Iterable<BedrockFluidDepositDefinition> definitions) {
+            if (this.unresolvedVeinName == null) {
+                return false;
+            }
+            BedrockFluidDepositDefinition matched = BedrockFluidVeinPersistence
+                    .findMatchingDefinition(this.unresolvedVeinName, definitions);
+            if (matched == null) {
+                return false;
+            }
+            setDefinition(matched);
+            return true;
+        }
+
         public int getFluidYield() {
             return this.fluidYield;
         }
@@ -288,43 +330,56 @@ public class BedrockFluidVeinHandler {
 
         @SuppressWarnings("unused")
         public void setOperationsRemaining(int amount) {
+            if (isUnresolved()) return;
             this.operationsRemaining = amount;
         }
 
         public void decreaseOperations(int amount) {
-            if (unresolvedVeinName != null || amount <= 0) return;
-            operationsRemaining = Math.max(0, operationsRemaining - amount);
+            this.operationsRemaining = BedrockFluidVeinPersistence.decreaseOperations(
+                    this.operationsRemaining, amount, isUnresolved());
         }
 
         public NBTTagCompound writeToNBT() {
+            if (unresolvedNbt != null) {
+                return unresolvedNbt.copy();
+            }
             NBTTagCompound tag = new NBTTagCompound();
             tag.setInteger("fluidYield", fluidYield);
             tag.setInteger("operationsRemaining", operationsRemaining);
             if (vein != null) {
                 tag.setString("vein", vein.getDepositName());
-            } else if (unresolvedVeinName != null) {
-                tag.setString("vein", unresolvedVeinName);
             }
             return tag;
         }
 
         @NotNull
         public static FluidVeinWorldEntry readFromNBT(@NotNull NBTTagCompound tag) {
+            return readFromNBT(tag, veinList.keySet());
+        }
+
+        @NotNull
+        static FluidVeinWorldEntry readFromNBT(@NotNull NBTTagCompound tag,
+                                               @NotNull Iterable<BedrockFluidDepositDefinition> definitions) {
             FluidVeinWorldEntry info = new FluidVeinWorldEntry();
             info.fluidYield = tag.getInteger("fluidYield");
             info.operationsRemaining = tag.getInteger("operationsRemaining");
 
             if (tag.hasKey("vein")) {
-                String s = tag.getString("vein");
-                if (!s.isEmpty()) {
-                    for (BedrockFluidDepositDefinition definition : veinList.keySet()) {
-                        // old save data can have deposit names with native separators, get rid of those
-                        if (FileUtility.nativeSepToSlash(s).equalsIgnoreCase(definition.getDepositName()))
-                            info.vein = definition;
-                    }
-                    if (info.vein == null) {
-                        GTLog.logger.error("Unresolved bedrock fluid vein '{}', preserving name without depleting", s);
-                        info.unresolvedVeinName = s;
+                if (!tag.hasKey("vein", BedrockFluidVeinPersistence.NBT_TAG_STRING)) {
+                    GTLog.logger.error(
+                            "Corrupt non-string bedrock fluid vein tag {}, preserving raw NBT without depleting",
+                            tag.getTag("vein"));
+                    info.unresolvedNbt = tag.copy();
+                } else {
+                    String s = tag.getString("vein");
+                    if (!s.isEmpty()) {
+                        info.vein = BedrockFluidVeinPersistence.findMatchingDefinition(s, definitions);
+                        if (info.vein == null) {
+                            GTLog.logger.error("Unresolved bedrock fluid vein '{}', preserving name without depleting",
+                                    s);
+                            info.unresolvedVeinName = s;
+                            info.unresolvedNbt = tag.copy();
+                        }
                     }
                 }
             }

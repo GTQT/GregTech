@@ -44,6 +44,9 @@ public class CommandWirelessComputeCleanup extends CommandBase {
         if (savedData == null) {
             throw new CommandException("Wireless computation service is not available.");
         }
+        if (savedData.isCorruptProtected()) {
+            throw new CommandException("Wireless computation data is corrupt-protected; refusing to modify networks.");
+        }
 
         List<UUID> candidates = new ArrayList<>();
         for (Map.Entry<UUID, WirelessComputationNetwork> entry : savedData.getAllNetworks().entrySet()) {
