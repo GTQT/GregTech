@@ -1,6 +1,5 @@
 package gregtech.common.blocks;
 
-import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.info.MaterialFlags;
@@ -80,8 +79,7 @@ public class BlockLeanOre extends Block implements IBlockOre {
     @SuppressWarnings("deprecation")
     @Override
     public net.minecraft.block.material.Material getMaterial(@NotNull IBlockState state) {
-        String harvestTool = getHarvestTool(state);
-        if (harvestTool != null && harvestTool.equals(ToolClasses.SHOVEL)) {
+        if (BlockOreHelper.isGroundMaterial(getHarvestTool(state))) {
             return net.minecraft.block.material.Material.GROUND;
         }
         return net.minecraft.block.material.Material.ROCK;
@@ -105,7 +103,9 @@ public class BlockLeanOre extends Block implements IBlockOre {
 
         // Fallback: drop the block itself if crushed form doesn't exist
         StoneType stoneType = state.getValue(STONE_TYPE);
-        if (stoneType.shouldBeDroppedAsItem || StoneType.STONE_TYPE_REGISTRY.getIDForObject(stoneType) < 16) {
+        boolean dropAsItem = stoneType.shouldBeDroppedAsItem;
+        if (BlockOreHelper.shouldDropSelfOnEmptyUnifier(dropAsItem,
+                dropAsItem ? 0 : StoneType.STONE_TYPE_REGISTRY.getIDForObject(stoneType))) {
             return super.getItemDropped(state, rand, fortune);
         } else {
             IBlockState stoneOre = OreConfigUtils.getOreForMaterial(this.material).get(StoneTypes.STONE);
@@ -116,13 +116,14 @@ public class BlockLeanOre extends Block implements IBlockOre {
     @Override
     public int damageDropped(@NotNull IBlockState state) {
         ItemStack crushedStack = OreDictUnifier.get(OrePrefix.crushed, this.material);
-        return crushedStack.isEmpty() ? 0 : crushedStack.getItemDamage();
+        boolean hasDrop = !crushedStack.isEmpty();
+        return BlockOreHelper.resolveDamageDropped(hasDrop, hasDrop ? crushedStack.getItemDamage() : 0);
     }
 
     @Override
     public int quantityDropped(IBlockState state, int fortune, @NotNull Random random) {
         // Lean ore: base 1 drop, fortune gives +0~1 extra per level (less generous than regular ore)
-        int base = 1 + random.nextInt(fortune + 1);
+        int base = BlockOreHelper.rollLeanOreDropQuantity(fortune, random);
 
         ItemStack crushedStack = OreDictUnifier.get(OrePrefix.crushed, this.material);
         return crushedStack.isEmpty() ? super.quantityDropped(state, fortune, random) : base;
@@ -145,7 +146,7 @@ public class BlockLeanOre extends Block implements IBlockOre {
 
     @Override
     public int getHarvestLevel(IBlockState state) {
-        return Math.max(state.getValue(STONE_TYPE).stoneMaterial.getBlockHarvestLevel(),
+        return BlockOreHelper.resolveHarvestLevel(state.getValue(STONE_TYPE).stoneMaterial.getBlockHarvestLevel(),
                 material.getBlockHarvestLevel());
     }
 
@@ -163,10 +164,8 @@ public class BlockLeanOre extends Block implements IBlockOre {
     @Override
     @SuppressWarnings("deprecation")
     public IBlockState getStateFromMeta(int meta) {
-        if (meta >= STONE_TYPE.getAllowedValues().size()) {
-            meta = 0;
-        }
-        return getDefaultState().withProperty(STONE_TYPE, STONE_TYPE.getAllowedValues().get(meta));
+        int resolved = BlockOreHelper.resolveMetaIndex(meta, STONE_TYPE.getAllowedValues().size());
+        return getDefaultState().withProperty(STONE_TYPE, STONE_TYPE.getAllowedValues().get(resolved));
     }
 
     @Override
@@ -186,14 +185,15 @@ public class BlockLeanOre extends Block implements IBlockOre {
         if (side != EnumFacing.UP) return false;
 
         StoneType stoneType = world.getBlockState(pos).getValue(STONE_TYPE);
-        return stoneType.stoneMaterial.hasFlag(MaterialFlags.FLAMMABLE);
+        return BlockOreHelper.isFireSource(side, stoneType.stoneMaterial.hasFlag(MaterialFlags.FLAMMABLE));
     }
 
     @Override
     public void getSubBlocks(@NotNull CreativeTabs tab, @NotNull NonNullList<ItemStack> list) {
         if (tab == CreativeTabs.SEARCH || tab == GTCreativeTabs.TAB_GREGTECH_ORES) {
             blockState.getValidStates().stream()
-                    .filter(state -> state.getValue(STONE_TYPE).shouldBeDroppedAsItem)
+                    .filter(state -> BlockOreHelper.shouldIncludeSubBlock(true,
+                            state.getValue(STONE_TYPE).shouldBeDroppedAsItem))
                     .forEach(blockState -> list.add(GTUtility.toItem(blockState)));
         }
     }

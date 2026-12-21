@@ -38,10 +38,7 @@ public class PropertyStoneType extends PropertyHelper<StoneType> {
     @Override
     public Optional<StoneType> parseValue(@NotNull String value) {
         StoneType stoneType = StoneType.STONE_TYPE_REGISTRY.getObject(value);
-        if (stoneType != null && this.allowedValues.contains(stoneType)) {
-            return Optional.of(stoneType);
-        }
-        return Optional.absent();
+        return BlockPropertyHelper.resolveStoneTypeValue(stoneType, this.allowedValues);
     }
 
     @NotNull

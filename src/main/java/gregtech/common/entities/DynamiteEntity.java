@@ -3,10 +3,8 @@ package gregtech.common.entities;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.projectile.EntityThrowable;
 import net.minecraft.init.Blocks;
-import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumParticleTypes;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -30,22 +28,24 @@ public class DynamiteEntity extends EntityThrowable {
 
     @Override
     protected void entityInit() {
-        ticksUntilExplosion = 80 + world.rand.nextInt(60);
+        ticksUntilExplosion = DynamiteHelper.rollInitialFuseTicks(world.rand);
     }
 
     @Override
     protected void onImpact(RayTraceResult result) {
-        if (result.sideHit == EnumFacing.UP) {
+        if (result == null) {
+            return;
+        }
+        int action = DynamiteHelper.resolveImpactAction(result.sideHit);
+        if (action == DynamiteHelper.IMPACT_STICK_GROUND) {
             inGround = true;
             blockPosCollidedAt = result.getBlockPos();
-        } else {
-            if (result.sideHit.getAxis() == EnumFacing.Axis.Z) {
-                this.motionZ = 0;
-            } else if (result.sideHit.getAxis() == EnumFacing.Axis.X) {
-                this.motionX = 0;
-            } else if (result.sideHit.getAxis() == EnumFacing.Axis.Y) {
-                this.motionY = 0;
-            }
+        } else if (action == DynamiteHelper.IMPACT_ZERO_Z) {
+            this.motionZ = 0;
+        } else if (action == DynamiteHelper.IMPACT_ZERO_X) {
+            this.motionX = 0;
+        } else if (action == DynamiteHelper.IMPACT_ZERO_Y) {
+            this.motionY = 0;
         }
     }
 
@@ -58,14 +58,17 @@ public class DynamiteEntity extends EntityThrowable {
 
         ticksUntilExplosion--;
 
-        if (world.rand.nextInt(3) == 2) {
-            world.spawnParticle(EnumParticleTypes.SMOKE_NORMAL, this.posX, this.posY, this.posZ, -this.motionX * 0.05f,
-                    this.inGround ? 0.05f : -this.motionY * 0.05f, -this.motionZ * 0.05f);
+        if (DynamiteHelper.shouldSpawnSmokeParticle(world.rand.nextInt(DynamiteHelper.SMOKE_ROLL_BOUND))) {
+            world.spawnParticle(EnumParticleTypes.SMOKE_NORMAL, this.posX, this.posY, this.posZ,
+                    DynamiteHelper.computeSmokeVelocityAxis(this.motionX),
+                    DynamiteHelper.computeSmokeVelocityY(this.motionY, this.inGround),
+                    DynamiteHelper.computeSmokeVelocityAxis(this.motionZ));
         }
 
-        if (ticksUntilExplosion < 0 && !world.isRemote) {
+        if (DynamiteHelper.shouldExplode(ticksUntilExplosion, world.isRemote)) {
             EntityLivingBase thrower = getThrower();
-            world.createExplosion(thrower == null ? this : thrower, this.posX, this.posY, this.posZ, 1.5f, true);
+            world.createExplosion(thrower == null ? this : thrower, this.posX, this.posY, this.posZ,
+                    DynamiteHelper.EXPLOSION_STRENGTH, true);
             this.setDead();
             return;
         }
@@ -76,15 +79,16 @@ public class DynamiteEntity extends EntityThrowable {
             }
 
             this.inGround = false;
-            this.motionX *= this.rand.nextFloat() * 0.2F;
-            this.motionY *= this.rand.nextFloat() * 0.2F;
-            this.motionZ *= this.rand.nextFloat() * 0.2F;
+            this.motionX = DynamiteHelper.dampenReleasedMotion(this.motionX, this.rand.nextFloat());
+            this.motionY = DynamiteHelper.dampenReleasedMotion(this.motionY, this.rand.nextFloat());
+            this.motionZ = DynamiteHelper.dampenReleasedMotion(this.motionZ, this.rand.nextFloat());
         }
 
         Vec3d vec3d = new Vec3d(this.posX, this.posY, this.posZ);
-        Vec3d vec3d1 = new Vec3d(this.posX + this.motionX + (this.motionX > 0 ? 0.5f : -0.5f),
-                this.posY + this.motionY + (this.motionY > 0 ? 0.2f : -0.2f),
-                this.posZ + this.motionZ + (this.motionZ > 0 ? 0.2f : -0.2f));
+        Vec3d vec3d1 = new Vec3d(
+                DynamiteHelper.computeRayTraceTargetX(this.posX, this.motionX),
+                DynamiteHelper.computeRayTraceTargetYZ(this.posY, this.motionY),
+                DynamiteHelper.computeRayTraceTargetYZ(this.posZ, this.motionZ));
         RayTraceResult raytraceresult = this.world.rayTraceBlocks(vec3d, vec3d1);
 
         if (raytraceresult != null) {
@@ -99,48 +103,29 @@ public class DynamiteEntity extends EntityThrowable {
         this.posX += this.motionX;
         this.posY += this.motionY;
         this.posZ += this.motionZ;
-        float f = MathHelper.sqrt(this.motionX * this.motionX + this.motionZ * this.motionZ);
-        this.rotationYaw = (float) (MathHelper.atan2(this.motionX, this.motionZ) * (180D / Math.PI));
-        this.rotationPitch = (float) (MathHelper.atan2(this.motionY, f) * (180D / Math.PI));
+        float targetYaw = DynamiteHelper.computeTargetYaw(this.motionX, this.motionZ);
+        float targetPitch = DynamiteHelper.computeTargetPitch(this.motionX, this.motionY, this.motionZ);
+        this.prevRotationPitch = DynamiteHelper.unwrapPrevAngle(targetPitch, this.prevRotationPitch);
+        this.prevRotationYaw = DynamiteHelper.unwrapPrevAngle(targetYaw, this.prevRotationYaw);
+        this.rotationPitch = DynamiteHelper.smoothAngle(targetPitch, this.prevRotationPitch);
+        this.rotationYaw = DynamiteHelper.smoothAngle(targetYaw, this.prevRotationYaw);
 
-        while (this.rotationPitch - this.prevRotationPitch < -180.0F) {
-            this.prevRotationPitch -= 360.0F;
-        }
-
-        while (this.rotationPitch - this.prevRotationPitch >= 180.0F) {
-            this.prevRotationPitch += 360.0F;
-        }
-
-        while (this.rotationYaw - this.prevRotationYaw < -180.0F) {
-            this.prevRotationYaw -= 360.0F;
-        }
-
-        while (this.rotationYaw - this.prevRotationYaw >= 180.0F) {
-            this.prevRotationYaw += 360.0F;
-        }
-
-        this.rotationPitch = this.prevRotationPitch + (this.rotationPitch - this.prevRotationPitch) * 0.2F;
-        this.rotationYaw = this.prevRotationYaw + (this.rotationYaw - this.prevRotationYaw) * 0.2F;
-        float f1 = 0.99F;
-        float f2 = this.getGravityVelocity();
-
-        if (this.isInWater()) {
+        float gravity = this.getGravityVelocity();
+        boolean inWater = this.isInWater();
+        if (inWater) {
             for (int j = 0; j < 4; ++j) {
-                this.world.spawnParticle(EnumParticleTypes.WATER_BUBBLE, this.posX - this.motionX * 0.25D,
-                        this.posY - this.motionY * 0.25D, this.posZ - this.motionZ * 0.25D, this.motionX, this.motionY,
-                        this.motionZ);
+                this.world.spawnParticle(EnumParticleTypes.WATER_BUBBLE,
+                        DynamiteHelper.computeWaterBubblePos(this.posX, this.motionX),
+                        DynamiteHelper.computeWaterBubblePos(this.posY, this.motionY),
+                        DynamiteHelper.computeWaterBubblePos(this.posZ, this.motionZ),
+                        this.motionX, this.motionY, this.motionZ);
             }
-
-            f1 = 0.8F;
         }
 
-        this.motionX *= f1;
-        this.motionY *= f1;
-        this.motionZ *= f1;
-
-        if (!this.hasNoGravity()) {
-            this.motionY -= f2;
-        }
+        float drag = DynamiteHelper.getDragFactor(inWater);
+        this.motionX *= drag;
+        this.motionY = DynamiteHelper.applyDragAndGravityY(this.motionY, drag, this.hasNoGravity(), gravity);
+        this.motionZ *= drag;
 
         this.setPosition(this.posX, this.posY, this.posZ);
     }

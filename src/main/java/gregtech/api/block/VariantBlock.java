@@ -27,8 +27,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Array;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -47,13 +45,7 @@ public abstract class VariantBlock<T extends IStringSerializable & Comparable<T>
     }
 
     protected void updateHarvestLevels() {
-        if (VALUES.length > 0 && VALUES[0] instanceof IStateHarvestLevel stateHarvestLevel) {
-            for (T t : VALUES) {
-                IBlockState state = getState(t);
-                setHarvestLevel(stateHarvestLevel.getHarvestTool(state),
-                        stateHarvestLevel.getHarvestLevel(state), state);
-            }
-        }
+        VariantBlockHelper.applyHarvestLevels(VALUES, this::getState, this::setHarvestLevel);
     }
 
     @Override
@@ -93,19 +85,7 @@ public abstract class VariantBlock<T extends IStringSerializable & Comparable<T>
 
     @NotNull
     protected Collection<T> computeVariants() {
-        Class<T> enumClass = null;
-        for (Class<?> innerClazz : getClass().getClasses()) {
-            var enums = innerClazz.getEnumConstants();
-            if (enums != null && enums[0] instanceof IStringSerializable) {
-                // noinspection unchecked
-                enumClass = (Class<T>) innerClazz;
-                break;
-            }
-        }
-        if (enumClass == null) {
-            enumClass = getActualTypeParameter(getClass(), VariantBlock.class);;
-        }
-        return Arrays.asList(enumClass.getEnumConstants());
+        return VariantBlockHelper.resolveVariantEnumConstants(getClass(), VariantBlock.class);
     }
 
     @Override
@@ -131,7 +111,8 @@ public abstract class VariantBlock<T extends IStringSerializable & Comparable<T>
     @Override
     @SuppressWarnings("deprecation")
     public IBlockState getStateFromMeta(int meta) {
-        return getDefaultState().withProperty(VARIANT, meta % VALUES.length);
+        return getDefaultState().withProperty(VARIANT,
+                VariantBlockHelper.resolveVariantMetaIndex(meta, VALUES.length));
     }
 
     @Override
@@ -140,22 +121,8 @@ public abstract class VariantBlock<T extends IStringSerializable & Comparable<T>
     }
 
     // magic is here
-    @SuppressWarnings("unchecked")
     protected static <T, R> Class<T> getActualTypeParameter(Class<? extends R> thisClass, Class<R> declaringClass) {
-        Type type = thisClass.getGenericSuperclass();
-
-        while (!(type instanceof ParameterizedType pType) || pType.getRawType() != declaringClass) {
-            if (type instanceof ParameterizedType) {
-                type = ((Class<?>) ((ParameterizedType) type).getRawType()).getGenericSuperclass();
-            } else {
-                type = ((Class<?>) type).getGenericSuperclass();
-            }
-        }
-        var arg = pType.getActualTypeArguments()[0];
-        if (!(arg instanceof Class<?>)) {
-            throw new ClassCastException(String.format("cannot cast %s to a class!", arg));
-        }
-        return (Class<T>) pType.getActualTypeArguments()[0];
+        return VariantBlockHelper.resolveActualTypeParameter(thisClass, declaringClass);
     }
 
     protected static class PropertyIntMap<O extends Comparable<O> & IStringSerializable>

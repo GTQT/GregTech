@@ -1,12 +1,13 @@
 package gregtech.core.sound.internal;
 
-import gregtech.api.GTValues;
 import gregtech.api.GregTechAPI;
+import gregtech.api.modules.IModuleContainer;
 import gregtech.api.sound.ISoundManager;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.ISound;
 import net.minecraft.client.audio.PositionedSoundRecord;
+import net.minecraft.client.audio.SoundHandler;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvent;
@@ -43,51 +44,52 @@ public class SoundManager implements ISoundManager {
 
     @Override
     public SoundEvent registerSound(String soundName) {
-        String containerId = GregTechAPI.moduleManager.getLoadedContainer().getID();
-        if (containerId == null) containerId = GTValues.MODID;
+        IModuleContainer container = GregTechAPI.moduleManager != null ?
+                GregTechAPI.moduleManager.getLoadedContainer() : null;
+        String containerId = SoundManagerHelper.resolveSoundDomain(container != null ? container.getID() : null);
         return registerSound(containerId, soundName);
     }
 
     @SideOnly(Side.CLIENT)
     @Override
     public ISound startTileSound(ResourceLocation soundName, float volume, BlockPos pos) {
-        return startTileSound(soundName, volume, 1.0F, pos);
+        return startTileSound(soundName, volume, SoundManagerHelper.DEFAULT_TILE_SOUND_PITCH, pos);
     }
 
     @SideOnly(Side.CLIENT)
     @Override
     public ISound startTileSound(ResourceLocation soundName, float volume, float pitch, BlockPos pos) {
         ISound sound = soundMap.get(pos);
-        if (sound != null && Minecraft.getMinecraft().getSoundHandler().isSoundPlaying(sound)) {
-            // If the pitch changed significantly, restart the sound
-            if (sound instanceof PositionedSoundRecord) {
-                // PositionedSoundRecord pitch is immutable, so we must restart if pitch changed
-                float currentPitch = sound.getPitch();
-                if (Math.abs(currentPitch - pitch) > 0.05F) {
-                    Minecraft.getMinecraft().getSoundHandler().stopSound(sound);
-                    soundMap.remove(pos);
-                } else {
-                    return sound;
-                }
-            } else {
-                return sound;
-            }
+        SoundHandler soundHandler = Minecraft.getMinecraft().getSoundHandler();
+        boolean isPlaying = sound != null && soundHandler.isSoundPlaying(sound);
+        boolean isPositioned = isPlaying && sound instanceof PositionedSoundRecord;
+        float currentPitch = isPositioned ? sound.getPitch() : 0.0F;
+        int action = SoundManagerHelper.resolveTileSoundAction(
+                sound != null, isPlaying, isPositioned, currentPitch, pitch);
+        if (action == SoundManagerHelper.TILE_SOUND_ACTION_KEEP) {
+            return sound;
+        }
+        if (action == SoundManagerHelper.TILE_SOUND_ACTION_RESTART) {
+            soundHandler.stopSound(sound);
+            SoundManagerHelper.removeTrackedSound(soundMap, pos);
         }
         sound = new PositionedSoundRecord(soundName, SoundCategory.BLOCKS, volume, pitch,
-                true, 0, ISound.AttenuationType.LINEAR, pos.getX() + 0.5F, pos.getY() + 0.5F, pos.getZ() + 0.5F);
+                true, 0, ISound.AttenuationType.LINEAR,
+                SoundManagerHelper.blockCenterCoordinate(pos.getX()),
+                SoundManagerHelper.blockCenterCoordinate(pos.getY()),
+                SoundManagerHelper.blockCenterCoordinate(pos.getZ()));
 
-        soundMap.put(pos, sound);
-        Minecraft.getMinecraft().getSoundHandler().playSound(sound);
+        SoundManagerHelper.putTrackedSound(soundMap, pos, sound);
+        soundHandler.playSound(sound);
         return sound;
     }
 
     @SideOnly(Side.CLIENT)
     @Override
     public void stopTileSound(BlockPos pos) {
-        ISound sound = soundMap.get(pos);
+        ISound sound = SoundManagerHelper.removeTrackedSound(soundMap, pos);
         if (sound != null) {
             Minecraft.getMinecraft().getSoundHandler().stopSound(sound);
-            soundMap.remove(pos);
         }
     }
 }

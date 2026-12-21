@@ -103,23 +103,20 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import com.google.common.collect.ImmutableMap;
-import it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap;
-import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
-import static gregtech.api.unification.material.info.MaterialFlags.*;
+import static gregtech.api.unification.material.info.MaterialFlags.FORCE_GENERATE_BLOCK;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FRAME;
+import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SHEET;
 import static gregtech.api.util.GTUtility.gregtechId;
 
 public class MetaBlocks {
@@ -131,7 +128,7 @@ public class MetaBlocks {
     public static final Map<String, BlockFluidPipe[]> FLUID_PIPES = new Object2ObjectOpenHashMap<>();
     public static final Map<String, BlockItemPipe[]> ITEM_PIPES = new Object2ObjectOpenHashMap<>();
     public static final Map<String, BlockOpticalPipe[]> OPTICAL_PIPES = new Object2ObjectOpenHashMap<>();
-    public static final BlockLaserPipe[] LASER_PIPES = new BlockLaserPipe[OpticalPipeType.values().length];
+    public static final BlockLaserPipe[] LASER_PIPES = new BlockLaserPipe[LaserPipeType.values().length];
     public static BlockLongDistancePipe LD_ITEM_PIPE;
     public static BlockLongDistancePipe LD_FLUID_PIPE;
 
@@ -323,12 +320,12 @@ public class MetaBlocks {
 
         for (EnumDyeColor color : EnumDyeColor.values()) {
             BlockLamp block = new BlockLamp(color);
-            block.setRegistryName(color.getName() + "_lamp");
-            block.setTranslationKey("gregtech_lamp." + color.getName());
+            block.setRegistryName(MetaBlocksHelper.lampRegistryName(color.getName(), false));
+            block.setTranslationKey(MetaBlocksHelper.lampTranslationKey(color.getName(), false));
             LAMPS.put(color, block);
             block = new BlockLampBorderless(color);
-            block.setRegistryName("borderless_" + color.getName() + "_lamp");
-            block.setTranslationKey("gregtech_lamp_borderless." + color.getName());
+            block.setRegistryName(MetaBlocksHelper.lampRegistryName(color.getName(), true));
+            block.setTranslationKey(MetaBlocksHelper.lampTranslationKey(color.getName(), true));
             BORDERLESS_LAMPS.put(color, block);
         }
 
@@ -398,18 +395,20 @@ public class MetaBlocks {
                 EnumDyeColor.BLACK);
         STUDS.setRegistryName("studs");
 
-        createGeneratedBlock(m -> m.hasProperty(PropertyKey.DUST) && m.hasFlag(GENERATE_FRAME),
-                MetaBlocks::createFrameBlock);
-        createGeneratedBlock(m -> m.hasProperty(PropertyKey.ORE) && m.hasProperty(PropertyKey.DUST),
-                MetaBlocks::createSurfaceRockBlock);
+        createGeneratedBlock(m -> MetaBlocksHelper.shouldGenerateFrame(m.hasProperty(PropertyKey.DUST),
+                m.hasFlag(GENERATE_FRAME)), MetaBlocks::createFrameBlock);
+        createGeneratedBlock(m -> MetaBlocksHelper.shouldGenerateSurfaceRock(m.hasProperty(PropertyKey.ORE),
+                m.hasProperty(PropertyKey.DUST)), MetaBlocks::createSurfaceRockBlock);
 
         createGeneratedBlock(
-                material -> (material.hasProperty(PropertyKey.INGOT) || material.hasProperty(PropertyKey.GEM) ||
-                        material.hasFlag(FORCE_GENERATE_BLOCK)) && !OrePrefix.block.isIgnored(material),
+                material -> MetaBlocksHelper.shouldGenerateCompressed(material.hasProperty(PropertyKey.INGOT),
+                        material.hasProperty(PropertyKey.GEM), material.hasFlag(FORCE_GENERATE_BLOCK),
+                        OrePrefix.block.isIgnored(material)),
                 MetaBlocks::createCompressedBlock);
 
         createGeneratedBlock(
-                material -> material.hasFlag(GENERATE_SHEET) && !OrePrefix.sheet.isIgnored(material),
+                material -> MetaBlocksHelper.shouldGenerateSheet(material.hasFlag(GENERATE_SHEET),
+                        OrePrefix.sheet.isIgnored(material)),
                 MetaBlocks::createSheetBlock);
 
         registerTileEntity();
@@ -444,29 +443,15 @@ public class MetaBlocks {
     protected static void createGeneratedBlock(Predicate<Material> materialPredicate,
                                                TriConsumer<String, Material[], Integer> blockGenerator) {
         for (MaterialRegistry registry : GregTechAPI.materialManager.getRegistries()) {
-            Int2ObjectMap<Material[]> blocksToGenerate = new Int2ObjectAVLTreeMap<>();
-            for (Material material : registry) {
-                if (materialPredicate.test(material)) {
-                    int id = material.getId();
-                    int metaBlockID = id / 16;
-                    int subBlockID = id % 16;
-
-                    if (!blocksToGenerate.containsKey(metaBlockID)) {
-                        Material[] materials = new Material[16];
-                        Arrays.fill(materials, Materials.NULL);
-                        blocksToGenerate.put(metaBlockID, materials);
-                    }
-
-                    blocksToGenerate.get(metaBlockID)[subBlockID] = material;
-                }
-            }
-            blocksToGenerate.forEach((key, value) -> blockGenerator.accept(registry.getModid(), value, key));
+            MetaBlocksHelper.packByMaterialId(registry, materialPredicate, Material::getId,
+                    Material[]::new, Materials.NULL,
+                    (materials, key) -> blockGenerator.accept(registry.getModid(), materials, key));
         }
     }
 
     private static void createCompressedBlock(String modid, Material[] materials, int index) {
         BlockCompressed block = BlockCompressed.create(materials);
-        block.setRegistryName(modid, "meta_block_compressed_" + index);
+        block.setRegistryName(modid, MetaBlocksHelper.generatedBlockRegistryName("compressed", index));
         for (Material m : materials) {
             COMPRESSED.put(m, block);
         }
@@ -475,7 +460,7 @@ public class MetaBlocks {
 
     private static void createFrameBlock(String modid, Material[] materials, int index) {
         BlockFrame block = BlockFrame.create(materials);
-        block.setRegistryName(modid, "meta_block_frame_" + index);
+        block.setRegistryName(modid, MetaBlocksHelper.generatedBlockRegistryName("frame", index));
         for (Material m : materials) {
             FRAMES.put(m, block);
         }
@@ -484,7 +469,7 @@ public class MetaBlocks {
 
     private static void createSheetBlock(String modid, Material[] materials, int index) {
         BlockSheet block = BlockSheet.create(materials);
-        block.setRegistryName(modid, "meta_block_sheet_" + index);
+        block.setRegistryName(modid, MetaBlocksHelper.generatedBlockRegistryName("sheet", index));
         for (Material m : materials) {
             SHEETS.put(m, block);
         }
@@ -493,7 +478,7 @@ public class MetaBlocks {
 
     private static void createSurfaceRockBlock(String modid, Material[] materials, int index) {
         BlockSurfaceRock block = BlockSurfaceRock.create(materials);
-        block.setRegistryName(modid, "meta_block_surface_rock_" + index);
+        block.setRegistryName(modid, MetaBlocksHelper.generatedBlockRegistryName("surface_rock", index));
         for (Material m : materials) {
             SURFACE_ROCK.put(m, block);
         }
@@ -727,29 +712,38 @@ public class MetaBlocks {
         }
 
         for (BlockSurfaceRock block : SURFACE_ROCK_BLOCKS) {
-            blockColors.registerBlockColorHandler((s, w, p, i) -> i == 1 ? block.getGtMaterial(s).getMaterialRGB() : -1,
+            blockColors.registerBlockColorHandler(
+                    (s, w, p, i) -> MetaBlocksHelper.resolveSurfaceRockTint(i, block.getGtMaterial(s).getMaterialRGB()),
                     block);
         }
 
         for (BlockOre block : ORES) {
-            blockColors.registerBlockColorHandler((s, w, p, i) -> i == 1 ? block.material.getMaterialRGB() : 0xFFFFFF,
+            blockColors.registerBlockColorHandler(
+                    (s, w, p, i) -> MetaBlocksHelper.resolveOreTint(i, block.material.getMaterialRGB()),
                     block);
-            itemColors.registerItemColorHandler((s, i) -> i == 1 ? block.material.getMaterialRGB() : 0xFFFFFF, block);
+            itemColors.registerItemColorHandler(
+                    (s, i) -> MetaBlocksHelper.resolveOreTint(i, block.material.getMaterialRGB()),
+                    block);
         }
 
         for (BlockLeanOre block : LEAN_ORES) {
-            blockColors.registerBlockColorHandler((s, w, p, i) -> i == 1 ? block.material.getMaterialRGB() : 0xFFFFFF,
+            blockColors.registerBlockColorHandler(
+                    (s, w, p, i) -> MetaBlocksHelper.resolveOreTint(i, block.material.getMaterialRGB()),
                     block);
-            itemColors.registerItemColorHandler((s, i) -> i == 1 ? block.material.getMaterialRGB() : 0xFFFFFF, block);
+            itemColors.registerItemColorHandler(
+                    (s, i) -> MetaBlocksHelper.resolveOreTint(i, block.material.getMaterialRGB()),
+                    block);
         }
 
         blockColors.registerBlockColorHandler(
-                (s, w, p, i) -> MACHINE_CASING.getState(s) == BlockMachineCasing.MachineCasingType.ULV ?
-                        0xFFFFFF : ConfigHolder.client.defaultPaintingColor,
+                (s, w, p, i) -> MetaBlocksHelper.resolveMachineCasingTint(
+                        MACHINE_CASING.getState(s) == BlockMachineCasing.MachineCasingType.ULV,
+                        ConfigHolder.client.defaultPaintingColor),
                 MACHINE_CASING);
         itemColors.registerItemColorHandler(
-                (s, i) -> MACHINE_CASING.getState(s) == BlockMachineCasing.MachineCasingType.ULV ?
-                        0xFFFFFF : ConfigHolder.client.defaultPaintingColor,
+                (s, i) -> MetaBlocksHelper.resolveMachineCasingTint(
+                        MACHINE_CASING.getState(s) == BlockMachineCasing.MachineCasingType.ULV,
+                        ConfigHolder.client.defaultPaintingColor),
                 MACHINE_CASING);
 
         blockColors.registerBlockColorHandler((s, w, p, i) -> ConfigHolder.client.defaultPaintingColor,
@@ -878,32 +872,6 @@ public class MetaBlocks {
     }
 
     public static String statePropertiesToString(Map<IProperty<?>, Comparable<?>> properties) {
-        StringBuilder stringbuilder = new StringBuilder();
-
-        List<Entry<IProperty<?>, Comparable<?>>> entries = properties.entrySet().stream()
-                .sorted(Comparator.comparing(c -> c.getKey().getName()))
-                .collect(Collectors.toList());
-
-        for (Map.Entry<IProperty<?>, Comparable<?>> entry : entries) {
-            if (stringbuilder.length() != 0) {
-                stringbuilder.append(",");
-            }
-
-            IProperty<?> property = entry.getKey();
-            stringbuilder.append(property.getName());
-            stringbuilder.append("=");
-            stringbuilder.append(getPropertyName(property, entry.getValue()));
-        }
-
-        if (stringbuilder.length() == 0) {
-            stringbuilder.append("normal");
-        }
-
-        return stringbuilder.toString();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T extends Comparable<T>> String getPropertyName(IProperty<T> property, Comparable<?> value) {
-        return property.getName((T) value);
+        return MetaBlocksHelper.statePropertiesToString(properties);
     }
 }

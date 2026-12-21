@@ -46,12 +46,12 @@ public class BlockLamp extends Block {
     public static final PropertyBool INVERTED = PropertyBool.create("inverted");
     public static final PropertyBool POWERED = PropertyBool.create("powered");
 
-    public static final int BLOOM_FLAG = 1;
-    public static final int LIGHT_FLAG = 2;
-    public static final int INVERTED_FLAG = 4;
-    public static final int POWERED_FLAG = 8;
+    public static final int BLOOM_FLAG = BlockLampHelper.BLOOM_FLAG;
+    public static final int LIGHT_FLAG = BlockLampHelper.LIGHT_FLAG;
+    public static final int INVERTED_FLAG = BlockLampHelper.INVERTED_FLAG;
+    public static final int POWERED_FLAG = BlockLampHelper.POWERED_FLAG;
 
-    public static final int ITEM_FLAGS = INVERTED_FLAG | LIGHT_FLAG | BLOOM_FLAG; // ignore powered state
+    public static final int ITEM_FLAGS = BlockLampHelper.ITEM_FLAGS; // ignore powered state
 
     public final EnumDyeColor color;
 
@@ -70,11 +70,11 @@ public class BlockLamp extends Block {
     }
 
     public boolean isLightEnabled(ItemStack stack) {
-        return (stack.getMetadata() & LIGHT_FLAG) == 0;
+        return BlockLampHelper.isLightEnabled(stack.getMetadata());
     }
 
     public boolean isBloomEnabled(ItemStack stack) {
-        return (stack.getMetadata() & BLOOM_FLAG) == 0;
+        return BlockLampHelper.isBloomEnabled(stack.getMetadata());
     }
 
     public boolean isInverted(IBlockState state) {
@@ -90,7 +90,7 @@ public class BlockLamp extends Block {
     }
 
     public int getItemMetadataStates() {
-        return 8;
+        return BlockLampHelper.ITEM_METADATA_STATES;
     }
 
     @NotNull
@@ -101,7 +101,7 @@ public class BlockLamp extends Block {
 
     @Override
     public int damageDropped(@NotNull IBlockState state) {
-        return getMetaFromState(state) & ITEM_FLAGS;
+        return BlockLampHelper.damageDropped(getMetaFromState(state));
     }
 
     @NotNull
@@ -109,34 +109,32 @@ public class BlockLamp extends Block {
     @SuppressWarnings("deprecation")
     public IBlockState getStateFromMeta(int meta) {
         return getDefaultState()
-                .withProperty(BLOOM, (meta & BLOOM_FLAG) == 0)
-                .withProperty(LIGHT, (meta & LIGHT_FLAG) == 0)
-                .withProperty(INVERTED, (meta & INVERTED_FLAG) != 0)
-                .withProperty(POWERED, (meta & POWERED_FLAG) != 0);
+                .withProperty(BLOOM, BlockLampHelper.isBloomEnabled(meta))
+                .withProperty(LIGHT, BlockLampHelper.isLightEnabled(meta))
+                .withProperty(INVERTED, BlockLampHelper.isInverted(meta))
+                .withProperty(POWERED, BlockLampHelper.isPowered(meta));
     }
 
     @Override
     public int getMetaFromState(IBlockState state) {
-        int meta = 0;
-        if (!state.getValue(BLOOM)) meta |= BLOOM_FLAG;
-        if (!state.getValue(LIGHT)) meta |= LIGHT_FLAG;
-        if (state.getValue(INVERTED)) meta |= INVERTED_FLAG;
-        if (state.getValue(POWERED)) meta |= POWERED_FLAG;
-        return meta;
+        return BlockLampHelper.encodeMeta(state.getValue(BLOOM), state.getValue(LIGHT),
+                state.getValue(INVERTED), state.getValue(POWERED));
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public int getLightValue(IBlockState state) {
-        return state.getValue(LIGHT) && isLightActive(state) ? 15 : 0;
+        return BlockLampHelper.getLightValue(state.getValue(LIGHT), state.getValue(INVERTED),
+                state.getValue(POWERED));
     }
 
     @Override
     public void onBlockAdded(World world, @NotNull BlockPos pos, @NotNull IBlockState state) {
         if (!world.isRemote) {
-            boolean powered = state.getValue(POWERED);
-            if (powered != world.isBlockPowered(pos)) {
-                world.setBlockState(pos, state.withProperty(POWERED, !powered), state.getValue(LIGHT) ? 2 | 8 : 2);
+            int action = BlockLampHelper.resolveBlockAddedAction(state.getValue(POWERED), world.isBlockPowered(pos));
+            if (action == BlockLampHelper.ACTION_SET_POWERED || action == BlockLampHelper.ACTION_SET_UNPOWERED) {
+                world.setBlockState(pos, state.withProperty(POWERED, action == BlockLampHelper.ACTION_SET_POWERED),
+                        BlockLampHelper.getSetBlockStateFlags(state.getValue(LIGHT)));
             }
         }
     }
@@ -146,20 +144,24 @@ public class BlockLamp extends Block {
     public void neighborChanged(@NotNull IBlockState state, World world, @NotNull BlockPos pos, @NotNull Block block,
                                 @NotNull BlockPos fromPos) {
         if (!world.isRemote) {
-            if (state.getValue(POWERED)) {
-                if (!world.isBlockPowered(pos)) {
-                    world.scheduleUpdate(pos, this, 4);
-                }
-            } else if (world.isBlockPowered(pos)) {
-                world.setBlockState(pos, state.withProperty(POWERED, true), state.getValue(LIGHT) ? 2 | 8 : 2);
+            int action = BlockLampHelper.resolveNeighborChangedAction(state.getValue(POWERED),
+                    world.isBlockPowered(pos));
+            if (action == BlockLampHelper.ACTION_SCHEDULE_UNPOWER) {
+                world.scheduleUpdate(pos, this, BlockLampHelper.UNPOWER_DELAY_TICKS);
+            } else if (action == BlockLampHelper.ACTION_SET_POWERED) {
+                world.setBlockState(pos, state.withProperty(POWERED, true),
+                        BlockLampHelper.getSetBlockStateFlags(state.getValue(LIGHT)));
             }
         }
     }
 
     @Override
     public void updateTick(World world, @NotNull BlockPos pos, @NotNull IBlockState state, @NotNull Random rand) {
-        if (!world.isRemote && state.getValue(POWERED) && !world.isBlockPowered(pos)) {
-            world.setBlockState(pos, state.withProperty(POWERED, false), state.getValue(LIGHT) ? 2 | 8 : 2);
+        if (!world.isRemote && state.getValue(POWERED) &&
+                BlockLampHelper.resolveUpdateTickAction(true, world.isBlockPowered(pos)) ==
+                        BlockLampHelper.ACTION_SET_UNPOWERED) {
+            world.setBlockState(pos, state.withProperty(POWERED, false),
+                    BlockLampHelper.getSetBlockStateFlags(state.getValue(LIGHT)));
         }
     }
 
@@ -175,15 +177,16 @@ public class BlockLamp extends Block {
     public void addInformation(@NotNull ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag advanced) {
         IBlockState state = getStateFromMeta(stack.getMetadata());
-        if (state.getValue(INVERTED)) tooltip.add(I18n.format("tile.gregtech_lamp.tooltip.inverted"));
-        if (!state.getValue(BLOOM)) tooltip.add(I18n.format("tile.gregtech_lamp.tooltip.no_bloom"));
-        if (!state.getValue(LIGHT)) tooltip.add(I18n.format("tile.gregtech_lamp.tooltip.no_light"));
+        BlockLampHelper.appendTooltipKeys(state.getValue(INVERTED), state.getValue(BLOOM), state.getValue(LIGHT),
+                key -> tooltip.add(I18n.format(key)));
     }
 
     @Override
     public boolean canRenderInLayer(@NotNull IBlockState state, @NotNull BlockRenderLayer layer) {
         if (layer == BlockRenderLayer.SOLID) return true;
-        return layer == BloomEffectUtil.getEffectiveBloomLayer(isLightActive(state) && state.getValue(BLOOM));
+        return layer == BloomEffectUtil.getEffectiveBloomLayer(
+                BlockLampHelper.isBloomRenderActive(state.getValue(BLOOM), state.getValue(INVERTED),
+                        state.getValue(POWERED)));
     }
 
     @SideOnly(Side.CLIENT)
@@ -213,6 +216,6 @@ public class BlockLamp extends Block {
     }
 
     public static boolean isLightActive(IBlockState state) {
-        return state.getValue(INVERTED) == state.getValue(POWERED);
+        return BlockLampHelper.isLightActive(state.getValue(INVERTED), state.getValue(POWERED));
     }
 }

@@ -1,5 +1,7 @@
 package gregtech.common.villager;
 
+import gregtech.api.util.GTLog;
+
 import net.minecraft.block.BlockDoor;
 import net.minecraft.block.BlockSlab;
 import net.minecraft.block.BlockStairs;
@@ -13,9 +15,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.Rotation;
-import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.gen.structure.StructureBoundingBox;
 import net.minecraft.world.gen.structure.StructureComponent;
@@ -23,7 +23,6 @@ import net.minecraft.world.gen.structure.StructureVillagePieces;
 import net.minecraft.world.storage.loot.LootTableList;
 import net.minecraftforge.fml.common.registry.VillagerRegistry;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
@@ -31,28 +30,25 @@ import static gregtech.common.items.MetaItems.CREDIT_COPPER;
 
 public class VillageEngineersHouse extends StructureVillagePieces.Village {
 
-    public VillageEngineersHouse()
-    {
-    }
+    public VillageEngineersHouse() {}
 
-    public VillageEngineersHouse(StructureVillagePieces.Start villagePiece, int par2, Random par3Random, StructureBoundingBox par4StructureBoundingBox, EnumFacing facing)
-    {
+    public VillageEngineersHouse(StructureVillagePieces.Start villagePiece, int par2, Random par3Random,
+                                 StructureBoundingBox par4StructureBoundingBox, EnumFacing facing) {
         super(villagePiece, par2);
         this.setCoordBaseMode(facing);
         this.boundingBox = par4StructureBoundingBox;
     }
 
-    static List<BlockPos> framesHung = new ArrayList();
     private int groundLevel = -1;
+
     @Override
-    public boolean addComponentParts(World world, Random rand, StructureBoundingBox box)
-    {
-        if(groundLevel < 0)
-        {
+    public boolean addComponentParts(World world, Random rand, StructureBoundingBox box) {
+        if (VillageEngineersHouseHelper.shouldAbortOnGroundLevel(groundLevel)) {
             groundLevel = this.getAverageGroundLevel(world, box);
-            if(groundLevel < 0)
+            if (VillageEngineersHouseHelper.shouldAbortOnGroundLevel(groundLevel)) {
                 return true;
-            boundingBox.offset(0, groundLevel-boundingBox.maxY+10-1, 0);
+            }
+            boundingBox.offset(0, VillageEngineersHouseHelper.computeVerticalOffset(groundLevel, boundingBox.maxY), 0);
         }
 
         //Clear Space
@@ -130,16 +126,8 @@ public class VillageEngineersHouse extends StructureVillagePieces.Village {
 
         //Doors
         this.generateDoor(world, box, rand, 4, 1, 3, EnumFacing.NORTH, Blocks.OAK_DOOR);
-        if(getCoordBaseMode()==EnumFacing.SOUTH||getCoordBaseMode()==EnumFacing.WEST)
-        {
-            this.placeDoor(world, box, rand, 3, 5, 5, EnumFacing.NORTH, BlockDoor.EnumHingePosition.LEFT);
-            this.placeDoor(world, box, rand, 4, 5, 5, EnumFacing.NORTH, BlockDoor.EnumHingePosition.RIGHT);
-        }
-        else
-        {
-            this.placeDoor(world, box, rand, 3, 5, 5, EnumFacing.NORTH, BlockDoor.EnumHingePosition.LEFT);
-            this.placeDoor(world, box, rand, 4, 5, 5, EnumFacing.NORTH, BlockDoor.EnumHingePosition.RIGHT);
-        }
+        this.placeDoor(world, box, rand, 3, 5, 5, EnumFacing.NORTH, BlockDoor.EnumHingePosition.LEFT);
+        this.placeDoor(world, box, rand, 4, 5, 5, EnumFacing.NORTH, BlockDoor.EnumHingePosition.RIGHT);
 
         //Lanterns
         this.placeLantern(world, box, 5, 3, 6, 0);
@@ -178,53 +166,62 @@ public class VillageEngineersHouse extends StructureVillagePieces.Village {
 
 
         //Details
-        try
-        {
-            this.placeCrate(world, box, rand, 6, 0, 1);
-            this.placeCrate(world, box, rand, 8, 0, 2);
-            this.placeCrate(world, box, rand, 5, 1, 7);
-            this.placeItemframe(rand, world, 4, 3, 2, getCoordBaseMode().getOpposite(), CREDIT_COPPER.getStackForm());
-        } catch(Exception e)
-        {
-            e.printStackTrace();
+        this.placeCrate(world, box, rand, VillageEngineersHouseHelper.CRATE_1_X, VillageEngineersHouseHelper.CRATE_1_Y,
+                VillageEngineersHouseHelper.CRATE_1_Z);
+        this.placeCrate(world, box, rand, VillageEngineersHouseHelper.CRATE_2_X, VillageEngineersHouseHelper.CRATE_2_Y,
+                VillageEngineersHouseHelper.CRATE_2_Z);
+        this.placeCrate(world, box, rand, VillageEngineersHouseHelper.CRATE_3_X, VillageEngineersHouseHelper.CRATE_3_Y,
+                VillageEngineersHouseHelper.CRATE_3_Z);
+        EnumFacing itemFrameFacing = VillageEngineersHouseHelper.resolveItemFrameFacing(getCoordBaseMode());
+        if (itemFrameFacing != null) {
+            this.placeItemframe(rand, world, VillageEngineersHouseHelper.ITEM_FRAME_X,
+                    VillageEngineersHouseHelper.ITEM_FRAME_Y, VillageEngineersHouseHelper.ITEM_FRAME_Z,
+                    itemFrameFacing, CREDIT_COPPER.getStackForm());
+        } else {
+            GTLog.logger.error("Skipping village engineer's house item frame placement due to null coordBaseMode");
         }
 
-        for(int zz = 0; zz <= 9; zz++)
-            for(int xx = 0; xx <= 10; xx++)
-            {
-                this.clearCurrentPositionBlocksUpwards(world, xx, 10, zz, box);
+        for (int zz = 0; zz <= VillageEngineersHouseHelper.CLEAR_MAX_Z; zz++) {
+            for (int xx = 0; xx <= VillageEngineersHouseHelper.CLEAR_MAX_X; xx++) {
+                this.clearCurrentPositionBlocksUpwards(world, xx, VillageEngineersHouseHelper.HOUSE_HEIGHT, zz, box);
                 this.replaceAirAndLiquidDownwards(world, Blocks.COBBLESTONE.getDefaultState(), xx, -1, zz, box);
             }
+        }
 
-        this.spawnVillagers(world, box, 4, 1, 2, 1);
+        this.spawnVillagers(world, box, VillageEngineersHouseHelper.VILLAGER_SPAWN_X,
+                VillageEngineersHouseHelper.VILLAGER_SPAWN_Y, VillageEngineersHouseHelper.VILLAGER_SPAWN_Z,
+                VillageEngineersHouseHelper.VILLAGER_COUNT);
         return true;
     }
-    protected boolean placeCrate(World world, StructureBoundingBox box, Random rand, int x, int y, int z)
-    {
+
+    protected boolean placeCrate(World world, StructureBoundingBox box, Random rand, int x, int y, int z) {
         int i1 = this.getXWithOffset(x, z);
         int j1 = this.getYWithOffset(y);
         int k1 = this.getZWithOffset(x, z);
         BlockPos pos = new BlockPos(i1, j1, k1);
-        if(box.isVecInside(pos)&&(world.getBlockState(pos)!=Blocks.CHEST.getStateFromMeta(0)))
-        {
+        boolean insideBox = box.isVecInside(pos);
+        if (insideBox && VillageEngineersHouseHelper.shouldPlaceCrate(true,
+                world.getBlockState(pos) == Blocks.CHEST.getStateFromMeta(0))) {
             world.setBlockState(pos, Blocks.CHEST.getDefaultState(), 2);
             TileEntity tile = world.getTileEntity(pos);
-            if(tile instanceof TileEntityChest)
-                ((TileEntityChest)tile).setLootTable(LootTableList.CHESTS_VILLAGE_BLACKSMITH, rand.nextLong());
+            if (tile instanceof TileEntityChest) {
+                ((TileEntityChest) tile).setLootTable(LootTableList.CHESTS_VILLAGE_BLACKSMITH, rand.nextLong());
+            }
             return true;
         }
-        else
-            return false;
+        return false;
     }
 
-    protected void placeDoor(World worldIn, StructureBoundingBox boundingBoxIn, Random rand, int x, int y, int z, EnumFacing facing, BlockDoor.EnumHingePosition hinge)
-    {
-        this.setBlockState(worldIn, Blocks.OAK_DOOR.getDefaultState().withProperty(BlockDoor.FACING, facing).withProperty(BlockDoor.HINGE, hinge), x, y, z, boundingBoxIn);
-        this.setBlockState(worldIn, Blocks.OAK_DOOR.getDefaultState().withProperty(BlockDoor.FACING, facing).withProperty(BlockDoor.HALF, BlockDoor.EnumDoorHalf.UPPER).withProperty(BlockDoor.HINGE, hinge), x, y+1, z, boundingBoxIn);
+    protected void placeDoor(World worldIn, StructureBoundingBox boundingBoxIn, Random rand, int x, int y, int z,
+                             EnumFacing facing, BlockDoor.EnumHingePosition hinge) {
+        this.setBlockState(worldIn, Blocks.OAK_DOOR.getDefaultState().withProperty(BlockDoor.FACING, facing)
+                .withProperty(BlockDoor.HINGE, hinge), x, y, z, boundingBoxIn);
+        this.setBlockState(worldIn, Blocks.OAK_DOOR.getDefaultState().withProperty(BlockDoor.FACING, facing)
+                .withProperty(BlockDoor.HALF, BlockDoor.EnumDoorHalf.UPPER).withProperty(BlockDoor.HINGE, hinge),
+                x, y + 1, z, boundingBoxIn);
     }
 
-    protected boolean placeLantern(World world, StructureBoundingBox box, int x, int y, int z, int facing)
-    {
+    protected boolean placeLantern(World world, StructureBoundingBox box, int x, int y, int z, int facing) {
         int i1 = this.getXWithOffset(x, z);
         int j1 = this.getYWithOffset(y);
         int k1 = this.getZWithOffset(x, z);
@@ -232,44 +229,50 @@ public class VillageEngineersHouse extends StructureVillagePieces.Village {
         return box.isVecInside(pos);
     }
 
-    public void placeItemframe(Random random, World world, int x, int y, int z, EnumFacing side, ItemStack stack)
-    {
+    public void placeItemframe(Random random, World world, int x, int y, int z, EnumFacing side, ItemStack stack) {
         int i1 = this.getXWithOffset(x, z);
         int j1 = this.getYWithOffset(y);
         int k1 = this.getZWithOffset(x, z);
 
         EntityItemFrame e = new EntityItemFrame(world, new BlockPos(i1, j1, k1), side);
         e.setDisplayedItem(stack);
-        if(e.onValidSurface()&&world.getEntitiesWithinAABB(
-                EntityHanging.class, new AxisAlignedBB(i1-.125, j1, k1-.125, i1+1.125, j1+1, k1+1.125)).isEmpty())
-            if(!world.isRemote)
+        if (e.onValidSurface()) {
+            boolean noExisting = world.getEntitiesWithinAABB(EntityHanging.class,
+                    VillageEngineersHouseHelper.createItemFrameCheckBox(i1, j1, k1)).isEmpty();
+            if (VillageEngineersHouseHelper.shouldSpawnItemFrame(true, noExisting, world.isRemote)) {
                 world.spawnEntity(e);
+            }
+        }
     }
 
     @Override
-    protected VillagerRegistry.VillagerProfession chooseForgeProfession(int count, net.minecraftforge.fml.common.registry.VillagerRegistry.VillagerProfession prof)
-    {
+    protected VillagerRegistry.VillagerProfession chooseForgeProfession(int count,
+                                                                        VillagerRegistry.VillagerProfession prof) {
         return VillagerHandler.FOLK_SCIENTIST_PROFESSION;
     }
 
-    public static class VillageManager implements VillagerRegistry.IVillageCreationHandler
-    {
+    public static class VillageManager implements VillagerRegistry.IVillageCreationHandler {
+
         @Override
-        public StructureVillagePieces.Village buildComponent(StructureVillagePieces.PieceWeight villagePiece, StructureVillagePieces.Start startPiece, List<StructureComponent> pieces, Random random, int p1, int p2, int p3, EnumFacing facing, int p5)
-        {
-            StructureBoundingBox box = StructureBoundingBox.getComponentToAddBoundingBox(p1, p2, p3, 0, 0, 0, 11, 10, 9, facing);
-            return (!canVillageGoDeeper(box))||(StructureComponent.findIntersecting(pieces, box)!=null)?null: new VillageEngineersHouse(startPiece, p5, random, box, facing);
+        public StructureVillagePieces.Village buildComponent(StructureVillagePieces.PieceWeight villagePiece,
+                                                             StructureVillagePieces.Start startPiece,
+                                                             List<StructureComponent> pieces, Random random, int p1,
+                                                             int p2, int p3, EnumFacing facing, int p5) {
+            StructureBoundingBox box = VillageEngineersHouseHelper.createComponentBoundingBox(p1, p2, p3, facing);
+            boolean deepEnough = canVillageGoDeeper(box);
+            boolean intersects = deepEnough && StructureComponent.findIntersecting(pieces, box) != null;
+            return VillageEngineersHouseHelper.canBuildComponent(deepEnough, intersects) ?
+                    new VillageEngineersHouse(startPiece, p5, random, box, facing) : null;
         }
 
         @Override
-        public StructureVillagePieces.PieceWeight getVillagePieceWeight(Random random, int i)
-        {
-            return new StructureVillagePieces.PieceWeight(VillageEngineersHouse.class, 15, MathHelper.getInt(random, 0+i, 1+i));
+        public StructureVillagePieces.PieceWeight getVillagePieceWeight(Random random, int i) {
+            return new StructureVillagePieces.PieceWeight(VillageEngineersHouse.class,
+                    VillageEngineersHouseHelper.PIECE_WEIGHT, VillageEngineersHouseHelper.rollPieceLimit(random, i));
         }
 
         @Override
-        public Class<?> getComponentClass()
-        {
+        public Class<?> getComponentClass() {
             return VillageEngineersHouse.class;
         }
     }

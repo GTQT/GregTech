@@ -127,7 +127,7 @@ public class ConfigHolder {
                 "The level of detail used to analyze fission reactors.",
                 "Higher values may cause more lag. Default: 100"
         })
-        @Config.RangeInt(min = 5, max = 10000)
+        @Config.RangeDouble(min = 5, max = 10000)
         public double fissionReactorResolution = 100;
 
         @Config.Comment({

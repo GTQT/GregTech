@@ -59,12 +59,12 @@ public class BlockTreeTap extends Block implements ITileEntityProvider {
     @NotNull
     @Override
     public IBlockState getStateFromMeta(int meta) {
-        return getDefaultState().withProperty(ATTACHED_FACING, EnumFacing.byIndex(meta));
+        return getDefaultState().withProperty(ATTACHED_FACING, TreeTapHelper.attachedFacingFromMeta(meta));
     }
 
     @Override
     public int getMetaFromState(IBlockState state) {
-        return state.getValue(ATTACHED_FACING).getIndex();
+        return TreeTapHelper.metaFromAttachedFacing(state.getValue(ATTACHED_FACING));
     }
 
     @NotNull
@@ -74,7 +74,7 @@ public class BlockTreeTap extends Block implements ITileEntityProvider {
                                             float hitX, float hitY, float hitZ,
                                             int meta, @NotNull EntityLivingBase placer,
                                             @NotNull EnumHand hand) {
-        return getDefaultState().withProperty(ATTACHED_FACING, facing.getOpposite());
+        return getDefaultState().withProperty(ATTACHED_FACING, TreeTapHelper.attachedFacingForPlacement(facing));
     }
 
     @Override
@@ -123,9 +123,8 @@ public class BlockTreeTap extends Block implements ITileEntityProvider {
     public void neighborChanged(@NotNull IBlockState state, @NotNull World world, @NotNull BlockPos pos,
                                 @NotNull Block blockIn, @NotNull BlockPos fromPos) {
         EnumFacing attachedFacing = state.getValue(ATTACHED_FACING);
-        BlockPos attachedPos = pos.offset(attachedFacing);
-
-        if (fromPos.equals(attachedPos)) {
+        if (TreeTapHelper.shouldCheckDetachment(pos, attachedFacing, fromPos)) {
+            BlockPos attachedPos = TreeTapHelper.attachedBlockPos(pos, attachedFacing);
             IBlockState attachedState = world.getBlockState(attachedPos);
             if (attachedState.getBlock().isReplaceable(world, attachedPos)) {
                 world.setBlockToAir(pos);
@@ -135,7 +134,7 @@ public class BlockTreeTap extends Block implements ITileEntityProvider {
 
     @Override
     public boolean canPlaceBlockOnSide(@NotNull World world, @NotNull BlockPos pos, @NotNull EnumFacing side) {
-        BlockPos attachedPos = pos.offset(side.getOpposite());
+        BlockPos attachedPos = TreeTapHelper.attachedBlockPos(pos, TreeTapHelper.attachedFacingForPlacement(side));
         IBlockState attachedState = world.getBlockState(attachedPos);
         return attachedState.isSideSolid(world, attachedPos, side);
     }
@@ -152,8 +151,10 @@ public class BlockTreeTap extends Block implements ITileEntityProvider {
         if (te instanceof TileEntityTreeTap treeTap) {
             int durability = treeTap.getDurability();
             ItemStack treeTapStack = treeTap.getItemStack();
-            if (durability > 0 && treeTapStack != null) {
-                treeTapStack.setItemDamage(treeTapStack.getMaxDamage() - durability);
+            if (TreeTapHelper.shouldDropTapOnBreak(durability, treeTapStack != null,
+                    treeTapStack != null && treeTapStack.isEmpty())) {
+                treeTapStack.setItemDamage(
+                        TreeTapHelper.computeRestoredItemDamage(treeTapStack.getMaxDamage(), durability));
                 Block.spawnAsEntity(world, pos, treeTapStack);
             }
         }

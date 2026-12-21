@@ -46,13 +46,13 @@ public class StoneVariantBlock extends VariantBlock<StoneVariantBlock.StoneType>
 
     @Override
     protected boolean canSilkHarvest() {
-        return this.stoneVariant == StoneVariant.SMOOTH;
+        return CasingBlockHelper.isSmoothStoneVariant(this.stoneVariant);
     }
 
     @NotNull
     @Override
     public Item getItemDropped(@NotNull IBlockState state, @NotNull Random rand, int fortune) {
-        return Item.getItemFromBlock(this.stoneVariant == StoneVariant.SMOOTH ?
+        return Item.getItemFromBlock(CasingBlockHelper.isSmoothStoneVariant(this.stoneVariant) ?
                 MetaBlocks.STONE_BLOCKS.get(StoneVariant.COBBLE) : this);
     }
 
@@ -80,10 +80,7 @@ public class StoneVariantBlock extends VariantBlock<StoneVariantBlock.StoneType>
         }
 
         public OrePrefix getOrePrefix() {
-            return switch (this) {
-                case BLACK_GRANITE, RED_GRANITE, MARBLE, BASALT -> OrePrefix.stone;
-                case CONCRETE_LIGHT, CONCRETE_DARK -> OrePrefix.block;
-            };
+            return CasingBlockHelper.isConcreteStoneType(this) ? OrePrefix.block : OrePrefix.stone;
         }
 
         public Material getMaterial() {

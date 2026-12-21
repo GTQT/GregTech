@@ -4,10 +4,8 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.block.BlockCustomParticle;
 import gregtech.api.block.UnlistedIntegerProperty;
 import gregtech.api.block.UnlistedStringProperty;
-import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.cover.Cover;
 import gregtech.api.cover.IFacadeCover;
-import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntityHolder;
@@ -70,7 +68,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -106,14 +103,12 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
     @Nullable
     @Override
     public String getHarvestTool(@NotNull IBlockState state) {
-        String value = ((IExtendedBlockState) state).getValue(HARVEST_TOOL);
-        return value == null ? ToolClasses.WRENCH : value;
+        return BlockMachineHelper.resolveHarvestTool(((IExtendedBlockState) state).getValue(HARVEST_TOOL));
     }
 
     @Override
     public int getHarvestLevel(@NotNull IBlockState state) {
-        Integer value = ((IExtendedBlockState) state).getValue(HARVEST_LEVEL);
-        return value == null ? 1 : value;
+        return BlockMachineHelper.resolveHarvestLevel(((IExtendedBlockState) state).getValue(HARVEST_LEVEL));
     }
 
     @Override
@@ -151,12 +146,12 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
     @NotNull
     @Override
     public IBlockState getStateFromMeta(int meta) {
-        return getDefaultState().withProperty(OPAQUE, meta % 2 == 0);
+        return getDefaultState().withProperty(OPAQUE, BlockMachineHelper.isOpaqueMeta(meta));
     }
 
     @Override
     public int getMetaFromState(IBlockState state) {
-        return state.getValue(OPAQUE) ? 0 : 1;
+        return BlockMachineHelper.metaFromOpaque(state.getValue(OPAQUE));
     }
 
     @Override
@@ -215,7 +210,7 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
         ItemStack itemStack = metaTileEntity.getStackForm();
         NBTTagCompound tagCompound = new NBTTagCompound();
         metaTileEntity.writeItemStackData(tagCompound);
-        if (!tagCompound.isEmpty())
+        if (BlockMachineHelper.shouldAttachItemTag(tagCompound))
             itemStack.setTagCompound(tagCompound);
         return itemStack;
     }
@@ -252,17 +247,17 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
     @Override
     public EnumFacing[] getValidRotations(@NotNull World world, @NotNull BlockPos pos) {
         MetaTileEntity metaTileEntity = getMetaTileEntity(world, pos);
-        if (metaTileEntity == null || !metaTileEntity.hasFrontFacing()) return null;
-        return Arrays.stream(EnumFacing.VALUES)
-                .filter(metaTileEntity::isValidFrontFacing)
-                .toArray(EnumFacing[]::new);
+        if (metaTileEntity == null) return null;
+        return BlockMachineHelper.collectValidRotations(metaTileEntity.hasFrontFacing(),
+                metaTileEntity::isValidFrontFacing);
     }
 
     @Override
     public boolean recolorBlock(@NotNull World world, @NotNull BlockPos pos, @NotNull EnumFacing side,
                                 @NotNull EnumDyeColor color) {
         MetaTileEntity metaTileEntity = getMetaTileEntity(world, pos);
-        if (metaTileEntity == null || metaTileEntity.getPaintingColor() == color.colorValue) {
+        if (metaTileEntity == null ||
+                !BlockMachineHelper.shouldRecolor(metaTileEntity.getPaintingColor(), color.colorValue)) {
             return false;
         }
         metaTileEntity.setPaintingColor(color.colorValue, side);
@@ -285,27 +280,14 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
             ((MetaTileEntityHolder) holder).setCustomName(stack.getDisplayName());
         }
         var stackTag = stack.getTagCompound();
-        NBTTagCompound mteTag = null;
-        if (stackTag != null && !stackTag.isEmpty()) {
-            if (stackTag.hasKey(GregtechDataCodes.BLOCK_ENTITY_TAG)) {
-                var blockTag = stackTag.getCompoundTag(GregtechDataCodes.BLOCK_ENTITY_TAG);
-                String customName = blockTag.getString(GregtechDataCodes.CUSTOM_NAME);
-                if (!customName.isEmpty())
-                    ((MetaTileEntityHolder) holder).setCustomName(customName);
-
-                mteTag = blockTag.getCompoundTag(GregtechDataCodes.TAG_KEY_MTE);
-                List<String> removed = new ArrayList<>();
-                for (var key : mteTag.getKeySet()) {
-                    var trait = sampleMetaTileEntity.getMTETrait(key);
-                    if (trait == null) continue;
-
-                    removed.add(key);
-                }
-                removed.forEach(mteTag::removeTag);
-            }
+        String customName = BlockMachineHelper.extractBlockEntityCustomName(stackTag);
+        if (customName != null && holder instanceof MetaTileEntityHolder) {
+            ((MetaTileEntityHolder) holder).setCustomName(customName);
         }
+        NBTTagCompound mteTag = BlockMachineHelper.extractSanitizedMteTag(stackTag,
+                key -> sampleMetaTileEntity.getMTETrait(key) != null);
         MetaTileEntity metaTileEntity = holder.setMetaTileEntity(sampleMetaTileEntity, mteTag,
-                mteTag == null ? stackTag : null);
+                BlockMachineHelper.selectInitTag(mteTag, stackTag));
         if (mteTag == null) {
             if (metaTileEntity.isValidFrontFacing(EnumFacing.UP)) {
                 metaTileEntity.setFrontFacing(EnumFacing.getDirectionFromEntityLiving(pos, placer));
@@ -314,11 +296,10 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
             }
             if (metaTileEntity instanceof MultiblockControllerBase multi) {
                 if (multi.allowsExtendedFacing()) {
-                    EnumFacing frontFacing = multi.getFrontFacing();
-                    if (frontFacing == EnumFacing.UP) {
-                        multi.setUpwardsFacing(placer.getHorizontalFacing());
-                    } else if (frontFacing == EnumFacing.DOWN) {
-                        multi.setUpwardsFacing(placer.getHorizontalFacing().getOpposite());
+                    EnumFacing upwardsFacing = BlockMachineHelper.resolveExtendedUpwardsFacing(
+                            multi.getFrontFacing(), placer.getHorizontalFacing());
+                    if (upwardsFacing != null) {
+                        multi.setUpwardsFacing(upwardsFacing);
                     }
                 }
             }
@@ -364,8 +345,8 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
         MetaTileEntity metaTileEntity = getMetaTileEntity(world, pos);
         if (metaTileEntity == null) {
             MetaTileEntity cached = tileEntities.get();
-            if (cached != null && pos.equals(cached.getPos())
-                    && (!(world instanceof World) || cached.getWorld() == world)) {
+            if (cached != null && BlockMachineHelper.matchesCachedTileEntity(pos, cached.getPos(),
+                    world instanceof World, world, cached.getWorld())) {
                 metaTileEntity = cached;
             }
         }
@@ -375,7 +356,7 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
         NBTTagCompound tagCompound = new NBTTagCompound();
         metaTileEntity.writeItemStackData(tagCompound);
         // only set item tag if it's not empty, so newly created items will stack with dismantled
-        if (!tagCompound.isEmpty())
+        if (BlockMachineHelper.shouldAttachItemTag(tagCompound))
             itemStack.setTagCompound(tagCompound);
         // TODO Clean this up
         if (metaTileEntity.getHolder() instanceof MetaTileEntityHolder) {
@@ -403,12 +384,11 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
         Set<String> toolClasses = itemStack.getItem().getToolClasses(itemStack);
         if (!toolClasses.isEmpty()) {
             EnumActionResult result = metaTileEntity.onToolClickResult(playerIn, toolClasses, hand, rayTraceResult);
-            if (result == EnumActionResult.FAIL) return true;
-            if (result == EnumActionResult.SUCCESS) {
-                if (!worldIn.isRemote) {
-                    ToolHelper.damageItem(itemStack, playerIn);
-                    ToolHelper.playToolSound(itemStack, playerIn);
-                }
+            int action = BlockMachineHelper.resolveToolClickAction(result, worldIn.isRemote);
+            if (action == BlockMachineHelper.TOOL_CLICK_HANDLED_NO_DAMAGE) return true;
+            if (action == BlockMachineHelper.TOOL_CLICK_HANDLED_DAMAGE) {
+                ToolHelper.damageItem(itemStack, playerIn);
+                ToolHelper.playToolSound(itemStack, playerIn);
                 return true;
             }
         }
@@ -431,7 +411,8 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
     public boolean canConnectRedstone(@NotNull IBlockState state, @NotNull IBlockAccess world, @NotNull BlockPos pos,
                                       @Nullable EnumFacing side) {
         MetaTileEntity metaTileEntity = getMetaTileEntity(world, pos);
-        return metaTileEntity != null && metaTileEntity.canConnectRedstone(side == null ? null : side.getOpposite());
+        return metaTileEntity != null &&
+                metaTileEntity.canConnectRedstone(BlockMachineHelper.invertRedstoneSide(side));
     }
 
     @Override
@@ -447,7 +428,7 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
                             @NotNull EnumFacing side) {
         MetaTileEntity metaTileEntity = getMetaTileEntity(blockAccess, pos);
         return metaTileEntity == null ? 0 :
-                metaTileEntity.getOutputRedstoneSignal(side == null ? null : side.getOpposite());
+                metaTileEntity.getOutputRedstoneSignal(BlockMachineHelper.invertRedstoneSide(side));
     }
 
     @Override
@@ -607,8 +588,8 @@ public class BlockMachine extends BlockCustomParticle implements ITileEntityProv
         if (metaTileEntity == null) {
             return super.canEntityDestroy(state, world, pos, entity);
         }
-        return !((entity instanceof EntityWither || entity instanceof EntityWitherSkull) &&
-                metaTileEntity.getWitherProof());
+        boolean isWither = entity instanceof EntityWither || entity instanceof EntityWitherSkull;
+        return BlockMachineHelper.canEntityDestroyMachine(isWither, isWither && metaTileEntity.getWitherProof());
     }
 
     @SideOnly(Side.CLIENT)

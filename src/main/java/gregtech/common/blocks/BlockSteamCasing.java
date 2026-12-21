@@ -45,11 +45,9 @@ public class BlockSteamCasing extends VariantBlock<BlockSteamCasing.SteamCasingT
     @SideOnly(Side.CLIENT)
     public void addInformation(@NotNull ItemStack stack, @Nullable World player, @NotNull List<String> tooltip,
                                @NotNull ITooltipFlag advanced) {
-        int ordinal = getState(stack).ordinal();
-        if (ordinal < 2) {
-            tooltip.add(I18n.format("tile.steam_casing.bronze.tooltip"));
-        } else if (ordinal < 4) {
-            tooltip.add(I18n.format("tile.steam_casing.steel.tooltip"));
+        String tooltipKey = CasingBlockHelper.getSteamCasingTooltipKey(getState(stack).ordinal());
+        if (tooltipKey != null) {
+            tooltip.add(I18n.format(tooltipKey));
         } else {
             super.addInformation(stack, player, tooltip, advanced);
         }

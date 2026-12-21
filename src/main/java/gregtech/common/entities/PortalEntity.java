@@ -6,13 +6,12 @@ import gregtech.core.sound.GTSoundEvents;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import java.util.List;
-
-import static gregtech.api.metatileentity.IFastRenderMetaTileEntity.RENDER_PASS_TRANSLUCENT;
 
 public class PortalEntity extends Entity {
 
@@ -22,7 +21,7 @@ public class PortalEntity extends Entity {
 
     private int targetDim = 0;
 
-    private int timeToDespawn = 200;
+    private int timeToDespawn = PortalHelper.DEFAULT_LIFETIME_TICKS;
 
     public PortalEntity(World worldIn) {
         super(worldIn);
@@ -40,33 +39,32 @@ public class PortalEntity extends Entity {
 
     @Override
     public void readEntityFromNBT(NBTTagCompound nbtTagCompound) {
-        this.targetX = nbtTagCompound.getDouble("targetX");
-        this.targetY = nbtTagCompound.getDouble("targetY");
-        this.targetZ = nbtTagCompound.getDouble("targetZ");
-        this.targetDim = nbtTagCompound.getInteger("targetDim");
+        this.targetX = PortalHelper.readTargetX(nbtTagCompound);
+        this.targetY = PortalHelper.readTargetY(nbtTagCompound);
+        this.targetZ = PortalHelper.readTargetZ(nbtTagCompound);
+        this.targetDim = PortalHelper.readTargetDim(nbtTagCompound);
     }
 
     @Override
     public void writeEntityToNBT(NBTTagCompound nbtTagCompound) {
-        nbtTagCompound.setDouble("targetX", this.targetX);
-        nbtTagCompound.setDouble("targetY", this.targetY);
-        nbtTagCompound.setDouble("targetZ", this.targetZ);
-        nbtTagCompound.setInteger("targetDim", this.targetDim);
+        PortalHelper.writeTargetToNbt(nbtTagCompound, this.targetDim, this.targetX, this.targetY, this.targetZ);
     }
 
     @Override
     public void onUpdate() {
-        if (timeToDespawn <= 0) {
+        if (PortalHelper.shouldDespawn(timeToDespawn)) {
             this.setDead();
+            return;
         }
         if (!this.world.isRemote) {
             this.setFlag(6, this.isGlowing());
         }
 
-        if (timeToDespawn == 200) {
-            this.playSound(GTSoundEvents.PORTAL_OPENING, 0.7F, 1.F);
-        } else if (timeToDespawn == 10) {
-            this.playSound(GTSoundEvents.PORTAL_CLOSING, 0.7F, 1.F);
+        int soundCue = PortalHelper.resolveSoundCue(timeToDespawn);
+        if (soundCue == PortalHelper.SOUND_OPENING) {
+            this.playSound(GTSoundEvents.PORTAL_OPENING, PortalHelper.SOUND_VOLUME, PortalHelper.SOUND_PITCH);
+        } else if (soundCue == PortalHelper.SOUND_CLOSING) {
+            this.playSound(GTSoundEvents.PORTAL_CLOSING, PortalHelper.SOUND_VOLUME, PortalHelper.SOUND_PITCH);
         }
 
         this.onEntityUpdate();
@@ -74,15 +72,17 @@ public class PortalEntity extends Entity {
         if (!this.world.isRemote) {
             List<Entity> list = this.world.getEntitiesInAABBexcluding(this, this.getEntityBoundingBox(), null);
             for (Entity entity : list) {
-                if (!(entity instanceof PortalEntity)) {
+                if (PortalHelper.shouldTeleportEntity(entity instanceof PortalEntity)) {
+                    Vec3d look = entity.getLookVec();
                     GTTeleporter teleporter = new GTTeleporter(TeleportHandler.getWorldByDimensionID(targetDim),
                             targetX, targetY, targetZ);
-                    TeleportHandler.teleport(entity, targetDim, teleporter, targetX + entity.getLookVec().x, targetY,
-                            targetZ + entity.getLookVec().z);
+                    TeleportHandler.teleport(entity, targetDim, teleporter,
+                            PortalHelper.computeTeleportDestCoord(targetX, look.x), targetY,
+                            PortalHelper.computeTeleportDestCoord(targetZ, look.z));
                 }
             }
         }
-        --timeToDespawn;
+        timeToDespawn = PortalHelper.nextTimeToDespawn(timeToDespawn);
     }
 
     @Override
@@ -99,15 +99,15 @@ public class PortalEntity extends Entity {
 
     @Override
     public boolean shouldRenderInPass(int pass) {
-        return pass == RENDER_PASS_TRANSLUCENT;
+        return PortalHelper.shouldRenderInPass(pass);
     }
 
     public boolean isOpening() {
-        return timeToDespawn >= 190;
+        return PortalHelper.isOpening(timeToDespawn);
     }
 
     public boolean isClosing() {
-        return timeToDespawn <= 10;
+        return PortalHelper.isClosing(timeToDespawn);
     }
 
     public int getTimeToDespawn() {
@@ -117,6 +117,6 @@ public class PortalEntity extends Entity {
     @SideOnly(Side.CLIENT)
     @Override
     public int getBrightnessForRender() {
-        return 15728880;
+        return PortalHelper.FULL_BRIGHTNESS;
     }
 }

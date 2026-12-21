@@ -36,20 +36,17 @@ public class BlockUniqueCasing extends VariantActiveBlock<BlockUniqueCasing.Uniq
     @Override
     public boolean canRenderInLayer(@NotNull IBlockState state, @NotNull BlockRenderLayer layer) {
         UniqueCasingType type = getState(state);
-        if (type == UniqueCasingType.MOLYBDENUM_DISILICIDE_COIL) {
-            if (layer == BlockRenderLayer.SOLID) return true;
-        } else if (layer == BlockRenderLayer.CUTOUT) return true;
-
-        if (isBloomEnabled(type)) return layer == BloomEffectUtil.getEffectiveBloomLayer(layer);
-        return layer == BlockRenderLayer.CUTOUT;
+        if (CasingBlockHelper.isUniqueCasingBaseLayer(type, layer)) {
+            return true;
+        }
+        boolean bloom = isBloomEnabled(type);
+        return CasingBlockHelper.matchesUniqueCasingSecondaryLayer(layer, bloom,
+                bloom ? BloomEffectUtil.getEffectiveBloomLayer() : null);
     }
 
     @Override
     public boolean isBloomEnabled(UniqueCasingType value) {
-        if (ConfigHolder.client.coilsActiveEmissiveTextures && value == UniqueCasingType.MOLYBDENUM_DISILICIDE_COIL) {
-            return true;
-        }
-        return value == UniqueCasingType.HEAT_VENT;
+        return CasingBlockHelper.isUniqueCasingBloomEnabled(value, ConfigHolder.client.coilsActiveEmissiveTextures);
     }
 
     public enum UniqueCasingType implements IStringSerializable {

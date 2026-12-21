@@ -12,7 +12,6 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.Entity;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.BlockRenderLayer;
-import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
@@ -32,7 +31,7 @@ public class BlockMoltenCorium extends GTFluidBlock {
         super(fluid, material, gtMaterial);
     }
 
-    @NotNull
+    @Nullable
     public static BlockMoltenCorium register() {
         if (Corium == null || Corium.getFluid() == null) {
             return null; // Material not yet initialized, skip
@@ -44,11 +43,11 @@ public class BlockMoltenCorium extends GTFluidBlock {
         block.setDensity(fluid.getDensity());
         block.setTemperature(fluid.getTemperature());
         block.setMaxScaledLight(fluid.getLuminosity());
-        block.setTickRate(fluid.getViscosity() / 200);
+        block.setTickRate(BlockMoltenCoriumHelper.computeTickRate(fluid.getViscosity()));
 
         block.setRenderLayer(BlockRenderLayer.SOLID);
         block.setLightOpacity(255);
-        block.setRegistryName(GTValues.MODID, "fluid." + fluid.getName());
+        block.setRegistryName(GTValues.MODID, BlockMoltenCoriumHelper.buildFluidRegistryPath(fluid.getName()));
 
         GTFluidRegistration.INSTANCE.registerFluidBlock(block);
         fluid.setBlock(block);
@@ -64,7 +63,7 @@ public class BlockMoltenCorium extends GTFluidBlock {
                                           double yToTest,
                                           @NotNull net.minecraft.block.material.Material materialIn,
                                           boolean testingHead) {
-        return materialIn == net.minecraft.block.material.Material.LAVA ? true : null;
+        return BlockMoltenCoriumHelper.isEntityInsideLava(materialIn == net.minecraft.block.material.Material.LAVA);
     }
 
     @Override
@@ -78,60 +77,60 @@ public class BlockMoltenCorium extends GTFluidBlock {
                            @NotNull Random rand) {
         super.updateTick(worldIn, pos, state, rand);
         if (worldIn.getGameRules().getBoolean("doFireTick")) {
-            int i = rand.nextInt(3);
-
-            if (i > 0) {
-                BlockPos blockpos = pos;
-
-                for (int j = 0; j < i; ++j) {
-                    blockpos = blockpos.add(rand.nextInt(3) - 1, 1, rand.nextInt(3) - 1);
-
-                    if (blockpos.getY() >= 0 && blockpos.getY() < worldIn.getHeight() &&
-                            !worldIn.isBlockLoaded(blockpos)) {
-                        return;
-                    }
-
-                    IBlockState block = worldIn.getBlockState(blockpos);
-
-                    if (block.getBlock().isAir(block, worldIn, blockpos)) {
-                        if (this.isSurroundingBlockFlammable(worldIn, blockpos)) {
-                            worldIn.setBlockState(blockpos, ForgeEventFactory.fireFluidPlaceBlockEvent(worldIn,
-                                    blockpos, pos, Blocks.FIRE.getDefaultState()));
-                            return;
-                        }
-                    } else if (block.getMaterial().blocksMovement()) {
-                        return;
-                    }
-                }
-            } else {
-                for (int k = 0; k < 3; ++k) {
-                    BlockPos blockpos1 = pos.add(rand.nextInt(3) - 1, 0, rand.nextInt(3) - 1);
-
-                    if (blockpos1.getY() >= 0 && blockpos1.getY() < 256 && !worldIn.isBlockLoaded(blockpos1)) {
-                        return;
-                    }
-
-                    if (worldIn.isAirBlock(blockpos1.up()) && this.getCanBlockBurn(worldIn, blockpos1)) {
-                        worldIn.setBlockState(blockpos1.up(), ForgeEventFactory.fireFluidPlaceBlockEvent(worldIn,
-                                blockpos1.up(), pos, Blocks.FIRE.getDefaultState()));
-                    }
-                }
-            }
-
+            BlockMoltenCoriumHelper.spreadFire(new WorldFireAdapter(worldIn), pos.getX(), pos.getY(), pos.getZ(), rand);
         }
     }
 
     protected boolean isSurroundingBlockFlammable(World worldIn, BlockPos pos) {
-        for (EnumFacing enumfacing : EnumFacing.values()) {
-            if (this.getCanBlockBurn(worldIn, pos.offset(enumfacing))) {
-                return true;
-            }
-        }
-        return false;
+        return BlockMoltenCoriumHelper.isSurroundingFlammable(
+                new WorldFireAdapter(worldIn), pos.getX(), pos.getY(), pos.getZ());
     }
 
-    private boolean getCanBlockBurn(World worldIn, BlockPos pos) {
-        return (pos.getY() < 0 || pos.getY() >= 256 || worldIn.isBlockLoaded(pos)) &&
-                worldIn.getBlockState(pos).getMaterial().getCanBurn();
+    private static final class WorldFireAdapter implements BlockMoltenCoriumHelper.CoriumFireWorld {
+
+        private final World world;
+
+        private WorldFireAdapter(World world) {
+            this.world = world;
+        }
+
+        @Override
+        public int getWorldHeight() {
+            return world.getHeight();
+        }
+
+        @Override
+        public boolean isBlockLoaded(int x, int y, int z) {
+            return world.isBlockLoaded(new BlockPos(x, y, z));
+        }
+
+        @Override
+        public int classifyBlock(int x, int y, int z) {
+            BlockPos pos = new BlockPos(x, y, z);
+            IBlockState blockState = world.getBlockState(pos);
+            if (blockState.getBlock().isAir(blockState, world, pos)) {
+                return BlockMoltenCoriumHelper.BLOCK_AIR;
+            }
+            return blockState.getMaterial().blocksMovement() ?
+                    BlockMoltenCoriumHelper.BLOCK_SOLID : BlockMoltenCoriumHelper.BLOCK_NON_BLOCKING;
+        }
+
+        @Override
+        public boolean isAirBlock(int x, int y, int z) {
+            return world.isAirBlock(new BlockPos(x, y, z));
+        }
+
+        @Override
+        public boolean isMaterialFlammable(int x, int y, int z) {
+            return world.getBlockState(new BlockPos(x, y, z)).getMaterial().getCanBurn();
+        }
+
+        @Override
+        public void ignite(int targetX, int targetY, int targetZ, int sourceX, int sourceY, int sourceZ) {
+            BlockPos target = new BlockPos(targetX, targetY, targetZ);
+            BlockPos source = new BlockPos(sourceX, sourceY, sourceZ);
+            world.setBlockState(target, ForgeEventFactory.fireFluidPlaceBlockEvent(
+                    world, target, source, Blocks.FIRE.getDefaultState()));
+        }
     }
 }

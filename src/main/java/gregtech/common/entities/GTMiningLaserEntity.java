@@ -32,9 +32,6 @@ import java.util.List;
 
 public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
 
-    private static final float EXPLOSION_POWER = 5.0F;
-    private static final float DROP_CHANCE = 0.9F;
-
     public float range;
     public float power;
     public int blockBreaks;
@@ -66,16 +63,16 @@ public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
     protected void entityInit() {}
 
     private void setLaserHeading(double x, double y, double z) {
-        double length = Math.sqrt(x * x + y * y + z * z);
-        if (length < 1.0E-7D) {
+        double length = GTMiningLaserHelper.computeHeadingLength(x, y, z);
+        if (!GTMiningLaserHelper.isValidHeadingLength(length)) {
             setDead();
             return;
         }
         motionX = x / length;
         motionY = y / length;
         motionZ = z / length;
-        prevRotationYaw = rotationYaw = (float) Math.toDegrees(Math.atan2(motionX, motionZ));
-        prevRotationPitch = rotationPitch = (float) Math.toDegrees(Math.atan2(motionY, Math.sqrt(motionX * motionX + motionZ * motionZ)));
+        prevRotationYaw = rotationYaw = GTMiningLaserHelper.computeYawDegrees(motionX, motionZ);
+        prevRotationPitch = rotationPitch = GTMiningLaserHelper.computePitchDegrees(motionX, motionY, motionZ);
     }
 
     @Override
@@ -94,7 +91,7 @@ public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
             return;
         }
 
-        if (range < 1.0F || power <= 0.0F || blockBreaks <= 0) {
+        if (GTMiningLaserHelper.isLaserExpired(range, power, blockBreaks)) {
             if (explosive) {
                 explode();
             }
@@ -125,20 +122,20 @@ public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
                     if (blockHit != null) {
                         hitBlock(blockHit.getBlockPos(), blockHit.sideHit);
                     } else {
-                        power -= 0.5F;
+                        power = GTMiningLaserHelper.decayPowerInAir(power);
                     }
                 }
             } else if (result.typeOfHit == RayTraceResult.Type.BLOCK) {
                 if (!hitBlock(result.getBlockPos(), result.sideHit)) {
-                    power -= 0.5F;
+                    power = GTMiningLaserHelper.decayPowerInAir(power);
                 }
             }
         } else {
-            power -= 0.5F;
+            power = GTMiningLaserHelper.decayPowerInAir(power);
         }
 
         setPosition(posX + motionX, posY + motionY, posZ + motionZ);
-        range -= Math.sqrt(motionX * motionX + motionY * motionY + motionZ * motionZ);
+        range = GTMiningLaserHelper.decrementRange(range, motionX, motionY, motionZ);
         if (isInWater()) {
             setDead();
         }
@@ -150,18 +147,18 @@ public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
         AxisAlignedBB searchBox = getEntityBoundingBox().expand(motionX, motionY, motionZ).grow(1.0D);
 
         for (Entity entity : world.getEntitiesWithinAABBExcludingEntity(this, searchBox)) {
-            if (!entity.canBeCollidedWith() || entity == owner && ticksInAir < 5) {
+            if (!GTMiningLaserHelper.canHitEntity(entity.canBeCollidedWith(), entity == owner, ticksInAir)) {
                 continue;
             }
 
-            AxisAlignedBB hitBox = entity.getEntityBoundingBox().grow(0.3D);
+            AxisAlignedBB hitBox = entity.getEntityBoundingBox().grow(GTMiningLaserHelper.ENTITY_HITBOX_GROW);
             RayTraceResult intercept = hitBox.calculateIntercept(oldPosition, newPosition);
             if (intercept == null) {
                 continue;
             }
 
             double distance = oldPosition.distanceTo(intercept.hitVec);
-            if (distance < hitDistance || hitDistance == 0.0D) {
+            if (GTMiningLaserHelper.isCloserEntityHit(hitEntity != null, distance, hitDistance)) {
                 hitEntity = entity;
                 hitDistance = distance;
             }
@@ -171,9 +168,9 @@ public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
     }
 
     private boolean hitEntity(Entity entity) {
-        int damage = (int) power;
+        int damage = GTMiningLaserHelper.computeEntityDamage(power);
         if (damage > 0) {
-            entity.setFire(damage * (smelt ? 2 : 1));
+            entity.setFire(GTMiningLaserHelper.computeFireDurationSeconds(damage, smelt));
             DamageSource source = new EntityDamageSourceIndirect("arrow", this, owner).setProjectile();
             entity.attackEntityFrom(source, damage);
         }
@@ -206,50 +203,56 @@ public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
         }
 
         float hardness = state.getBlockHardness(world, pos);
-        if (hardness < 0.0F) {
+        if (GTMiningLaserHelper.isUnbreakableHardness(hardness)) {
             setDead();
             return true;
         }
 
-        power -= hardness / 1.5F;
-        if (power < 0.0F) {
+        power = GTMiningLaserHelper.computeRemainingPowerAfterBlock(power, hardness);
+        if (!GTMiningLaserHelper.hasEnoughPowerToBreak(power)) {
             return true;
         }
 
-        List<ItemStack> replacements = new ArrayList<>();
-        boolean dropBlock = true;
+        Material material = state.getMaterial();
+        int dropMode = GTMiningLaserHelper.resolveBlockDropMode(material == Material.TNT, smelt,
+                material == Material.ICE);
+        List<ItemStack> replacements = null;
 
-        if (state.getMaterial() == Material.TNT) {
+        if (dropMode == GTMiningLaserHelper.DROP_MODE_EXPLODE_TNT) {
             block.onBlockExploded(world, pos, new Explosion(world, this,
                     pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D, 1.0F, false, true));
-            dropBlock = false;
-        } else if (smelt) {
-            if (state.getMaterial() == Material.ICE) {
-                dropBlock = false;
-            } else {
-                for (ItemStack drop : block.getDrops(world, pos, state, 0)) {
-                    ItemStack result = FurnaceRecipes.instance().getSmeltingResult(drop);
-                    if (!result.isEmpty()) {
+        } else if (dropMode == GTMiningLaserHelper.DROP_MODE_SMELT) {
+            for (ItemStack drop : block.getDrops(world, pos, state, 0)) {
+                ItemStack result = FurnaceRecipes.instance().getSmeltingResult(drop);
+                if (!result.isEmpty()) {
+                    int smeltedCount = GTMiningLaserHelper.computeSmeltedDropCount(result.getCount(), drop.getCount());
+                    if (smeltedCount > 0) {
                         ItemStack replacement = result.copy();
-                        replacement.setCount(result.getCount() * drop.getCount());
+                        replacement.setCount(smeltedCount);
+                        if (replacements == null) {
+                            replacements = new ArrayList<>();
+                        }
                         replacements.add(replacement);
                     }
                 }
-                dropBlock = replacements.isEmpty();
             }
         }
 
-        if (dropBlock) {
-            block.dropBlockAsItemWithChance(world, pos, state, DROP_CHANCE, 0);
+        boolean hasReplacements = replacements != null && !replacements.isEmpty();
+        if (GTMiningLaserHelper.shouldSpawnNormalBlockDrops(dropMode, hasReplacements)) {
+            block.dropBlockAsItemWithChance(world, pos, state, GTMiningLaserHelper.DROP_CHANCE, 0);
         }
 
         world.setBlockToAir(pos);
-        for (ItemStack replacement : replacements) {
-            dropStack(pos, replacement);
-            power = 0.0F;
+        if (hasReplacements) {
+            for (ItemStack replacement : replacements) {
+                dropStack(pos, replacement);
+                power = 0.0F;
+            }
         }
 
-        if (world.rand.nextInt(10) == 0 && state.getMaterial().getCanBurn()) {
+        if (GTMiningLaserHelper.shouldIgniteBlock(
+                world.rand.nextInt(GTMiningLaserHelper.IGNITE_CHANCE_DENOMINATOR), material.getCanBurn())) {
             world.setBlockState(pos, Blocks.FIRE.getDefaultState());
         }
 
@@ -274,7 +277,7 @@ public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
     }
 
     private void explode() {
-        world.createExplosion(this, posX, posY, posZ, EXPLOSION_POWER, true);
+        world.createExplosion(this, posX, posY, posZ, GTMiningLaserHelper.EXPLOSION_POWER, true);
     }
 
     private void spawnTrailParticles() {
@@ -282,11 +285,10 @@ public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
             return;
         }
 
-        for (int i = 0; i < 4; i++) {
-            double progress = i / 4.0D;
-            double x = posX - motionX * progress;
-            double y = posY - motionY * progress;
-            double z = posZ - motionZ * progress;
+        for (int i = 0; i < GTMiningLaserHelper.TRAIL_PARTICLE_STEPS; i++) {
+            double x = GTMiningLaserHelper.computeTrailCoord(posX, motionX, i);
+            double y = GTMiningLaserHelper.computeTrailCoord(posY, motionY, i);
+            double z = GTMiningLaserHelper.computeTrailCoord(posZ, motionZ, i);
             if (smelt) {
                 world.spawnParticle(EnumParticleTypes.FLAME, x, y, z, 0.0D, 0.0D, 0.0D);
             } else {
@@ -297,20 +299,16 @@ public class GTMiningLaserEntity extends Entity implements IThrowableEntity {
 
     @Override
     protected void writeEntityToNBT(NBTTagCompound compound) {
-        compound.setFloat("Range", range);
-        compound.setFloat("Power", power);
-        compound.setInteger("BlockBreaks", blockBreaks);
-        compound.setBoolean("Explosive", explosive);
-        compound.setBoolean("Smelt", smelt);
+        GTMiningLaserHelper.writeLaserNbt(compound, range, power, blockBreaks, explosive, smelt);
     }
 
     @Override
     protected void readEntityFromNBT(NBTTagCompound compound) {
-        range = compound.getFloat("Range");
-        power = compound.getFloat("Power");
-        blockBreaks = compound.getInteger("BlockBreaks");
-        explosive = compound.getBoolean("Explosive");
-        smelt = compound.getBoolean("Smelt");
+        range = GTMiningLaserHelper.readRange(compound);
+        power = GTMiningLaserHelper.readPower(compound);
+        blockBreaks = GTMiningLaserHelper.readBlockBreaks(compound);
+        explosive = GTMiningLaserHelper.readExplosive(compound);
+        smelt = GTMiningLaserHelper.readSmelt(compound);
     }
 
     @Override

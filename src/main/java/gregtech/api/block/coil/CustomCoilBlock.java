@@ -1,6 +1,5 @@
 package gregtech.api.block.coil;
 
-import gregtech.api.GTValues;
 import gregtech.api.block.VariantActiveBlock;
 import gregtech.api.block.VariantItemBlock;
 import gregtech.api.items.toolitem.ToolClasses;
@@ -66,7 +65,7 @@ public final class CustomCoilBlock extends VariantActiveBlock<CustomCoilStats> {
     @NotNull
     @Override
     public BlockRenderLayer getRenderLayer(CustomCoilStats value) {
-        return value.isGeneric() ? BlockRenderLayer.CUTOUT : BlockRenderLayer.SOLID;
+        return CoilHelper.resolveRenderLayer(value.isGeneric());
     }
 
     @Override
@@ -98,13 +97,14 @@ public final class CustomCoilBlock extends VariantActiveBlock<CustomCoilStats> {
         if (TooltipHelper.isShiftDown()) {
             int coilTier = coilType.getTier();
             lines.add(I18n.format("tile.wire_coil.tooltip_smelter"));
-            lines.add(I18n.format("tile.wire_coil.tooltip_parallel_smelter", coilType.getLevel() * 32));
+            lines.add(I18n.format("tile.wire_coil.tooltip_parallel_smelter",
+                    CoilHelper.computeMultiSmelterParallel(coilType.getLevel())));
             int EUt = MetaTileEntityMultiSmelter.getEUtForParallel(
                     MetaTileEntityMultiSmelter.getMaxParallel(coilType.getLevel()), coilType.getEnergyDiscount());
             lines.add(I18n.format("tile.wire_coil.tooltip_energy_smelter", EUt));
             lines.add(I18n.format("tile.wire_coil.tooltip_pyro"));
-            lines.add(
-                    I18n.format("tile.wire_coil.tooltip_speed_pyro", coilTier == GTValues.LV ? 75 : 50 * coilTier));
+            lines.add(I18n.format("tile.wire_coil.tooltip_speed_pyro",
+                    CoilHelper.computePyrolyseSpeedPercent(coilTier)));
             lines.add(I18n.format("tile.wire_coil.tooltip_cracking"));
             lines.add(I18n.format("tile.wire_coil.tooltip_energy_cracking",
                     MetaTileEntityCrackingUnit.getCoilEnergyPercent(coilTier)));

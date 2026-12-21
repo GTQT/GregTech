@@ -81,11 +81,8 @@ public class GregTechAPI {
 
     @SideOnly(Side.CLIENT)
     public static void addPatterns(ResourceLocation key, MBPattern[] patterns) {
-        MBPattern[] previous = MULTIBLOCK_INFO_CACHE.put(key, patterns);
-        MULTIBLOCK_INFO_PATTERN_COUNTS.put(key, patterns.length);
-        if (previous != null && previous != patterns) {
-            disposePatterns(previous);
-        }
+        GregTechAPIHelper.putPatterns(MULTIBLOCK_INFO_CACHE, MULTIBLOCK_INFO_PATTERN_COUNTS,
+                key, patterns, MBPattern::dispose);
     }
 
     /**
@@ -94,20 +91,11 @@ public class GregTechAPI {
      */
     @SideOnly(Side.CLIENT)
     public static void removePatterns(ResourceLocation key, MBPattern[] patterns) {
-        MULTIBLOCK_INFO_CACHE.remove(key, patterns);
+        GregTechAPIHelper.removePatternsIfMatch(MULTIBLOCK_INFO_CACHE, key, patterns);
     }
 
     public static int getPatternCount(ResourceLocation key) {
-        return MULTIBLOCK_INFO_PATTERN_COUNTS.getOrDefault(key, 0);
-    }
-
-    @SideOnly(Side.CLIENT)
-    private static void disposePatterns(MBPattern[] patterns) {
-        for (MBPattern pattern : patterns) {
-            if (pattern != null) {
-                pattern.dispose();
-            }
-        }
+        return GregTechAPIHelper.getPatternCount(MULTIBLOCK_INFO_PATTERN_COUNTS, key);
     }
 
     public static final GTControlledRegistry<ResourceLocation, UIFactory> UI_FACTORY_REGISTRY = new GTControlledRegistry<>(
@@ -129,11 +117,12 @@ public class GregTechAPI {
      * Initializes High-Tier. Internal use only, do not attempt to call this.
      */
     static void initializeHighTier() {
-        if (highTierInitialized) throw new IllegalStateException("High-Tier is already initialized.");
+        GregTechAPIHelper.ensureHighTierNotInitialized(highTierInitialized);
         HighTierEvent highTierEvent = new HighTierEvent();
         MinecraftForge.EVENT_BUS.post(highTierEvent);
 
-        highTier = ConfigHolder.machines.highTierContent || highTierEvent.isHighTier();
+        highTier = GregTechAPIHelper.resolveHighTier(ConfigHolder.machines.highTierContent,
+                highTierEvent.isHighTier());
         highTierInitialized = true;
 
         if (GregTechAPI.isHighTier()) GTLog.logger.info("High-Tier is Enabled.");

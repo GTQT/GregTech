@@ -16,11 +16,11 @@ public class BlockPetrifiedFoam extends BlockColored {
 
     public BlockPetrifiedFoam(boolean isReinforced) {
         super(Material.ROCK);
-        setTranslationKey(isReinforced ? "gt.reinforced_stone" : "gt.petrified_foam");
+        setTranslationKey(FoamBlockHelper.petrifiedTranslationKey(isReinforced));
         setSoundType(isReinforced ? SoundType.STONE : SoundType.SNOW);
-        setResistance(isReinforced ? 16.0f : 4.0f);
-        setHardness(isReinforced ? 4.0f : 1.0f);
-        setHarvestLevel(ToolClasses.PICKAXE, isReinforced ? 2 : 1);
+        setResistance(FoamBlockHelper.petrifiedResistance(isReinforced));
+        setHardness(FoamBlockHelper.petrifiedHardness(isReinforced));
+        setHarvestLevel(ToolClasses.PICKAXE, FoamBlockHelper.petrifiedHarvestLevel(isReinforced));
     }
 
     @Override

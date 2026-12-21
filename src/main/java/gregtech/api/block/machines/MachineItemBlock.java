@@ -1,6 +1,5 @@
 package gregtech.api.block.machines;
 
-import gregtech.api.GTValues;
 import gregtech.api.metatileentity.ITieredMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.pipenet.block.BlockPipe;
@@ -23,18 +22,14 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.NonNullList;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.ICapabilityProvider;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
-import net.minecraftforge.fluids.capability.IFluidTankProperties;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-import com.google.common.base.Preconditions;
 import it.unimi.dsi.fastutil.objects.ObjectArraySet;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -68,14 +63,8 @@ public class MachineItemBlock extends ItemBlock {
      * @see MetaTileEntity#isInCreativeTab(CreativeTabs)
      */
     public static void addCreativeTab(CreativeTabs creativeTab) {
-        Preconditions.checkNotNull(creativeTab, "creativeTab");
-        if (creativeTab == GTCreativeTabs.TAB_GREGTECH_MACHINES) {
-            throw new IllegalArgumentException("Adding " + GTCreativeTabs.TAB_GREGTECH_MACHINES.tabLabel +
-                    " as additional creative tab is redundant.");
-        } else if (creativeTab == CreativeTabs.SEARCH) {
-            throw new IllegalArgumentException(
-                    "Adding " + CreativeTabs.SEARCH.tabLabel + " as additional creative tab is redundant.");
-        }
+        MachineItemBlockHelper.validateAdditionalCreativeTab(
+                creativeTab, GTCreativeTabs.TAB_GREGTECH_MACHINES, CreativeTabs.SEARCH);
         ADDITIONAL_CREATIVE_TABS.add(creativeTab);
     }
 
@@ -101,25 +90,20 @@ public class MachineItemBlock extends ItemBlock {
 
     static void connectToPlacedMachine(World world, BlockPos pos, EnumFacing side) {
         if (world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
-        BlockPos pipePos = pos.offset(side.getOpposite());
+        BlockPos pipePos = MachineItemBlockHelper.resolveClickedPipePos(pos, side);
         if (!world.isBlockLoaded(pipePos, false)) return;
         Block block = world.getBlockState(pipePos).getBlock();
         if (!(block instanceof BlockPipe<?, ?, ?> pipeBlock)) return;
         IPipeTile<?, ?> pipe = pipeBlock.getPipeTileEntity(world, pipePos);
-        if (pipe == null) return;
-        pipe.onNeighborChanged(side);
-        if (pipe.canConnectToNeighbor(side)) pipe.setConnection(side, true, false);
+        MachineItemBlockHelper.connectPipeIfAllowed(pipe, side);
     }
 
     @Nullable
     @Override
     public String getCreatorModId(@NotNull ItemStack itemStack) {
         MetaTileEntity metaTileEntity = GTUtility.getMetaTileEntity(itemStack);
-        if (metaTileEntity == null) {
-            return GTValues.MODID;
-        }
-        ResourceLocation metaTileEntityId = metaTileEntity.metaTileEntityId;
-        return metaTileEntityId.getNamespace();
+        return MachineItemBlockHelper.resolveCreatorModId(
+                metaTileEntity == null ? null : metaTileEntity.metaTileEntityId);
     }
 
     @Nullable
@@ -132,7 +116,7 @@ public class MachineItemBlock extends ItemBlock {
     @Override
     public boolean hasContainerItem(ItemStack stack) {
         IFluidHandlerItem handler = stack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null);
-        return handler != null && !hasMultipleDistinctFluids(handler);
+        return MachineItemBlockHelper.hasFluidContainerItem(handler);
     }
 
     //from:https://github.com/MCTian-mi/SussyPatches/commit/0b0c6e2fa12b9f235bdd6520c7db07e2b5ec7279
@@ -147,35 +131,11 @@ public class MachineItemBlock extends ItemBlock {
             singleStack.setCount(1);
             IFluidHandlerItem handler = singleStack.getCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY,
                     null);
-            if (handler != null) {
-                FluidStack drained = handler.drain(1000, true);
-                if (drained == null || drained.amount != 1000) {
-                    return ItemStack.EMPTY;
-                }
+            if (MachineItemBlockHelper.tryDrainFluidContainer(handler)) {
                 return handler.getContainer().copy();
             }
         }
         return ItemStack.EMPTY;
-    }
-
-    private static boolean hasMultipleDistinctFluids(@NotNull IFluidHandlerItem handler) {
-        IFluidTankProperties[] props = handler.getTankProperties();
-        if (props == null) {
-            return false;
-        }
-        FluidStack firstFluid = null;
-        for (IFluidTankProperties prop : props) {
-            FluidStack contents = prop.getContents();
-            if (contents == null || contents.amount <= 0) {
-                continue;
-            }
-            if (firstFluid == null) {
-                firstFluid = contents;
-            } else if (!firstFluid.isFluidEqual(contents)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     @Override
@@ -186,7 +146,7 @@ public class MachineItemBlock extends ItemBlock {
         MetaTileEntity metaTileEntity = GTUtility.getMetaTileEntity(stack);
         if (metaTileEntity == null) return;
         // item specific tooltip like: gregtech.machine.lathe.lv.tooltip
-        String tooltipLocale = metaTileEntity.getMetaName(stack) + ".tooltip";
+        String tooltipLocale = MachineItemBlockHelper.buildTooltipKey(metaTileEntity.getMetaName(stack));
         if (I18n.hasKey(tooltipLocale)) {
             Collections.addAll(tooltip, LocalizationUtils.formatLines(tooltipLocale));
         }
@@ -197,7 +157,8 @@ public class MachineItemBlock extends ItemBlock {
             // only add tierless tooltip if it's key is not equal to normal tooltip key (i.e if machine name has dot in
             // it's name)
             // case when it's not true would be any machine extending from TieredMetaTileEntity but having only one tier
-            if (!tooltipLocale.equals(tierlessTooltipLocale) && I18n.hasKey(tierlessTooltipLocale)) {
+            if (MachineItemBlockHelper.shouldCheckTierlessTooltip(tooltipLocale, tierlessTooltipLocale) &&
+                    I18n.hasKey(tierlessTooltipLocale)) {
                 Collections.addAll(tooltip, LocalizationUtils.formatLines(tierlessTooltipLocale));
             }
         }
@@ -216,15 +177,13 @@ public class MachineItemBlock extends ItemBlock {
         }
 
         if (ConfigHolder.misc.debug) {
-            tooltip.add(String.format("MetaTileEntity Id: %s", metaTileEntity.metaTileEntityId.toString()));
+            tooltip.add(MachineItemBlockHelper.formatDebugMetaTileEntityId(metaTileEntity.metaTileEntityId));
         }
     }
 
     @Override
     public CreativeTabs[] getCreativeTabs() {
-        CreativeTabs[] tabs = ADDITIONAL_CREATIVE_TABS.toArray(new CreativeTabs[ADDITIONAL_CREATIVE_TABS.size() + 1]);
-        tabs[tabs.length - 1] = getCreativeTab();
-        return tabs;
+        return MachineItemBlockHelper.buildCreativeTabs(ADDITIONAL_CREATIVE_TABS, getCreativeTab());
     }
 
     @Override
