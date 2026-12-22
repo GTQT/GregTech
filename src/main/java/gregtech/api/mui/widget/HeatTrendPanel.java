@@ -96,22 +96,25 @@ public final class HeatTrendPanel {
                     String reqText = req > 0 ? req + " K" : IKey.lang("gregtech.heat.trend.none").get();
                     return IKey.lang("gregtech.heat.trend.header.temp",
                             chart.getDisplayTemperatureK(), chart.getDisplayMaxTemperatureK(), reqText).get();
-                }).asWidget().pos(10, 26))
-                .child(IKey.dynamic(() -> {
+                }).asWidget().pos(10, 26).tooltipAutoUpdate(true)
+                        .addTooltipLine(IKey.lang("gregtech.heat.trend.header.temp.tooltip")))
+                .child(IKey.lang(chart::getDisplayMarginKey, () -> {
                     int margin = chart.getDisplaySafetyMarginK();
-                    String prefix = margin < 0 ? TextFormatting.RED.toString() : TextFormatting.GREEN.toString();
-                    return IKey.lang("gregtech.heat.trend.header.margin",
-                            prefix + HeatTrendWidget.formatSigned(margin) + " K" + TextFormatting.RESET).get();
-                }).asWidget().pos(10, 39))
+                    TextFormatting color = margin < 0 ? TextFormatting.RED : TextFormatting.GREEN;
+                    return new Object[] { IKey.str(HeatTrendWidget.formatSigned(margin)).style(color) };
+                }).asWidget().pos(10, 39).tooltipAutoUpdate(true)
+                        .tooltipBuilder(t -> t.addLine(IKey.lang(chart.getDisplayMarginKey() + ".tooltip"))))
                 .child(IKey.dynamic(() -> IKey.lang("gregtech.heat.trend.header.stored",
                         TextFormattingUtil.formatNumbers(chart.getDisplayStoredHu()),
                         TextFormattingUtil.formatNumbers(chart.getDisplayCapacityHu())).get())
-                        .asWidget().pos(10, 52))
+                        .asWidget().pos(10, 52).tooltipAutoUpdate(true)
+                        .addTooltipLine(IKey.lang("gregtech.heat.trend.header.stored.tooltip")))
                 .child(IKey.dynamic(() -> IKey.lang("gregtech.heat.trend.header.flux",
                         HeatTrendWidget.formatSignedLong(chart.getDisplayNetFluxHuPerTick()),
                         TextFormattingUtil.formatNumbers(chart.getDisplayInputHuPerTick()),
                         TextFormattingUtil.formatNumbers(chart.getDisplayOutputHuPerTick())).get())
-                        .asWidget().pos(10, 65))
+                        .asWidget().pos(10, 65).tooltipAutoUpdate(true)
+                        .addTooltipLine(IKey.lang("gregtech.heat.trend.header.flux.tooltip")))
                 .child(createTraceChip(chart, Trace.TEMPERATURE, "gregtech.heat.trend.trace.temp",
                         TextFormatting.AQUA, 10, 34))
                 .child(createTraceChip(chart, Trace.STORED, "gregtech.heat.trend.trace.stored",
@@ -135,11 +138,10 @@ public final class HeatTrendPanel {
                 .name("heat_trend_trace_" + trace.name())
                 .pos(x, 79)
                 .size(width, 11)
-                .overlay(IKey.dynamic(() -> {
-                    String prefix = chart.isTraceVisible(trace) ? activeColor.toString() :
-                            TextFormatting.DARK_GRAY.toString();
-                    return prefix + IKey.lang(langKey).get() + TextFormatting.RESET;
-                }).scale(0.75f).shadow(false))
+                .overlay(IKey.dynamicKey(() -> IKey.lang(langKey).style(
+                        chart.isTraceVisible(trace) ? activeColor : TextFormatting.DARK_GRAY))
+                        .scale(0.75f).shadow(false))
+                .addTooltipLine(IKey.lang(langKey + ".tooltip"))
                 .addTooltipLine(IKey.lang("gregtech.heat.trend.trace.toggle.tooltip"))
                 .onMousePressed(button -> {
                     chart.toggleTrace(trace);

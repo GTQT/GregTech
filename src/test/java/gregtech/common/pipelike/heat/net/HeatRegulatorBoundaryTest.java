@@ -1,10 +1,10 @@
 package gregtech.common.pipelike.heat.net;
 
-import gregtech.api.GTValues;
 import gregtech.api.capability.impl.HeatContainerHandler;
 import gregtech.api.capability.impl.RecipeFailureCode;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverHolder;
+import gregtech.api.heat.IHeatRegulatorCover.ThermalStatus;
 import gregtech.api.heat.SensibleHeatLedger;
 import gregtech.api.heat.ThermalPriority;
 import gregtech.api.util.TaskScheduler;
@@ -71,14 +71,14 @@ class HeatRegulatorBoundaryTest {
         HeatContainerHandler input = container(placeHeatHatch(world, HUB.east(), WEST, false));
         TestConductor pipe = placeConductor(world, HUB, 100, WEST, EAST);
         pipe.getNodeData().setMaxTemperature(573);
-        Regulator cover = install(emitter, EAST, 100);
-        cover.limitK = 473;
-        source.update();
-        HeatNet.settleWorld(world);
+        CoverHeatRegulator cover = attachRealRegulator(emitter, EAST, 100);
+        cover.setMaxAllowedTargetTempK(473);
+        settleTick(0L);
         HeatNetHandler inlet = (HeatNetHandler) pipe.getCapability(CAPABILITY_HEAT_CONTAINER, WEST);
         assertEquals(RecipeFailureCode.PIPE_TEMP_MISMATCH, inlet.getLastTransferFailure());
         assertEquals(673, pipe.getOverheatWarning().getSourceTemperature());
-        assertEquals(0, cover.spent);
+        assertEquals(ThermalStatus.SOURCE_OVERHEAT, cover.getThermalStatus(0));
+        assertEquals(100, cover.getRemainingQuota(0));
         assertEquals(0, input.getHeatStored());
         assertEquals(2048, source.getHeatStored());
         assertEquals(100, pipe.remainingTransferHu());
@@ -89,13 +89,13 @@ class HeatRegulatorBoundaryTest {
         MetaTileEntityHeatHatch hatch = placeHeatHatch(world, HUB, WEST, false);
         HeatContainerHandler input = container(hatch);
         input.setMaxTemperature(573);
-        Regulator cover = install(hatch, WEST, 100);
-        cover.limitK = 373;
-        source.update();
-        HeatNet.settleWorld(world);
+        CoverHeatRegulator cover = attachRealRegulator(hatch, WEST, 100);
+        cover.setMaxAllowedTargetTempK(373);
+        settleTick(0L);
         assertEquals(RecipeFailureCode.PIPE_TEMP_MISMATCH, input.getLastThermalFailure());
         assertEquals(673, input.getLastOverheatAttemptTemperature());
-        assertEquals(0, cover.spent);
+        assertEquals(ThermalStatus.SOURCE_OVERHEAT, cover.getThermalStatus(0));
+        assertEquals(100, cover.getRemainingQuota(0));
         assertEquals(0, input.getHeatStored());
         assertEquals(2048, source.getHeatStored());
     }
@@ -112,8 +112,7 @@ class HeatRegulatorBoundaryTest {
         SensibleHeatLedger ledger = input.getSensibleHeatLedger();
         double ceiling = SensibleHeatLedger.maximumHu(ledger.spec(), 473);
         input.changeHeatExact(ceiling - 30);
-        source.update();
-        HeatNet.settleWorld(world);
+        settleTick(0L);
         assertEquals(2008, source.getHeatStored());
         assertEquals(30, out.spent);
         assertEquals(30, in.spent);
@@ -127,14 +126,14 @@ class HeatRegulatorBoundaryTest {
     void aSingleHuQuotaCanFeedTwoFractionalBranchesInOneTick() {
         HeatContainerHandler near = container(placeHeatHatch(world, HUB.north(), SOUTH, false));
         HeatContainerHandler far = container(placeHeatHatch(world, HUB.east(), WEST, false));
-        placeConductor(world, HUB, 100, WEST, NORTH, EAST);
+        TestConductor pipe = placeConductor(world, HUB, 100, WEST, NORTH, EAST);
         Regulator cover = install(emitter, EAST, 1);
-        source.update();
-        HeatNet.settleWorld(world);
+        settleTick(0L);
         assertEquals(0.5, near.getSensibleHeatLedger().storedHu());
         assertEquals(0.5, far.getSensibleHeatLedger().storedHu());
         assertEquals(2047, source.getHeatStored());
         assertEquals(1, cover.spent);
+        assertEquals(99, pipe.remainingTransferHu());
     }
 
     @Test
@@ -147,12 +146,10 @@ class HeatRegulatorBoundaryTest {
         PriorityHatch boiler = placeSink(HUB.east(), EAST, ThermalPriority.WASTE_HEAT);
         placeConductor(world, HUB, 200, WEST, SOUTH, NORTH, EAST);
         CoverHeatRegulator reg = attachRealRegulator(active, SOUTH, 30L);
-
         settleTick(1L, second);
         assertEquals(2033L, source.getHeatStored());
         assertEquals(2033L, second.getHeatStored());
         assertEquals(30L, container(active).getHeatStored());
-
         boiler.setFrontFacing(WEST);
         settleTick(2L, second);
         assertEquals(60L, container(active).getHeatStored());
@@ -170,10 +167,10 @@ class HeatRegulatorBoundaryTest {
         assertEquals(100.0, container(boiler).getSensibleHeatLedger().storedHu(), 1e-9);
     }
 
-    private void settleTick(long tick, HeatContainerHandler second) {
+    private void settleTick(long tick, HeatContainerHandler... others) {
         world.getWorldInfo().setWorldTotalTime(tick);
         source.update();
-        second.update();
+        for (HeatContainerHandler other : others) other.update();
         HeatNet.settleWorld(world);
     }
 
@@ -185,7 +182,7 @@ class HeatRegulatorBoundaryTest {
         return sink;
     }
 
-    private static CoverHeatRegulator attachRealRegulator(CoverHolder holder, EnumFacing side, long fluxHuPerTick) {
+    static CoverHeatRegulator attachRealRegulator(CoverHolder holder, EnumFacing side, long fluxHuPerTick) {
         CoverDefinition def = new CoverDefinition(new ResourceLocation("gregtech", "test_real_reg"),
                 CoverHeatRegulator::new, ItemStack.EMPTY);
         CoverHeatRegulator reg = new CoverHeatRegulator(def, holder, side);
@@ -194,7 +191,7 @@ class HeatRegulatorBoundaryTest {
         return reg;
     }
 
-    private static HeatContainerHandler container(MetaTileEntityHeatHatch hatch) {
+    static HeatContainerHandler container(MetaTileEntityHeatHatch hatch) {
         return (HeatContainerHandler) hatch.getCapability(CAPABILITY_HEAT_CONTAINER, null);
     }
 }

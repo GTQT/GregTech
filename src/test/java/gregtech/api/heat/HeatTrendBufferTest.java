@@ -2,6 +2,7 @@ package gregtech.api.heat;
 
 import gregtech.api.capability.IHeatable;
 import gregtech.api.capability.impl.RecipeFailureCode;
+import gregtech.api.heat.HeatTrendBuffer.MarginKind;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.util.HeatHatchUtil;
 
@@ -77,6 +78,38 @@ class HeatTrendBufferTest {
         assertEquals(-27, buffer.safetyMarginK(3));
         assertEquals(-200, buffer.minSafetyMarginK());
         assertEquals(47, buffer.maxSafetyMarginK());
+    }
+
+    @Test
+    void onlyStrictOverheatTakesPrecedenceOverTheRecipeRequirement() {
+        assertEquals(MarginKind.PROCESS_HEADROOM, HeatTrendBuffer.classifyMarginKind(500, 573, 673, 0));
+        assertEquals(MarginKind.PROCESS_HEADROOM, HeatTrendBuffer.classifyMarginKind(573, 573, 673, 0));
+        assertEquals(MarginKind.PROCESS_HEADROOM, HeatTrendBuffer.classifyMarginKind(620, 573, 673, 673));
+        assertEquals(MarginKind.RATING_HEADROOM, HeatTrendBuffer.classifyMarginKind(673, 0, 673, 0));
+        assertEquals(MarginKind.RATING_HEADROOM, HeatTrendBuffer.classifyMarginKind(620, 0, 673, 673));
+
+        assertEquals(MarginKind.OVERHEAT_REJECTED, HeatTrendBuffer.classifyMarginKind(500, 573, 673, 674));
+        assertEquals(MarginKind.OVERHEAT_REJECTED, HeatTrendBuffer.classifyMarginKind(620, 0, 673, 674));
+        assertEquals(MarginKind.OVERHEAT_REJECTED, HeatTrendBuffer.classifyMarginKind(674, 573, 673, 0));
+    }
+
+    @Test
+    void equalNegativeMarginsKeepTheirDistinctMeaningsAfterTheHistoryWraps() {
+        HeatTrendBuffer buffer = new HeatTrendBuffer();
+        long tick = 0L;
+        for (int i = 0; i < HeatTrendBuffer.CAPACITY; i++) {
+            buffer.recordSample(tick, 600, 0, 673, 20L, 100L, 0L);
+            tick += HeatTrendBuffer.SAMPLE_INTERVAL_TICKS;
+        }
+        buffer.recordSample(tick, 500, 573, 673, 0, 20L, 100L, 0L);
+        buffer.recordSample(tick + HeatTrendBuffer.SAMPLE_INTERVAL_TICKS, 620, 573, 673, 746, 20L, 100L, 0L);
+
+        int last = buffer.size() - 1;
+        assertEquals(MarginKind.RATING_HEADROOM, buffer.marginKind(0));
+        assertEquals(-73, buffer.safetyMarginK(last - 1));
+        assertEquals(-73, buffer.safetyMarginK(last));
+        assertEquals(MarginKind.PROCESS_HEADROOM, buffer.marginKind(last - 1));
+        assertEquals(MarginKind.OVERHEAT_REJECTED, buffer.marginKind(last));
     }
 
     @Test

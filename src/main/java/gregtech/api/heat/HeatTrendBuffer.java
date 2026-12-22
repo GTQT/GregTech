@@ -7,6 +7,12 @@ public final class HeatTrendBuffer {
     public static final int WINDOW_TICKS = CAPACITY * SAMPLE_INTERVAL_TICKS;
     public static final int DEFAULT_AMBIENT_K = 293;
 
+    public enum MarginKind {
+        OVERHEAT_REJECTED,
+        PROCESS_HEADROOM,
+        RATING_HEADROOM
+    }
+
     private final long[] sampleTicks = new long[CAPACITY];
     private final int[] temperaturesK = new int[CAPACITY];
     private final int[] requiredTempsK = new int[CAPACITY];
@@ -51,6 +57,14 @@ public final class HeatTrendBuffer {
 
     public static int computeOperatingMarginK(int temperatureK, int requiredTempK) {
         return temperatureK - requiredTempK;
+    }
+
+    public static MarginKind classifyMarginKind(int temperatureK, int requiredTempK, int maxTempK,
+                                                int overheatAttemptK) {
+        if (computeOverheatMarginK(temperatureK, maxTempK, overheatAttemptK) < 0) {
+            return MarginKind.OVERHEAT_REJECTED;
+        }
+        return requiredTempK > 0 ? MarginKind.PROCESS_HEADROOM : MarginKind.RATING_HEADROOM;
     }
 
     public static int computeSafetyMarginK(int temperatureK, int requiredTempK, int maxTempK, int overheatAttemptK) {
@@ -177,6 +191,11 @@ public final class HeatTrendBuffer {
 
     public int overheatAttemptK(int index) {
         return overheatAttemptsK[ringSlot(index)];
+    }
+
+    public MarginKind marginKind(int index) {
+        int slot = ringSlot(index);
+        return classifyMarginKind(temperaturesK[slot], requiredTempsK[slot], maxTempsK[slot], overheatAttemptsK[slot]);
     }
 
     public int safetyMarginK(int index) {

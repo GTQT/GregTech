@@ -177,7 +177,7 @@ class HeatNetSharedBottleneckTest {
         return sink;
     }
 
-    private static HeatRoutePath route(IHeatable target, float efficiency, TileEntityHeatConductor... pipes) {
+    static HeatRoutePath route(IHeatable target, float efficiency, TileEntityHeatConductor... pipes) {
         return new HeatRoutePath(EnumFacing.EAST, pipes, pipes.length, efficiency, 100) {
             @Override
             public IHeatable getHandler() {
@@ -186,8 +186,8 @@ class HeatNetSharedBottleneckTest {
         };
     }
 
-    private HeatNetHandler handler(TestConductor entry, HeatRoutePath... routes) {
-        HeatNet net = new HeatNet(WorldHNet.getWorldHNet(world)) {
+    static HeatNetHandler handler(TestConductor entry, HeatRoutePath... routes) {
+        HeatNet net = new HeatNet(WorldHNet.getWorldHNet(entry.getWorld())) {
             @Override
             public List<HeatRoutePath> getNetData(BlockPos pos) {
                 return Arrays.asList(routes);
