@@ -1,6 +1,7 @@
 package gregtech.api.mui.widget;
 
 import gregtech.api.heat.HeatTrendBuffer;
+import gregtech.api.heat.HeatTrendBuffer.MarginKind;
 import gregtech.api.util.TextFormattingUtil;
 
 import net.minecraft.util.text.TextFormatting;
@@ -149,6 +150,20 @@ public final class HeatTrendWidget extends Widget<HeatTrendWidget> {
         return idx >= 0 ? history.maxTemperatureK(idx) : latestMaxTempK;
     }
 
+    String getDisplayMarginKey() {
+        int idx = getSelectedSampleIndex();
+        return marginKey(idx >= 0 ? history.marginKind(idx) : HeatTrendBuffer.classifyMarginKind(
+                latestTempK, latestRequiredTempK, latestMaxTempK, latestOverheatAttemptK));
+    }
+
+    private static String marginKey(MarginKind kind) {
+        return switch (kind) {
+            case OVERHEAT_REJECTED -> "gregtech.heat.trend.margin.overheat_rejected";
+            case PROCESS_HEADROOM -> "gregtech.heat.trend.margin.process_headroom";
+            case RATING_HEADROOM -> "gregtech.heat.trend.margin.rating_headroom";
+        };
+    }
+
     public int getDisplaySafetyMarginK() {
         int idx = getSelectedSampleIndex();
         if (idx >= 0) {
@@ -205,7 +220,9 @@ public final class HeatTrendWidget extends Widget<HeatTrendWidget> {
             tooltip.addLine(IKey.lang("gregtech.heat.trend.cursor.required", req));
         }
         TextFormatting marginColor = margin < 0 ? TextFormatting.RED : TextFormatting.GREEN;
-        tooltip.addLine(IKey.lang("gregtech.heat.trend.cursor.margin", formatSigned(margin)).style(marginColor));
+        String key = marginKey(history.marginKind(idx));
+        tooltip.addLine(IKey.lang(key, formatSigned(margin)).style(marginColor));
+        tooltip.addLine(IKey.lang(key + ".tooltip"));
         tooltip.addLine(IKey.lang("gregtech.heat.trend.cursor.stored",
                 TextFormattingUtil.formatNumbers(stored), TextFormattingUtil.formatNumbers(cap)));
         tooltip.addLine(IKey.lang("gregtech.heat.trend.cursor.supply", TextFormattingUtil.formatNumbers(inHu)));

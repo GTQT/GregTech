@@ -4,6 +4,7 @@ import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IHeatable;
 import gregtech.api.heat.IHeatPriorityProvider;
 import gregtech.api.heat.IHeatRegulatorCover;
+import gregtech.api.heat.IHeatRegulatorCover.ThermalStatus;
 import gregtech.api.heat.IThermalEndpoint;
 import gregtech.api.heat.OverheatWarning;
 import gregtech.api.heat.SensibleHeatLedger;
@@ -15,7 +16,6 @@ import gregtech.common.pipelike.heat.net.HeatNet;
 import gregtech.common.pipelike.heat.net.HeatNetHandler;
 
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
@@ -23,6 +23,7 @@ import net.minecraftforge.common.capabilities.Capability;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.function.Predicate;
 
 public class HeatContainerHandler extends MTETrait implements IHeatable, IThermalEndpoint, IHeatPriorityProvider {
@@ -35,8 +36,8 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     private double outputFraction;
     private double receivedThisTick;
     private double sentThisTick;
-    private IHeatRegulatorCover inputMeter;
-    private double prepaidInput;
+    private IHeatRegulatorCover[] inputMeters;
+    private double[] prepaidInput;
 
     /** 环境温度（K）。任何温度都不会低于它。 */
     public static final int AMBIENT_TEMPERATURE = EnergyContainerMath.DEFAULT_AMBIENT_TEMPERATURE;
@@ -308,8 +309,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         if (world != null && lastFlowResetTick == now) return;
         lastFlowResetTick = now;
         receivedThisTick = 0;
-        inputMeter = null;
-        prepaidInput = 0;
+        if (inputMeters != null) Arrays.fill(inputMeters, null);
         sentThisTick = 0;
         inputHeatFlowThisTick = 0;
         outputHeatFlowThisTick = 0;
@@ -342,8 +342,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         lastTransferOverheatLimit = 0;
         if (heatToTransfer <= 0) return 0L;
         if (ledger != null) {
-            double allowed = receiveHeat(heatToTransfer, sourceTemperature, targetLimitK, true);
-            return allowed < 1 ? 0 : (long) receiveHeat((long) allowed, sourceTemperature, targetLimitK, false);
+            return (long) receiveAtSide(heatToTransfer, sourceTemperature, targetLimitK, null, false, true);
         }
         World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
         if (sourceTemperature > maxTemperature) {
@@ -404,38 +403,87 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
     }
 
     public double receiveHeat(double offered, double sourceK, int limitK, boolean simulate) {
-        if (ledger == null || !Double.isFinite(sourceK) || !(offered > 0)) return 0;
+        if (ledger == null) return 0;
+        return receiveHeat(offered, sourceK, limitK, null, simulate);
+    }
+
+    public double receiveHeat(double offered, double sourceK, int limitK, @Nullable EnumFacing side, boolean simulate) {
+        if (ledger != null) return receiveAtSide(offered, sourceK, limitK, side, simulate, false);
+
+        // Front-only storage hatches override the old method and bill whole HU against their own ledger.
+        EnumFacing front = metaTileEntity.getFrontFacing();
+        if ((side != null && side != front) || !acceptsInput(side)) return 0;
+        IHeatRegulatorCover cover = getRegulator(front);
+        if (cover == null) return receiveHeat(offered, sourceK, limitK, simulate);
+        if (!cover.isPassAllowed()) return 0;
+        if (simulate) return receiveHeat(offered, sourceK, limitK, true);
+        World world = metaTileEntity.getWorld();
+        long tick = world == null ? 0 : world.getTotalWorldTime();
+        double before = cover.getPassedHuThisTick(tick);
+        double received = receiveHeat(offered, sourceK, limitK, false);
+        if (received > 0) cover.recordPassedHu(tick, before + received);
+        return received;
+    }
+
+    private boolean acceptsInput(@Nullable EnumFacing side) {
+        return side == null ? canAcceptHeat() : canAcceptHeat(side);
+    }
+
+    private double receiveAtSide(double offered, double sourceK, int limitK, @Nullable EnumFacing side,
+                                 boolean simulate, boolean whole) {
+        if (!Double.isFinite(sourceK) || !(offered > 0)) return 0;
+        EnumFacing meterSide = side == null ? metaTileEntity.getFrontFacing() : side;
+        IHeatRegulatorCover cover = getRegulator(meterSide);
+        if (cover != null && !cover.isPassAllowed()) return 0;
         World world = metaTileEntity.getWorld();
         long tick = world == null ? 0 : world.getTotalWorldTime();
         int warningK = (int) Math.ceil(sourceK);
         if (sourceK > maxTemperature) {
-            rejectOverheat(warningK, tick);
+            if (!simulate) {
+                rejectOverheat(warningK, tick);
+                if (cover != null) cover.recordThermalFeedback(tick, ThermalStatus.SOURCE_OVERHEAT);
+            }
             return 0;
         }
-        if (!canAcceptHeat()) return 0;
-        if (world != null) resetTickFlows(world);
-        IHeatRegulatorCover cover = getRegulator(metaTileEntity.getFrontFacing());
+        if (!acceptsInput(side)) return 0;
         if (cover != null) limitK = Math.min(limitK, cover.getMaxAllowedTargetTempK());
         double ceiling = SensibleHeatLedger.maximumHu(ledger.spec(), Math.min(sourceK, limitK));
         double room = Math.min(ledger.remainingHu(), ceiling - ledger.storedHu());
-        double accepted = Math.min(offered, Math.min(room, maxInputHeatFlow - receivedThisTick));
+        if (room <= 0) {
+            if (!simulate && cover != null && limitK <= sourceK && limitK == cover.getMaxAllowedTargetTempK()) {
+                cover.recordThermalFeedback(tick, ThermalStatus.TEMP_CEILING);
+            }
+            return 0;
+        }
+        boolean current = world == null || lastFlowResetTick == tick;
+        double remaining = maxInputHeatFlow - (current ? receivedThisTick : 0);
+        double accepted = Math.min(offered, Math.min(room, remaining));
         if (!(accepted > 0)) return 0;
-        double credit = inputMeter == cover ? prepaidInput : 0;
+        int index = meterSide.getIndex();
+        double credit = current && cover != null && inputMeters != null && inputMeters[index] == cover ?
+                prepaidInput[index] : 0;
         if (cover != null && accepted > credit) {
             long request = (long) Math.ceil(accepted - credit);
             long allowedQuota = HeatNetHandler.filter(cover, request, warningK, tick, true);
             accepted = Math.min(accepted, credit + allowedQuota);
-            while (accepted > 0 && (accepted > credit + allowedQuota || (accepted - credit) > allowedQuota)) {
+            while (accepted > 0 && (accepted - credit) > allowedQuota) {
                 accepted = Math.nextDown(accepted);
             }
+            if (!simulate && accepted == 0) cover.recordThermalFeedback(tick, ThermalStatus.FLUX_CAPPED);
         }
+        if (whole) accepted = Math.floor(accepted);
         if (simulate || accepted == 0) return accepted;
+        if (world != null) resetTickFlows(world);
         if (cover != null) {
+            if (inputMeters == null) {
+                inputMeters = new IHeatRegulatorCover[EnumFacing.VALUES.length];
+                prepaidInput = new double[EnumFacing.VALUES.length];
+            }
             double unpaid = accepted - credit;
             long charge = Math.max(0L, (long) Math.ceil(unpaid));
-            HeatNetHandler.filter(cover, charge, warningK, tick, false);
-            prepaidInput = charge - unpaid;
-            inputMeter = cover;
+            cover.commitHeatOffer(charge, accepted, warningK, tick);
+            prepaidInput[index] = charge - unpaid;
+            inputMeters[index] = cover;
         }
         double actual = changeHeatExact(accepted);
         receivedThisTick += actual;
