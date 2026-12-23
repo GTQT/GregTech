@@ -11,11 +11,14 @@ public final class HeatDispatchPlan {
     private final List<Route> routes = new ArrayList<>();
     private final IdentityHashMap<Object, Budget> byOwner = new IdentityHashMap<>();
     private int count;
+    private int activeTierMask;
+    private boolean hasBodyPair;
 
     public static final class Budget {
 
         private double capacity;
         private double used;
+        private double compensation;
         private double prepaid;
         private double demand;
         private double ratio;
@@ -28,7 +31,7 @@ public final class HeatDispatchPlan {
         private Budget() {}
 
         public double remaining() {
-            return Math.max(0, capacity - used);
+            return Math.max(0.0, (capacity - used) - compensation);
         }
 
         public double used() {
@@ -46,6 +49,40 @@ public final class HeatDispatchPlan {
             long charge = Math.max(0L, (long) Math.ceil(unpaid));
             prepaid = charge - unpaid;
             return charge;
+        }
+
+        private void resetUsage() {
+            used = 0;
+            compensation = 0;
+        }
+
+        private boolean canAdvance(double amount) {
+            // When the high part rounds back to used, the TwoSum error is exactly amount.
+            return amount > 0 && (used + amount > used || compensation + amount > compensation);
+        }
+
+        private double lowPart(double sum, double amount) {
+            double part = sum - used;
+            return ((used - (sum - part)) + (amount - part)) + compensation;
+        }
+
+        private double projected(double scale) {
+            double amount = step * scale;
+            double sum = used + amount;
+            return sum + lowPart(sum, amount);
+        }
+
+        private void add(double amount) {
+            double sum = used + amount;
+            double low = lowPart(sum, amount);
+            double next = sum + low;
+            double tail = low - (next - sum);
+            if (next > capacity || (next == capacity && tail > 0)) {
+                next = capacity;
+                tail = 0;
+            }
+            used = next;
+            compensation = tail;
         }
 
         private void constrain(double scale) {
@@ -92,10 +129,28 @@ public final class HeatDispatchPlan {
             return spent - gainedHu();
         }
 
+        private static boolean canSpend(double spent, double room, double fraction) {
+            // Fractions are at most one, so only sub-ulp room needs conversion to source HU.
+            return spent + room > spent || (room > 0 && spent + room / fraction > spent);
+        }
+
         private boolean available() {
-            if (spent >= limit || source.remaining() <= 0 || target.remaining() <= 0) return false;
-            for (int i = 0; i < size; i++) {
-                if (constraints[i].remaining() <= 0) return false;
+            double current = spent;
+            if (current >= limit || !(current + source.remaining() > current)) return false;
+            Budget[] c = constraints;
+            int n = size;
+            double targetRoom = target.remaining();
+            if (current == 0) {
+                if (!(targetRoom > 0)) return false;
+                for (int i = 0; i < n; i++) {
+                    if (!(c[i].remaining() > 0)) return false;
+                }
+                return true;
+            }
+            if (!canSpend(current, targetRoom, efficiency)) return false;
+            double[] f = factors;
+            for (int i = 0; i < n; i++) {
+                if (!canSpend(current, c[i].remaining(), f[i])) return false;
             }
             return true;
         }
@@ -105,12 +160,15 @@ public final class HeatDispatchPlan {
             rate = target.capacity * weight / target.incoming / efficiency;
             source.demand += rate;
             target.demand += rate * efficiency;
-            for (int i = 0; i < size; i++) constraints[i].demand += rate * factors[i];
+            Budget[] c = constraints;
+            double[] f = factors;
+            int n = size;
+            for (int i = 0; i < n; i++) c[i].demand += rate * f[i];
         }
 
         private boolean inverted(double scale) {
-            double debit = source.used + source.step * scale;
-            double credit = target.used + target.step * scale;
+            double debit = source.projected(scale);
+            double credit = target.projected(scale);
             double targetK = HeatBodyState.temperatureAt(target.body, target.initial + credit);
             if (targetK == source.body.maxTemperature && source.body.workingReserveHu > 0) {
                 return debit > source.initial - HeatBodyState.minEnthalpyForTemperature(source.body, targetK);
@@ -136,7 +194,9 @@ public final class HeatDispatchPlan {
 
         private void project() {
             double ratio = Math.min(source.ratio, target.ratio);
-            for (int i = 0; i < size; i++) ratio = Math.min(ratio, constraints[i].ratio);
+            Budget[] c = constraints;
+            int n = size;
+            for (int i = 0; i < n; i++) ratio = Math.min(ratio, c[i].ratio);
             candidate = Math.min(limit - spent, rate * ratio);
             source.step += candidate;
             target.step += candidate * efficiency;
@@ -144,15 +204,29 @@ public final class HeatDispatchPlan {
 
         private boolean allocate() {
             double delta = candidate * Math.min(source.scale, target.scale);
-            delta = Math.min(delta, Math.min(source.remaining(), target.remaining() / efficiency));
-            for (int i = 0; i < size; i++) {
-                delta = Math.min(delta, constraints[i].remaining() / factors[i]);
+            delta = Math.min(delta, source.remaining());
+            double targetRoom = target.remaining();
+            // A rounded product can equal the budget even when division rounds below delta.
+            if (delta * efficiency >= targetRoom) delta = Math.min(delta, targetRoom / efficiency);
+            Budget[] c = constraints;
+            double[] f = factors;
+            int n = size;
+            for (int i = 0; i < n; i++) {
+                double factor = f[i];
+                double room = c[i].remaining();
+                if (delta * factor >= room) delta = Math.min(delta, room / factor);
             }
-            if (!(delta > 0) || spent + delta == spent) return false;
+            if (!(delta > 0 && spent + delta > spent)) return false;
+            double gained = delta * efficiency;
+            if (!source.canAdvance(delta) || !target.canAdvance(gained)) return false;
+            for (int i = 0; i < n; i++) {
+                if (!c[i].canAdvance(delta * f[i])) return false;
+            }
+
             spent += delta;
-            source.used += delta;
-            target.used += delta * efficiency;
-            for (int i = 0; i < size; i++) constraints[i].used += delta * factors[i];
+            source.add(delta);
+            target.add(gained);
+            for (int i = 0; i < n; i++) c[i].add(delta * f[i]);
             return true;
         }
     }
@@ -165,7 +239,7 @@ public final class HeatDispatchPlan {
         if (slot == budgets.size()) budgets.add(new Budget());
         budget = budgets.get(slot);
         budget.capacity = capacity;
-        budget.used = 0;
+        budget.resetUsage();
         budget.prepaid = 0;
         budget.body = body == null ? null : body.spec();
         budget.initial = body == null ? 0 : body.storedHu();
@@ -182,6 +256,8 @@ public final class HeatDispatchPlan {
         route.source = source;
         route.target = target;
         route.priority = priority;
+        activeTierMask |= 1 << priority.ordinal();
+        if (source.body != null && target.body != null) hasBodyPair = true;
         route.weight = weight;
         route.limit = maxSpend;
         route.efficiency = efficiency;
@@ -191,7 +267,9 @@ public final class HeatDispatchPlan {
     }
 
     public void solve() {
+        if (count == 0) return;
         for (ThermalPriority tier : TIERS) {
+            if ((activeTierMask & (1 << tier.ordinal())) == 0) continue;
             for (int pass = 0; pass <= count; pass++) {
                 for (int i = 0; i < byOwner.size(); i++) {
                     Budget b = budgets.get(i);
@@ -223,7 +301,9 @@ public final class HeatDispatchPlan {
                     Route route = routes.get(i);
                     if (route.rate > 0) route.project();
                 }
-                for (int i = 0; i < count; i++) routes.get(i).limitJointTemperature();
+                if (hasBodyPair) {
+                    for (int i = 0; i < count; i++) routes.get(i).limitJointTemperature();
+                }
                 boolean progressed = false;
                 for (int i = 0; i < count; i++) {
                     Route route = routes.get(i);
@@ -239,7 +319,10 @@ public final class HeatDispatchPlan {
     }
 
     public void clear() {
+        for (int i = 0; i < byOwner.size(); i++) budgets.get(i).resetUsage();
         byOwner.clear();
         count = 0;
+        activeTierMask = 0;
+        hasBodyPair = false;
     }
 }
