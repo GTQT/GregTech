@@ -4,11 +4,14 @@ import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
+import gregtech.api.capability.IHeatable;
 import gregtech.api.cover.CoverBase;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.heat.IHeatRegulatorCover;
+import gregtech.api.heat.IThermalEndpoint;
+import gregtech.api.heat.SensibleHeatLedger;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.util.GTUtility;
@@ -51,15 +54,19 @@ import com.cleanroommc.modularui.value.sync.DoubleSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.LongSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.ToggleButton;
 import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.google.common.collect.MapMaker;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumSet;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.IntSupplier;
 
 public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IControllable, IHeatRegulatorCover {
 
@@ -85,6 +92,9 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
     private boolean isWorkingAllowed = true;
     private long maxFluxHuPerTick = DEFAULT_FLUX_HU_PER_TICK;
     private int maxTargetTempK = DEFAULT_TARGET_TEMP_K;
+    private int hysteresisK;
+    private boolean tempLatched;
+    private Map<IHeatable, Boolean> latchedTargets;
 
     private long quotaTick = Long.MIN_VALUE;
     private long usedHuThisTick;
@@ -126,8 +136,75 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
         int clamped = clampTargetTemp(maxTargetTempK);
         if (this.maxTargetTempK != clamped) {
             this.maxTargetTempK = clamped;
+            updateHysteresis(hysteresisK);
             markDirty();
         }
+    }
+
+    public int getHysteresisK() {
+        return hysteresisK;
+    }
+
+    public int getResumeTempK() {
+        return Math.max(MIN_TARGET_TEMP_K, maxTargetTempK - hysteresisK);
+    }
+
+    public void setHysteresisK(int value) {
+        int previous = hysteresisK;
+        updateHysteresis(value);
+        if (previous != hysteresisK) markDirty();
+    }
+
+    private void updateHysteresis(int value) {
+        hysteresisK = Math.max(0, Math.min(value, maxTargetTempK - MIN_TARGET_TEMP_K));
+        if (hysteresisK == 0) {
+            tempLatched = false;
+            latchedTargets = null;
+            if (status == ThermalStatus.HYSTERESIS_HOLD) status = ThermalStatus.IDLE;
+        }
+    }
+
+    @Override
+    public boolean allowsHeatTarget(IHeatable target, boolean receiverFace, long worldTick, boolean simulate,
+                                    double minStepHu) {
+        if (hysteresisK == 0) return true;
+        boolean latched = receiverFace ? tempLatched : latchedTargets != null && latchedTargets.containsKey(target);
+        SensibleHeatLedger ledger = target instanceof IThermalEndpoint endpoint ?
+                endpoint.getSensibleHeatLedger() : null;
+        boolean atStop;
+        boolean cooled;
+        if (ledger == null) {
+            int temperature = target.getTemperature();
+            atStop = temperature >= maxTargetTempK;
+            cooled = temperature <= getResumeTempK();
+        } else {
+            double rawCeiling = SensibleHeatLedger.maximumHu(ledger.spec(), maxTargetTempK);
+            long capacity = target.getHeatCapacity();
+            double stopHu = capacity > 0 ? Math.min(capacity, rawCeiling) : rawCeiling;
+            atStop = maxTargetTempK <= ledger.spec().maxTemperature &&
+                    (ledger.storedHu() >= stopHu || (minStepHu > 0 && stopHu - ledger.storedHu() < minStepHu - 1e-9));
+            cooled = ledger.storedHu() <= SensibleHeatLedger.minimumHu(ledger.spec(), getResumeTempK());
+        }
+        boolean blocked = atStop || (latched && !cooled);
+        if (simulate) return !blocked;
+        if (blocked != latched) {
+            if (receiverFace) {
+                tempLatched = blocked;
+                markDirty();
+            } else if (blocked) {
+                // Guava weak keys compare by identity and release disconnected receivers.
+                if (latchedTargets == null) latchedTargets = new MapMaker().concurrencyLevel(1).weakKeys().makeMap();
+                latchedTargets.put(target, Boolean.TRUE);
+            } else {
+                latchedTargets.remove(target);
+            }
+        }
+        boolean branchFlow = !receiverFace && feedbackTick == worldTick &&
+                (status == ThermalStatus.PASSING || status == ThermalStatus.FLUX_CAPPED);
+        if (blocked && !branchFlow) {
+            recordThermalFeedback(worldTick, atStop ? ThermalStatus.TEMP_CEILING : ThermalStatus.HYSTERESIS_HOLD);
+        }
+        return !blocked;
     }
 
     public RedstoneMode getRedstoneMode() {
@@ -227,6 +304,9 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
         if (feedbackTick != worldTick) {
             feedbackTick = worldTick;
             passedHu = 0;
+        } else if (this.status == ThermalStatus.SOURCE_OVERHEAT &&
+                (status == ThermalStatus.TEMP_CEILING || status == ThermalStatus.HYSTERESIS_HOLD)) {
+            return;
         }
         this.status = status;
     }
@@ -345,6 +425,7 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
         BooleanSyncValue enabledSync = new BooleanSyncValue(this::isWorkingEnabled, this::setWorkingEnabled);
         LongSyncValue fluxSync = new LongSyncValue(this::getMaxFluxHuPerTick, this::setMaxFluxHuPerTick);
         IntSyncValue tempSync = new IntSyncValue(this::getMaxAllowedTargetTempK, this::setMaxAllowedTargetTempK);
+        IntSyncValue hysteresisSync = new IntSyncValue(this::getHysteresisK, this::setHysteresisK);
         RedstoneMode[] modes = RedstoneMode.MODES;
         ThermalStatus[] states = ThermalStatus.values();
         IntSyncValue modeSync = new IntSyncValue(() -> getRedstoneMode().ordinal(), mode -> {
@@ -360,8 +441,9 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
         guiSyncManager.syncValue("heat_reg_status", statusSync);
         guiSyncManager.syncValue("heat_reg_passed", passedSync);
         guiSyncManager.syncValue("heat_reg_quota", quotaSync);
+        guiSyncManager.syncValue("heat_reg_hysteresis", hysteresisSync);
 
-        return GTGuis.createPanel(this, 176, 226)
+        return GTGuis.createPanel(this, 224, 232)
                 .padding(7)
                 .child(CoverWithUI.createTitleRow(getPickItem()))
                 .child(Flow.column()
@@ -437,40 +519,55 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
                                             return true;
                                         })
                                         .onUpdateListener(w -> w.overlay(createAdjustOverlay(true)))))
-                        .child(IKey.lang("cover.heat.regulator.temp_limit")
-                                .color(UI_TITLE_COLOR)
-                                .asWidget()
-                                .addTooltipLine(IKey.lang("cover.heat.regulator.temp_limit.tooltip"))
-                                .height(11)
-                                .marginTop(2)
-                                .marginBottom(1))
-                        .child(createSettingsRow()
-                                .child(new ButtonWidget<>()
-                                        .left(0).width(18)
-                                        .onMousePressed(btn -> {
-                                            int step = getIncrementValue(MouseData.create(btn));
-                                            tempSync.setIntValue(clampTargetTemp(tempSync.getIntValue() - step));
-                                            return true;
-                                        })
-                                        .onUpdateListener(w -> w.overlay(createAdjustOverlay(false))))
-                                .child(new GTTextFieldWidget()
-                                        .left(18).right(18)
-                                        .setMaxLength(10)
-                                        .setPostFix(" K")
-                                        .setTextColor(Color.WHITE.darker(1))
-                                        .setNumbers(MIN_TARGET_TEMP_K, MAX_TARGET_TEMP_K)
-                                        .value(tempSync)
-                                        .addTooltipLine(IKey.lang("cover.heat.regulator.temp_limit.tooltip"))
-                                        .background(GTGuiTextures.DISPLAY))
-                                .child(new ButtonWidget<>()
-                                        .right(0).width(18)
-                                        .onMousePressed(btn -> {
-                                            int step = getIncrementValue(MouseData.create(btn));
-                                            tempSync.setIntValue(clampTargetTemp(tempSync.getIntValue() + step));
-                                            return true;
-                                        })
-                                        .onUpdateListener(w -> w.overlay(createAdjustOverlay(true))))))
-                .child(SlotGroupWidget.playerInventory(false).bottom(7).left(7));
+                        .child(Flow.row().widthRel(1.0f).height(11).marginTop(2).marginBottom(1)
+                                .child(IKey.lang("cover.heat.regulator.temp_limit")
+                                        .color(UI_TITLE_COLOR).scale(0.75f).alignment(Alignment.CenterLeft)
+                                        .asWidget().expanded().height(11).marginRight(4)
+                                        .addTooltipLine(IKey.lang("cover.heat.regulator.temp_limit.tooltip")))
+                                .child(IKey.lang("cover.heat.regulator.hysteresis")
+                                        .color(UI_TITLE_COLOR).scale(0.75f).alignment(Alignment.CenterLeft)
+                                        .asWidget().expanded().height(11)
+                                        .addTooltipLine(IKey.lang("cover.heat.regulator.hysteresis.tooltip"))))
+                        .child(Flow.row().widthRel(1.0f).height(18)
+                                .child(temperatureField(tempSync, MIN_TARGET_TEMP_K, () -> MAX_TARGET_TEMP_K,
+                                        "cover.heat.regulator.temp_limit.tooltip").marginRight(4))
+                                .child(temperatureField(hysteresisSync, 0,
+                                        () -> tempSync.getIntValue() - MIN_TARGET_TEMP_K,
+                                        "cover.heat.regulator.hysteresis.tooltip")))
+                        .child(IKey.lang("cover.heat.regulator.resume", () -> new Object[] {
+                                Math.max(MIN_TARGET_TEMP_K, tempSync.getIntValue() - hysteresisSync.getIntValue()) })
+                                .color(UI_TITLE_COLOR).alignment(Alignment.Center)
+                                .asWidget().widthRel(1.0f).height(11)))
+                .child(SlotGroupWidget.playerInventory(false).bottom(7).left(31));
+    }
+
+    private ParentWidget<?> temperatureField(IntSyncValue value, int min, IntSupplier max, String tooltip) {
+        return new ParentWidget<>().expanded().height(16)
+                .child(new ButtonWidget<>()
+                        .left(0).width(18)
+                        .onMousePressed(btn -> {
+                            int step = getIncrementValue(MouseData.create(btn));
+                            value.setIntValue(Math.max(min, value.getIntValue() - step));
+                            return true;
+                        })
+                        .onUpdateListener(w -> w.overlay(createAdjustOverlay(false))))
+                .child(new GTTextFieldWidget()
+                        .left(18).right(18)
+                        .setMaxLength(10)
+                        .setPostFix(" K")
+                        .setTextColor(Color.WHITE.darker(1))
+                        .setNumbers(() -> min, max)
+                        .value(value)
+                        .addTooltipLine(IKey.lang(tooltip))
+                        .background(GTGuiTextures.DISPLAY))
+                .child(new ButtonWidget<>()
+                        .right(0).width(18)
+                        .onMousePressed(btn -> {
+                            int step = getIncrementValue(MouseData.create(btn));
+                            value.setIntValue(Math.min(max.getAsInt(), value.getIntValue() + step));
+                            return true;
+                        })
+                        .onUpdateListener(w -> w.overlay(createAdjustOverlay(true))));
     }
 
     private static String formatHeatFlow(double flow) {
@@ -483,6 +580,7 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
             case PASSING:
                 return 0xFF12602D;
             case TEMP_CEILING:
+            case HYSTERESIS_HOLD:
             case FLUX_CAPPED:
                 return 0xFF854200;
             case MANUAL_OFF:
@@ -519,6 +617,7 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
         this.isWorkingAllowed = packetBuffer.readBoolean();
         this.maxFluxHuPerTick = clampFluxLimit(packetBuffer.readVarLong());
         this.maxTargetTempK = clampTargetTemp(packetBuffer.readVarInt());
+        updateHysteresis(hysteresisK);
         redstoneMode = RedstoneMode.fromId(packetBuffer.readUnsignedByte());
     }
 
@@ -528,6 +627,8 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
         tagCompound.setBoolean("WorkingAllowed", this.isWorkingAllowed);
         tagCompound.setLong("MaxFluxHu", this.maxFluxHuPerTick);
         tagCompound.setInteger("MaxTargetTempK", this.maxTargetTempK);
+        tagCompound.setInteger("HysteresisK", hysteresisK);
+        tagCompound.setBoolean("TempLatched", tempLatched);
         tagCompound.setInteger("RedstoneMode", redstoneMode.ordinal());
     }
 
@@ -539,6 +640,9 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
                 clampFluxLimit(tagCompound.getLong("MaxFluxHu")) : DEFAULT_FLUX_HU_PER_TICK;
         this.maxTargetTempK = tagCompound.hasKey("MaxTargetTempK") ?
                 clampTargetTemp(tagCompound.getInteger("MaxTargetTempK")) : DEFAULT_TARGET_TEMP_K;
+        updateHysteresis(tagCompound.getInteger("HysteresisK"));
+        tempLatched = hysteresisK > 0 && tagCompound.getBoolean("TempLatched");
+        latchedTargets = null;
         redstoneMode = RedstoneMode.fromId(tagCompound.getInteger("RedstoneMode"));
     }
 }

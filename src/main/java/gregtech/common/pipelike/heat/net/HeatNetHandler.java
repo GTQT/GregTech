@@ -1073,19 +1073,41 @@ public class HeatNetHandler implements IHeatable {
             }
             target = path == null ? direct : path.getHandler();
             if (target == null || target == source || target instanceof HeatNetHandler) return false;
-            IHeatRegulatorCover receiverCover = target instanceof HeatContainerHandler input &&
-                    input.getMetaTileEntity() != null ? input.getRegulator(entry) : null;
-            if (receiverCover != null && !receiverCover.isPassAllowed()) return false;
-            if (!target.canAcceptHeat()) return false;
-            int rating = target.getMaxTemperature();
-            if (overheated != null || (rating > 0 && sourceK > rating)) {
-                reportOverheat(overheated, rating, receiverCover, tick);
+            HeatContainerHandler input = target instanceof HeatContainerHandler handler ? handler : null;
+            if (input != null && !input.isInputSide(
+                    input.getMetaTileEntity() != null && input.getMetaTileEntity().getWorld() != null ? entry : null)) {
                 return false;
             }
-            receiver = target instanceof HeatContainerHandler handler && handler.getSensibleHeatLedger() != null ?
-                    handler : null;
+            boolean accepting = target.canAcceptHeat();
+            if (!accepting && (target.getHeatCapacity() <= 0 || target.getHeatStored() < target.getHeatCapacity())) {
+                return false;
+            }
+            IHeatRegulatorCover receiverCover = input != null && input.getMetaTileEntity() != null ?
+                    input.getRegulator(entry) : null;
+            if (receiverCover != null && !receiverCover.isPassAllowed()) return false;
+            int rating = target.getMaxTemperature();
+            if (overheated != null || (rating > 0 && sourceK > rating)) {
+                if (accepting) reportOverheat(overheated, rating, receiverCover, tick);
+                return false;
+            }
+            if (!(efficiency > 0 && efficiency <= 1)) return false;
+            SensibleHeatLedger from = source == null ? null : source.getSensibleHeatLedger();
+            double minStepHu = from == null ? efficiency : 0.0;
+            boolean allowed = receiverCover == null ||
+                    receiverCover.allowsHeatTarget(target, true, tick, false, minStepHu);
+            for (int i = 0; i < coverCount; i++) {
+                allowed &= covers[i].allowsHeatTarget(target, false, tick, false, minStepHu);
+            }
+            if (!accepting || !allowed) return false;
+            SensibleHeatLedger to = input == null ? null : input.getSensibleHeatLedger();
+            receiver = to == null ? null : input;
             IHeatPriorityProvider provider = target instanceof IHeatPriorityProvider p ? p : null;
-            if (!(efficiency > 0 && efficiency <= 1) || (receiver == null && sourceK > limitK)) return false;
+            int effectiveLimitK = receiverCover == null ? limitK :
+                    Math.min(limitK, receiverCover.getMaxAllowedTargetTempK());
+            if (receiver == null && sourceK > effectiveLimitK) {
+                reportCeiling(receiverCover, effectiveLimitK, tick);
+                return false;
+            }
             double maximum = remaining(amount);
             if (maximum <= 0) {
                 if (pipe != null && pipe.lastTransferOverheatLimit == 0) {
@@ -1102,8 +1124,6 @@ public class HeatNetHandler implements IHeatable {
                 meters[i] = plan.budget(covers[i], quota, null);
             }
             if (source == null && provider == null && target.getHeatCapacity() <= 0) return true;
-            SensibleHeatLedger from = source == null ? null : source.getSensibleHeatLedger();
-            SensibleHeatLedger to = receiver == null ? null : receiver.getSensibleHeatLedger();
             boolean plateau = false;
             if (from != null && to != null) {
                 plateau = sourceK == from.spec().maxTemperature && sourceK == to.spec().maxTemperature &&
@@ -1115,38 +1135,34 @@ public class HeatNetHandler implements IHeatable {
                     receiver.inputBudget();
             if (receiver == null && target.getHeatCapacity() <= 0) demand = amount;
             if (provider != null) demand = Math.min(demand, provider.getHeatDemandHu());
-            if (receiver == null) receiverCover = null;
-            int effectiveLimitK = receiverCover == null ? limitK :
-                    Math.min(limitK, receiverCover.getMaxAllowedTargetTempK());
             thermalCeilingK = Math.min(sourceK, effectiveLimitK);
             hasActiveCeiling = to != null && thermalCeilingK < to.spec().maxTemperature;
-            double ceilingRoom = hasActiveCeiling ?
-                    Math.max(0.0, SensibleHeatLedger.maximumHu(to.spec(), thermalCeilingK) - to.storedHu()) :
-                    Double.POSITIVE_INFINITY;
-            if (ceilingRoom == 0 && effectiveLimitK <= sourceK) {
-                if (receiverCover != null && receiverCover.getMaxAllowedTargetTempK() == effectiveLimitK) {
-                    receiverCover.recordThermalFeedback(tick, ThermalStatus.TEMP_CEILING);
-                }
-                for (int i = 0; i < coverCount; i++) {
-                    if (covers[i].getMaxAllowedTargetTempK() == effectiveLimitK && covers[i].isPassAllowed()) {
-                        covers[i].recordThermalFeedback(tick, ThermalStatus.TEMP_CEILING);
-                    }
-                }
+            double ceilingRoom = Double.POSITIVE_INFINITY;
+            if (hasActiveCeiling || (to != null && effectiveLimitK == to.spec().maxTemperature)) {
+                double ceiling = SensibleHeatLedger.maximumHu(to.spec(), thermalCeilingK);
+                long capacity = target.getHeatCapacity();
+                if (capacity > 0) ceiling = Math.min(ceiling, capacity);
+                ceilingRoom = Math.max(0.0, ceiling - to.storedHu());
+            }
+            if (effectiveLimitK <= sourceK && (ceilingRoom == 0 || ceilingRoom < minStepHu - 1e-9)) {
+                reportCeiling(receiverCover, effectiveLimitK, tick);
                 return false;
             }
             double receiverQuota = 0;
             if (receiver != null) {
                 double accepted = receiver.receiveHeat(maximum * efficiency, sourceK, limitK, receiverSide, true);
                 maximum = Math.min(maximum, accepted / efficiency);
-                if (receiverCover != null) {
-                    receiverQuota = receiver.receiveHeat(receiver.inputBudget(), receiver.getMaxTemperature(),
-                            Integer.MAX_VALUE, receiverSide, true);
-                    if (!(receiverQuota > 0)) {
-                        if (demand > 0 && filter(receiverCover, 1, warningK, tick, true) == 0) {
-                            receiverCover.recordThermalFeedback(tick, ThermalStatus.FLUX_CAPPED);
-                        }
-                        return false;
+            }
+            if (receiverCover != null) {
+                receiverQuota = receiver == null ?
+                        filter(receiverCover, (long) demand, warningK, tick, true) :
+                        receiver.receiveHeat(receiver.inputBudget(), receiver.getMaxTemperature(),
+                                Integer.MAX_VALUE, receiverSide, true);
+                if (!(receiverQuota > 0)) {
+                    if (demand > 0 && filter(receiverCover, 1, warningK, tick, true) == 0) {
+                        receiverCover.recordThermalFeedback(tick, ThermalStatus.FLUX_CAPPED);
                     }
+                    return false;
                 }
             }
             if (!(demand > 0 && maximum > 0 && ceilingRoom > 0)) return false;
@@ -1197,6 +1213,22 @@ public class HeatNetHandler implements IHeatable {
             return true;
         }
 
+        private boolean blocksTemperature(IHeatRegulatorCover cover, int effectiveLimitK) {
+            int ceilingK = cover.getMaxAllowedTargetTempK();
+            return receiver == null ? sourceK > ceilingK : ceilingK == effectiveLimitK;
+        }
+
+        private void reportCeiling(@Nullable IHeatRegulatorCover receiverCover, int effectiveLimitK, long tick) {
+            if (receiverCover != null && blocksTemperature(receiverCover, effectiveLimitK)) {
+                receiverCover.recordThermalFeedback(tick, ThermalStatus.TEMP_CEILING);
+            }
+            for (int i = 0; i < coverCount; i++) {
+                if (blocksTemperature(covers[i], effectiveLimitK) && covers[i].getPassedHuThisTick(tick) == 0) {
+                    covers[i].recordThermalFeedback(tick, ThermalStatus.TEMP_CEILING);
+                }
+            }
+        }
+
         private void reportOverheat(@Nullable TileEntityHeatConductor overheated, int rating,
                                     @Nullable IHeatRegulatorCover receiverCover, long tick) {
             if (overheated != null && overheated.isInvalid()) return;
@@ -1234,12 +1266,18 @@ public class HeatNetHandler implements IHeatable {
         }
 
         double commit(double spend, long tick) {
-            if (receiver != null) {
-                IHeatRegulatorCover inlet = receiver.getRegulator(receiverSide);
-                if (inlet != null && !inlet.isPassAllowed()) return 0;
+            boolean wholeUnits = wholeSource();
+            double minStepHu = wholeUnits ? efficiency : 0.0;
+            IHeatRegulatorCover inlet = null;
+            if (target instanceof HeatContainerHandler input) {
+                if (!input.isInputSide(receiverSide)) return 0;
+                if (input.getMetaTileEntity() != null) inlet = input.getRegulator(receiverSide);
+                if (inlet != null && (!inlet.isPassAllowed() ||
+                        !inlet.allowsHeatTarget(target, true, tick, false, minStepHu))) return 0;
             }
             for (int i = 0; i < coverCount; i++) {
-                if (!covers[i].isPassAllowed()) return 0;
+                if (!covers[i].isPassAllowed() ||
+                        !covers[i].allowsHeatTarget(target, false, tick, false, minStepHu)) return 0;
             }
             spend = remaining(spend);
             if (targetGroup != null) {
@@ -1260,7 +1298,7 @@ public class HeatNetHandler implements IHeatable {
                     }
                 }
             }
-            if (wholeSource()) {
+            if (wholeUnits) {
                 spend = Math.floor(spend);
                 if (receiver != null && spend >= 1.0) {
                     double maxAccept = receiver.receiveHeat(spend * efficiency, sourceK, limitK, receiverSide, true);
@@ -1277,7 +1315,9 @@ public class HeatNetHandler implements IHeatable {
             } else {
                 long whole = (long) offered;
                 if (whole <= 0) return 0;
-                long accepted = target.transferHeat(whole, (int) sourceK);
+                long accepted = target instanceof HeatContainerHandler input ?
+                        input.transferHeat(whole, (int) sourceK, receiverSide) :
+                        target.transferHeat(whole, (int) sourceK);
                 if (accepted < 0 || accepted > whole) {
                     GTLog.logger.error("Heat container {} returned {} HU for a {} HU offer",
                             target.getClass().getName(), accepted, whole);
@@ -1285,16 +1325,18 @@ public class HeatNetHandler implements IHeatable {
                 gain = Math.min(whole, Math.max(0, accepted));
             }
             if (!(gain > 0)) return 0;
+            if (inlet != null) inlet.allowsHeatTarget(target, true, tick, false, minStepHu);
             if (targetGroup != null) {
                 targetGroup.remainingDemand = Math.max(0.0, targetGroup.remainingDemand - gain);
             }
             double spent = gain == offered ? spend : Math.min(spend, gain / efficiency);
-            if (wholeSource()) spent = Math.min(spend, Math.ceil(spent));
+            if (wholeUnits) spent = Math.min(spend, Math.ceil(spent));
             if (source != null) source.debitOutput(spent);
             for (int i = 0; i < coverCount; i++) {
                 double flow = coverFactors[i] == efficiency ? gain : spent * coverFactors[i];
                 long charge = meters[i].chargeWholeHu(flow);
                 covers[i].commitHeatOffer(charge, flow, warningK, tick);
+                covers[i].allowsHeatTarget(target, false, tick, false, minStepHu);
             }
             if (path != null) {
                 double factor = 1;

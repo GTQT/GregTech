@@ -335,21 +335,46 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     @Override
     public long transferHeat(long heatToTransfer, int sourceTemperature) {
-        return receiveWholeHeat(heatToTransfer, sourceTemperature, Integer.MAX_VALUE);
+        return receiveWholeHeat(heatToTransfer, sourceTemperature, null);
     }
 
-    private long receiveWholeHeat(long heatToTransfer, int sourceTemperature, int targetLimitK) {
+    public long transferHeat(long heatToTransfer, int sourceTemperature, @NotNull EnumFacing side) {
+        if (!isInputSide(side)) {
+            lastTransferOverheatLimit = 0;
+            return 0;
+        }
+        // Keep virtual two-argument transfers unless the front fallback would select the wrong meter.
+        if (metaTileEntity != null) {
+            EnumFacing front = metaTileEntity.getFrontFacing();
+            if (side != front && (getRegulator(side) != null || getRegulator(front) != null)) {
+                return receiveWholeHeat(heatToTransfer, sourceTemperature, side);
+            }
+        }
+        return transferHeat(heatToTransfer, sourceTemperature);
+    }
+
+    private long receiveWholeHeat(long heatToTransfer, int sourceTemperature, @Nullable EnumFacing side) {
         lastTransferOverheatLimit = 0;
-        if (heatToTransfer <= 0) return 0L;
+        if (heatToTransfer <= 0 || !isInputSide(side)) return 0L;
         if (ledger != null) {
-            return (long) receiveAtSide(heatToTransfer, sourceTemperature, targetLimitK, null, false, true);
+            return (long) receiveAtSide(heatToTransfer, sourceTemperature, Integer.MAX_VALUE, side, false, true);
         }
         World world = metaTileEntity == null ? null : metaTileEntity.getWorld();
+        long tick = world == null ? 0L : world.getTotalWorldTime();
+        IHeatRegulatorCover cover = metaTileEntity == null ? null :
+                getRegulator(side == null ? metaTileEntity.getFrontFacing() : side);
+        if (cover != null && !cover.isPassAllowed()) return 0;
         if (sourceTemperature > maxTemperature) {
-            rejectOverheat(sourceTemperature, world == null ? 0L : world.getTotalWorldTime());
+            rejectOverheat(sourceTemperature, tick);
+            if (cover != null) cover.recordThermalFeedback(tick, ThermalStatus.SOURCE_OVERHEAT);
             return 0L;
         }
-        if (!canAcceptHeat() || sourceTemperature > targetLimitK) return 0L;
+        if (cover != null && !cover.allowsHeatTarget(this, true, tick, false)) return 0;
+        if (cover != null && sourceTemperature > cover.getMaxAllowedTargetTempK()) {
+            cover.recordThermalFeedback(tick, ThermalStatus.TEMP_CEILING);
+            return 0;
+        }
+        if (!acceptsInput(side)) return 0L;
 
         if (world != null) resetTickFlows(world);
         long availableSpace = EnergyContainerMath.availableSpace(heatStored, maxHeatCapacity);
@@ -357,6 +382,14 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
         long heatToAccept = Math.min(Math.min(heatToTransfer, availableSpace), availableInput);
         if (heatToAccept <= 0) return 0;
+        if (cover != null) {
+            heatToAccept = HeatNetHandler.filter(cover, heatToAccept, sourceTemperature, tick, true);
+            if (heatToAccept == 0) {
+                cover.recordThermalFeedback(tick, ThermalStatus.FLUX_CAPPED);
+                return 0;
+            }
+            cover.commitHeatOffer(heatToAccept, heatToAccept, sourceTemperature, tick);
+        }
 
         long storedBefore = heatStored;
         int temperatureBefore = getTemperature();
@@ -367,6 +400,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         setHeatStored(newStored);
         inputHeatFlowThisTick += heatToAccept;
         setTemperature((int) Math.round(mixed));
+        if (cover != null) cover.allowsHeatTarget(this, true, tick, false);
         lastThermalFailure = RecipeFailureCode.NONE;
 
         return heatToAccept;
@@ -416,13 +450,25 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         IHeatRegulatorCover cover = getRegulator(front);
         if (cover == null) return receiveHeat(offered, sourceK, limitK, simulate);
         if (!cover.isPassAllowed()) return 0;
-        if (simulate) return receiveHeat(offered, sourceK, limitK, true);
         World world = metaTileEntity.getWorld();
         long tick = world == null ? 0 : world.getTotalWorldTime();
+        int rating = getMaxTemperature();
+        boolean overheated = rating > 0 && sourceK > rating;
+        if (!overheated && !cover.allowsHeatTarget(this, true, tick, simulate)) return 0;
+        if (simulate) return receiveHeat(offered, sourceK, limitK, true);
         double before = cover.getPassedHuThisTick(tick);
         double received = receiveHeat(offered, sourceK, limitK, false);
-        if (received > 0) cover.recordPassedHu(tick, before + received);
+        if (received > 0) {
+            cover.recordPassedHu(tick, before + received);
+            if (!overheated) cover.allowsHeatTarget(this, true, tick, false);
+        }
+        if (overheated) cover.recordThermalFeedback(tick, ThermalStatus.SOURCE_OVERHEAT);
         return received;
+    }
+
+    public boolean isInputSide(@Nullable EnumFacing side) {
+        return getMaxInputHeatFlow() > 0 &&
+                (side == null || sideInputCondition == null || sideInputCondition.test(side));
     }
 
     private boolean acceptsInput(@Nullable EnumFacing side) {
@@ -431,7 +477,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
 
     private double receiveAtSide(double offered, double sourceK, int limitK, @Nullable EnumFacing side,
                                  boolean simulate, boolean whole) {
-        if (!Double.isFinite(sourceK) || !(offered > 0)) return 0;
+        if (!Double.isFinite(sourceK) || !(offered > 0) || !isInputSide(side)) return 0;
         EnumFacing meterSide = side == null ? metaTileEntity.getFrontFacing() : side;
         IHeatRegulatorCover cover = getRegulator(meterSide);
         if (cover != null && !cover.isPassAllowed()) return 0;
@@ -445,16 +491,18 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
             }
             return 0;
         }
-        if (!acceptsInput(side)) return 0;
+        double minStepHu = whole ? 1.0 : 0.0;
+        if (cover != null && !cover.allowsHeatTarget(this, true, tick, simulate, minStepHu)) return 0;
         if (cover != null) limitK = Math.min(limitK, cover.getMaxAllowedTargetTempK());
         double ceiling = SensibleHeatLedger.maximumHu(ledger.spec(), Math.min(sourceK, limitK));
         double room = Math.min(ledger.remainingHu(), ceiling - ledger.storedHu());
-        if (room <= 0) {
+        if (room <= 0 || room < minStepHu) {
             if (!simulate && cover != null && limitK <= sourceK && limitK == cover.getMaxAllowedTargetTempK()) {
                 cover.recordThermalFeedback(tick, ThermalStatus.TEMP_CEILING);
             }
             return 0;
         }
+        if (!acceptsInput(side)) return 0;
         boolean current = world == null || lastFlowResetTick == tick;
         double remaining = maxInputHeatFlow - (current ? receivedThisTick : 0);
         double accepted = Math.min(offered, Math.min(room, remaining));
@@ -487,6 +535,7 @@ public class HeatContainerHandler extends MTETrait implements IHeatable, ITherma
         }
         double actual = changeHeatExact(accepted);
         receivedThisTick += actual;
+        if (cover != null) cover.allowsHeatTarget(this, true, tick, false, minStepHu);
         lastThermalFailure = RecipeFailureCode.NONE;
         lastTransferOverheatLimit = 0;
         return actual;

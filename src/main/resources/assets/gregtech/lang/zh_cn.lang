@@ -1778,6 +1778,7 @@ cover.heat.regulator.status.idle=待机
 cover.heat.regulator.status.passing=正在传热
 cover.heat.regulator.status.flux_capped=本刻已限流
 cover.heat.regulator.status.temp_ceiling=受端已达设定温度
+cover.heat.regulator.status.hysteresis_hold=等待受端降温
 cover.heat.regulator.status.source_overheat=热源超出管道或受端耐温
 cover.heat.regulator.status.redstone_off=红石条件未满足
 cover.heat.regulator.status.manual_off=手动停用
@@ -1787,6 +1788,9 @@ cover.heat.regulator.flux_limit=最大热流量（HU/t）
 cover.heat.regulator.flux_limit.tooltip=限制每刻通过此面的热量。调低限流值，给其他支路留热。
 cover.heat.regulator.temp_limit=目标温度上限（K）
 cover.heat.regulator.temp_limit.tooltip=受端达温后停止加热。无法把超温热源降温后送入低耐温热管或热仓。
+cover.heat.regulator.hysteresis=温度回差（K）
+cover.heat.regulator.hysteresis.tooltip=受端达到目标温度后停止加热，降温幅度达到设定的回差时恢复加热。设为 0 K 可关闭滞回。
+cover.heat.regulator.resume=降至 %s K 时恢复加热
 
 cover.smart_item_filter.title=智能物品过滤
 cover.smart_item_filter.filtering_mode.electrolyzer=电解机
