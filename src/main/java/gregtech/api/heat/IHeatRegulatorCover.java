@@ -1,12 +1,27 @@
 package gregtech.api.heat;
 
+import gregtech.api.capability.IHeatable;
+
 public interface IHeatRegulatorCover {
 
     enum ThermalStatus {
-        IDLE, PASSING, FLUX_CAPPED, TEMP_CEILING, SOURCE_OVERHEAT, REDSTONE_OFF, MANUAL_OFF
+        IDLE, PASSING, FLUX_CAPPED, TEMP_CEILING, SOURCE_OVERHEAT, REDSTONE_OFF, MANUAL_OFF, HYSTERESIS_HOLD
     }
 
     default boolean isPassAllowed() {
+        return true;
+    }
+
+    /**
+     * Observe the receiver before and after a real delivery. Only the receiver's own inlet has a
+     * persistent latch. Upstream covers can serve multiple receivers with one shared quota.
+     */
+    default boolean allowsHeatTarget(IHeatable target, boolean receiverFace, long worldTick, boolean simulate) {
+        return allowsHeatTarget(target, receiverFace, worldTick, simulate, 0.0);
+    }
+
+    default boolean allowsHeatTarget(IHeatable target, boolean receiverFace, long worldTick, boolean simulate,
+                                     double minStepHu) {
         return true;
     }
 
