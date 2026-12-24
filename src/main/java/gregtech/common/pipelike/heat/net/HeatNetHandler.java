@@ -123,10 +123,10 @@ public class HeatNetHandler implements IHeatable {
         private int count;
         private long tick;
 
-        void registerCeiling(HeatContainerHandler target, double limitK, double ceilingRoom) {
+        private void registerCeiling(Delivery delivery, double ceilingRoom) {
             for (int i = 0; i < ceilingCount; i++) {
                 CeilingKey key = ceilingPool[i];
-                if (key.target == target && Double.compare(key.limitK, limitK) == 0) return;
+                if (key.target == delivery.ceilingOwner && key.compareTo(delivery) == 0) return;
             }
             if (ceilingCount == ceilingPool.length) {
                 ceilingPool = Arrays.copyOf(ceilingPool, ceilingPool.length << 1);
@@ -136,8 +136,9 @@ public class HeatNetHandler implements IHeatable {
                 key = new CeilingKey();
                 ceilingPool[ceilingCount] = key;
             }
-            key.target = target;
-            key.limitK = limitK;
+            key.target = delivery.ceilingOwner;
+            key.limitK = delivery.thermalCeilingK;
+            key.firstContact = delivery.firstContact;
             key.budget = plan.budget(key, ceilingRoom, null);
             ceilingCount++;
         }
@@ -348,7 +349,7 @@ public class HeatNetHandler implements IHeatable {
                 if (d.route == null || d.receiver == null || !d.hasActiveCeiling) continue;
                 for (int c = 0; c < ceilingCount; c++) {
                     CeilingKey key = ceilingPool[c];
-                    if (key.target == d.receiver && Double.compare(key.limitK, d.thermalCeilingK) >= 0) {
+                    if (key.target == d.ceilingOwner && key.compareTo(d) >= 0) {
                         d.route.limitBy(key.budget, d.efficiency);
                     }
                 }
@@ -357,7 +358,13 @@ public class HeatNetHandler implements IHeatable {
 
         private static int compareCommitOrder(Delivery a, Delivery b) {
             int prio = Integer.compare(a.priority.ordinal(), b.priority.ordinal());
-            return prio != 0 ? prio : Double.compare(a.thermalCeilingK, b.thermalCeilingK);
+            return prio != 0 ? prio : compareCeiling(a.thermalCeilingK, a.firstContact, b);
+        }
+
+        private static int compareCeiling(double limitK, boolean firstContact, Delivery other) {
+            int temperature = Double.compare(limitK, other.thermalCeilingK);
+            // At the same melting point, preheating to the solid boundary precedes regulated melting.
+            return temperature != 0 ? temperature : Boolean.compare(other.firstContact, firstContact);
         }
 
         private void ensureBfsCapacity(int vCount) {
@@ -877,9 +884,14 @@ public class HeatNetHandler implements IHeatable {
 
     static final class CeilingKey {
 
-        HeatContainerHandler target;
+        Object target;
         double limitK;
+        boolean firstContact;
         HeatDispatchPlan.Budget budget;
+
+        int compareTo(Delivery delivery) {
+            return Dispatch.compareCeiling(limitK, firstContact, delivery);
+        }
     }
 
     private static final class TargetGroup {
@@ -1018,6 +1030,10 @@ public class HeatNetHandler implements IHeatable {
         private int coverCount;
         private int limitK;
         private boolean hasActiveCeiling;
+        private Object ceilingOwner;
+        private boolean firstContact;
+        private boolean pcmTransfer;
+        private double pcmRoom;
         private ThermalPriority priority;
         private TargetGroup targetGroup;
         private SourceGroup sourceGroup;
@@ -1085,9 +1101,14 @@ public class HeatNetHandler implements IHeatable {
             IHeatRegulatorCover receiverCover = input != null && input.getMetaTileEntity() != null ?
                     input.getRegulator(entry) : null;
             if (receiverCover != null && !receiverCover.isPassAllowed()) return false;
+            SensibleHeatLedger to = input == null ? null : input.getSensibleHeatLedger();
+            boolean pcmReceiver = to != null && to.spec().hasPhaseChange;
             int rating = target.getMaxTemperature();
+            if (pcmReceiver && (rating <= 0 || rating > to.spec().maxTemperature)) {
+                rating = to.spec().maxTemperature;
+            }
             if (overheated != null || (rating > 0 && sourceK > rating)) {
-                if (accepting) reportOverheat(overheated, rating, receiverCover, tick);
+                if (accepting || pcmReceiver) reportOverheat(overheated, rating, receiverCover, tick);
                 return false;
             }
             if (!(efficiency > 0 && efficiency <= 1)) return false;
@@ -1099,8 +1120,9 @@ public class HeatNetHandler implements IHeatable {
                 allowed &= covers[i].allowsHeatTarget(target, false, tick, false, minStepHu);
             }
             if (!accepting || !allowed) return false;
-            SensibleHeatLedger to = input == null ? null : input.getSensibleHeatLedger();
             receiver = to == null ? null : input;
+            pcmTransfer = pcmReceiver || (to != null && from != null && from.spec().hasPhaseChange);
+            if (pcmTransfer && sourceK <= to.temperatureK()) return false;
             IHeatPriorityProvider provider = target instanceof IHeatPriorityProvider p ? p : null;
             int effectiveLimitK = receiverCover == null ? limitK :
                     Math.min(limitK, receiverCover.getMaxAllowedTargetTempK());
@@ -1126,7 +1148,8 @@ public class HeatNetHandler implements IHeatable {
             if (source == null && provider == null && target.getHeatCapacity() <= 0) return true;
             boolean plateau = false;
             if (from != null && to != null) {
-                plateau = sourceK == from.spec().maxTemperature && sourceK == to.spec().maxTemperature &&
+                plateau = from.spec().workingReserveHu > 0 && to.spec().workingReserveHu > 0 &&
+                        sourceK == from.spec().maxTemperature && sourceK == to.spec().maxTemperature &&
                         sourceK == to.temperatureK();
                 maximum = HeatPhysicsKernel.conductionLimit(from.spec(), from.storedHu(), to.spec(), to.storedHu(),
                         source.getConductance(), plateau ? Math.min(maximum, source.getPlatformRate()) : maximum);
@@ -1136,15 +1159,15 @@ public class HeatNetHandler implements IHeatable {
             if (receiver == null && target.getHeatCapacity() <= 0) demand = amount;
             if (provider != null) demand = Math.min(demand, provider.getHeatDemandHu());
             thermalCeilingK = Math.min(sourceK, effectiveLimitK);
-            hasActiveCeiling = to != null && thermalCeilingK < to.spec().maxTemperature;
+            firstContact = pcmTransfer && sourceK <= effectiveLimitK &&
+                    ((pcmReceiver && sourceK == to.spec().meltingTemperature) ||
+                            (to.spec().workingReserveHu > 0 && sourceK == to.spec().maxTemperature));
+            hasActiveCeiling = to != null && (thermalCeilingK < to.spec().maxTemperature || firstContact);
             double ceilingRoom = Double.POSITIVE_INFINITY;
             if (hasActiveCeiling || (to != null && effectiveLimitK == to.spec().maxTemperature)) {
-                double ceiling = SensibleHeatLedger.maximumHu(to.spec(), thermalCeilingK);
-                long capacity = target.getHeatCapacity();
-                if (capacity > 0) ceiling = Math.min(ceiling, capacity);
-                ceilingRoom = Math.max(0.0, ceiling - to.storedHu());
+                ceilingRoom = ceilingRoom(to, effectiveLimitK);
             }
-            if (effectiveLimitK <= sourceK && (ceilingRoom == 0 || ceilingRoom < minStepHu - 1e-9)) {
+            if (!firstContact && effectiveLimitK <= sourceK && (ceilingRoom == 0 || ceilingRoom < minStepHu - 1e-9)) {
                 reportCeiling(receiverCover, effectiveLimitK, tick);
                 return false;
             }
@@ -1177,7 +1200,12 @@ public class HeatNetHandler implements IHeatable {
                 route.limitBy(plan.budget(receiverCover, receiverQuota, null), efficiency);
             }
             if (hasActiveCeiling) {
-                dispatch.registerCeiling(receiver, thermalCeilingK, ceilingRoom);
+                ceilingOwner = pcmReceiver ? to : receiver;
+                // Pipe loss can magnify the final unit's rounding error when converting back to source HU.
+                if (pcmReceiver && !firstContact && effectiveLimitK <= sourceK && ceilingRoom < minStepHu) {
+                    ceilingRoom = minStepHu;
+                }
+                dispatch.registerCeiling(this, ceilingRoom);
             }
             for (int i = 0; i < coverCount; i++) {
                 route.limitBy(meters[i], coverFactors[i]);
@@ -1195,6 +1223,22 @@ public class HeatNetHandler implements IHeatable {
                 }
             }
             return true;
+        }
+
+        private double ceilingRoom(SensibleHeatLedger to, int effectiveLimitK) {
+            double ceiling = pcmTransfer ?
+                    Math.min(SensibleHeatLedger.minimumHu(to.spec(), sourceK),
+                            SensibleHeatLedger.maximumHu(to.spec(), effectiveLimitK)) :
+                    SensibleHeatLedger.maximumHu(to.spec(), Math.min(sourceK, effectiveLimitK));
+            long capacity = target.getHeatCapacity();
+            if (capacity > 0) ceiling = Math.min(ceiling, capacity);
+            double stored = to.storedHu();
+            if (!pcmTransfer) return Math.max(0.0, ceiling - stored);
+            double room = (ceiling - stored) - to.compensationHu();
+            if (room <= 0) return 0;
+            // A rounded subtraction can leave a positive TwoSum tail even when the high part equals the ceiling.
+            double excess = Math.min(stored, room) - (ceiling - Math.max(stored, room));
+            return excess > -to.compensationHu() ? Math.nextDown(room) : room;
         }
 
         private boolean addCover(IHeatRegulatorCover cover, double factor, double local) {
@@ -1265,6 +1309,29 @@ public class HeatNetHandler implements IHeatable {
             return available;
         }
 
+        private double recheckPcm(double spend, @Nullable IHeatRegulatorCover inlet, boolean wholeUnits) {
+            SensibleHeatLedger to = receiver.getSensibleHeatLedger();
+            if (to == null) return 0;
+            SensibleHeatLedger from = source == null ? null : source.getSensibleHeatLedger();
+            if (from != null) {
+                sourceK = from.temperatureK();
+                warningK = (int) Math.ceil(sourceK);
+                spend = HeatPhysicsKernel.conductionLimit(from.spec(), from.storedHu(), to.spec(), to.storedHu(),
+                        source.getConductance(), spend);
+            }
+            if (sourceK <= to.temperatureK() || sourceK > to.spec().maxTemperature) return 0;
+            for (int i = 0; i < coverCount; i++) {
+                limitK = Math.min(limitK, covers[i].getMaxAllowedTargetTempK());
+            }
+            int effectiveLimitK = inlet == null ? limitK : Math.min(limitK, inlet.getMaxAllowedTargetTempK());
+            pcmRoom = ceilingRoom(to, effectiveLimitK);
+            // The last whole unit may round up for billing, but never for heat credited to the bed.
+            double allowed = wholeUnits && !firstContact ? pcmRoom + 1e-9 : pcmRoom;
+            if (spend * efficiency <= allowed) return spend;
+            double capped = allowed / efficiency;
+            return capped * efficiency > allowed ? Math.nextDown(capped) : capped;
+        }
+
         double commit(double spend, long tick) {
             boolean wholeUnits = wholeSource();
             double minStepHu = wholeUnits ? efficiency : 0.0;
@@ -1283,6 +1350,7 @@ public class HeatNetHandler implements IHeatable {
             if (targetGroup != null) {
                 spend = Math.min(spend, targetGroup.remainingDemand / efficiency);
             }
+            if (pcmTransfer) spend = recheckPcm(spend, inlet, wholeUnits);
             for (int i = 0; i < coverCount; i++) {
                 double flow = spend * coverFactors[i];
                 double credit = meters[i].prepaidHu();
@@ -1309,6 +1377,7 @@ public class HeatNetHandler implements IHeatable {
             }
             if (!(spend > 0)) return 0;
             double offered = spend * efficiency;
+            if (pcmTransfer && !firstContact) offered = Math.min(offered, pcmRoom);
             double gain;
             if (receiver != null) {
                 gain = Math.min(offered, receiver.receiveHeat(offered, sourceK, limitK, receiverSide, false));
@@ -1374,6 +1443,9 @@ public class HeatNetHandler implements IHeatable {
             unitCap = 0;
             hardCap = 0;
             hasActiveCeiling = false;
+            ceilingOwner = null;
+            firstContact = false;
+            pcmTransfer = false;
             Arrays.fill(covers, 0, coverCount, null);
             Arrays.fill(meters, 0, coverCount, null);
             coverCount = 0;

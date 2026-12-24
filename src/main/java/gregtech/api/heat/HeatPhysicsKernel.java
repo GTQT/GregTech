@@ -86,11 +86,17 @@ public final class HeatPhysicsKernel {
             }
             upper = Math.max(0, Math.min(upper, equilibrium));
         }
-        // Two overlapping melting plateaus can have a whole interval of equal temperatures.
-        boolean samePlateau = specA.hasPhaseChange && specB.hasPhaseChange &&
-                specA.meltingTemperature == specB.meltingTemperature;
-        double gap = temperatureGap(specA, huA, specB, huB, upper);
-        if (gap > 0 || (gap == 0 && !samePlateau)) return upper;
+        if (specA.hasPhaseChange || specB.hasPhaseChange) {
+            double plateauA = specA.hasPhaseChange ? specA.meltingTemperature : specA.maxTemperature;
+            double plateauB = specB.hasPhaseChange ? specB.meltingTemperature : specB.maxTemperature;
+            if (plateauA == plateauB) {
+                // Equality can span a latent or working reserve. Stop as soon as both ramps reach it.
+                double debit = huA - SensibleHeatLedger.maximumHu(specA, plateauA);
+                double credit = SensibleHeatLedger.minimumHu(specB, plateauB) - huB;
+                upper = Math.min(upper, Math.max(debit, credit));
+            }
+        }
+        if (temperatureGap(specA, huA, specB, huB, upper) >= 0) return upper;
 
         double lower = 0.0;
         while (true) {

@@ -181,9 +181,12 @@ public class CoverHeatRegulator extends CoverBase implements CoverWithUI, IContr
             double rawCeiling = SensibleHeatLedger.maximumHu(ledger.spec(), maxTargetTempK);
             long capacity = target.getHeatCapacity();
             double stopHu = capacity > 0 ? Math.min(capacity, rawCeiling) : rawCeiling;
+            double correction = ledger.spec().hasPhaseChange ? ledger.compensationHu() : 0.0;
+            double room = stopHu - ledger.storedHu();
             atStop = maxTargetTempK <= ledger.spec().maxTemperature &&
-                    (ledger.storedHu() >= stopHu || (minStepHu > 0 && stopHu - ledger.storedHu() < minStepHu - 1e-9));
-            cooled = ledger.storedHu() <= SensibleHeatLedger.minimumHu(ledger.spec(), getResumeTempK());
+                    (room <= correction || (minStepHu > 0 && room - (minStepHu - 1e-9) < correction));
+            double resumeHu = SensibleHeatLedger.minimumHu(ledger.spec(), getResumeTempK());
+            cooled = ledger.storedHu() - resumeHu <= -correction;
         }
         boolean blocked = atStop || (latched && !cooled);
         if (simulate) return !blocked;

@@ -170,6 +170,12 @@ public final class HeatDispatchPlan {
             double debit = source.projected(scale);
             double credit = target.projected(scale);
             double targetK = HeatBodyState.temperatureAt(target.body, target.initial + credit);
+            if (source.body.hasPhaseChange && source.initial > source.body.meltEndHu &&
+                    targetK == source.body.meltingTemperature && target.body.hasPhaseChange &&
+                    targetK == target.body.meltingTemperature && credit > target.body.meltStartHu - target.initial) {
+                // All branches drawing from the liquid ramp share the same superheat.
+                return debit > source.initial - source.body.meltEndHu;
+            }
             if (targetK == source.body.maxTemperature && source.body.workingReserveHu > 0) {
                 return debit > source.initial - HeatBodyState.minEnthalpyForTemperature(source.body, targetK);
             }
@@ -263,6 +269,17 @@ public final class HeatDispatchPlan {
         route.efficiency = efficiency;
         route.spent = 0;
         route.size = 0;
+        if (source.body != null && target.body != null && (source.body.hasPhaseChange || target.body.hasPhaseChange)) {
+            double sourceK = HeatBodyState.temperatureAt(source.body, source.initial);
+            if (sourceK <= HeatBodyState.temperatureAt(target.body, target.initial)) {
+                route.limit = 0;
+            } else if ((target.body.hasPhaseChange && sourceK == target.body.meltingTemperature) ||
+                    (target.body.workingReserveHu > 0 && sourceK == target.body.maxTemperature)) {
+                // Only first-contact routes share this cap. Hotter routes can still melt the receiver.
+                double room = SensibleHeatLedger.minimumHu(target.body, sourceK) - target.initial;
+                route.limitBy(budget(target, Math.max(0.0, room), null), efficiency);
+            }
+        }
         return route;
     }
 
