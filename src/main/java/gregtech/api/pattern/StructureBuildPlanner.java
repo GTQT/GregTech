@@ -72,7 +72,7 @@ public final class StructureBuildPlanner {
                                                 @Nullable Map<String, Integer> channelValues,
                                                 @Nullable Map<BlockPos, ItemStack> cellOverrides,
                                                 boolean useNetworkStock) {
-        StructureRuntime runtime = controller.getOrCreateStructureRuntime();
+        StructureRuntime runtime = controller.resolveToolingPreviewRuntime(channelValues);
         MultiPiecePattern pattern = runtime.getMultiPiecePattern();
         if (pattern == null) {
             return StructureBuildResult.empty();

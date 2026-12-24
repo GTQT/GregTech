@@ -870,7 +870,7 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     }
 
     /**
-     * Creates the disposable runtime that client tooling should use to preview a
+     * Creates the disposable runtime that previews and material bills should use for a
      * structure whose complete template is derived from the requested channels or
      * controller state. Returning {@code null} uses this controller's canonical
      * structure runtime.
@@ -879,6 +879,12 @@ public abstract class MultiblockControllerBase extends MetaTileEntity implements
     protected StructureRuntime createToolingPreviewRuntime(
             @Nullable Map<String, Integer> channelValues) {
         return null;
+    }
+
+    @NotNull
+    public final StructureRuntime resolveToolingPreviewRuntime(@Nullable Map<String, Integer> channelValues) {
+        StructureRuntime tooling = createToolingPreviewRuntime(channelValues);
+        return tooling != null ? tooling : getOrCreateStructureRuntime();
     }
 
     @NotNull

@@ -7,7 +7,14 @@ public final class SensibleHeatLedger {
     private double compensation;
 
     public SensibleHeatLedger(double capacityHu, int maxTemperature) {
-        spec = HeatBodySpec.working(capacityHu, maxTemperature);
+        this(HeatBodySpec.working(capacityHu, maxTemperature));
+    }
+
+    public SensibleHeatLedger(HeatBodySpec spec) {
+        if (spec == null || spec.allowSubAmbient || !(spec.minEnthalpyHu >= 0.0)) {
+            throw new IllegalArgumentException("Heat networks require a non-negative heat body");
+        }
+        this.spec = spec;
     }
 
     public HeatBodySpec spec() {
