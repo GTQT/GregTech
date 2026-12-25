@@ -89,6 +89,22 @@ class RecipeResultOutputsTest {
     }
 
     @Test
+    void chancedOutputsScaleForCapacityAndOperations() {
+        List<ChancedItemOutput> items = Collections.singletonList(
+                new ChancedItemOutput(new ItemStack(Items.STICK, 2), 9999, 0, 4));
+        Recipe recipe = new Recipe(Collections.emptyList(), Collections.emptyList(),
+                new ChancedOutputList<>(ChancedOutputLogic.OR, items),
+                Collections.emptyList(), Collections.emptyList(), ChancedOutputList.empty(),
+                Collections.singletonList(ItemStack.EMPTY), 20, 8, false,
+                new RecipePropertyStorageImpl(), map.getPrimaryRecipeCategory());
+
+        assertEquals(8, recipe.getAllItemOutputs().get(0).getCount());
+        List<ItemStack> outputs = recipe.getResultItemOutputs(0, 0, map, 3);
+        assertEquals(1, outputs.size());
+        assertEquals(24, outputs.get(0).getCount());
+    }
+
+    @Test
     void resultFluidOutputsSaturateOverflowAndHandleNullRoll() {
         List<ChancedFluidOutput> sat = Arrays.asList(
                 new ChancedFluidOutput(new FluidStack(fluid, Integer.MAX_VALUE - 5), 10000, 0),

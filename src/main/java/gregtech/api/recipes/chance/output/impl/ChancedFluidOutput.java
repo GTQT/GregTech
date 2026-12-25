@@ -18,13 +18,30 @@ import java.util.Objects;
  */
 public class ChancedFluidOutput extends BoostableChanceOutput<FluidStack> {
 
+    private final int trials;
+
     public ChancedFluidOutput(@NotNull FluidStack ingredient, int chance, int chanceBoost) {
+        this(ingredient, chance, chanceBoost, 1);
+    }
+
+    public ChancedFluidOutput(@NotNull FluidStack ingredient, int chance, int chanceBoost, int trials) {
         super(ingredient, chance, chanceBoost);
+        if (trials < 1) {
+            throw new IllegalArgumentException("Chanced output trials must be positive, got " + trials);
+        }
+        this.trials = trials;
+    }
+
+    /**
+     * @return the number of independent rolls this entry represents
+     */
+    public int getTrials() {
+        return trials;
     }
 
     @Override
     public @NotNull ChancedFluidOutput copy() {
-        return new ChancedFluidOutput(getIngredient().copy(), getChance(), getChanceBoost());
+        return new ChancedFluidOutput(getIngredient().copy(), getChance(), getChanceBoost(), trials);
     }
 
     @Override
@@ -34,6 +51,7 @@ public class ChancedFluidOutput extends BoostableChanceOutput<FluidStack> {
                 ", amount=" + getIngredient().amount +
                 "}, chance=" + getChance() +
                 ", chanceBoost=" + getChanceBoost() +
+                ", trials=" + trials +
                 '}';
     }
 

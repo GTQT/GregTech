@@ -58,10 +58,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import static gregtech.api.GTValues.ULV;
-import static gregtech.api.recipes.logic.OverclockingLogic.PERFECT_DURATION_FACTOR;
-import static gregtech.api.recipes.logic.OverclockingLogic.STD_DURATION_FACTOR;
-import static gregtech.api.recipes.logic.OverclockingLogic.STD_VOLTAGE_FACTOR;
-import static gregtech.api.recipes.logic.OverclockingLogic.standardOC;
+import static gregtech.api.recipes.logic.OverclockingLogic.*;
 
 public abstract class AbstractRecipeLogic extends MTETrait
         implements IWorkable, IParallelableRecipeLogic, AccessorAbstractRecipeLogic {
@@ -1827,7 +1824,14 @@ public abstract class AbstractRecipeLogic extends MTETrait
     @NotNull
     protected static List<ItemStack> copyRegularItemOutputs(@NotNull Recipe recipe, int recipeTier,
                                                             int machineTier, @NotNull RecipeMap<?> map) {
-        List<ItemStack> outputs = recipe.getResultItemOutputs(recipeTier, machineTier, map);
+        return copyRegularItemOutputs(recipe, recipeTier, machineTier, map, 1);
+    }
+
+    @NotNull
+    protected static List<ItemStack> copyRegularItemOutputs(@NotNull Recipe recipe, int recipeTier,
+                                                            int machineTier, @NotNull RecipeMap<?> map,
+                                                            int operations) {
+        List<ItemStack> outputs = recipe.getResultItemOutputs(recipeTier, machineTier, map, operations);
         int regularCount = Math.min(recipe.getOutputs().size(), outputs.size());
         for (int i = 0; i < regularCount; i++) {
             outputs.set(i, outputs.get(i).copy());

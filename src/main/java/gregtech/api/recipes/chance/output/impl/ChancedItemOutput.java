@@ -14,13 +14,30 @@ import org.jetbrains.annotations.NotNull;
  */
 public class ChancedItemOutput extends BoostableChanceOutput<ItemStack> {
 
+    private final int trials;
+
     public ChancedItemOutput(@NotNull ItemStack ingredient, int chance, int chanceBoost) {
+        this(ingredient, chance, chanceBoost, 1);
+    }
+
+    public ChancedItemOutput(@NotNull ItemStack ingredient, int chance, int chanceBoost, int trials) {
         super(ingredient, chance, chanceBoost);
+        if (trials < 1) {
+            throw new IllegalArgumentException("Chanced output trials must be positive, got " + trials);
+        }
+        this.trials = trials;
+    }
+
+    /**
+     * @return the number of independent rolls this entry represents
+     */
+    public int getTrials() {
+        return trials;
     }
 
     @Override
     public @NotNull ChancedItemOutput copy() {
-        return new ChancedItemOutput(getIngredient().copy(), getChance(), getChanceBoost());
+        return new ChancedItemOutput(getIngredient().copy(), getChance(), getChanceBoost(), trials);
     }
 
     @Override
@@ -29,6 +46,7 @@ public class ChancedItemOutput extends BoostableChanceOutput<ItemStack> {
                 "ingredient=" + GTStringUtils.prettyPrintItemStack(getIngredient()) +
                 ", chance=" + getChance() +
                 ", chanceBoost=" + getChanceBoost() +
+                ", trials=" + trials +
                 '}';
     }
 

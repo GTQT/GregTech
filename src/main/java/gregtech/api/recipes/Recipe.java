@@ -3,6 +3,7 @@ package gregtech.api.recipes;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.recipes.category.GTRecipeCategory;
 import gregtech.api.recipes.chance.boost.ChanceBoostFunction;
+import gregtech.api.recipes.chance.output.ChancedOutputBatch;
 import gregtech.api.recipes.chance.output.ChancedOutputList;
 import gregtech.api.recipes.chance.output.ChancedOutputLogic;
 import gregtech.api.recipes.chance.output.impl.ChancedFluidOutput;
@@ -540,9 +541,29 @@ public class Recipe {
      * @return A list of all resulting ItemStacks from the recipe, after chance has been applied to any chanced outputs
      */
     public List<ItemStack> getResultItemOutputs(int recipeTier, int machineTier, RecipeMap<?> recipeMap) {
+        return getResultItemOutputs(recipeTier, machineTier, recipeMap, 1);
+    }
+
+    /**
+     * Returns all item outputs for the given number of operations. Regular outputs are multiplied by the operation
+     * count, while chanced outputs are sampled from their multiplied trial count.
+     */
+    public List<ItemStack> getResultItemOutputs(int recipeTier, int machineTier, RecipeMap<?> recipeMap,
+                                                int operations) {
+        if (operations <= 0) {
+            throw new IllegalArgumentException("Operations must be positive, got " + operations);
+        }
         List<ItemStack> outputs = new ArrayList<>(getOutputs());
+        if (operations > 1) {
+            for (int i = 0; i < outputs.size(); i++) {
+                ItemStack stack = outputs.get(i).copy();
+                stack.setCount(ChancedOutputBatch.saturatedMultiply(stack.getCount(), operations));
+                outputs.set(i, stack);
+            }
+        }
         ChanceBoostFunction function = recipeMap.getChanceFunction();
-        List<ChancedItemOutput> chancedOutputsList = getChancedOutputs().roll(function, recipeTier, machineTier);
+        List<ChancedItemOutput> chancedOutputsList = ChancedOutputBatch.rollItems(getChancedOutputs(), function,
+                recipeTier, machineTier, operations);
 
         if (chancedOutputsList == null) return outputs;
 
@@ -585,6 +606,7 @@ public class Recipe {
 
         // Create an entry for the chanced outputs, and initially populate it
         List<ChancedItemOutput> chancedOutputs = new ArrayList<>(getChancedOutputs().getChancedEntries());
+        long chancedTrials = ChancedOutputBatch.logicalItemTrials(chancedOutputs);
 
         // No limiting
         if (outputLimit == -1) {
@@ -598,17 +620,17 @@ public class Recipe {
             chancedOutputs.clear();
         }
         // If the regular outputs and chanced outputs are required to satisfy the outputLimit
-        else if (!getOutputs().isEmpty() && (getOutputs().size() + chancedOutputs.size()) >= outputLimit) {
+        else if (!getOutputs().isEmpty() && (getOutputs().size() + chancedTrials) >= outputLimit) {
             outputs.addAll(GTUtility.copyStackList(getOutputs()));
 
             // Calculate the number of chanced outputs after adding all the regular outputs
             int numChanced = outputLimit - getOutputs().size();
 
-            chancedOutputs = chancedOutputs.subList(0, Math.min(numChanced, chancedOutputs.size()));
+            chancedOutputs = ChancedOutputBatch.limitItems(chancedOutputs, numChanced);
         }
         // There are only chanced outputs to satisfy the outputLimit
         else if (getOutputs().isEmpty()) {
-            chancedOutputs = chancedOutputs.subList(0, Math.min(outputLimit, chancedOutputs.size()));
+            chancedOutputs = ChancedOutputBatch.limitItems(chancedOutputs, outputLimit);
         }
         // The number of outputs + chanced outputs is lower than the trim number, so just add everything
         else {
@@ -627,8 +649,10 @@ public class Recipe {
     public List<ItemStack> getAllItemOutputs() {
         List<ItemStack> recipeOutputs = new ArrayList<>(this.outputs);
 
+        boolean scale = ChancedOutputBatch.scalesWorstCase(this.chancedOutputs.getChancedOutputLogic());
         for (ChancedItemOutput entry : this.chancedOutputs.getChancedEntries()) {
-            recipeOutputs.add(entry.getIngredient().copy());
+            recipeOutputs.add(scale ? ChancedOutputBatch.scaleItem(entry.getIngredient(), entry.getTrials()) :
+                    entry.getIngredient().copy());
         }
 
         return recipeOutputs;
@@ -675,6 +699,7 @@ public class Recipe {
 
         // Create an entry for the chanced outputs, and initially populate it
         List<ChancedFluidOutput> chancedOutputs = new ArrayList<>(getChancedFluidOutputs().getChancedEntries());
+        long chancedTrials = ChancedOutputBatch.logicalFluidTrials(chancedOutputs);
 
         // No limiting
         if (outputLimit == -1) {
@@ -689,17 +714,17 @@ public class Recipe {
             chancedOutputs.clear();
         }
         // If the regular outputs and chanced outputs are required to satisfy the outputLimit
-        else if (!getFluidOutputs().isEmpty() && (getFluidOutputs().size() + chancedOutputs.size()) >= outputLimit) {
+        else if (!getFluidOutputs().isEmpty() && (getFluidOutputs().size() + chancedTrials) >= outputLimit) {
             outputs.addAll(GTUtility.copyFluidList(getFluidOutputs()));
 
             // Calculate the number of chanced outputs after adding all the regular outputs
             int numChanced = outputLimit - getFluidOutputs().size();
 
-            chancedOutputs = chancedOutputs.subList(0, Math.min(numChanced, chancedOutputs.size()));
+            chancedOutputs = ChancedOutputBatch.limitFluids(chancedOutputs, numChanced);
         }
         // There are only chanced outputs to satisfy the outputLimit
         else if (getFluidOutputs().isEmpty()) {
-            chancedOutputs = chancedOutputs.subList(0, Math.min(outputLimit, chancedOutputs.size()));
+            chancedOutputs = ChancedOutputBatch.limitFluids(chancedOutputs, outputLimit);
         }
         // The number of outputs + chanced outputs is lower than the trim number, so just add everything
         else {
@@ -718,8 +743,10 @@ public class Recipe {
     public List<FluidStack> getAllFluidOutputs() {
         List<FluidStack> recipeOutputs = new ArrayList<>(this.fluidOutputs);
 
+        boolean scale = ChancedOutputBatch.scalesWorstCase(this.chancedFluidOutputs.getChancedOutputLogic());
         for (ChancedFluidOutput entry : this.chancedFluidOutputs.getChancedEntries()) {
-            recipeOutputs.add(entry.getIngredient().copy());
+            recipeOutputs.add(scale ? ChancedOutputBatch.scaleFluid(entry.getIngredient(), entry.getTrials()) :
+                    entry.getIngredient().copy());
         }
 
         return recipeOutputs;
@@ -737,10 +764,30 @@ public class Recipe {
      * @return A list of all resulting ItemStacks from the recipe, after chance has been applied to any chanced outputs
      */
     public List<FluidStack> getResultFluidOutputs(int recipeTier, int machineTier, RecipeMap<?> recipeMap) {
+        return getResultFluidOutputs(recipeTier, machineTier, recipeMap, 1);
+    }
+
+    /**
+     * Returns all fluid outputs for the given number of operations. Regular outputs are multiplied by the operation
+     * count, while chanced outputs are sampled from their multiplied trial count.
+     */
+    public List<FluidStack> getResultFluidOutputs(int recipeTier, int machineTier, RecipeMap<?> recipeMap,
+                                                  int operations) {
+        if (operations <= 0) {
+            throw new IllegalArgumentException("Operations must be positive, got " + operations);
+        }
         List<FluidStack> outputs = new ArrayList<>(GTUtility.copyFluidList(getFluidOutputs()));
+        if (operations > 1) {
+            for (int i = 0; i < outputs.size(); i++) {
+                FluidStack fluid = outputs.get(i).copy();
+                fluid.amount = ChancedOutputBatch.saturatedMultiply(fluid.amount, operations);
+                outputs.set(i, fluid);
+            }
+        }
 
         ChanceBoostFunction function = recipeMap.getChanceFunction();
-        List<ChancedFluidOutput> chancedOutputsList = getChancedFluidOutputs().roll(function, recipeTier, machineTier);
+        List<ChancedFluidOutput> chancedOutputsList = ChancedOutputBatch.rollFluids(getChancedFluidOutputs(),
+                function, recipeTier, machineTier, operations);
 
         if (chancedOutputsList == null) return outputs;
 

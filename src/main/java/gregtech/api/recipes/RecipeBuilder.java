@@ -7,6 +7,7 @@ import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.multiblock.CleanroomType;
 import gregtech.api.recipes.category.GTRecipeCategory;
+import gregtech.api.recipes.chance.output.ChancedOutputBatch;
 import gregtech.api.recipes.chance.output.ChancedOutputList;
 import gregtech.api.recipes.chance.output.ChancedOutputLogic;
 import gregtech.api.recipes.chance.output.impl.ChancedFluidOutput;
@@ -907,26 +908,32 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
      */
 
     public void chancedOutputsMultiply(Recipe chancedOutputsFrom, int numberOfOperations) {
+        if (numberOfOperations <= 0) {
+            return;
+        }
+        boolean batchItems = ChancedOutputBatch.isKnownLogic(this.chancedOutputLogic);
         for (ChancedItemOutput entry : chancedOutputsFrom.getChancedOutputs().getChancedEntries()) {
-            int chance = entry.getChance();
-            int boost = entry.getChanceBoost();
-
-            // Add individual chanced outputs per number of parallel operations performed, to mimic regular recipes.
-            // This is done instead of simply batching the chanced outputs by the number of parallel operations
-            // performed
-            for (int i = 0; i < numberOfOperations; i++) {
-                this.chancedOutput(entry.getIngredient().copy(), chance, boost);
+            if (batchItems && entry.getClass() == ChancedItemOutput.class) {
+                this.chancedOutputs.add(new ChancedItemOutput(entry.getIngredient().copy(), entry.getChance(),
+                        entry.getChanceBoost(),
+                        ChancedOutputBatch.saturatedMultiply(entry.getTrials(), numberOfOperations)));
+            } else {
+                // Custom entry subtypes keep the old expansion so their extra fields are not lost.
+                for (int i = 0; i < numberOfOperations; i++) {
+                    this.chancedOutputs.add(entry.copy());
+                }
             }
         }
+        boolean batchFluids = ChancedOutputBatch.isKnownLogic(this.chancedFluidOutputLogic);
         for (ChancedFluidOutput entry : chancedOutputsFrom.getChancedFluidOutputs().getChancedEntries()) {
-            int chance = entry.getChance();
-            int boost = entry.getChanceBoost();
-
-            // Add individual chanced outputs per number of parallel operations performed, to mimic regular recipes.
-            // This is done instead of simply batching the chanced outputs by the number of parallel operations
-            // performed
-            for (int i = 0; i < numberOfOperations; i++) {
-                this.chancedFluidOutput(entry.getIngredient().copy(), chance, boost);
+            if (batchFluids && entry.getClass() == ChancedFluidOutput.class) {
+                this.chancedFluidOutputs.add(new ChancedFluidOutput(entry.getIngredient().copy(), entry.getChance(),
+                        entry.getChanceBoost(),
+                        ChancedOutputBatch.saturatedMultiply(entry.getTrials(), numberOfOperations)));
+            } else {
+                for (int i = 0; i < numberOfOperations; i++) {
+                    this.chancedFluidOutputs.add(entry.copy());
+                }
             }
         }
     }
@@ -1028,7 +1035,8 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
             if (ri.isNonConsumable()) {
                 newRecipeInputs.add(ri);
             } else {
-                newRecipeInputs.add(ri.copyWithAmount(ri.getAmount() * numberOfOperations));
+                newRecipeInputs.add(ri.copyWithAmount(
+                        ChancedOutputBatch.saturatedMultiply(ri.getAmount(), numberOfOperations)));
             }
         });
 
@@ -1036,15 +1044,16 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
             if (fi.isNonConsumable()) {
                 newFluidInputs.add(fi);
             } else {
-                newFluidInputs.add(fi.copyWithAmount(fi.getAmount() * numberOfOperations));
+                newFluidInputs.add(fi.copyWithAmount(
+                        ChancedOutputBatch.saturatedMultiply(fi.getAmount(), numberOfOperations)));
             }
         });
 
         recipe.getOutputs().forEach(itemStack -> outputItems.add(copyItemStackWithCount(itemStack,
-                itemStack.getCount() * numberOfOperations)));
+                ChancedOutputBatch.saturatedMultiply(itemStack.getCount(), numberOfOperations))));
 
         recipe.getFluidOutputs().forEach(fluidStack -> outputFluids.add(copyFluidStackWithAmount(fluidStack,
-                fluidStack.amount * numberOfOperations)));
+                ChancedOutputBatch.saturatedMultiply(fluidStack.amount, numberOfOperations))));
     }
 
     public int getParallel() {
@@ -1273,8 +1282,10 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
     public List<ItemStack> getAllItemOutputs() {
         List<ItemStack> stacks = new ArrayList<>(getOutputs());
 
+        boolean scale = ChancedOutputBatch.scalesWorstCase(this.chancedOutputLogic);
         for (ChancedItemOutput entry : this.chancedOutputs) {
-            stacks.add(entry.getIngredient().copy());
+            stacks.add(scale ? ChancedOutputBatch.scaleItem(entry.getIngredient(), entry.getTrials()) :
+                    entry.getIngredient().copy());
         }
 
         return stacks;

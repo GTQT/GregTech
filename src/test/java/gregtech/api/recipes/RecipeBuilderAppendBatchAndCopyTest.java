@@ -20,10 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class RecipeBuilderAppendBatchAndCopyTest {
 
@@ -71,8 +68,10 @@ class RecipeBuilderAppendBatchAndCopyTest {
         assertEquals(50, eutScaled.getFluidInputs().get(1).getAmount());
         assertEquals(3, eutScaled.getOutputs().get(0).getCount());
         assertEquals(75, eutScaled.getFluidOutputs().get(0).amount);
-        assertEquals(3, eutScaled.getChancedOutputs().size());
-        assertEquals(3, eutScaled.getChancedFluidOutputs().size());
+        assertEquals(1, eutScaled.getChancedOutputs().size());
+        assertEquals(3, eutScaled.getChancedOutputs().get(0).getTrials());
+        assertEquals(1, eutScaled.getChancedFluidOutputs().size());
+        assertEquals(3, eutScaled.getChancedFluidOutputs().get(0).getTrials());
         SimpleRecipeBuilder durScaled = map.recipeBuilder().append(base, 3, true);
         assertEquals(16L, durScaled.getEUt());
         assertEquals(60, durScaled.getDuration());
@@ -106,8 +105,10 @@ class RecipeBuilderAppendBatchAndCopyTest {
         assertEquals(100, b.getFluidInputs().get(0).getAmount());
         assertEquals(6, b.getOutputs().get(0).getCount());
         assertEquals(50, b.getFluidOutputs().get(0).amount);
-        assertEquals(2, b.getChancedOutputs().size());
-        assertEquals(2, b.getChancedFluidOutputs().size());
+        assertEquals(1, b.getChancedOutputs().size());
+        assertEquals(2, b.getChancedOutputs().get(0).getTrials());
+        assertEquals(1, b.getChancedFluidOutputs().size());
+        assertEquals(2, b.getChancedFluidOutputs().get(0).getTrials());
         assertEquals(30, b.getDuration());
         assertEquals(2, b.getParallel());
     }

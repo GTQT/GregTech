@@ -933,11 +933,10 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
         int recipeTier = GTUtility.getTierByVoltage(baseEUt);
         int machineTier = getOverclockForTier(getMaximumOverclockVoltage());
-        List<ItemStack> itemOutputs = copyRegularItemOutputs(trimmed, recipeTier, machineTier, alloc.recipeMap);
-        List<FluidStack> fluidOutputs = trimmed.getResultFluidOutputs(recipeTier, machineTier, alloc.recipeMap);
-        if (totalOperations > 1) {
-            multiplyOutputs(itemOutputs, fluidOutputs, totalOperations);
-        }
+        List<ItemStack> itemOutputs = copyRegularItemOutputs(trimmed, recipeTier, machineTier, alloc.recipeMap,
+                totalOperations);
+        List<FluidStack> fluidOutputs = trimmed.getResultFluidOutputs(recipeTier, machineTier, alloc.recipeMap,
+                totalOperations);
 
         String recipeDisplayName = getRecipeDisplayName(trimmed, alloc.recipeMap, itemOutputs, fluidOutputs);
         alloc.slot.startRecipe(trimmed, finalDuration, totalSlotEUt, itemOutputs, fluidOutputs, finalParallel,
