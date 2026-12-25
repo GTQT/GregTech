@@ -8,9 +8,7 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class MultiblockRunSettingsTest {
 
@@ -84,6 +82,26 @@ class MultiblockRunSettingsTest {
         assertEquals(12, copy.limitParallel(12));
         copy.read(tag, true);
         assertEquals(12, copy.limitParallel(12));
+    }
+
+    @Test
+    void subTickOverclockingDefaultsOnAndPersistsItsState() {
+        MultiblockRunSettings settings = new MultiblockRunSettings();
+        assertTrue(settings.subTickOverclocking);
+        NBTTagCompound tag = new NBTTagCompound();
+        settings.write(tag);
+        assertTrue(tag.isEmpty());
+        settings.subTickOverclocking = false;
+        settings.write(tag);
+        MultiblockRunSettings restored = new MultiblockRunSettings();
+        restored.read(tag, false);
+        assertFalse(restored.subTickOverclocking);
+        MultiblockRunSettings copy = new MultiblockRunSettings();
+        copy.copyFrom(restored, true);
+        assertFalse(copy.subTickOverclocking);
+        MultiblockRunSettings legacy = new MultiblockRunSettings();
+        legacy.read(new NBTTagCompound(), false);
+        assertTrue(legacy.subTickOverclocking);
     }
 
     @Test

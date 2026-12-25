@@ -58,6 +58,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
+import static gregtech.api.recipes.logic.OverclockingLogic.standardOC;
 import static gregtech.api.recipes.logic.OverclockingLogic.subTickNonParallelOC;
 
 public class MetaTileEntityProcessingArray extends RecipeMapMultiblockController
@@ -518,8 +519,13 @@ public class MetaTileEntityProcessingArray extends RecipeMapMultiblockController
         @Override
         protected void runOverclockingLogic(@NotNull OCParams ocParams, @NotNull OCResult ocResult,
                                             @NotNull RecipePropertyStorage propertyStorage, long maxVoltage) {
-            subTickNonParallelOC(ocParams, ocResult, maxVoltage, getOverclockingDurationFactor(),
-                    getOverclockingVoltageFactor());
+            if (isSubTickOverclockingEnabled()) {
+                subTickNonParallelOC(ocParams, ocResult, maxVoltage, getOverclockingDurationFactor(),
+                        getOverclockingVoltageFactor());
+            } else {
+                standardOC(ocParams, ocResult, maxVoltage, getOverclockingDurationFactor(),
+                        getOverclockingVoltageFactor());
+            }
         }
 
         private ItemStack getMachineStack() {

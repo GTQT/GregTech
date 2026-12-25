@@ -37,7 +37,13 @@ public class HeatingCoilRecipeLogic extends MultiblockRecipeLogic {
     @Override
     protected void runOverclockingLogic(@NotNull OCParams ocParams, @NotNull OCResult ocResult,
                                         @NotNull RecipePropertyStorage propertyStorage, long maxVoltage) {
-        heatingCoilOC(ocParams, ocResult, maxVoltage, ((IHeatingCoil) metaTileEntity).getCurrentTemperature(),
-                propertyStorage.get(TemperatureProperty.getInstance(), 0));
+        int currentTemperature = ((IHeatingCoil) metaTileEntity).getCurrentTemperature();
+        int requiredTemperature = propertyStorage.get(TemperatureProperty.getInstance(), 0);
+        if (isSubTickOverclockingEnabled()) {
+            heatingCoilOC(ocParams, ocResult, maxVoltage, currentTemperature, requiredTemperature);
+        } else {
+            OverclockingLogic.heatingCoilNonSubTickOC(ocParams, ocResult, maxVoltage, currentTemperature,
+                    requiredTemperature);
+        }
     }
 }

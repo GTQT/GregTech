@@ -200,6 +200,11 @@ public class MetaTileEntityMultiSmelter extends RecipeMapMultiblockController {
         }
 
         @Override
+        public boolean supportsSubTickOverclocking() {
+            return false;
+        }
+
+        @Override
         public void applyParallelBonus(@NotNull RecipeBuilder<?> builder) {
             builder.EUt(getEUtForParallel(builder.getParallel(), heatingCoilDiscount))
                     .duration(getDurationForParallel(builder.getParallel(), getParallelLimit()));

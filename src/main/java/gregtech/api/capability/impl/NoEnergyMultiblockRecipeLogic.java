@@ -83,6 +83,11 @@ public class NoEnergyMultiblockRecipeLogic extends MultiblockRecipeLogic {
     }
 
     @Override
+    public boolean supportsSubTickOverclocking() {
+        return false;
+    }
+
+    @Override
     public long getMaximumOverclockVoltage() {
         return GTValues.V[GTValues.LV];
     }

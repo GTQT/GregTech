@@ -32,8 +32,13 @@ public class GCYMHeatCoilRecipeLogic extends GCYMMultiblockRecipeLogic {
 
     protected void runOverclockingLogic(@NotNull OCParams ocParams, @NotNull OCResult ocResult,
                                         @NotNull RecipePropertyStorage propertyStorage, long maxVoltage) {
-        OverclockingLogic.heatingCoilOC(ocParams, ocResult, maxVoltage,
-                ((IHeatingCoil) this.metaTileEntity).getCurrentTemperature(),
-                propertyStorage.get(TemperatureProperty.getInstance(), 0));
+        int currentTemperature = ((IHeatingCoil) this.metaTileEntity).getCurrentTemperature();
+        int requiredTemperature = propertyStorage.get(TemperatureProperty.getInstance(), 0);
+        if (isSubTickOverclockingEnabled()) {
+            OverclockingLogic.heatingCoilOC(ocParams, ocResult, maxVoltage, currentTemperature, requiredTemperature);
+        } else {
+            OverclockingLogic.heatingCoilNonSubTickOC(ocParams, ocResult, maxVoltage, currentTemperature,
+                    requiredTemperature);
+        }
     }
 }

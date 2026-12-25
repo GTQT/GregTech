@@ -668,6 +668,12 @@ public class GTGuiTextures {
             18, 36, 18, 18);
     public static final UITexture[] OVERLAY_OVER_FLOW = slice("textures/gui/widget/button_over_flow.png",
             18, 36, 18, 18);
+    /**
+     * 0 = OFF/cross <br />
+     * 1 = ON/checkmark
+     */
+    public static final UITexture[] OVERLAY_TICK_CROSS = slice("textures/gui/widget/button_tick_cross.png",
+            18, 36, 18, 18);
     public static final UITexture BUTTON_STRUCTURE = fullImage("textures/gui/widget/button_structure.png",  ColorType.DEFAULT);
 
     public static final UITexture OVERLAY_NO_FLEX = fullImage("textures/gui/widget/button_no_flex.png");

@@ -5,6 +5,7 @@ import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IDistinctBusController;
 import gregtech.api.capability.IGenerator;
 import gregtech.api.capability.IRecipeControl;
+import gregtech.api.capability.impl.MultiblockRecipeLogic;
 import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.metatileentity.multiblock.ProgressBarMultiblock;
 import gregtech.api.metatileentity.multiblock.RecipeMapMultiblockController;
@@ -651,6 +652,7 @@ public class MultiblockUIFactory {
         if (mte instanceof IGenerator) {
             buttons.add(overFlowButton(mainPanel, panelSyncManager));
         }
+        addIfNotNull(buttons, subTickOverclockingButton());
         // 这些按钮由具体多方块通过 configure*Button 提供，没提供就不显示（不再放空按钮占位）
         addIfNotNull(buttons, this.gcymButton.apply(guiData, panelSyncManager));
         addIfNotNull(buttons, this.parallelButton.apply(guiData, panelSyncManager));
@@ -761,6 +763,29 @@ public class MultiblockUIFactory {
                 .addTooltip(false, IKey.lang("gregtech.multiblock.universal.over_flow_disabled"));
     }
 
+    /**
+     * 切换超频是否使用子刻处理：开启时耗时低于 1t 的超频会转成并行，关闭时按标准超频在 1t 停止。
+     * 只有支持运行设置且其超频逻辑允许切换的多方块才显示。
+     */
+    @Nullable
+    protected IWidget subTickOverclockingButton() {
+        if (!(mte instanceof RecipeMapMultiblockController controller)) {
+            return null;
+        }
+        MultiblockRecipeLogic logic = controller.getRecipeMapWorkable();
+        if (!logic.isAllowOverclocking() || !logic.supportsSubTickOverclocking()) {
+            return null;
+        }
+        return new ToggleButton()
+                .name("sub_tick_overclocking")
+                .size(18)
+                .value(new BooleanSyncValue(logic::isSubTickOverclockingEnabled, logic::setSubTickOverclockingEnabled))
+                .disableHoverBackground()
+                .overlay(true, GTGuiTextures.OVERLAY_TICK_CROSS[1])
+                .overlay(false, GTGuiTextures.OVERLAY_TICK_CROSS[0])
+                .addTooltip(true, IKey.lang("gregtech.multiblock.universal.sub_tick_oc_enabled"))
+                .addTooltip(false, IKey.lang("gregtech.multiblock.universal.sub_tick_oc_disabled"));
+    }
 
     protected IWidget createStructureDelayCheckButton(@NotNull ModularPanel mainPanel,
                                                  @NotNull PanelSyncManager panelSyncManager) {

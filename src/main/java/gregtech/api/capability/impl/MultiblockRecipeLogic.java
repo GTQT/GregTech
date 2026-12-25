@@ -56,6 +56,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 
+import static gregtech.api.recipes.logic.OverclockingLogic.standardOC;
 import static gregtech.api.recipes.logic.OverclockingLogic.subTickParallelOC;
 
 public class MultiblockRecipeLogic extends AbstractRecipeLogic {
@@ -228,6 +229,24 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 limit > max || (limit > 0 && max <= 1) || limit == settings.parallelLimit) return;
         settings.parallelLimit = limit;
         onRunSettingsChanged();
+    }
+
+    public boolean isSubTickOverclockingEnabled() {
+        return settings.subTickOverclocking;
+    }
+
+    public void setSubTickOverclockingEnabled(boolean enabled) {
+        if (settings.subTickOverclocking == enabled) return;
+        settings.subTickOverclocking = enabled;
+        onRunSettingsChanged();
+    }
+
+    /**
+     * Whether this logic's overclocking can be switched between sub-tick and standard mode.
+     * Overriders that always use standard overclocking must return {@code false}.
+     */
+    public boolean supportsSubTickOverclocking() {
+        return true;
     }
 
     public void onRunSettingsChanged() {
@@ -1779,8 +1798,13 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     @Override
     protected void runOverclockingLogic(@NotNull OCParams ocParams, @NotNull OCResult ocResult,
                                         @NotNull RecipePropertyStorage propertyStorage, long maxVoltage) {
-        subTickParallelOC(ocParams, ocResult, maxVoltage, getOverclockingDurationFactor(),
-                getOverclockingVoltageFactor());
+        if (isSubTickOverclockingEnabled()) {
+            subTickParallelOC(ocParams, ocResult, maxVoltage, getOverclockingDurationFactor(),
+                    getOverclockingVoltageFactor());
+        } else {
+            standardOC(ocParams, ocResult, maxVoltage, getOverclockingDurationFactor(),
+                    getOverclockingVoltageFactor());
+        }
     }
 
     @Override

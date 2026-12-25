@@ -109,6 +109,11 @@ public class HeatMultiblockRecipeLogic extends MultiblockRecipeLogic {
         return false;
     }
 
+    @Override
+    public boolean supportsSubTickOverclocking() {
+        return false;
+    }
+
     private static int heatPerTick(Recipe recipe) {
         // HeatRecipeBuilder uses EUt=1 for lookup even when an explicit heat demand is present.
         int fallback = SpecializedRecipeLogicMath.clampRecipeHeat(recipe.getEUt());

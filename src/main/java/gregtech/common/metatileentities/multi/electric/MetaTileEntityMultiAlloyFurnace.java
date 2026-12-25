@@ -174,6 +174,11 @@ public class MetaTileEntityMultiAlloyFurnace extends RecipeMapMultiblockControll
         }
 
         @Override
+        public boolean supportsSubTickOverclocking() {
+            return false;
+        }
+
+        @Override
         public int getParallelLimit() {
             return getMaxParallel(heatingCoilLevel);
         }

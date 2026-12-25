@@ -29,15 +29,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(HeadlessMteTestExtension.class)
 class FuelAndCoilRecipeLogicTest {
@@ -138,6 +132,25 @@ class FuelAndCoilRecipeLogicTest {
         OCResult result = new OCResult();
         logic.runOverclockingLogic(params, result, storage, 512L);
         assertTrue(result.duration() < 100);
+    }
+
+    @Test
+    void coilLogicSwitchesBetweenSubTickAndStandardOverclocking() {
+        HeatingCoilRecipeLogic logic = new HeatingCoilRecipeLogic(new CoilController(3600));
+        RecipePropertyStorageImpl storage = new RecipePropertyStorageImpl();
+        storage.store(TemperatureProperty.getInstance(), 1800);
+        OCParams params = new OCParams();
+        params.initialize(100L, 4, 5);
+        OCResult subTick = new OCResult();
+        logic.runOverclockingLogic(params, subTick, storage, 1_000_000L);
+        assertTrue(logic.isSubTickOverclockingEnabled());
+        assertTrue(subTick.parallel() > 1);
+        logic.setSubTickOverclockingEnabled(false);
+        OCResult standard = new OCResult();
+        logic.runOverclockingLogic(params, standard, storage, 1_000_000L);
+        assertEquals(0, standard.parallel());
+        assertEquals(subTick.eut(), standard.eut());
+        assertEquals(1, standard.duration());
     }
 
     private static final class StubMte extends MetaTileEntity {

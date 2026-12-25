@@ -9,9 +9,11 @@ final class MultiblockRunSettings {
 
     private static final String OC_TIER = "UserOverclockTier";
     private static final String PARALLEL = "UserParallelLimit";
+    private static final String SUB_TICK_OC = "SubTickOverclocking";
 
     int overclockTier = -1;
     int parallelLimit;
+    boolean subTickOverclocking = true;
 
     int effectiveTier(int machineTier) {
         return overclockTier < 0 ? machineTier : Math.min(overclockTier, machineTier);
@@ -33,16 +35,19 @@ final class MultiblockRunSettings {
     void write(NBTTagCompound tag) {
         if (overclockTier >= 0) tag.setInteger(OC_TIER, overclockTier);
         if (parallelLimit > 0) tag.setInteger(PARALLEL, parallelLimit);
+        if (!subTickOverclocking) tag.setBoolean(SUB_TICK_OC, false);
     }
 
     void read(NBTTagCompound tag, boolean hatchControlled) {
         int tier = tag.hasKey(OC_TIER, Constants.NBT.TAG_INT) ? tag.getInteger(OC_TIER) : -1;
         overclockTier = tier >= 0 && tier <= GTValues.MAX_TRUE ? tier : -1;
         parallelLimit = hatchControlled ? 0 : Math.max(0, tag.getInteger(PARALLEL));
+        subTickOverclocking = !tag.hasKey(SUB_TICK_OC, Constants.NBT.TAG_BYTE) || tag.getBoolean(SUB_TICK_OC);
     }
 
     void copyFrom(MultiblockRunSettings other, boolean hatchControlled) {
         overclockTier = other.overclockTier;
         parallelLimit = hatchControlled ? 0 : other.parallelLimit;
+        subTickOverclocking = other.subTickOverclocking;
     }
 }
