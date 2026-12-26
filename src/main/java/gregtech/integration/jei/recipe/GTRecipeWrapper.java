@@ -68,6 +68,7 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
     private static int ocScrollOffset = 0;
     private int infoAreaY = 0;
     private int infoAreaHeight = 0;
+    private @Nullable Runnable layoutDraw;
 
     public GTRecipeWrapper(RecipeMap<?> recipeMap, Recipe recipe) {
         this.recipeMap = recipeMap;
@@ -259,8 +260,13 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
         }
     }
 
+    void setLayoutDraw(@Nullable Runnable layoutDraw) {
+        this.layoutDraw = layoutDraw;
+    }
+
     @Override
     public void drawInfo(@NotNull Minecraft minecraft, int recipeWidth, int recipeHeight, int mouseX, int mouseY) {
+        if (layoutDraw != null) layoutDraw.run();
         super.drawInfo(minecraft, recipeWidth, recipeHeight, mouseX, mouseY);
         var storage = recipe.propertyStorage();
         var properties = storage.values();
