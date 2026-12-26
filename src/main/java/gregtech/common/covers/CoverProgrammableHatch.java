@@ -5,7 +5,6 @@ import gregtech.api.cover.CoverBase;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
-import gregtech.api.gui.ModularUI;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.SimpleMachineMetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
@@ -13,7 +12,6 @@ import gregtech.client.renderer.texture.Textures;
 import gregtech.common.items.behaviors.ProgrammableCircuit;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityMultiblockNotifiablePart;
 
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.BlockRenderLayer;
@@ -38,11 +36,6 @@ public class CoverProgrammableHatch extends CoverBase implements CoverWithUI, IT
 
     public CoverProgrammableHatch(CoverDefinition definition, CoverableView coverableView, EnumFacing attachedSide) {
         super(definition, coverableView, attachedSide);
-    }
-
-    @Override
-    public ModularUI createUI(EntityPlayer entityPlayer) {
-        return null;
     }
 
     @Override
