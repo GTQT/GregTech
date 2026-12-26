@@ -7929,8 +7929,8 @@ gregtech.multiblock.require_heat_parts=只需要热阱仓来输入热量，无�
 gregtech.tooltip.pollution_mte_available=-污染机制:
 gregtech.multiblock.pollution_multiblock.tooltip=工作时排放 %s 污染/s（约 %s 咒波/s）
 
-gregtech.multiblock.pollution_hatch.tooltip.1=污染排放速率由控制器以“污染/s”定义，消声仓负责把它攒成咒波脉冲。
-gregtech.multiblock.pollution_hatch.tooltip.2=消声仓等级越高，透过的污染越少：LV 100%%、MV 87.5%%、HV 75%%……UHV 0%%。
+gregtech.multiblock.pollution_hatch.tooltip.1=污染排放速率由控制器以“污染/s”定义，消声仓负责把它攒成咒波脉冲
+gregtech.multiblock.pollution_hatch.tooltip.2=消声仓等级越高，透过的污染越少，具体数值见tooltips
 gregtech.multiblock.flux_contamination=咒波污染度：%s%%
 
 gregtech.machine.maintenance_hatch.name=维护仓

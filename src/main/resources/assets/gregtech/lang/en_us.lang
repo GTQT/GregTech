@@ -7933,8 +7933,8 @@ gregtech.multiblock.require_heat_parts=Requires only Heat Exchangers to input he
 gregtech.tooltip.pollution_mte_available=-Pollution Mechanism:
 gregtech.multiblock.pollution_multiblock.tooltip=Emits %s pollution/s (about %s flux/s) during operation
 
-gregtech.multiblock.pollution_hatch.tooltip.1=The pollution rate is defined by the controller in pollution/s; mufflers batch it into flux pulses.
-gregtech.multiblock.pollution_hatch.tooltip.2=Higher-tier mufflers pass less pollution: LV 100%%, MV 87.5%%, HV 75%%, ... UHV 0%%.
+gregtech.multiblock.pollution_hatch.tooltip.1=The pollution rate is defined by the controller in pollution/s; mufflers batch it into flux pulses
+gregtech.multiblock.pollution_hatch.tooltip.2=Higher-tier mufflers pass less pollution
 gregtech.multiblock.flux_contamination=Flux Contamination: %s%%
 
 gregtech.machine.maintenance_hatch.name=Maintenance Hatch
