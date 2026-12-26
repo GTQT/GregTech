@@ -720,6 +720,10 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
         return fluidInputs(material.getFluid(storageKey, amount));
     }
 
+    public R fluidInputs(@NotNull Material material, @NotNull List<@NotNull FluidStorageKey> storageKeys, int amount) {
+        return fluidInputs(material.getFluid(storageKeys, amount));
+    }
+
     public R fluidInputs(FluidStack... fluidStacks) {
         ArrayList<GTRecipeInput> fluidIngredients = new ArrayList<>();
         for (FluidStack fluidStack : fluidStacks) {
@@ -762,6 +766,10 @@ public class RecipeBuilder<R extends RecipeBuilder<R>> {
 
     public R fluidOutputs(@NotNull Material material, @NotNull FluidStorageKey storageKey, int amount) {
         return fluidOutputs(material.getFluid(storageKey, amount));
+    }
+
+    public R fluidOutputs(@NotNull Material material, @NotNull List<@NotNull FluidStorageKey> storageKeys, int amount) {
+        return fluidOutputs(material.getFluid(storageKeys, amount));
     }
 
     public R fluidOutputs(FluidStack... outputs) {

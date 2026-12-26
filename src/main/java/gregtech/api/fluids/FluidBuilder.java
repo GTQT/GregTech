@@ -27,6 +27,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 
 public class FluidBuilder {
 
@@ -279,14 +280,25 @@ public class FluidBuilder {
     }
 
     public @NotNull Fluid build(@NotNull String modid, @Nullable Material material, @Nullable FluidStorageKey key) {
-        determineName(material, key);
-        determineTextures(material, key, modid);
+        return buildInternal(modid, material, key != null ? Collections.singletonList(key) : null);
+    }
+
+    public @NotNull Fluid buildWithKeys(@NotNull String modid, @Nullable Material material,
+                                        @Nullable List<@NotNull FluidStorageKey> keys) {
+        return buildInternal(modid, material, keys != null ? FluidStorageKey.normalizeKeys(keys) : null);
+    }
+
+    private @NotNull Fluid buildInternal(@NotNull String modid, @Nullable Material material,
+                                         @Nullable List<FluidStorageKey> keys) {
+        determineName(material, keys);
+        determineTextures(material, keys, modid);
 
         if (name == null) {
             throw new IllegalStateException("Could not determine fluid name");
         }
 
-        state = FluidPropertyHelper.resolveState(state, key != null ? key.getDefaultFluidState() : null);
+        state = FluidPropertyHelper.resolveState(state,
+                keys != null ? FluidStorageKey.getDefaultFluidState(keys) : null);
 
         // try to find an already registered fluid that we can use instead of a new one
         Fluid fluid = FluidRegistry.getFluid(name);
@@ -300,11 +312,16 @@ public class FluidBuilder {
             needsRegistration = true;
             if (material == null) {
                 fluid = new GTFluid(name, still, flowing, state);
-            } else if (key != null) {
-                if (translationKey == null) {
-                    translationKey = key.getTranslationKeyFor(material);
+            } else if (keys != null && !keys.isEmpty()) {
+                if (translationKey != null) {
+                    fluid = new GTFluid.GTMaterialFluid(name, still, flowing, state, translationKey, material);
+                } else if (keys.size() == 1) {
+                    fluid = new GTFluid.GTMaterialFluid(name, still, flowing, state,
+                            keys.get(0).getTranslationKeyFor(material), material);
+                } else {
+                    fluid = new GTFluid.GTMaterialFluid(name, still, flowing, state, material,
+                            FluidStorageKey.getTranslationKeysFor(keys, material));
                 }
-                fluid = new GTFluid.GTMaterialFluid(name, still, flowing, state, translationKey, material);
             } else {
                 throw new IllegalArgumentException("Fluids with materials must have a FluidStorageKey");
             }
@@ -384,15 +401,18 @@ public class FluidBuilder {
         return fluid;
     }
 
-    private void determineName(@Nullable Material material, @Nullable FluidStorageKey key) {
+    private void determineName(@Nullable Material material, @Nullable List<FluidStorageKey> keys) {
         if (name != null) return;
-        if (material == null || key == null) throw new IllegalArgumentException("Fluid must have a name");
-        name = key.getRegistryNameFor(material);
+        if (material == null || keys == null || keys.isEmpty()) {
+            throw new IllegalArgumentException("Fluid must have a name");
+        }
+        name = FluidStorageKey.getRegistryNameFor(keys, material);
     }
 
-    private void determineTextures(@Nullable Material material, @Nullable FluidStorageKey key, @NotNull String modid) {
-        ResourceLocation keyIcon = (material != null && key != null) ?
-                key.getIconType().getBlockTexturePath(material.getMaterialIconSet()) : null;
+    private void determineTextures(@Nullable Material material, @Nullable List<FluidStorageKey> keys,
+                                   @NotNull String modid) {
+        ResourceLocation keyIcon = (material != null && keys != null && !keys.isEmpty()) ?
+                keys.get(0).getIconType().getBlockTexturePath(material.getMaterialIconSet()) : null;
         still = FluidPropertyHelper.resolveStillTexture(modid, name, hasCustomStill, keyIcon);
         flowing = FluidPropertyHelper.resolveFlowingTexture(modid, name, still, hasCustomFlowing);
     }
