@@ -18,7 +18,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 
 public class GTFluid extends Fluid implements AttributedFluid {
 
@@ -50,13 +53,34 @@ public class GTFluid extends Fluid implements AttributedFluid {
     public static class GTMaterialFluid extends GTFluid {
 
         private final Material material;
-        private final String translationKey;
+        private final @Nullable String translationKey;
+        private final List<String> additionalTranslationKeys;
 
         public GTMaterialFluid(@NotNull String fluidName, ResourceLocation still, ResourceLocation flowing,
                                @NotNull FluidState state, @Nullable String translationKey, @NotNull Material material) {
             super(fluidName, still, flowing, state);
             this.material = material;
             this.translationKey = translationKey;
+            this.additionalTranslationKeys = Collections.emptyList();
+        }
+
+        public GTMaterialFluid(@NotNull String fluidName, ResourceLocation still, ResourceLocation flowing,
+                               @NotNull FluidState state, @NotNull Material material,
+                               @NotNull List<String> translationKeys) {
+            super(fluidName, still, flowing, state);
+            if (translationKeys == null || translationKeys.isEmpty()) {
+                throw new IllegalArgumentException("Translation keys list cannot be null or empty");
+            }
+            for (String key : translationKeys) {
+                if (key == null) {
+                    throw new IllegalArgumentException("Translation keys list cannot contain null elements");
+                }
+            }
+            this.material = material;
+            this.translationKey = translationKeys.get(0);
+            this.additionalTranslationKeys = translationKeys.size() > 1 ?
+                    Collections.unmodifiableList(new ArrayList<>(translationKeys.subList(1, translationKeys.size()))) :
+                    Collections.emptyList();
         }
 
         public @NotNull Material getMaterial() {
@@ -72,10 +96,14 @@ public class GTFluid extends Fluid implements AttributedFluid {
             TextComponentTranslation localizedName = new TextComponentTranslation(resolvedKey);
 
             if (translationKey != null) {
-                return new TextComponentTranslation(translationKey, localizedName);
+                localizedName = new TextComponentTranslation(translationKey, localizedName);
+            }
+            for (int i = additionalTranslationKeys.size() - 1; i >= 0; i--) {
+                localizedName = new TextComponentTranslation(additionalTranslationKeys.get(i), localizedName);
             }
             return localizedName;
         }
+
         @Override
         @SideOnly(Side.CLIENT)
         public String getLocalizedName(FluidStack stack) {
@@ -85,7 +113,10 @@ public class GTFluid extends Fluid implements AttributedFluid {
             String localizedName = I18n.format(resolvedKey);
 
             if (translationKey != null) {
-                return I18n.format(translationKey, localizedName);
+                localizedName = I18n.format(translationKey, localizedName);
+            }
+            for (int i = additionalTranslationKeys.size() - 1; i >= 0; i--) {
+                localizedName = I18n.format(additionalTranslationKeys.get(i), localizedName);
             }
             return localizedName;
         }
@@ -98,7 +129,10 @@ public class GTFluid extends Fluid implements AttributedFluid {
             IKey localizedName = IKey.lang(resolvedKey);
 
             if (translationKey != null) {
-                return IKey.lang(translationKey, localizedName);
+                localizedName = IKey.lang(translationKey, localizedName);
+            }
+            for (int i = additionalTranslationKeys.size() - 1; i >= 0; i--) {
+                localizedName = IKey.lang(additionalTranslationKeys.get(i), localizedName);
             }
 
             return localizedName;

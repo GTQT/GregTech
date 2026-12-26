@@ -3,7 +3,9 @@ package gregtech.api.unification.material;
 import gregtech.api.GTValues;
 import gregtech.api.GregTechAPI;
 import gregtech.api.fluids.FluidBuilder;
+import gregtech.api.fluids.FluidPressure;
 import gregtech.api.fluids.FluidState;
+import gregtech.api.fluids.FluidTemperature;
 import gregtech.api.fluids.store.FluidStorageKey;
 import gregtech.api.fluids.store.FluidStorageKeys;
 import gregtech.api.unification.Element;
@@ -56,6 +58,7 @@ import org.jetbrains.annotations.Range;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -265,10 +268,13 @@ public class Material implements Comparable<Material> {
             throw new IllegalArgumentException("Material " + getResourceLocation() + " does not have a Fluid!");
         }
 
-        Fluid fluid = prop.get(prop.getPrimaryKey());
-        if (fluid != null) return fluid;
+        List<FluidStorageKey> primaryKeys = prop.getPrimaryKeys();
+        if (primaryKeys != null && !primaryKeys.isEmpty()) {
+            Fluid fluid = prop.get(primaryKeys);
+            if (fluid != null) return fluid;
+        }
 
-        fluid = getFluid(FluidStorageKeys.LIQUID);
+        Fluid fluid = getFluid(FluidStorageKeys.LIQUID);
         if (fluid != null) return fluid;
 
         return getFluid(FluidStorageKeys.GAS);
@@ -288,6 +294,19 @@ public class Material implements Comparable<Material> {
     }
 
     /**
+     * @param keys the keys for the fluid
+     * @return the fluid corresponding with the keys
+     */
+    public Fluid getFluid(@NotNull List<@NotNull FluidStorageKey> keys) {
+        FluidProperty prop = getProperty(PropertyKey.FLUID);
+        if (prop == null) {
+            throw new IllegalArgumentException("Material " + getResourceLocation() + " does not have a Fluid!");
+        }
+
+        return prop.get(keys);
+    }
+
+    /**
      * @param amount the amount the FluidStack should have
      * @return a FluidStack with the fluid and amount
      * @see #getFluid(FluidStorageKey, int)
@@ -304,6 +323,15 @@ public class Material implements Comparable<Material> {
      */
     public FluidStack getFluid(@NotNull FluidStorageKey key, int amount) {
         return new FluidStack(getFluid(key), amount);
+    }
+
+    /**
+     * @param keys   the keys for the fluid
+     * @param amount the amount the FluidStack should have
+     * @return a FluidStack with the fluid and amount
+     */
+    public FluidStack getFluid(@NotNull List<@NotNull FluidStorageKey> keys, int amount) {
+        return new FluidStack(getFluid(keys), amount);
     }
 
     /**
@@ -540,6 +568,11 @@ public class Material implements Comparable<Material> {
          */
         private boolean averageRGB = false;
 
+        /*
+         * Pending fluid entry awaiting optional chained .temperature(...) / .pressure(...) modifiers
+         */
+        private @Nullable PendingFluid pendingFluid = null;
+
         /**
          * Constructs a {@link Material}. This Builder replaces the old constructors, and no longer uses a class
          * hierarchy, instead using a {@link MaterialProperties} system.
@@ -586,10 +619,31 @@ public class Material implements Comparable<Material> {
          * Can be called multiple times to add multiple fluids.
          */
         public Builder fluid(@NotNull FluidStorageKey key, @NotNull FluidBuilder builder) {
-            properties.ensureSet(PropertyKey.FLUID);
-            FluidProperty property = properties.getProperty(PropertyKey.FLUID);
-            property.enqueueRegistration(key, builder);
+            return fluid(Collections.singletonList(key), builder);
+        }
 
+        /**
+         * Add a {@link FluidProperty} to this Material using a composite list of keys.<br>
+         * <p>
+         * Can be called multiple times to add multiple fluids.
+         */
+        public Builder fluid(@NotNull List<@NotNull FluidStorageKey> keys, @NotNull FluidState state) {
+            return fluid(keys, new FluidBuilder().state(state));
+        }
+
+        /**
+         * Add a {@link FluidProperty} to this Material using a composite list of keys.<br>
+         * <p>
+         * Can be called multiple times to add multiple fluids.
+         */
+        public Builder fluid(@NotNull List<@NotNull FluidStorageKey> keys, @NotNull FluidBuilder builder) {
+            if (builder == null) {
+                throw new IllegalArgumentException("FluidBuilder cannot be null");
+            }
+            List<FluidStorageKey> normalized = FluidStorageKey.normalizeKeys(keys);
+            flushPendingFluid();
+            properties.ensureSet(PropertyKey.FLUID);
+            pendingFluid = new PendingFluid(normalized, builder);
             return this;
         }
 
@@ -600,23 +654,88 @@ public class Material implements Comparable<Material> {
          * @param fluid The existing liquid
          */
         public Builder fluid(@NotNull Fluid fluid, @NotNull FluidStorageKey key, @NotNull FluidState state) {
-            properties.ensureSet(PropertyKey.FLUID);
-            FluidProperty property = properties.getProperty(PropertyKey.FLUID);
-            property.store(key, fluid);
+            return fluid(fluid, Collections.singletonList(key), state, "null");
+        }
 
-            postProcessors.add(
-                    m -> FluidTooltipUtil.registerTooltip(fluid, FluidTooltipUtil.createFluidTooltip(m, fluid,"null", state)));
+        public Builder fluid(@NotNull Fluid fluid, @NotNull FluidStorageKey key, @NotNull FluidState state,
+                             @NotNull String tooltip) {
+            return fluid(fluid, Collections.singletonList(key), state, tooltip);
+        }
+
+        public Builder fluid(@NotNull Fluid fluid, @NotNull List<@NotNull FluidStorageKey> keys,
+                             @NotNull FluidState state) {
+            return fluid(fluid, keys, state, "null");
+        }
+
+        public Builder fluid(@NotNull Fluid fluid, @NotNull List<@NotNull FluidStorageKey> keys,
+                             @NotNull FluidState state, @NotNull String tooltip) {
+            if (fluid == null) {
+                throw new IllegalArgumentException("Fluid cannot be null");
+            }
+            if (state == null) {
+                throw new IllegalArgumentException("FluidState cannot be null");
+            }
+            if (tooltip == null) {
+                throw new IllegalArgumentException("Tooltip cannot be null");
+            }
+            List<FluidStorageKey> normalized = FluidStorageKey.normalizeKeys(keys);
+            flushPendingFluid();
+            properties.ensureSet(PropertyKey.FLUID);
+            pendingFluid = new PendingFluid(normalized, fluid, state, tooltip);
             return this;
         }
 
-        public Builder fluid(@NotNull Fluid fluid, @NotNull FluidStorageKey key, @NotNull FluidState state, @NotNull String tooltip) {
+        /**
+         * Attach a {@link FluidTemperature} key to the most recently started fluid registration.
+         */
+        public Builder temperature(@NotNull FluidTemperature temperature) {
+            if (temperature == null) {
+                throw new IllegalArgumentException("FluidTemperature cannot be null");
+            }
+            if (pendingFluid == null) {
+                throw new IllegalStateException(
+                        "Must call a fluid registration method (.fluid/.liquid/.gas/.plasma) before setting temperature/pressure");
+            }
+            pendingFluid.keys.removeIf(FluidTemperature::isTemperatureKey);
+            pendingFluid.keys.add(temperature.getStorageKey());
+            return this;
+        }
+
+        /**
+         * Attach a {@link FluidPressure} key to the most recently started fluid registration.
+         */
+        public Builder pressure(@NotNull FluidPressure pressure) {
+            if (pressure == null) {
+                throw new IllegalArgumentException("FluidPressure cannot be null");
+            }
+            if (pendingFluid == null) {
+                throw new IllegalStateException(
+                        "Must call a fluid registration method (.fluid/.liquid/.gas/.plasma) before setting temperature/pressure");
+            }
+            pendingFluid.keys.removeIf(FluidPressure::isPressureKey);
+            pendingFluid.keys.add(pressure.getStorageKey());
+            return this;
+        }
+
+        private void flushPendingFluid() {
+            if (pendingFluid == null) {
+                return;
+            }
+            PendingFluid toFlush = pendingFluid;
+            pendingFluid = null;
             properties.ensureSet(PropertyKey.FLUID);
             FluidProperty property = properties.getProperty(PropertyKey.FLUID);
-            property.store(key, fluid);
-
-            postProcessors.add(
-                    m -> FluidTooltipUtil.registerTooltip(fluid, FluidTooltipUtil.createFluidTooltip(m, fluid, tooltip, state)));
-            return this;
+            List<FluidStorageKey> normalized = FluidStorageKey.normalizeKeys(toFlush.keys);
+            if (toFlush.existingFluid != null) {
+                Fluid fluid = toFlush.existingFluid;
+                FluidState state = toFlush.existingState;
+                String tooltip = toFlush.existingTooltip;
+                property.store(normalized, fluid);
+                postProcessors.add(m -> FluidTooltipUtil.registerTooltip(fluid,
+                        FluidTooltipUtil.createFluidTooltip(m, fluid, tooltip, state)));
+            } else {
+                property.enqueueRegistration(normalized, toFlush.builder);
+            }
         }
 
 
@@ -1205,11 +1324,38 @@ public class Material implements Comparable<Material> {
         }
 
         public Material build() {
+            flushPendingFluid();
             materialInfo.componentList = ImmutableList.copyOf(composition);
             materialInfo.verifyInfo(properties, averageRGB);
             Material m = new Material(materialInfo, properties, flags);
             if (!postProcessors.isEmpty()) postProcessors.forEach(p -> p.accept(m));
             return m;
+        }
+
+        private static final class PendingFluid {
+
+            private final List<FluidStorageKey> keys;
+            private final @Nullable FluidBuilder builder;
+            private final @Nullable Fluid existingFluid;
+            private final @Nullable FluidState existingState;
+            private final @Nullable String existingTooltip;
+
+            private PendingFluid(@NotNull List<FluidStorageKey> keys, @NotNull FluidBuilder builder) {
+                this.keys = new ArrayList<>(keys);
+                this.builder = builder;
+                this.existingFluid = null;
+                this.existingState = null;
+                this.existingTooltip = null;
+            }
+
+            private PendingFluid(@NotNull List<FluidStorageKey> keys, @NotNull Fluid existingFluid,
+                                 @NotNull FluidState existingState, @NotNull String existingTooltip) {
+                this.keys = new ArrayList<>(keys);
+                this.builder = null;
+                this.existingFluid = existingFluid;
+                this.existingState = existingState;
+                this.existingTooltip = existingTooltip;
+            }
         }
     }
 

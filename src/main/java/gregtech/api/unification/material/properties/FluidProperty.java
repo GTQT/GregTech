@@ -14,10 +14,13 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
+import java.util.List;
+
 public class FluidProperty implements IMaterialProperty, FluidStorage {
 
     private final FluidStorageImpl storage = new FluidStorageImpl();
-    private FluidStorageKey primaryKey = null;
+    private List<FluidStorageKey> primaryKeys = null;
     private @Nullable Fluid solidifyingFluid = null;
 
     public FluidProperty() {}
@@ -46,17 +49,29 @@ public class FluidProperty implements IMaterialProperty, FluidStorage {
 
     @Override
     public void enqueueRegistration(@NotNull FluidStorageKey key, @NotNull FluidBuilder builder) {
-        storage.enqueueRegistration(key, builder);
-        if (primaryKey == null) {
-            primaryKey = key;
+        enqueueRegistration(Collections.singletonList(key), builder);
+    }
+
+    @Override
+    public void enqueueRegistration(@NotNull List<@NotNull FluidStorageKey> keys, @NotNull FluidBuilder builder) {
+        List<FluidStorageKey> normalized = FluidStorageKey.normalizeKeys(keys);
+        storage.enqueueRegistration(normalized, builder);
+        if (primaryKeys == null) {
+            primaryKeys = normalized;
         }
     }
 
     @Override
     public void store(@NotNull FluidStorageKey key, @NotNull Fluid fluid) {
-        storage.store(key, fluid);
-        if (primaryKey == null) {
-            primaryKey = key;
+        store(Collections.singletonList(key), fluid);
+    }
+
+    @Override
+    public void store(@NotNull List<@NotNull FluidStorageKey> keys, @NotNull Fluid fluid) {
+        List<FluidStorageKey> normalized = FluidStorageKey.normalizeKeys(keys);
+        storage.store(normalized, fluid);
+        if (primaryKeys == null) {
+            primaryKeys = normalized;
         }
     }
 
@@ -66,8 +81,18 @@ public class FluidProperty implements IMaterialProperty, FluidStorage {
     }
 
     @Override
+    public @Nullable Fluid get(@NotNull List<@NotNull FluidStorageKey> keys) {
+        return storage.get(keys);
+    }
+
+    @Override
     public @Nullable FluidBuilder getQueuedBuilder(@NotNull FluidStorageKey key) {
         return storage.getQueuedBuilder(key);
+    }
+
+    @Override
+    public @Nullable FluidBuilder getQueuedBuilder(@NotNull List<@NotNull FluidStorageKey> keys) {
+        return storage.getQueuedBuilder(keys);
     }
 
     /**
@@ -75,20 +100,34 @@ public class FluidProperty implements IMaterialProperty, FluidStorage {
      * @return the key the fluid is stored with primarily
      */
     public @NotNull FluidStorageKey getPrimaryKey() {
-        return primaryKey;
+        return primaryKeys != null ? primaryKeys.get(0) : null;
     }
 
     /**
      * @param primaryKey the key to use primarily
      */
     public FluidProperty setPrimaryKey(@NotNull FluidStorageKey primaryKey) {
-        this.primaryKey = primaryKey;
+        return setPrimaryKeys(Collections.singletonList(primaryKey));
+    }
+
+    /**
+     * @return the canonical list of keys the primary fluid is stored with
+     */
+    public @NotNull List<FluidStorageKey> getPrimaryKeys() {
+        return primaryKeys != null ? primaryKeys : Collections.emptyList();
+    }
+
+    /**
+     * @param primaryKeys the keys to use primarily
+     */
+    public FluidProperty setPrimaryKeys(@NotNull List<@NotNull FluidStorageKey> primaryKeys) {
+        this.primaryKeys = FluidStorageKey.normalizeKeys(primaryKeys);
         return this;
     }
 
     @Override
     public void verifyProperty(MaterialProperties properties) {
-        if (this.primaryKey == null) {
+        if (this.primaryKeys == null || this.primaryKeys.isEmpty()) {
             throw new IllegalStateException("FluidProperty cannot be empty");
         }
     }

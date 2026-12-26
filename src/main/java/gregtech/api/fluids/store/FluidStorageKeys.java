@@ -8,6 +8,8 @@ import gregtech.api.unification.material.properties.PropertyKey;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
+
 import static gregtech.api.util.GTUtility.gregtechId;
 
 public final class FluidStorageKeys {
@@ -27,7 +29,7 @@ public final class FluidStorageKeys {
                 }
 
                 FluidProperty property = m.getProperty(PropertyKey.FLUID);
-                if (m.isElement() || property == null || property.getPrimaryKey() != FluidStorageKeys.GAS) {
+                if (m.isElement() || property == null || !Objects.equals(property.getPrimaryKey(), FluidStorageKeys.GAS)) {
                     return "gregtech.fluid.gas_generic";
                 }
                 return "gregtech.fluid.generic";
@@ -50,6 +52,41 @@ public final class FluidStorageKeys {
                 return "gregtech.fluid.generic";
             });
 
+    public static final FluidStorageKey HIGH_TEMPERATURE = new FluidStorageKey(gregtechId("high_temperature"),
+            MaterialIconType.liquid,
+            m -> "high_temperature." + m.getName(),
+            m -> "gregtech.fluid.high_temperature",
+            null, 0, 10);
+
+    public static final FluidStorageKey LOW_TEMPERATURE = new FluidStorageKey(gregtechId("low_temperature"),
+            MaterialIconType.liquid,
+            m -> "low_temperature." + m.getName(),
+            m -> "gregtech.fluid.low_temperature",
+            null, 0, 10);
+
+    public static final FluidStorageKey STANDARD_TEMPERATURE = new FluidStorageKey(gregtechId("standard_temperature"),
+            MaterialIconType.liquid,
+            m -> "standard_temperature." + m.getName(),
+            m -> "gregtech.fluid.standard_temperature",
+            null, 0, 10);
+
+    public static final FluidStorageKey HIGH_PRESSURE = new FluidStorageKey(gregtechId("high_pressure"),
+            MaterialIconType.liquid,
+            m -> "high_pressure." + m.getName(),
+            m -> "gregtech.fluid.high_pressure",
+            null, 0, 20);
+
+    public static final FluidStorageKey LOW_PRESSURE = new FluidStorageKey(gregtechId("low_pressure"),
+            MaterialIconType.liquid,
+            m -> "low_pressure." + m.getName(),
+            m -> "gregtech.fluid.low_pressure",
+            null, 0, 20);
+
+    public static final FluidStorageKey STANDARD_PRESSURE = new FluidStorageKey(gregtechId("standard_pressure"),
+            MaterialIconType.liquid,
+            m -> "standard_pressure." + m.getName(),
+            m -> "gregtech.fluid.standard_pressure",
+            null, 0, 20);
 
     private FluidStorageKeys() {}
 
@@ -64,7 +101,7 @@ public final class FluidStorageKeys {
     public static @NotNull String prefixedRegistryName(@NotNull String prefix, @NotNull FluidStorageKey key,
                                                        @NotNull Material material) {
         FluidProperty property = material.getProperty(PropertyKey.FLUID);
-        if (property != null && property.getPrimaryKey() != key) {
+        if (property != null && !Objects.equals(property.getPrimaryKey(), key)) {
             return prefix + material.getName();
         }
         return material.getName();
