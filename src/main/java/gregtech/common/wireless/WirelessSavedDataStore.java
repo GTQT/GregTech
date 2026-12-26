@@ -32,12 +32,12 @@ import java.util.zip.GZIPOutputStream;
  * atomic temp-file replacement, {@code .bak} snapshot recovery, and fail-closed distinction
  * between absent files (new world) and corrupt/unreadable files on disk.
  */
-final class WirelessSavedDataStore {
+public final class WirelessSavedDataStore {
 
-    static final int STATUS_ABSENT = 0;
-    static final int STATUS_LOADED_PRIMARY = 1;
-    static final int STATUS_RECOVERED_BACKUP = 2;
-    static final int STATUS_CORRUPT = 3;
+    public static final int STATUS_ABSENT = 0;
+    public static final int STATUS_LOADED_PRIMARY = 1;
+    public static final int STATUS_RECOVERED_BACKUP = 2;
+    public static final int STATUS_CORRUPT = 3;
 
     static final String NBT_DATA = "data";
     static final String BACKUP_SUFFIX = ".bak";
@@ -46,7 +46,7 @@ final class WirelessSavedDataStore {
 
     private WirelessSavedDataStore() {}
 
-    static Path backupPath(Path primaryPath) {
+    public static Path backupPath(Path primaryPath) {
         return primaryPath.resolveSibling(primaryPath.getFileName().toString() + BACKUP_SUFFIX);
     }
 
@@ -54,7 +54,7 @@ final class WirelessSavedDataStore {
         return primaryPath.resolveSibling(primaryPath.getFileName().toString() + TEMP_SUFFIX);
     }
 
-    static LoadOutcome load(Path primaryPath) {
+    public static LoadOutcome load(Path primaryPath) {
         Path backup = backupPath(primaryPath);
         boolean primaryExists = Files.exists(primaryPath);
         boolean backupExists = Files.exists(backup);
@@ -75,7 +75,7 @@ final class WirelessSavedDataStore {
         return LoadOutcome.corrupt(primary.error, backupCandidate.error);
     }
 
-    static void saveAtomic(Path primaryPath, NBTTagCompound payload) throws IOException {
+    public static void saveAtomic(Path primaryPath, NBTTagCompound payload) throws IOException {
         saveAtomic(primaryPath, payload, Files::move);
     }
 
@@ -193,7 +193,7 @@ final class WirelessSavedDataStore {
         void move(Path source, Path target, CopyOption... options) throws IOException;
     }
 
-    static final class LoadOutcome {
+    public static final class LoadOutcome {
 
         final int status;
         final @Nullable NBTTagCompound data;
@@ -206,6 +206,22 @@ final class WirelessSavedDataStore {
             this.data = data;
             this.primaryError = primaryError;
             this.backupError = backupError;
+        }
+
+        public int getStatus() {
+            return status;
+        }
+
+        public @Nullable NBTTagCompound getData() {
+            return data;
+        }
+
+        public @Nullable String getPrimaryError() {
+            return primaryError;
+        }
+
+        public @Nullable String getBackupError() {
+            return backupError;
         }
 
         static LoadOutcome absent() {
