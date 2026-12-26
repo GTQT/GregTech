@@ -117,6 +117,12 @@ public class TileEntityHeatConductor extends TileEntityMaterialPipeBase<HeatCond
 
     private double transferBudgetUsed;
     private long transferBudgetTick = -1L;
+    private final HeatNetHandler.Telemetry heatTelemetry = new HeatNetHandler.Telemetry();
+
+    /** Server-thread view. Sample world time T at server tick END, or T - 1 during the next tick. */
+    public HeatNetHandler.Telemetry getHeatTelemetry() {
+        return heatTelemetry;
+    }
 
     /**
      * 本 tick 这根管子还能通过多少热量（HU）。额度在每个世界 tick 开始时重置。
