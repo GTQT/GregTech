@@ -10,6 +10,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 
@@ -33,16 +34,7 @@ public class HeatRoutePath implements IRoutePath<TileEntityHeatConductor> {
         this.connections = new EnumFacing[segments.length - 1];
         for (int i = 0; i < connections.length; i++) {
             if (segments[i] == null || segments[i + 1] == null) continue;
-            BlockPos from = segments[i].getPos();
-            BlockPos to = segments[i + 1].getPos();
-            if (from == null || to == null) continue;
-            for (EnumFacing side : EnumFacing.VALUES) {
-                if (from.getX() + side.getXOffset() == to.getX() && from.getY() + side.getYOffset() == to.getY() &&
-                        from.getZ() + side.getZOffset() == to.getZ()) {
-                    connections[i] = side;
-                    break;
-                }
-            }
+            connections[i] = connection(segments[i], segments[i + 1]);
         }
         this.distance = distance;
         this.efficiency = efficiency;
@@ -95,8 +87,25 @@ public class HeatRoutePath implements IRoutePath<TileEntityHeatConductor> {
         return segments;
     }
 
+    @Nullable
+    static EnumFacing connection(TileEntityHeatConductor first, TileEntityHeatConductor second) {
+        BlockPos from = first.getPos();
+        BlockPos to = second.getPos();
+        if (from == null || to == null) return null;
+        for (EnumFacing side : EnumFacing.VALUES) {
+            if (from.getX() + side.getXOffset() == to.getX() && from.getY() + side.getYOffset() == to.getY() &&
+                    from.getZ() + side.getZOffset() == to.getZ()) return side;
+        }
+        return null;
+    }
+
+    @Nullable
+    EnumFacing outgoing(int index) {
+        return index == connections.length ? destFacing : connections[index];
+    }
+
     IHeatRegulatorCover regulator(int index, boolean output) {
-        EnumFacing side = index == connections.length && output ? destFacing : connections[output ? index : index - 1];
+        EnumFacing side = output ? outgoing(index) : connections[index - 1];
         if (side == null) return null;
         if (!output) side = side.getOpposite();
         return segments[index].getCoverableImplementation().getCoverAtSide(side) instanceof IHeatRegulatorCover cover ?
