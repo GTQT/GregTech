@@ -48,6 +48,7 @@ import gregtech.common.blocks.wood.BlockRubberLog;
 import gregtech.common.blocks.wood.BlockRubberSapling;
 import gregtech.common.blocks.wood.BlockTreeTap;
 import gregtech.common.blocks.wood.BlockWoodenDoor;
+import gregtech.common.blocks.wood.RubberLeavesModel;
 import gregtech.common.blocks.wood.TileEntityTreeTap;
 import gregtech.common.items.MetaItems;
 import gregtech.common.pipelike.cable.BlockCable;
@@ -94,6 +95,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.EnumDyeColor;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.model.ModelLoader;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fluids.BlockFluidBase;
@@ -526,7 +528,7 @@ public class MetaBlocks {
         registerItemModel(LARGE_MULTIBLOCK_CASING);
         registerItemModel(ASPHALT);
         registerItemModel(RUBBER_LOG);
-        registerItemModel(RUBBER_LEAVES);
+        registerRubberLeavesItemModels();
         registerItemModel(RUBBER_SAPLING);
         registerItemModel(TREE_TAP);
         registerItemModel(BEDROCK_FLUID_SPRING);
@@ -594,6 +596,16 @@ public class MetaBlocks {
                         "inventory"));
         ModelLoader.setCustomModelResourceLocation(Item.getItemFromBlock(RUBBER_SAPLING), 0,
                 new ModelResourceLocation(Objects.requireNonNull(RUBBER_SAPLING.getRegistryName()), "inventory"));
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void registerRubberLeavesItemModels() {
+        Item item = Item.getItemFromBlock(RUBBER_LEAVES);
+        ResourceLocation name = Objects.requireNonNull(RUBBER_LEAVES.getRegistryName());
+        for (int meta = 0; meta <= RubberLeavesModel.MAX_META; meta++) {
+            ModelLoader.setCustomModelResourceLocation(item, meta,
+                    new ModelResourceLocation(name, RubberLeavesModel.variant(meta)));
+        }
     }
 
     @SideOnly(Side.CLIENT)
