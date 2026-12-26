@@ -10,11 +10,14 @@ import gregtech.api.gui.Widget;
 import gregtech.api.gui.widgets.ProgressWidget;
 import gregtech.api.gui.widgets.SlotWidget;
 import gregtech.api.gui.widgets.TankWidget;
+import gregtech.api.mui.GTGuiTextures;
+import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.recipes.RecipeMaps;
 import gregtech.api.recipes.category.GTRecipeCategory;
 import gregtech.api.recipes.properties.impl.ResearchProperty;
 import gregtech.api.recipes.properties.impl.ResearchPropertyData;
+import gregtech.api.recipes.ui.JeiRecipeLayout;
 import gregtech.api.util.AssemblyLineManager;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
@@ -38,6 +41,7 @@ import net.minecraftforge.items.SlotItemHandler;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import com.cleanroommc.modularui.drawable.UITexture;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import mezz.jei.api.IGuiHelper;
 import mezz.jei.api.gui.IDrawable;
@@ -55,15 +59,19 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @SideOnly(Side.CLIENT)
 public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
 
     private final RecipeMap<?> recipeMap;
     private final GTRecipeCategory category;
-    private final ModularUI modularUI;
-    private final ItemStackHandler importItems, exportItems;
-    private final FluidTankList importFluids, exportFluids;
+    private final @Nullable ModularUI modularUI;
+    private final @Nullable JeiRecipeLayout layout;
+    private final int itemInputs, fluidInputs;
+    private final long animationStart = System.nanoTime();
+    private final @Nullable ItemStackHandler importItems, exportItems;
+    private final @Nullable FluidTankList importFluids, exportFluids;
     private final IDrawable backgroundDrawable;
     private Object iconIngredient;
     private IDrawable icon;
@@ -80,22 +88,34 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
                              IGuiHelper guiHelper) {
         this.recipeMap = recipeMap;
         this.category = category;
-        FluidTank[] importFluidTanks = new FluidTank[recipeMap.getMaxFluidInputs()];
-        for (int i = 0; i < importFluidTanks.length; i++)
-            importFluidTanks[i] = new FluidTank(16000);
-        FluidTank[] exportFluidTanks = new FluidTank[recipeMap.getMaxFluidOutputs()];
-        for (int i = 0; i < exportFluidTanks.length; i++)
-            exportFluidTanks[i] = new FluidTank(16000);
-        this.modularUI = recipeMap.getRecipeMapUI().createJeiUITemplate(
-                (importItems = new ItemStackHandler(
-                        recipeMap.getMaxInputs() + recipeMap.getExtraInput())),
-                (exportItems = new ItemStackHandler(recipeMap.getMaxOutputs())),
-                (importFluids = new FluidTankList(false, importFluidTanks)),
-                (exportFluids = new FluidTankList(false, exportFluidTanks)), 0)
-                .build(new BlankUIHolder(), Minecraft.getMinecraft().player);
-        this.modularUI.initWidgets();
-        this.backgroundDrawable = guiHelper.createBlankDrawable(modularUI.getWidth(),
-                modularUI.getHeight() * 2 / 3 + recipeMap.getRecipeMapUI().getPropertyHeightShift());
+        itemInputs = recipeMap.getMaxInputs() + recipeMap.getExtraInput();
+        fluidInputs = recipeMap.getMaxFluidInputs();
+        layout = JeiRecipeLayout.resolve(recipeMap.getRecipeMapUI(), itemInputs, recipeMap.getMaxOutputs(),
+                fluidInputs, recipeMap.getMaxFluidOutputs());
+        if (layout != null) {
+            modularUI = null;
+            importItems = exportItems = null;
+            importFluids = exportFluids = null;
+            backgroundDrawable = guiHelper.createBlankDrawable(layout.width,
+                    layout.height(recipeMap.getRecipeMapUI().getPropertyHeightShift()));
+        } else {
+            FluidTank[] importFluidTanks = new FluidTank[recipeMap.getMaxFluidInputs()];
+            for (int i = 0; i < importFluidTanks.length; i++)
+                importFluidTanks[i] = new FluidTank(16000);
+            FluidTank[] exportFluidTanks = new FluidTank[recipeMap.getMaxFluidOutputs()];
+            for (int i = 0; i < exportFluidTanks.length; i++)
+                exportFluidTanks[i] = new FluidTank(16000);
+            this.modularUI = recipeMap.getRecipeMapUI().createJeiUITemplate(
+                    (importItems = new ItemStackHandler(
+                            recipeMap.getMaxInputs() + recipeMap.getExtraInput())),
+                    (exportItems = new ItemStackHandler(recipeMap.getMaxOutputs())),
+                    (importFluids = new FluidTankList(false, importFluidTanks)),
+                    (exportFluids = new FluidTankList(false, exportFluidTanks)), 0)
+                    .build(new BlankUIHolder(), Minecraft.getMinecraft().player);
+            this.modularUI.initWidgets();
+            this.backgroundDrawable = guiHelper.createBlankDrawable(modularUI.getWidth(),
+                    modularUI.getHeight() * 2 / 3 + recipeMap.getRecipeMapUI().getPropertyHeightShift());
+        }
         gtCategories.put(category, this);
         recipeMapCategories.compute(recipeMap, (k, v) -> {
             if (v == null) v = new ArrayList<>();
@@ -152,78 +172,24 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
     @Override
     public void setRecipe(IRecipeLayout recipeLayout, @NotNull GTRecipeWrapper recipeWrapper,
                           @NotNull IIngredients ingredients) {
-        pageVoltageTier = voltageTierOf(recipeWrapper);
         IGuiItemStackGroup itemStackGroup = recipeLayout.getItemStacks();
         IGuiFluidStackGroup fluidStackGroup = recipeLayout.getFluidStacks();
-        for (Widget uiWidget : modularUI.guiWidgets.values()) {
-
-            if (uiWidget instanceof SlotWidget) {
-                SlotWidget slotWidget = (SlotWidget) uiWidget;
-                if (!(slotWidget.getHandle() instanceof SlotItemHandler)) {
-                    continue;
-                }
-                SlotItemHandler handle = (SlotItemHandler) slotWidget.getHandle();
-                if (handle.getItemHandler() == importItems) {
-                    // this is input item stack slot widget, so add it to item group
-                    itemStackGroup.init(handle.getSlotIndex(), true,
-                            new ItemStackTextRenderer(recipeWrapper.isNotConsumedItem(handle.getSlotIndex())),
-                            slotWidget.getPosition().x + 1,
-                            slotWidget.getPosition().y + 1,
-                            slotWidget.getSize().width - 2,
-                            slotWidget.getSize().height - 2, 0, 0);
-                } else if (handle.getItemHandler() == exportItems) {
-                    // this is output item stack slot widget, so add it to item group
-                    itemStackGroup.init(importItems.getSlots() + handle.getSlotIndex(), false,
-                            new ItemStackTextRenderer(
-                                    recipeWrapper.getOutputChance(
-                                            handle.getSlotIndex() - recipeWrapper.getRecipe().getOutputs().size()),
-                                    recipeWrapper.getChancedOutputLogic()),
-                            slotWidget.getPosition().x + 1,
-                            slotWidget.getPosition().y + 1,
-                            slotWidget.getSize().width - 2,
-                            slotWidget.getSize().height - 2, 0, 0);
-                }
-            } else if (uiWidget instanceof TankWidget) {
-                TankWidget tankWidget = (TankWidget) uiWidget;
-                int importIndex = indexOfTank(importFluids, tankWidget.fluidTank);
-                if (importIndex >= 0) {
-                    List<List<FluidStack>> inputsList = ingredients.getInputs(VanillaTypes.FLUID);
-                    int fluidAmount = 0;
-                    if (inputsList.size() > importIndex && !inputsList.get(importIndex).isEmpty())
-                        fluidAmount = inputsList.get(importIndex).get(0).amount;
-                    // this is input tank widget, so add it to fluid group
-                    fluidStackGroup.init(importIndex, true,
-                            new FluidStackTextRenderer(fluidAmount, false,
-                                    tankWidget.getSize().width - (2 * tankWidget.fluidRenderOffset),
-                                    tankWidget.getSize().height - (2 * tankWidget.fluidRenderOffset), null)
-                                            .setNotConsumed(recipeWrapper.isNotConsumedFluid(importIndex)),
-                            tankWidget.getPosition().x + tankWidget.fluidRenderOffset,
-                            tankWidget.getPosition().y + tankWidget.fluidRenderOffset,
-                            tankWidget.getSize().width - (2 * tankWidget.fluidRenderOffset),
-                            tankWidget.getSize().height - (2 * tankWidget.fluidRenderOffset), 0, 0);
-
+        if (layout != null) {
+            recipeWrapper.setLayoutDraw(bindLayout(layout, recipeWrapper));
+            for (JeiRecipeLayout.Slot slot : layout.slots) {
+                int id = slot.heiIndex(itemInputs, fluidInputs);
+                if (slot.fluid) {
+                    initFluid(fluidStackGroup, recipeWrapper, ingredients, slot.output, slot.index, id,
+                            slot.x + 1, slot.y + 1, 16, 16);
                 } else {
-                    int exportIndex = indexOfTank(exportFluids, tankWidget.fluidTank);
-                    if (exportIndex >= 0) {
-                        List<List<FluidStack>> inputsList = ingredients.getOutputs(VanillaTypes.FLUID);
-                        int fluidAmount = 0;
-                        if (inputsList.size() > exportIndex && !inputsList.get(exportIndex).isEmpty())
-                            fluidAmount = inputsList.get(exportIndex).get(0).amount;
-                        // this is output tank widget, so add it to fluid group
-                        fluidStackGroup.init(importFluids.getFluidTanks().size() + exportIndex, false,
-                                new FluidStackTextRenderer(fluidAmount, false,
-                                        tankWidget.getSize().width - (2 * tankWidget.fluidRenderOffset),
-                                        tankWidget.getSize().height - (2 * tankWidget.fluidRenderOffset), null,
-                                        recipeWrapper.getFluidOutputChance(
-                                                exportIndex - recipeWrapper.getRecipe().getFluidOutputs().size()),
-                                        recipeWrapper.getChancedFluidOutputLogic()),
-                                tankWidget.getPosition().x + tankWidget.fluidRenderOffset,
-                                tankWidget.getPosition().y + tankWidget.fluidRenderOffset,
-                                tankWidget.getSize().width - (2 * tankWidget.fluidRenderOffset),
-                                tankWidget.getSize().height - (2 * tankWidget.fluidRenderOffset), 0, 0);
-                    }
+                    initItem(itemStackGroup, recipeWrapper, slot.output, slot.index, id,
+                            slot.x + 1, slot.y + 1, 16, 16);
                 }
             }
+        } else {
+            recipeWrapper.setLayoutDraw(null);
+            pageVoltageTier = voltageTierOf(recipeWrapper);
+            initLegacySlots(recipeWrapper, ingredients, itemStackGroup, fluidStackGroup);
         }
 
         if (ConfigHolder.machines.enableResearch && this.recipeMap == RecipeMaps.ASSEMBLY_LINE_RECIPES) {
@@ -246,14 +212,141 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
         fluidStackGroup.set(ingredients);
     }
 
+    private void initLegacySlots(GTRecipeWrapper wrapper, IIngredients ingredients,
+                                 IGuiItemStackGroup items, IGuiFluidStackGroup fluids) {
+        for (Widget widget : modularUI.guiWidgets.values()) {
+            if (widget instanceof SlotWidget slot && slot.getHandle() instanceof SlotItemHandler handle) {
+                boolean output = handle.getItemHandler() == exportItems;
+                if (!output && handle.getItemHandler() != importItems) continue;
+                int index = handle.getSlotIndex();
+                initItem(items, wrapper, output, index, output ? importItems.getSlots() + index : index,
+                        slot.getPosition().x + 1, slot.getPosition().y + 1,
+                        slot.getSize().width - 2, slot.getSize().height - 2);
+            } else if (widget instanceof TankWidget tank) {
+                int index = indexOfTank(importFluids, tank.fluidTank);
+                boolean output = index < 0;
+                if (output) index = indexOfTank(exportFluids, tank.fluidTank);
+                if (index < 0) continue;
+                int offset = tank.fluidRenderOffset;
+                initFluid(fluids, wrapper, ingredients, output, index,
+                        output ? importFluids.getFluidTanks().size() + index : index,
+                        tank.getPosition().x + offset, tank.getPosition().y + offset,
+                        tank.getSize().width - 2 * offset, tank.getSize().height - 2 * offset);
+            }
+        }
+    }
+
+    private static void initItem(IGuiItemStackGroup group, GTRecipeWrapper wrapper, boolean output, int index,
+                                 int id, int x, int y, int width, int height) {
+        ItemStackTextRenderer renderer = output ?
+                new ItemStackTextRenderer(wrapper.getOutputChance(index - wrapper.getRecipe().getOutputs().size()),
+                        wrapper.getChancedOutputLogic()) :
+                new ItemStackTextRenderer(wrapper.isNotConsumedItem(index));
+        group.init(id, !output, renderer, x, y, width, height, 0, 0);
+    }
+
+    private static void initFluid(IGuiFluidStackGroup group, GTRecipeWrapper wrapper, IIngredients ingredients,
+                                  boolean output, int index, int id, int x, int y, int width, int height) {
+        List<List<FluidStack>> stacks = output ? ingredients.getOutputs(VanillaTypes.FLUID) :
+                ingredients.getInputs(VanillaTypes.FLUID);
+        int amount = index < stacks.size() && !stacks.get(index).isEmpty() ? stacks.get(index).get(0).amount : 0;
+        FluidStackTextRenderer renderer = output ?
+                new FluidStackTextRenderer(amount, false, width, height, null,
+                        wrapper.getFluidOutputChance(index - wrapper.getRecipe().getFluidOutputs().size()),
+                        wrapper.getChancedFluidOutputLogic()) :
+                new FluidStackTextRenderer(amount, false, width, height, null)
+                        .setNotConsumed(wrapper.isNotConsumedFluid(index));
+        group.init(id, !output, renderer, x, y, width, height, 0, 0);
+    }
+
+    // HEI reuses one category for several visible recipes. Bind textures and tier to the wrapper.
+    private Runnable bindLayout(JeiRecipeLayout layout, GTRecipeWrapper wrapper) {
+        Recipe recipe = wrapper.getRecipe();
+        int tier = voltageTierOf(wrapper);
+        UITexture[] textures = new UITexture[layout.layers.size()];
+        for (int i = 0; i < textures.length; i++) {
+            textures[i] = Objects.requireNonNull(layout.layers.get(i).texture.apply(recipe), "Missing HEI texture");
+        }
+        return () -> {
+            resetGuiState();
+            try {
+                long elapsed = (System.nanoTime() - animationStart) / 1_000_000L;
+                for (int i = 0; i < textures.length; i++) {
+                    drawLayer(layout.layers.get(i), textures[i], elapsed);
+                    resetGuiState();
+                }
+                if (layout.onDraw != null) {
+                    layout.onDraw.accept(recipe);
+                    resetGuiState();
+                }
+                for (int i = 0; i < layout.slots.size(); i++) {
+                    JeiRecipeLayout.Slot slot = layout.slots.get(i);
+                    UITexture base = slot.fluid ? GTGuiTextures.FLUID_SLOT : GTGuiTextures.SLOT;
+                    base.draw(slot.x, slot.y, 18, 18);
+                    if (slot.overlay != null) drawImage(slot.overlay, slot.x, slot.y, 18, 18);
+                }
+                drawVoltageFrame(tier);
+            } finally {
+                resetGuiState();
+            }
+        };
+    }
+
+    private static void resetGuiState() {
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.disableLighting();
+        GlStateManager.enableAlpha();
+        GlStateManager.enableTexture2D();
+        GlStateManager.disableBlend();
+        GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA,
+                GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ONE,
+                GlStateManager.DestFactor.ZERO);
+    }
+
+    private static void drawImage(UITexture texture, int x, int y, int width, int height) {
+        texture.applyColor(0xFFFFFFFF);
+        texture.draw(x, y, width, height);
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+    }
+
+    private static void drawLayer(JeiRecipeLayout.Layer layer, UITexture texture, long elapsed) {
+        if (layer.direction == null) {
+            drawImage(texture, layer.x, layer.y, layer.width, layer.height);
+            return;
+        }
+        texture.drawSubArea(layer.x, layer.y, layer.width, layer.height, 0, 0, 1, 0.5f);
+        float progress = layer.fraction(elapsed, ConfigHolder.client.guiConfig.smoothProgressBars);
+        if (progress <= 0) return;
+        switch (layer.direction) {
+            case RIGHT -> drawFill(layer, texture, 0, 0, progress, 1);
+            case LEFT -> drawFill(layer, texture, 1 - progress, 0, 1, 1);
+            case UP -> drawFill(layer, texture, 0, 1 - progress, 1, 1);
+            case DOWN -> drawFill(layer, texture, 0, 0, 1, progress);
+            case CIRCULAR_CW -> {
+                float step = progress * 2;
+                drawFill(layer, texture, 0, Math.max(0.5f, 1 - step), 0.5f, 1);
+                if (step > 0.5f) drawFill(layer, texture, 0, 0, Math.min(0.5f, step - 0.5f), 0.5f);
+                if (step > 1) drawFill(layer, texture, 0.5f, 0, 1, Math.min(0.5f, step - 1));
+                if (step > 1.5f) drawFill(layer, texture, 2.5f - step, 0.5f, 1, 1);
+            }
+        }
+    }
+
+    private static void drawFill(JeiRecipeLayout.Layer layer, UITexture texture,
+                                 float u0, float v0, float u1, float v1) {
+        texture.drawSubArea(layer.x + u0 * layer.width, layer.y + v0 * layer.height,
+                (u1 - u0) * layer.width, (v1 - v0) * layer.height, u0, 0.5f + v0 * 0.5f, u1, 0.5f + v1 * 0.5f);
+    }
+
     @Override
     public void drawExtras(@NotNull Minecraft minecraft) {
+        if (modularUI == null) return;
         for (Widget widget : modularUI.guiWidgets.values()) {
             if (widget instanceof ProgressWidget) widget.detectAndSendChanges();
             widget.drawInBackground(0, 0, minecraft.getRenderPartialTicks(), new IRenderContext() {});
             widget.drawInForeground(0, 0);
         }
-        drawVoltageFrame();
+        drawVoltageFrame(pageVoltageTier);
     }
 
     /**
@@ -273,8 +366,7 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
      * {@code Gui.drawRect} assigns its own colour through the same state and would override any tint set
      * beforehand.
      */
-    private void drawVoltageFrame() {
-        int tier = pageVoltageTier;
+    private void drawVoltageFrame(int tier) {
         if (!JeiCategoryLayoutHelper.isValidVoltageTier(tier, GTValues.TIER_COLORS.length)) {
             return;
         }
