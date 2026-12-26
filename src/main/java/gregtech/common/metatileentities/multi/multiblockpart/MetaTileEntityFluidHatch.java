@@ -313,8 +313,7 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
                 .childIf(isExportHatch, () -> new ItemSlot()
                         .pos(90, 44)
                         .background(GTGuiTextures.SLOT, GTGuiTextures.OUT_SLOT_OVERLAY)
-                        .slot(new ModularSlot(exportItems, 0)
-                                .accessibility(false, true)))
+                        .slot(containerSlot(false)))
                 .childIf(isExportHatch, () -> new ToggleButton()
                         .pos(7, 63)
                         .overlay(GTGuiTextures.BUTTON_LOCK)
@@ -329,8 +328,7 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
                 .childIf(!isExportHatch, () -> new ItemSlot()
                         .pos(90, 53)
                         .background(GTGuiTextures.SLOT, GTGuiTextures.OUT_SLOT_OVERLAY)
-                        .slot(new ModularSlot(exportItems, 0)
-                                .accessibility(false, true)))
+                        .slot(containerSlot(false)))
                 .childIf(hasGhostCircuitInventory(), () -> new GhostCircuitSlotWidget()
                         .slot(circuitInventory, 0)
                         .background(GTGuiTextures.SLOT, GTGuiTextures.INT_CIRCUIT_OVERLAY)
@@ -367,17 +365,21 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
                 .child(new ItemSlot()
                         .pos(90, 16)
                         .background(GTGuiTextures.SLOT, GTGuiTextures.IN_SLOT_OVERLAY)
-                        .slot(new ModularSlot(importItems, 0)
-                                .singletonSlotGroup()
-                                .filter(stack -> {
-                                    if (!isExportHatch) return true;
-                                    var h = FluidUtil.getFluidHandler(stack);
-                                    if (h == null) return false;
-                                    var props = h.getTankProperties();
-                                    return props.length > 0 && props[0].getContents() == null;
-                                })
-                                .accessibility(true, true)))
+                        .slot(containerSlot(true)))
                 .bindPlayerInventory();
+    }
+
+    ModularSlot containerSlot(boolean input) {
+        ModularSlot slot = MetaTileEntityItemBus.trackedSlot(input ? importItems : exportItems, 0, input,
+                this::markDirty);
+        if (!input) return slot;
+        return slot.singletonSlotGroup().filter(stack -> {
+            if (!isExportHatch) return true;
+            var handler = FluidUtil.getFluidHandler(stack);
+            if (handler == null) return false;
+            var props = handler.getTankProperties();
+            return props.length > 0 && props[0].getContents() == null;
+        });
     }
 
     @Override
