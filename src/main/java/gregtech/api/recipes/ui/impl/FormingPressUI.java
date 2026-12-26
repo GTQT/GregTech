@@ -1,41 +1,51 @@
 package gregtech.api.recipes.ui.impl;
 
-import gregtech.api.capability.impl.FluidTankList;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.resources.TextureArea;
-import gregtech.api.gui.widgets.ProgressWidget;
-import gregtech.api.gui.widgets.SlotWidget;
+import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.recipes.RecipeMap;
+import gregtech.api.recipes.ui.JeiRecipeLayout;
 import gregtech.api.recipes.ui.RecipeMapUI;
 
-import net.minecraftforge.items.IItemHandlerModifiable;
-
+import com.cleanroommc.modularui.drawable.UITexture;
+import com.cleanroommc.modularui.widgets.ProgressWidget.Direction;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 @ApiStatus.Internal
-public class FormingPressUI<R extends RecipeMap<?>> extends RecipeMapUI<R> {
+public class FormingPressUI<R extends RecipeMap<?>> extends RecipeMapUI<R> implements JeiRecipeLayout.Provider {
 
     public FormingPressUI(@NotNull R recipeMap) {
         super(recipeMap, true, true, true, true);
-        setProgressBar(GuiTextures.PROGRESS_BAR_COMPRESS, ProgressWidget.MoveType.HORIZONTAL);
     }
 
     @Override
-    protected void addSlot(ModularUI.Builder builder, int x, int y, int slotIndex, IItemHandlerModifiable itemHandler,
-                           FluidTankList fluidHandler, boolean isFluid, boolean isOutputs) {
-        SlotWidget slotWidget = new SlotWidget(itemHandler, slotIndex, x, y, true, !isOutputs);
-        TextureArea base = GuiTextures.SLOT;
-        if (isOutputs)
-            slotWidget.setBackgroundTexture(base, GuiTextures.PRESS_OVERLAY_3);
-        else if (slotIndex == 0 || slotIndex == 3)
-            slotWidget.setBackgroundTexture(base, GuiTextures.PRESS_OVERLAY_2);
-        else if (slotIndex == 1 || slotIndex == 4)
-            slotWidget.setBackgroundTexture(base, GuiTextures.PRESS_OVERLAY_4);
-        else if (slotIndex == 2 || slotIndex == 5)
-            slotWidget.setBackgroundTexture(base, GuiTextures.PRESS_OVERLAY_1);
+    public @NotNull JeiRecipeLayout createJeiLayout() {
+        R map = recipeMap();
+        JeiRecipeLayout.Builder layout = JeiRecipeLayout.builder().size(176, 166)
+                .progress(GTGuiTextures.PROGRESS_BAR_COMPRESS, Direction.RIGHT, 200, 78, 23, 20, 20);
+        addItemGrid(layout, false, map.getMaxInputs() + map.getExtraInput(), map.getMaxFluidInputs());
+        addItemGrid(layout, true, map.getMaxOutputs(), map.getMaxFluidOutputs());
+        return layout.build();
+    }
 
-        builder.widget(slotWidget);
+    static void addItemGrid(JeiRecipeLayout.Builder layout, boolean output, int items, int fluids) {
+        int[] grid = determineSlotsGrid(items);
+        int x = output ? 106 : 70 - 18 * grid[0];
+        int y = 33 - 9 * grid[1];
+        if (items + fluids == 12 || (!output && items >= 6 && fluids >= 2)) y -= 9;
+
+        for (int i = 0; i < items; i++) {
+            layout.itemSlot(output, i, x + 18 * (i % grid[0]), y + 18 * (i / grid[0]),
+                    output ? GTGuiTextures.PRESS_OVERLAY_3 : inputOverlay(i));
+        }
+    }
+
+    private static @Nullable UITexture inputOverlay(int index) {
+        return switch (index) {
+            case 0, 3 -> GTGuiTextures.PRESS_OVERLAY_2;
+            case 1, 4 -> GTGuiTextures.PRESS_OVERLAY_4;
+            case 2, 5 -> GTGuiTextures.PRESS_OVERLAY_1;
+            default -> null;
+        };
     }
 }
