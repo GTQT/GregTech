@@ -50,6 +50,7 @@ import gregtech.common.blocks.wood.BlockTreeTap;
 import gregtech.common.blocks.wood.BlockWoodenDoor;
 import gregtech.common.blocks.wood.RubberLeavesModel;
 import gregtech.common.blocks.wood.TileEntityTreeTap;
+import gregtech.common.blocks.wood.WoodSlabModel;
 import gregtech.common.items.MetaItems;
 import gregtech.common.pipelike.cable.BlockCable;
 import gregtech.common.pipelike.cable.Insulation;
@@ -79,8 +80,6 @@ import gregtech.common.pipelike.optical.tile.TileEntityOpticalPipe;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockFence;
 import net.minecraft.block.BlockFenceGate;
-import net.minecraft.block.BlockSlab;
-import net.minecraft.block.BlockSlab.EnumBlockHalf;
 import net.minecraft.block.BlockStairs;
 import net.minecraft.block.SoundType;
 import net.minecraft.block.properties.IProperty;
@@ -104,7 +103,6 @@ import net.minecraftforge.fml.common.registry.GameRegistry;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-import com.google.common.collect.ImmutableMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.jetbrains.annotations.NotNull;
 
@@ -579,7 +577,7 @@ public class MetaBlocks {
         for (BlockLeanOre block : LEAN_ORES) block.onModelRegister();
 
 
-        registerItemModelWithOverride(WOOD_SLAB, ImmutableMap.of(BlockSlab.HALF, EnumBlockHalf.BOTTOM));
+        registerWoodSlabItemModels();
         ModelLoader.setCustomModelResourceLocation(Item.getItemFromBlock(RUBBER_WOOD_STAIRS), 0,
                 new ModelResourceLocation(Objects.requireNonNull(RUBBER_WOOD_STAIRS.getRegistryName()), "inventory"));
         ModelLoader.setCustomModelResourceLocation(Item.getItemFromBlock(TREATED_WOOD_STAIRS), 0,
@@ -620,16 +618,11 @@ public class MetaBlocks {
     }
 
     @SideOnly(Side.CLIENT)
-    private static void registerItemModelWithOverride(Block block, Map<IProperty<?>, Comparable<?>> stateOverrides) {
-        for (IBlockState state : block.getBlockState().getValidStates()) {
-            Map<IProperty<?>, Comparable<?>> stringProperties = new Object2ObjectOpenHashMap<>(state.getProperties());
-            stringProperties.putAll(stateOverrides);
-            // noinspection ConstantConditions
-            ModelLoader.setCustomModelResourceLocation(Item.getItemFromBlock(block),
-                    block.getMetaFromState(state),
-                    new ModelResourceLocation(block.getRegistryName(),
-                            statePropertiesToString(stringProperties)));
-        }
+    private static void registerWoodSlabItemModels() {
+        Item item = Item.getItemFromBlock(WOOD_SLAB);
+        ResourceLocation name = Objects.requireNonNull(WOOD_SLAB.getRegistryName());
+        WoodSlabModel.forEachItemVariant((meta, variant) ->
+                ModelLoader.setCustomModelResourceLocation(item, meta, new ModelResourceLocation(name, variant)));
     }
 
     @SideOnly(Side.CLIENT)
