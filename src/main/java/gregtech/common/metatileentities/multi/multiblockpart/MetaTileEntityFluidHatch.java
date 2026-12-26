@@ -20,6 +20,7 @@ import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.GhostCircuitSlotWidget;
+import gregtech.api.util.TaskScheduler;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumTank;
@@ -445,14 +446,29 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
         @Override
         public int fillInternal(FluidStack resource, boolean doFill) {
             int accepted = super.fillInternal(resource, doFill);
-            if (!isExportHatch) return accepted;
-            if (doFill && locked && lockedFluid == null) {
+            if (!doFill || accepted <= 0) return accepted;
+            if (isExportHatch && locked && lockedFluid == null) {
                 lockedFluid = resource.copy();
                 lockedFluid.amount = 1;
                 writeCustomData(GregtechDataCodes.LOCK_FILL,
                         buffer -> NetworkUtils.writeFluidStack(buffer, lockedFluid));
             }
+            markTransferDirty();
             return accepted;
+        }
+
+        @Override
+        @Nullable
+        public FluidStack drainInternal(int maxDrain, boolean doDrain) {
+            FluidStack drained = super.drainInternal(maxDrain, doDrain);
+            if (doDrain && drained != null && drained.amount > 0) markTransferDirty();
+            return drained;
+        }
+
+        private void markTransferDirty() {
+            World world = getWorld();
+            if (world != null && (world.isRemote || TaskScheduler.isPreviewWorld(world.getClass()))) return;
+            MetaTileEntityFluidHatch.this.markDirty();
         }
 
         @Override

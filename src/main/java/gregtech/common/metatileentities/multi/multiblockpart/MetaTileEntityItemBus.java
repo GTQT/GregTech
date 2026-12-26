@@ -344,7 +344,7 @@ public class MetaTileEntityItemBus extends MetaTileEntityMultiblockNotifiablePar
         return isExportHatch ? exportItems : importItems;
     }
 
-    void forEachBusSlot(Consumer<ModularSlot> addSlot) {
+    protected void forEachBusSlot(Consumer<ModularSlot> addSlot) {
         IItemHandlerModifiable inventory = busInventory();
         Runnable dirty = this::markDirty;
         for (int i = 0; i < inventory.getSlots(); i++) {

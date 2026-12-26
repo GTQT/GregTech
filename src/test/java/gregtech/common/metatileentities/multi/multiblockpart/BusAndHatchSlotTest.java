@@ -1,6 +1,7 @@
 package gregtech.common.metatileentities.multi.multiblockpart;
 
 import gregtech.api.capability.impl.NotifiableItemStackHandler;
+import gregtech.common.metatileentities.steam.multiblockpart.MetaTileEntitySteamItemBus;
 import gregtech.testutil.HeadlessMteTestExtension;
 
 import net.minecraft.init.Items;
@@ -79,6 +80,33 @@ class BusAndHatchSlotTest {
                 assertTrue(slot.isCanTake());
             }
             checkPickup(slots.get(7), new ItemStack(Items.COAL, 4), dirty);
+        }
+    }
+
+    @Test
+    void steamBusTracksPartialAndEmptyHandPickupAcrossBothRows() {
+        ResourceLocation id = new ResourceLocation("gregtech", "test_steam_bus");
+        for (boolean export : new boolean[] { false, true }) {
+            AtomicInteger dirty = new AtomicInteger();
+            MetaTileEntityItemBus bus = new MetaTileEntitySteamItemBus(id, export) {
+                @Override
+                public void markDirty() {
+                    dirty.incrementAndGet();
+                }
+            };
+            List<ModularSlot> slots = new ArrayList<>();
+            bus.forEachBusSlot(slots::add);
+            assertEquals(4, slots.size());
+            for (int i = 0; i < slots.size(); i++) {
+                ModularSlot slot = slots.get(i);
+                assertEquals(i, slot.getSlotIndex());
+                assertEquals("item_inv", slot.getSlotGroupName());
+                assertTrue(slot.getItemHandler() instanceof NotifiableItemStackHandler);
+                assertEquals(!export, slot.isCanPut());
+                assertTrue(slot.isCanTake());
+                if (export) assertFalse(slot.canDragIntoSlot());
+                checkPickup(slot, new ItemStack(Items.COAL, 4), dirty);
+            }
         }
     }
 
