@@ -56,6 +56,7 @@ public class SecondDegreeMaterials {
                 .color(0x96FF96).iconSet(RUBY)
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT)
                 .components(Magnesium, 2, Iron, 1, SiliconDioxide, 2)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 256, 2).build())
                 .build();
 
         Opal = Material.builder(2005, gregtechId("opal"))
@@ -63,6 +64,7 @@ public class SecondDegreeMaterials {
                 .color(0x0000FF).iconSet(OPAL)
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT, DECOMPOSITION_BY_CENTRIFUGING)
                 .components(SiliconDioxide, 1)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 256, 2).build())
                 .build();
 
         Amethyst = Material.builder(2006, gregtechId("amethyst"))
@@ -70,6 +72,7 @@ public class SecondDegreeMaterials {
                 .color(0xD232D2).iconSet(RUBY)
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT)
                 .components(SiliconDioxide, 4, Iron, 1)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 5.0F, 256, 3).build())
                 .build();
 
         Lapis = Material.builder(2007, gregtechId("lapis"))
@@ -166,6 +169,7 @@ public class SecondDegreeMaterials {
                 .color(0xC8C850).iconSet(RUBY)
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT, DECOMPOSITION_BY_CENTRIFUGING)
                 .components(Andradite, 5, Grossular, 8, Uvarovite, 3)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 128, 2).build())
                 .build();
 
         Marble = Material.builder(2018, gregtechId("marble"))
@@ -293,6 +297,7 @@ public class SecondDegreeMaterials {
                 .ingotSmeltInto(Steel)
                 .arcSmeltInto(Steel)
                 .macerateInto(Steel)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 5.0F, 512, 3).build())
                 .build();
         Steel.getProperty(PropertyKey.INGOT).setMagneticMaterial(SteelMagnetic);
 

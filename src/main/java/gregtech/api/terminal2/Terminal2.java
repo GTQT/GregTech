@@ -5,6 +5,10 @@ import gregtech.api.util.GTUtility;
 import gregtech.common.ConfigHolder;
 import gregtech.common.terminal2.CapeSelectorApp;
 import gregtech.common.terminal2.SettingsApp;
+import gregtech.common.terminal2.calculator.CalculatorApp;
+import gregtech.common.terminal2.game.maze.MazeApp;
+import gregtech.common.terminal2.game.minesweeper.MinesweeperApp;
+import gregtech.common.terminal2.game.pong.PongApp;
 
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.common.FMLCommonHandler;
@@ -33,11 +37,14 @@ public class Terminal2 {
         }
         registerApp(GTUtility.gregtechId("settings"), new SettingsApp());
         registerApp(GTUtility.gregtechId("capes"), new CapeSelectorApp());
+        registerApp(GTUtility.gregtechId("calculator"), new CalculatorApp());
+        registerApp(GTUtility.gregtechId("minesweeper"), new MinesweeperApp());
+        registerApp(GTUtility.gregtechId("pong"), new PongApp());
+        registerApp(GTUtility.gregtechId("maze"), new MazeApp());
 
         /*
          * TODO potential apps to create/port:
          * guide/tutorial app using mui2 rich text and markup files of some sort
-         * terminal games (minesweeper, pong, theseus' escape)
          * recipe chart (if anyone actually wants to port it)
          * teleporter (would require a system allowing gating apps behind some requirement, too powerful to be default)
          */

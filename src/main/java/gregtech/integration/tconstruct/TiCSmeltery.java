@@ -18,10 +18,8 @@ import slimeknights.tconstruct.library.smeltery.MeltingRecipe;
  * Registers TiC Smeltery melting recipes for GT materials.
  *
  * <p>
- * Processed forms (ingot, nugget, block, gem, dust variants) are always registered. Raw ore and crushed ore
- * registration is controlled by {@link TiCConfigHolder#smelteryOreMelting}. Whether raw ores yield double ingots is
- * controlled by {@link TiCConfigHolder#smelteryOreDoubling}; crushed ore variants always yield 1x regardless of that
- * flag.
+ * Processed forms (ingot, nugget, block, gem, dust variants) are always registered. Crushed ore variants always
+ * yield one ingot; raw ore variants yield two ingots.
  */
 public final class TiCSmeltery {
 

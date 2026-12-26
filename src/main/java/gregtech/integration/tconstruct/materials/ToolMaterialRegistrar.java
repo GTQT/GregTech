@@ -197,15 +197,16 @@ public final class ToolMaterialRegistrar {
         // Head stats
         HeadMaterialStats existingHead = ticMaterial.getStats("head");
         int ticHL = MaterialStatCalc.mapHarvestLevel(toolProp.getToolHarvestLevel());
+        int effectiveDurability = MaterialStatCalc.effectiveDurability(toolProp);
         if (existingHead != null) {
             replaceStats(ticMaterial, new HeadMaterialStats(
-                    Math.max(existingHead.durability, toolProp.getToolDurability()),
+                    Math.max(existingHead.durability, effectiveDurability),
                     Math.max(existingHead.miningspeed, toolProp.getToolSpeed()),
                     Math.max(existingHead.attack, toolProp.getToolAttackDamage()),
                     Math.max(existingHead.harvestLevel, ticHL)));
         } else {
             TinkerRegistry.addMaterialStats(ticMaterial, new HeadMaterialStats(
-                    toolProp.getToolDurability(), toolProp.getToolSpeed(),
+                    effectiveDurability, toolProp.getToolSpeed(),
                     toolProp.getToolAttackDamage(), ticHL));
         }
 
@@ -224,7 +225,7 @@ public final class ToolMaterialRegistrar {
 
         // Extra stats
         ExtraMaterialStats existingExtra = ticMaterial.getStats("extra");
-        int gtExtra = MaterialStatCalc.calcExtraDurability(toolProp.getToolDurability());
+        int gtExtra = MaterialStatCalc.calcExtraDurability(effectiveDurability);
         if (existingExtra != null) {
             replaceStats(ticMaterial,
                     new ExtraMaterialStats(Math.max(existingExtra.extraDurability, gtExtra)));
@@ -274,7 +275,7 @@ public final class ToolMaterialRegistrar {
 
         injectTranslation(identifier, gtMaterial);
 
-        int durability = toolProp.getToolDurability();
+        int durability = MaterialStatCalc.effectiveDurability(toolProp);
         int ticHarvestLevel = MaterialStatCalc.mapHarvestLevel(toolProp.getToolHarvestLevel());
 
         if (ticHarvestLevel > 4) {

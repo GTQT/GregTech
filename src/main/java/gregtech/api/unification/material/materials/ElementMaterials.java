@@ -118,6 +118,7 @@ public class ElementMaterials {
 
                 .color(0x64B464).iconSet(METALLIC)
                 .element(Elements.Be)
+                .toolStats(MaterialToolProperty.Builder.of(14.0F, 2.0F, 64, 2).build())
                 .build();
 
         Bismuth = Material.builder(11, gregtechId("bismuth"))
@@ -126,6 +127,7 @@ public class ElementMaterials {
                 .plasma()
                 .color(0x64A0A0).iconSet(METALLIC)
                 .element(Elements.Bi)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 1.0F, 64, 1).build())
                 .build();
 
         Bohrium = Material.builder(12, gregtechId("bohrium"))
@@ -211,6 +213,7 @@ public class ElementMaterials {
                 .rotorStats(12.0f, 3.0f, 512)
                 .fluidPipeProperties(2180, 35, true, true, false, false)
                 .blast(1700, GasTier.LOW)
+                .toolStats(MaterialToolProperty.Builder.of(11.0F, 5.0F, 256, 3).build())
                 .build();
 
         Cobalt = Material.builder(23, gregtechId("cobalt"))
@@ -221,6 +224,7 @@ public class ElementMaterials {
                 .element(Elements.Co)
                 .cableProperties(V[LV], 2, 2)
                 .itemPipeProperties(2560, 2.0f)
+                .toolStats(MaterialToolProperty.Builder.of(8.0F, 5.0F, 512, 3).build())
                 .build();
 
         Copernicium = Material.builder(24, gregtechId("copernicium"))
@@ -366,6 +370,7 @@ public class ElementMaterials {
                 .element(Elements.Au)
                 .cableProperties(V[HV], 3, 2)
                 .fluidPipeProperties(1671, 25, true, true, false, false)
+                .toolStats(MaterialToolProperty.Builder.of(12.0F, 2.0F, 64, 2).build())
                 .build();
 
         Hafnium = Material.builder(42, gregtechId("hafnium"))
@@ -453,6 +458,7 @@ public class ElementMaterials {
                         .temp(4500, GasTier.HIGH)
                         .blastStats(VA[IV], 1100)
                         .vacuumStats(VA[EV], 250))
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 5.0F, 2560, 3).build())
                 .build();
 
         Iron = Material.builder(51, gregtechId("iron"))
@@ -508,6 +514,7 @@ public class ElementMaterials {
                 .element(Elements.Pb)
                 .cableProperties(V[ULV], 2, 2)
                 .fluidPipeProperties(1200, 32, true)
+                .toolStats(MaterialToolProperty.Builder.of(8.0F, 1.0F, 64, 1).build())
                 .build();
 
         Lithium = Material.builder(56, gregtechId("lithium"))
@@ -553,6 +560,7 @@ public class ElementMaterials {
                 .color(0xCDE1B9)
                 .element(Elements.Mn)
                 .rotorStats(7.0f, 2.0f, 512)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 512, 2).build())
                 .build();
 
         Meitnerium = Material.builder(62, gregtechId("meitnerium"))
@@ -574,6 +582,7 @@ public class ElementMaterials {
                 .color(0xB4B4DC).iconSet(SHINY)
                 .element(Elements.Mo)
                 .rotorStats(7.0f, 2.0f, 512)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 512, 2).build())
                 .build();
 
         Moscovium = Material.builder(65, gregtechId("moscovium"))
@@ -589,6 +598,7 @@ public class ElementMaterials {
                 .element(Elements.Nd)
                 .rotorStats(7.0f, 2.0f, 512)
                 .blast(1297, GasTier.MID)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 512, 2).build())
                 .build();
 
         Neon = Material.builder(67, gregtechId("neon"))
@@ -623,6 +633,7 @@ public class ElementMaterials {
                 .element(Elements.Ni)
                 .cableProperties(GTValues.V[GTValues.LV], 3, 3)
                 .itemPipeProperties(2048, 1.0f)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 2.0F, 64, 2).build())
                 .build();
 
         Nihonium = Material.builder(70, gregtechId("nihonium"))
@@ -683,6 +694,7 @@ public class ElementMaterials {
                         .temp(4500, GasTier.HIGH)
                         .blastStats(VA[LuV], 1000)
                         .vacuumStats(VA[EV], 300))
+                .toolStats(MaterialToolProperty.Builder.of(16.0F, 8.0F, 1280, 4).build())
                 .build();
 
         Oxygen = Material.builder(76, gregtechId("oxygen"))
@@ -707,6 +719,7 @@ public class ElementMaterials {
                         .temp(1828, GasTier.LOW)
                         .blastStats(VA[HV], 900)
                         .vacuumStats(VA[HV], 150))
+                .toolStats(MaterialToolProperty.Builder.of(8.0F, 8.0F, 512, 4).build())
                 .build();
 
         Phosphorus = Material.builder(78, gregtechId("phosphorus"))
@@ -733,6 +746,7 @@ public class ElementMaterials {
                 .element(Elements.Pt)
                 .cableProperties(V[IV], 2, 1)
                 .itemPipeProperties(512, 4.0f)
+                .toolStats(MaterialToolProperty.Builder.of(12.0F, 8.0F, 64, 4).build())
                 .build();
 
         Plutonium239 = Material.builder(81, gregtechId("plutonium_239"))
@@ -749,6 +763,7 @@ public class ElementMaterials {
                 .plasma()
                 .color(0xFA4646).iconSet(SHINY)
                 .element(Elements.Pu241)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 5.0F, 512, 3).build())
                 .build();
         Plutonium241.setProperty(PropertyKey.RADIOACTIVE, new RadioactiveProperty(1.5f));
 
@@ -901,6 +916,7 @@ public class ElementMaterials {
                 .color(0xDCDCFF).iconSet(SHINY)
                 .element(Elements.Ag)
                 .cableProperties(V[HV], 1, 1)
+                .toolStats(MaterialToolProperty.Builder.of(10.0F, 2.0F, 64, 2).build())
                 .build();
 
         Sodium = Material.builder(101, gregtechId("sodium"))
@@ -932,6 +948,7 @@ public class ElementMaterials {
                 .liquid(new FluidBuilder().temperature(3290))
                 .color(0x69B7FF).iconSet(METALLIC)
                 .element(Elements.Ta)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 5.0F, 2560, 3).build())
                 .build();
 
         Technetium = Material.builder(105, gregtechId("technetium"))
@@ -967,6 +984,7 @@ public class ElementMaterials {
                 .plasma()
                 .color(0x001E00).iconSet(SHINY)
                 .element(Elements.Th)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 2.0F, 512, 2).build())
                 .build();
         Thorium.setProperty(PropertyKey.RADIOACTIVE, new RadioactiveProperty(0.15f));
 
@@ -1035,6 +1053,7 @@ public class ElementMaterials {
                         .temp(3600, GasTier.MID)
                         .blastStats(VA[EV], 1800)
                         .vacuumStats(VA[HV], 300))
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 5.0F, 2560, 3).build())
                 .build();
 
         Uranium = Material.builder(116, gregtechId("uranium"))
@@ -1119,6 +1138,7 @@ public class ElementMaterials {
                         .temp(5000, GasTier.HIGH)
                         .blastStats(VA[IV], 600)
                         .vacuumStats(VA[EV], 150))
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 8.0F, 1280, 4).build())
                 .build();
 
         NaquadahEnriched = Material.builder(125, gregtechId("naquadah_enriched"))
@@ -1130,6 +1150,7 @@ public class ElementMaterials {
                         .temp(7000, GasTier.HIGH)
                         .blastStats(VA[IV], 1000)
                         .vacuumStats(VA[EV], 150))
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 8.0F, 1280, 4).build())
                 .build();
 
         Naquadria = Material.builder(126, gregtechId("naquadria"))
@@ -1161,6 +1182,7 @@ public class ElementMaterials {
                 .element(Elements.Tr)
                 .cableProperties(V[UV], 1, 8)
                 .rotorStats(20.0f, 6.0f, 10240)
+                .toolStats(MaterialToolProperty.Builder.of(20.0F, 14.0F, 65535, 6).build())
                 .build();
 
         Duranium = Material.builder(129, gregtechId("duranium"))
@@ -1182,6 +1204,7 @@ public class ElementMaterials {
                         .temp(7200, GasTier.HIGH)
                         .blastStats(VA[LuV], 1500)
                         .vacuumStats(VA[IV], 300))
+                .toolStats(MaterialToolProperty.Builder.of(128.0F, 17.0F, 51200, 7).build())
                 .build();
 
         Uranium238 = Material.builder(131, gregtechId("uranium_238"))
@@ -1197,6 +1220,7 @@ public class ElementMaterials {
                 .fluid()
                 .color(0xF03232).iconSet(ROUGH)
                 .element(Elements.Pu)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 5.0F, 512, 3).build())
                 .build();
         Plutonium.setProperty(PropertyKey.RADIOACTIVE, new RadioactiveProperty(1.5f));
 

@@ -23,13 +23,17 @@ final class MaterialStatCalc {
         return gtLevel;
     }
 
+    static int effectiveDurability(ToolProperty toolProp) {
+        return MaterialNature.effectiveDurability(toolProp);
+    }
+
     static float calcHandleModifier(ToolProperty toolProp) {
-        float modifier = 0.5f + (toolProp.getToolDurability() / 2000.0f);
+        float modifier = 0.5f + (effectiveDurability(toolProp) / 2000.0f);
         return Math.max(0.1f, Math.min(modifier, 2.0f));
     }
 
     static int calcHandleDurability(ToolProperty toolProp) {
-        return (int) (toolProp.getToolDurability() * 0.1f);
+        return (int) (effectiveDurability(toolProp) * 0.1f);
     }
 
     static int calcExtraDurability(int durability) {

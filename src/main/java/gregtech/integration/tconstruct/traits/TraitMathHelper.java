@@ -77,4 +77,42 @@ final class TraitMathHelper {
     static float calcPiercerDamage(float baseDamage, float currentDamage, int targetArmor) {
         return targetArmor > 0 ? currentDamage + baseDamage * PIERCER_DAMAGE_BONUS : currentDamage;
     }
+
+    /** Returns true when a {@code [0, 1)} roll falls inside a chance in {@code (0, 1]}. */
+    static boolean rollChance(float roll, float chance) {
+        if (!(chance > 0f && chance <= 1f)) {
+            throw new IllegalArgumentException("chance must be in (0, 1]: " + chance);
+        }
+        return roll >= 0f && roll < chance;
+    }
+
+    /** Chance that mining an ore restores a little durability for the earth-emissary trait. */
+    static float calcEarthEmissaryChance(int harvestLevel) {
+        return Math.min(0.5f, 0.05f * Math.max(1, harvestLevel - 1));
+    }
+
+    /** Durability restored on a successful earth-emissary roll. */
+    static int calcEarthEmissaryRestore(int harvestLevel) {
+        return Math.min(32, 2 + Math.max(1, harvestLevel) * 2);
+    }
+
+    /** Upper bound (exclusive) for the random extra seconds added to the haste-frenzy burst. */
+    static int calcHasteFrenzyExtraSeconds(int harvestLevel) {
+        return Math.min(6, Math.max(1, harvestLevel - 2));
+    }
+
+    /** Potion amplifier for the haste-frenzy burst. */
+    static int calcHasteFrenzyAmplifier(int harvestLevel) {
+        return Math.min(2, Math.max(0, (harvestLevel - 3) / 2));
+    }
+
+    /** Radius of the ore-insight scan. */
+    static int calcOreInsightRadius(int harvestLevel) {
+        return Math.min(10, 4 + Math.max(0, harvestLevel) / 2);
+    }
+
+    /** Chance that an ore break drops a random raw ore for the serendipity trait. */
+    static float calcSerendipityChance(int harvestLevel) {
+        return Math.min(0.25f, 0.05f + 0.01f * Math.max(0, harvestLevel));
+    }
 }

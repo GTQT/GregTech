@@ -51,7 +51,7 @@ dependencies {
 
     // Non-published dependencies
     // Change any to devOnlyNonPublishable to test them in-game.
-    compileOnly rfg.deobf("curse.maven:farmers-future-delight-1637097:10383270")
+    implementation rfg.deobf("curse.maven:farmers-future-delight-1637097:10516179")
 
     compileOnly("curse.maven:xaeros-263420:5394758") // Xaero's Minimap 24.2.0
 
@@ -67,7 +67,7 @@ dependencies {
     implementation rfg.deobf("curse.maven:better-builders-wands-238403:2691084")
 
     implementation rfg.deobf("curse.maven:mantle-74924:2713386")
-    implementation rfg.deobf("curse.maven:tinkers-antique-1242239:7999105")
+    implementation rfg.deobf("curse.maven:tinkers-antique-1242239:9848101")
 
     implementation rfg.deobf("curse.maven:lolasm-460609:7267368")
 

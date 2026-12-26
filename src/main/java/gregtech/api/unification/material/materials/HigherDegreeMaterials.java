@@ -91,6 +91,7 @@ public class HigherDegreeMaterials {
                         .temp(4200, GasTier.MID)
                         .blastStats(VA[EV], 1300)
                         .vacuumStats(VA[HV]))
+                .toolStats(MaterialToolProperty.Builder.of(10.0F, 5.0F, 4000, 3).build())
                 .build();
 
         RedAlloy = Material.builder(2517, gregtechId("red_alloy"))
@@ -131,6 +132,7 @@ public class HigherDegreeMaterials {
                         .temp(5000, GasTier.HIGH)
                         .blastStats(VA[EV], 1500)
                         .vacuumStats(VA[EV], 200))
+                .toolStats(MaterialToolProperty.Builder.of(32.0F, 8.0F, 10240, 4).build())
                 .build();
 
         // FREE ID: 2521

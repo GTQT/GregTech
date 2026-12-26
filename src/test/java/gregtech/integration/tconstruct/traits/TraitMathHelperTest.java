@@ -8,10 +8,7 @@ import net.minecraft.nbt.NBTTagList;
 import org.junit.jupiter.api.Test;
 import slimeknights.tconstruct.library.modifiers.Modifier;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
 class TraitMathHelperTest {
@@ -69,6 +66,35 @@ class TraitMathHelperTest {
 
         assertEquals(8.0f, TraitMathHelper.calcPiercerDamage(6.0f, 8.0f, 0), 1e-5f);
         assertEquals(11.0f, TraitMathHelper.calcPiercerDamage(6.0f, 8.0f, 1), 1e-5f);
+    }
+
+    @Test
+    void rollChanceUsesHalfOpenIntervalAndValidatesBounds() {
+        assertTrue(TraitMathHelper.rollChance(0.0f, 0.1f));
+        assertTrue(TraitMathHelper.rollChance(0.0999f, 0.1f));
+        assertFalse(TraitMathHelper.rollChance(0.1f, 0.1f));
+        assertFalse(TraitMathHelper.rollChance(-0.1f, 0.1f));
+        assertFalse(TraitMathHelper.rollChance(0.5f, 0.1f));
+        assertThrows(IllegalArgumentException.class, () -> TraitMathHelper.rollChance(0.5f, 0.0f));
+        assertThrows(IllegalArgumentException.class, () -> TraitMathHelper.rollChance(0.5f, 1.1f));
+    }
+
+    @Test
+    void miningTraitScalingUsesExpectedBounds() {
+        assertEquals(0.20f, TraitMathHelper.calcEarthEmissaryChance(5), 1e-5f);
+        assertEquals(0.5f, TraitMathHelper.calcEarthEmissaryChance(100), 1e-5f);
+        assertEquals(12, TraitMathHelper.calcEarthEmissaryRestore(5));
+        assertEquals(32, TraitMathHelper.calcEarthEmissaryRestore(100));
+
+        assertEquals(3, TraitMathHelper.calcHasteFrenzyExtraSeconds(5));
+        assertEquals(6, TraitMathHelper.calcHasteFrenzyExtraSeconds(100));
+        assertEquals(1, TraitMathHelper.calcHasteFrenzyAmplifier(5));
+        assertEquals(2, TraitMathHelper.calcHasteFrenzyAmplifier(100));
+
+        assertEquals(6, TraitMathHelper.calcOreInsightRadius(5));
+        assertEquals(10, TraitMathHelper.calcOreInsightRadius(100));
+        assertEquals(0.10f, TraitMathHelper.calcSerendipityChance(5), 1e-5f);
+        assertEquals(0.25f, TraitMathHelper.calcSerendipityChance(100), 1e-5f);
     }
 
     @Test

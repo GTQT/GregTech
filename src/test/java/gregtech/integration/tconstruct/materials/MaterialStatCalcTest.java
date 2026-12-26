@@ -34,6 +34,19 @@ class MaterialStatCalcTest {
     }
 
     @Test
+    void durabilityMultiplierFeedsHeadAndHandleCalculations() {
+        ToolProperty plain = new ToolProperty(6f, 3f, 1000, 2);
+        ToolProperty boosted = new ToolProperty(6f, 3f, 1000, 2).setDurabilityMultiplier(2);
+
+        assertEquals(1000, MaterialStatCalc.effectiveDurability(plain));
+        assertEquals(2000, MaterialStatCalc.effectiveDurability(boosted));
+        assertEquals(1.0f, MaterialStatCalc.calcHandleModifier(plain), 1e-5f);
+        assertEquals(1.5f, MaterialStatCalc.calcHandleModifier(boosted), 1e-5f);
+        assertEquals(100, MaterialStatCalc.calcHandleDurability(plain));
+        assertEquals(200, MaterialStatCalc.calcHandleDurability(boosted));
+    }
+
+    @Test
     void shaftAndBowStatsClampModifierAmmoRangeAndBonusDamage() {
         ArrowShaftMaterialStats lowShaft = MaterialStatCalc.calcShaftStats(new ToolProperty(1f, -50f, 100, 1));
         ArrowShaftMaterialStats midShaft = MaterialStatCalc.calcShaftStats(new ToolProperty(6f, 10f, 500, 2));

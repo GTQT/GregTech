@@ -76,6 +76,7 @@ public class FirstDegreeMaterials {
                 .color(0x7B96DC).iconSet(GEM_HORIZONTAL)
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT)
                 .components(Aluminium, 2, Silicon, 1, Fluorine, 2, Hydrogen, 2, Oxygen, 6)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 5.0F, 256, 3).build())
                 .build();
 
         Bone = Material.builder(258, gregtechId("bone"))
@@ -93,6 +94,7 @@ public class FirstDegreeMaterials {
                 .components(Zinc, 1, Copper, 3)
                 .rotorStats(8.0f, 3.0f, 152)
                 .itemPipeProperties(2048, 1)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 1.0F, 96, 1).build())
                 .build();
 
         Bronze = Material.builder(260, gregtechId("bronze"))
@@ -200,6 +202,7 @@ public class FirstDegreeMaterials {
                 .components(Copper, 1, Nickel, 1)
                 .itemPipeProperties(2048, 1)
                 .cableProperties(V[MV], 1, 1)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 1.0F, 64, 1).build())
                 .build();
 
         DarkAsh = Material.builder(275, gregtechId("dark_ash"))
@@ -227,6 +230,7 @@ public class FirstDegreeMaterials {
                 .components(Silver, 1, Gold, 1)
                 .itemPipeProperties(1024, 2)
                 .cableProperties(V[HV], 2, 2)
+                .toolStats(MaterialToolProperty.Builder.of(12.0F, 2.0F, 64, 2).build())
                 .build();
 
         Emerald = Material.builder(278, gregtechId("emerald"))
@@ -235,6 +239,7 @@ public class FirstDegreeMaterials {
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT, EXCLUDE_BLOCK_CRAFTING_BY_HAND_RECIPES,
                         GENERATE_LENS)
                 .components(Beryllium, 3, Aluminium, 2, Silicon, 6, Oxygen, 18)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 8.0F, 256, 4).build())
                 .build();
 
         Galena = Material.builder(279, gregtechId("galena"))
@@ -254,6 +259,7 @@ public class FirstDegreeMaterials {
                 .color(0x64C882).iconSet(GEM_HORIZONTAL)
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT)
                 .components(Aluminium, 2, Oxygen, 3)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 256, 2).build())
                 .build();
 
         Grossular = Material.builder(282, gregtechId("grossular"))
@@ -316,6 +322,7 @@ public class FirstDegreeMaterials {
                 .components(Iron, 1, Aluminium, 1, Chrome, 1)
                 .cableProperties(V[HV], 4, 3)
                 .blast(b -> b.temp(1800, GasTier.LOW).blastStats(VA[HV], 900))
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 2.0F, 64, 2).build())
                 .build();
 
         Lazurite = Material.builder(289, gregtechId("lazurite"))
@@ -334,6 +341,7 @@ public class FirstDegreeMaterials {
                 .components(Magnesium, 1, Aluminium, 2)
                 .rotorStats(6.0f, 2.0f, 256)
                 .itemPipeProperties(1024, 2)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 2.0F, 256, 2).build())
                 .build();
 
         Magnesite = Material.builder(291, gregtechId("magnesite"))
@@ -365,6 +373,7 @@ public class FirstDegreeMaterials {
                         .temp(2700, GasTier.LOW)
                         .blastStats(VA[EV], 1000)
                         .vacuumStats(VA[HV]))
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 2.0F, 64, 2).build())
                 .build();
 
         NiobiumNitride = Material.builder(295, gregtechId("niobium_nitride"))
@@ -448,6 +457,7 @@ public class FirstDegreeMaterials {
                 .rotorStats(12.0f, 2.0f, 256)
                 .itemPipeProperties(1024, 2)
                 .blast(b -> b.temp(2000, GasTier.LOW).blastStats(VA[MV], 1000))
+                .toolStats(MaterialToolProperty.Builder.of(12.0F, 2.0F, 256, 2).build())
                 .build();
 
         BismuthBronze = Material.builder(303, gregtechId("bismuth_bronze"))
@@ -457,6 +467,7 @@ public class FirstDegreeMaterials {
                 .components(Bismuth, 1, Zinc, 1, Copper, 3)
                 .rotorStats(8.0f, 3.0f, 256)
                 .blast(b -> b.temp(1100, GasTier.LOW).blastStats(VA[MV], 1000))
+                .toolStats(MaterialToolProperty.Builder.of(8.0F, 2.0F, 256, 2).build())
                 .build();
 
         Biotite = Material.builder(304, gregtechId("biotite"))
@@ -512,6 +523,7 @@ public class FirstDegreeMaterials {
                 .color(0xFF6464).iconSet(RUBY)
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT, GENERATE_LENS)
                 .components(Chrome, 1, Aluminium, 2, Oxygen, 3)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 256, 2).build())
                 .build();
 
         Salt = Material.builder(312, gregtechId("salt"))
@@ -535,6 +547,7 @@ public class FirstDegreeMaterials {
                 .color(0x6464C8).iconSet(GEM_VERTICAL)
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT, GENERATE_LENS)
                 .components(Aluminium, 2, Oxygen, 3)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 256, 2).build())
                 .build();
 
         Scheelite = Material.builder(315, gregtechId("scheelite"))
@@ -647,6 +660,7 @@ public class FirstDegreeMaterials {
                 .flags(GENERATE_DOUBLE_PLATE)
                 .components(Tin, 1, Iron, 1)
                 .fluidPipeProperties(1572, 20, true)
+                .toolStats(MaterialToolProperty.Builder.of(6.5F, 2.0F, 96, 2).build())
                 .build();
 
         Topaz = Material.builder(329, gregtechId("topaz"))
@@ -654,6 +668,7 @@ public class FirstDegreeMaterials {
                 .color(0xFF8000).iconSet(GEM_HORIZONTAL)
                 .flags(NO_SMASHING, NO_SMELTING, HIGH_SIFTER_OUTPUT)
                 .components(Aluminium, 2, Silicon, 1, Fluorine, 1, Hydrogen, 2)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 5.0F, 256, 3).build())
                 .build();
 
         Tungstate = Material.builder(330, gregtechId("tungstate"))
@@ -750,6 +765,7 @@ public class FirstDegreeMaterials {
                 .flags(GENERATE_PLATE, NO_SMELTING, CRYSTALLIZABLE, EXCLUDE_BLOCK_CRAFTING_BY_HAND_RECIPES,
                         DISABLE_DECOMPOSITION)
                 .components(Silicon, 1, Oxygen, 2)
+                .toolStats(MaterialToolProperty.Builder.of(1.0F, 1.0F, 32, 1).build())
                 .build();
 
         CertusQuartz = Material.builder(214, gregtechId("certus_quartz"))
@@ -757,6 +773,7 @@ public class FirstDegreeMaterials {
                 .color(0xD2D2E6).iconSet(CERTUS)
                 .flags(GENERATE_PLATE, NO_SMELTING, CRYSTALLIZABLE, DISABLE_DECOMPOSITION)
                 .components(Silicon, 1, Oxygen, 2)
+                .toolStats(MaterialToolProperty.Builder.of(5.0F, 1.0F, 32, 1).build())
                 .build();
 
         Quartzite = Material.builder(340, gregtechId("quartzite"))
@@ -803,6 +820,7 @@ public class FirstDegreeMaterials {
                         .temp(4500, GasTier.HIGH)
                         .blastStats(VA[LuV], 900)
                         .vacuumStats(VA[EV], 200))
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 5.0F, 1600, 3).build())
                 .build();
 
         LithiumChloride = Material.builder(345, gregtechId("lithium_chloride"))
@@ -944,6 +962,7 @@ public class FirstDegreeMaterials {
                 .color(0x9D2123).iconSet(EMERALD)
                 .flags(DECOMPOSITION_BY_CENTRIFUGING)
                 .components(Arsenic, 4, Sulfur, 4)
+                .toolStats(MaterialToolProperty.Builder.of(1.0F, 1.0F, 32, 1).build())
                 .build();
 
         SodiumBicarbonate = Material.builder(366, gregtechId("sodium_bicarbonate"))
@@ -1123,6 +1142,7 @@ public class FirstDegreeMaterials {
                 .ingotSmeltInto(Iron)
                 .arcSmeltInto(WroughtIron)
                 .macerateInto(Iron)
+                .toolStats(MaterialToolProperty.Builder.of(6.0F, 2.0F, 256, 2).build())
                 .build();
         Iron.getProperty(PropertyKey.INGOT).setMagneticMaterial(IronMagnetic);
 
@@ -1302,6 +1322,7 @@ public class FirstDegreeMaterials {
                 .ingotSmeltInto(Neodymium)
                 .arcSmeltInto(Neodymium)
                 .macerateInto(Neodymium)
+                .toolStats(MaterialToolProperty.Builder.of(7.0F, 2.0F, 512, 2).build())
                 .build();
         Neodymium.getProperty(PropertyKey.INGOT).setMagneticMaterial(NeodymiumMagnetic);
 

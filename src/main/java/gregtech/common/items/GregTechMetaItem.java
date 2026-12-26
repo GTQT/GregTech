@@ -1050,6 +1050,7 @@ public final class GregTechMetaItem extends StandardMetaItem {
                 .addComponents(new ClipboardBehavior())
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
         TERMINAL = addItem(465, "terminal")
                 .addComponents(new Terminal2Behavior())
                 .setMaxStackSize(1)

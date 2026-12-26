@@ -330,6 +330,10 @@ public class GTGuiTextures {
     public static final UITexture HOME_BUTTON = fullImage("textures/gui/terminal/home_button.png");
     public static final UITexture HOME_BUTTON_HOVER = fullImage("textures/gui/terminal/home_button_hover.png");
     public static final UITexture CAPES_APP_ICON = fullImage("textures/gui/terminal/capes/icon.png");
+    public static final UITexture CALCULATOR_APP_ICON = fullImage("textures/gui/terminal/icon/calculator_normal.png");
+    public static final UITexture MINESWEEPER_APP_ICON = fullImage("textures/gui/terminal/minesweeper/icon.png");
+    public static final UITexture PONG_APP_ICON = fullImage("textures/gui/terminal/pong/icon.png");
+    public static final UITexture MAZE_APP_ICON = fullImage("textures/gui/terminal/maze/icon.png");
 
 
     // SLOT OVERLAYS
