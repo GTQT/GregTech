@@ -60,6 +60,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static gregtech.api.util.GTUtility.collapseInventorySlotContents;
 
@@ -312,9 +313,8 @@ public class MetaTileEntityItemBus extends MetaTileEntityMultiblockNotifiablePar
                 rowSize * 18 + 14);      // Bus Inv width
         int gridTop = 18 + (isExportHatch ? 22 : 0);
 
-        int backgroundHeight = gridTop + rowSize * 18 + 94;
-
-        IItemHandlerModifiable handler = isExportHatch ? exportItems : importItems;
+        int rows = (busInventory().getSlots() + rowSize - 1) / rowSize;
+        int backgroundHeight = gridTop + rows * 18 + 94;
 
         ModularPanel panel = GTGuis.createPanel(this, backgroundWidth, backgroundHeight)
                 .child(IKey.lang(getMetaFullName()).asWidget().pos(5, 5))
@@ -327,23 +327,44 @@ public class MetaTileEntityItemBus extends MetaTileEntityMultiblockNotifiablePar
             panel.child(filterRow);
         }
 
-        panel.child(new Grid()
-                        .top(gridTop).height(rowSize * 18)
-                        .minElementMargin(0, 0)
-                        .minColWidth(18).minRowHeight(18)
-                        .alignX(0.5f)
-                        .mapTo(rowSize, rowSize * rowSize, index -> new ItemSlot()
-                                .slot(new ModularSlot(handler, index)
-                                        .slotGroup("item_inv")
-                                        .changeListener((newItem, onlyAmountChanged, client, init) -> {
-                                            if (onlyAmountChanged &&
-                                                    handler instanceof GTItemStackHandler gtHandler) {
-                                                gtHandler.onContentsChanged(index);
-                                            }
-                                        })
-                                        .accessibility(!isExportHatch, true))));
-
+        Grid grid = new Grid()
+                .top(gridTop).size(rowSize * 18, rows * 18)
+                .minElementMargin(0, 0)
+                .minColWidth(18).minRowHeight(18)
+                .alignX(0.5f);
+        forEachBusSlot(slot -> {
+            if (slot.getSlotIndex() % rowSize == 0) grid.nextRow();
+            grid.child(new ItemSlot().slot(slot));
+        });
+        panel.child(grid);
         return panel;
+    }
+
+    private IItemHandlerModifiable busInventory() {
+        return isExportHatch ? exportItems : importItems;
+    }
+
+    void forEachBusSlot(Consumer<ModularSlot> addSlot) {
+        IItemHandlerModifiable inventory = busInventory();
+        Runnable dirty = this::markDirty;
+        for (int i = 0; i < inventory.getSlots(); i++) {
+            addSlot.accept(trackedSlot(inventory, i, !isExportHatch, dirty).slotGroup("item_inv"));
+        }
+    }
+
+    static ModularSlot trackedSlot(IItemHandlerModifiable inventory, int index, boolean input, Runnable markDirty) {
+        return new ModularSlot(inventory, index)
+                .accessibility(input, true)
+                .canDragInto(input)
+                .changeListener((stack, amountOnly, client, init) -> {
+                    // Empty-hand pickup can split the live stack to zero without a handler write.
+                    if (client || init || (input && !amountOnly && !stack.isEmpty())) return;
+                    if (inventory instanceof GTItemStackHandler gtHandler) {
+                        gtHandler.onContentsChanged(index);
+                    } else {
+                        markDirty.run();
+                    }
+                });
     }
 
     @Override
