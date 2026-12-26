@@ -90,26 +90,43 @@ public final class JeiRecipeLayout {
         public final @Nullable Direction direction;
         public final int x, y, width, height;
         public final int imageSize;
+        public final float startFraction, endFraction;
         private final int cycleMillis;
 
         private Layer(Function<Recipe, UITexture> texture, @Nullable Direction direction, int ticks,
-                      int x, int y, int width, int height) {
-            if (width <= 0 || height <= 0) throw new IllegalArgumentException("Invalid HEI layer size");
+                      int x, int y, int width, int height, int imageSize, float startFraction, float endFraction) {
+            if (width <= 0 || height <= 0 || imageSize <= 0) {
+                throw new IllegalArgumentException("Invalid HEI layer size");
+            }
+            if (direction != null && (ticks <= 0 || ticks > Integer.MAX_VALUE / 50)) {
+                throw new IllegalArgumentException("Invalid HEI progress period: " + ticks);
+            }
+            if (!(0.0f <= startFraction && startFraction < endFraction && endFraction <= 1.0f)) {
+                throw new IllegalArgumentException(
+                        "Invalid HEI progress interval: " + startFraction + ".." + endFraction);
+            }
             this.texture = Objects.requireNonNull(texture);
             this.direction = direction;
             this.x = x;
             this.y = y;
             this.width = width;
             this.height = height;
-            this.imageSize = direction == null ? width :
-                    ProgressBarSizing.resolveAutoImageSize(direction, width, height);
+            this.imageSize = imageSize;
+            this.startFraction = startFraction;
+            this.endFraction = endFraction;
             this.cycleMillis = ticks * 50;
         }
 
         public float fraction(long elapsedMillis, boolean smooth) {
             if (direction == null) return 1.0f;
-            float uv = (float) TimedProgressSupplier.computeProgress(elapsedMillis, cycleMillis, false);
-            return ProgressBarSizing.computeProgressUV(uv, imageSize, smooth);
+            double raw = TimedProgressSupplier.computeProgress(elapsedMillis, cycleMillis, false);
+            return ProgressBarSizing.computeProgressUV(segmentFraction(raw), imageSize, smooth);
+        }
+
+        float segmentFraction(double raw) {
+            if (raw <= startFraction) return 0.0f;
+            if (raw >= endFraction) return 1.0f;
+            return (float) ((raw - startFraction) / ((double) endFraction - startFraction));
         }
     }
 
@@ -161,7 +178,7 @@ public final class JeiRecipeLayout {
 
         public Builder image(UITexture texture, int x, int y, int width, int height) {
             Objects.requireNonNull(texture);
-            layers.add(new Layer(recipe -> texture, null, 0, x, y, width, height));
+            layers.add(new Layer(recipe -> texture, null, 0, x, y, width, height, width, 0.0f, 1.0f));
             return this;
         }
 
@@ -173,10 +190,16 @@ public final class JeiRecipeLayout {
 
         public Builder progressForRecipe(Function<Recipe, UITexture> texture, Direction direction, int ticks,
                                          int x, int y, int width, int height) {
-            if (ticks <= 0 || ticks > Integer.MAX_VALUE / 50) {
-                throw new IllegalArgumentException("Invalid HEI progress period: " + ticks);
-            }
-            layers.add(new Layer(texture, Objects.requireNonNull(direction), ticks, x, y, width, height));
+            int imageSize = ProgressBarSizing.resolveAutoImageSize(direction, width, height);
+            layers.add(new Layer(texture, direction, ticks, x, y, width, height, imageSize, 0.0f, 1.0f));
+            return this;
+        }
+
+        public Builder progressSegment(UITexture texture, int x, int y, int width, int height, int imageSize,
+                                       Direction direction, int durationTicks, float startFraction, float endFraction) {
+            Objects.requireNonNull(texture);
+            layers.add(new Layer(recipe -> texture, Objects.requireNonNull(direction), durationTicks,
+                    x, y, width, height, imageSize, startFraction, endFraction));
             return this;
         }
 
