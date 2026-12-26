@@ -14,6 +14,7 @@ import gregtech.api.heat.OverheatWarning;
 import gregtech.api.heat.SensibleHeatLedger;
 import gregtech.api.heat.ThermalPriority;
 import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.unification.material.properties.HeatConductorProperties;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.TaskScheduler;
@@ -97,6 +98,73 @@ public class HeatNetHandler implements IHeatable {
                 cover : null;
     }
 
+    // Owned by one conductor; dispatch writes, reads never mutate budgets or slots.
+    public static final class Telemetry {
+
+        private static final class Slot {
+
+            long tick = Long.MIN_VALUE;
+            double transferredHu;
+            int inMask;
+            int outMask;
+            int unmetDemandMask;
+            boolean throttled;
+            boolean overheated;
+        }
+
+        private static final Slot EMPTY = new Slot();
+        private final Slot even = new Slot();
+        private final Slot odd = new Slot();
+
+        private Slot read(long tick) {
+            Slot slot = (tick & 1L) == 0 ? even : odd;
+            return slot.tick == tick ? slot : EMPTY;
+        }
+
+        private Slot write(long tick) {
+            Slot slot = (tick & 1L) == 0 ? even : odd;
+            if (slot.tick != tick) {
+                slot.tick = tick;
+                slot.transferredHu = 0;
+                slot.inMask = slot.outMask = slot.unmetDemandMask = 0;
+                slot.throttled = slot.overheated = false;
+            }
+            return slot;
+        }
+
+        private void recordFlow(long tick, double hu, int capacity, @Nullable EnumFacing in, @Nullable EnumFacing out) {
+            Slot slot = write(tick);
+            slot.transferredHu += hu;
+            if (in != null) slot.inMask |= 1 << in.getIndex();
+            if (out != null) slot.outMask |= 1 << out.getIndex();
+            slot.throttled = slot.transferredHu >= capacity * 0.95;
+        }
+
+        public double getTransferredHu(long tick) {
+            return read(tick).transferredHu;
+        }
+
+        public int getInMask(long tick) {
+            return read(tick).inMask;
+        }
+
+        public int getOutMask(long tick) {
+            return read(tick).outMask;
+        }
+
+        public int getUnmetDemandMask(long tick) {
+            return read(tick).unmetDemandMask;
+        }
+
+        public boolean isThrottled(long tick) {
+            return read(tick).throttled;
+        }
+
+        public boolean isOverheated(long tick) {
+            return read(tick).overheated;
+        }
+    }
+
     static final class Dispatch {
 
         private final List<HeatContainerHandler> sources = new ArrayList<>();
@@ -143,11 +211,18 @@ public class HeatNetHandler implements IHeatable {
             ceilingCount++;
         }
 
-        private TargetGroup targetGroupFor(IHeatable target, double demandCap) {
+        @Nullable
+        private TargetGroup findTargetGroup(IHeatable target) {
             for (int i = 0; i < targetCount; i++) {
                 TargetGroup g = targetPool[i];
                 if (g.target == target) return g;
             }
+            return null;
+        }
+
+        private TargetGroup targetGroupFor(IHeatable target, double demandCap) {
+            TargetGroup existing = findTargetGroup(target);
+            if (existing != null) return existing;
             if (targetCount == targetPool.length) {
                 targetPool = Arrays.copyOf(targetPool, targetPool.length << 1);
             }
@@ -878,7 +953,28 @@ public class HeatNetHandler implements IHeatable {
                 double available = delivery.budget - consumed;
                 if (available > 0) consumed += delivery.commit(available, tick);
             }
+            recordUnmetDemand();
             return consumed;
+        }
+
+        private void recordUnmetDemand() {
+            // Replace earlier synchronous results, then OR all routes sharing a face, regardless of source order.
+            for (int i = 0; i < count; i++) {
+                Delivery d = deliveries.get(i);
+                if (d.path == null || d.route == null) continue;
+                Telemetry.Slot slot = d.path.getTargetPipe().getHeatTelemetry().write(tick);
+                slot.unmetDemandMask &= ~(1 << d.path.getTargetFacing().getIndex());
+            }
+            for (int i = 0; i < count; i++) {
+                Delivery d = deliveries.get(i);
+                if (d.path == null || d.route == null) continue;
+                // Zero-allocation routes have no group, but another path may have fed this same sink.
+                TargetGroup group = d.targetGroup != null ? d.targetGroup : findTargetGroup(d.target);
+                if (d.hasUnmetDemand(group)) {
+                    Telemetry.Slot slot = d.path.getTargetPipe().getHeatTelemetry().write(tick);
+                    slot.unmetDemandMask |= 1 << d.path.getTargetFacing().getIndex();
+                }
+            }
         }
     }
 
@@ -900,6 +996,9 @@ public class HeatNetHandler implements IHeatable {
         int index;
         int localIndex;
         double remainingDemand;
+        // Telemetry only. Temperature limits apply to the whole receiver, flux quotas to individual inlets.
+        double receivedHu;
+        final double[] receivedBySide = new double[EnumFacing.VALUES.length];
         double totalPlanned;
         double remFrac;
         long maxQuanta;
@@ -922,6 +1021,8 @@ public class HeatNetHandler implements IHeatable {
             index = 0;
             localIndex = 0;
             remainingDemand = 0;
+            receivedHu = 0;
+            Arrays.fill(receivedBySide, 0);
             totalPlanned = 0;
             remFrac = 0;
             maxQuanta = 0;
@@ -1039,6 +1140,8 @@ public class HeatNetHandler implements IHeatable {
         private SourceGroup sourceGroup;
         private ComponentGroup component;
         private double targetDemandCap;
+        private double telemetryDemand;
+        private double telemetryQuota;
         private double plannedSpend;
         private double assignedSpend;
         private long baseQuanta;
@@ -1191,6 +1294,9 @@ public class HeatNetHandler implements IHeatable {
             if (!(demand > 0 && maximum > 0 && ceilingRoom > 0)) return false;
             priority = provider == null ? ThermalPriority.PREHEAT_READY : provider.getThermalPriority();
             targetDemandCap = demand;
+            // Capture receiver limits before any whole-unit rounding. Source and pipe limits are shortages.
+            telemetryDemand = Math.min(demand, ceilingRoom);
+            telemetryQuota = receiverCover == null ? Double.POSITIVE_INFINITY : receiverQuota;
             int weight = provider == null ? 1 : provider.getHeatWeight();
             if (weight <= 0) return false;
             route = plan.offer(plan.budget(source == null ? pipe : source, amount, from),
@@ -1223,6 +1329,20 @@ public class HeatNetHandler implements IHeatable {
                 }
             }
             return true;
+        }
+
+        private boolean hasUnmetDemand(@Nullable TargetGroup group) {
+            double received = group == null ? 0 : group.receivedHu;
+            double atInlet = group == null ? 0 : group.receivedBySide[receiverSide.getIndex()];
+            if (Math.min(telemetryDemand - received, telemetryQuota - atInlet) <= 1e-9) return false;
+            // A finite source may have cooled to equilibrium below its original ceiling during settlement.
+            if (source == null || receiver == null) return true;
+            SensibleHeatLedger from = source.getSensibleHeatLedger();
+            SensibleHeatLedger to = receiver.getSensibleHeatLedger();
+            if (from == null || to == null) return true;
+            double limit = pcmTransfer ? SensibleHeatLedger.minimumHu(to.spec(), from.temperatureK()) :
+                    SensibleHeatLedger.maximumHu(to.spec(), from.temperatureK());
+            return limit - to.storedHu() > 1e-9;
         }
 
         private double ceilingRoom(SensibleHeatLedger to, int effectiveLimitK) {
@@ -1283,6 +1403,7 @@ public class HeatNetHandler implements IHeatable {
             if (overheated != null) {
                 int limit = overheated.getNodeData().getMaxTemperature();
                 pipe.reject(warningK, limit, tick);
+                overheated.getHeatTelemetry().write(tick).overheated = true;
                 overheated.getOverheatWarning().record(warningK, limit, tick, false);
                 return;
             }
@@ -1319,12 +1440,18 @@ public class HeatNetHandler implements IHeatable {
                 spend = HeatPhysicsKernel.conductionLimit(from.spec(), from.storedHu(), to.spec(), to.storedHu(),
                         source.getConductance(), spend);
             }
-            if (sourceK <= to.temperatureK() || sourceK > to.spec().maxTemperature) return 0;
+            if (sourceK <= to.temperatureK() || sourceK > to.spec().maxTemperature) {
+                telemetryDemand = 0;
+                return 0;
+            }
             for (int i = 0; i < coverCount; i++) {
                 limitK = Math.min(limitK, covers[i].getMaxAllowedTargetTempK());
             }
             int effectiveLimitK = inlet == null ? limitK : Math.min(limitK, inlet.getMaxAllowedTargetTempK());
             pcmRoom = ceilingRoom(to, effectiveLimitK);
+            // The PCM recheck measures remaining room after earlier commits, not the initial allowance.
+            double received = targetGroup == null ? 0 : targetGroup.receivedHu;
+            telemetryDemand = Math.min(telemetryDemand, received + pcmRoom);
             // The last whole unit may round up for billing, but never for heat credited to the bed.
             double allowed = wholeUnits && !firstContact ? pcmRoom + 1e-9 : pcmRoom;
             if (spend * efficiency <= allowed) return spend;
@@ -1397,6 +1524,8 @@ public class HeatNetHandler implements IHeatable {
             if (inlet != null) inlet.allowsHeatTarget(target, true, tick, false, minStepHu);
             if (targetGroup != null) {
                 targetGroup.remainingDemand = Math.max(0.0, targetGroup.remainingDemand - gain);
+                targetGroup.receivedHu += gain;
+                targetGroup.receivedBySide[receiverSide.getIndex()] += gain;
             }
             double spent = gain == offered ? spend : Math.min(spend, gain / efficiency);
             if (wholeUnits) spent = Math.min(spend, Math.ceil(spent));
@@ -1410,12 +1539,27 @@ public class HeatNetHandler implements IHeatable {
             if (path != null) {
                 double factor = 1;
                 boolean includesEntry = false;
-                for (TileEntityHeatConductor segment : path.segments()) {
+                TileEntityHeatConductor[] segments = path.segments();
+                EnumFacing entryEdge = segments[0] == pipe.conductor ? null :
+                        HeatRoutePath.connection(pipe.conductor, segments[0]);
+                EnumFacing incoming = segments[0] == pipe.conductor ? pipe.facing :
+                        entryEdge == null ? null : entryEdge.getOpposite();
+                for (int i = 0; i < segments.length; i++) {
+                    TileEntityHeatConductor segment = segments[i];
                     includesEntry |= segment == pipe.conductor;
-                    segment.consumeTransferHu(spent * factor);
-                    factor *= 1.0 - segment.getNodeData().getHeatLossPerBlock();
+                    double local = spent * factor;
+                    segment.consumeTransferHu(local);
+                    HeatConductorProperties properties = segment.getNodeData();
+                    EnumFacing outgoing = path.outgoing(i);
+                    segment.getHeatTelemetry().recordFlow(tick, local, properties.getHeatTransfer(), incoming, outgoing);
+                    incoming = outgoing == null ? null : outgoing.getOpposite();
+                    factor *= 1.0 - properties.getHeatLossPerBlock();
                 }
-                if (!includesEntry) pipe.conductor.consumeTransferHu(spent);
+                if (!includesEntry) {
+                    pipe.conductor.consumeTransferHu(spent);
+                    int capacity = pipe.conductor.getNodeData().getHeatTransfer();
+                    pipe.conductor.getHeatTelemetry().recordFlow(tick, spent, capacity, pipe.facing, entryEdge);
+                }
                 pipe.net.recordTransfer(spent, gain);
                 pipe.net.reportHeatSource(pipe.conductor.getPos(), warningK);
                 pipe.lastTransferFailure = RecipeFailureCode.NONE;
