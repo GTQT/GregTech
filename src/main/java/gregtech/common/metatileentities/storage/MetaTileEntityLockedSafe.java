@@ -14,7 +14,6 @@ import gregtech.api.recipes.ingredients.GTRecipeOreInput;
 import gregtech.api.util.GTUtility;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.worldgen.LootTableHelper;
-
 import gregtech.loaders.recipe.CraftingComponent;
 
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -42,15 +41,21 @@ import codechicken.lib.render.pipeline.ColourMultiplier;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
+import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.drawable.DynamicDrawable;
+import com.cleanroommc.modularui.drawable.Icon;
+import com.cleanroommc.modularui.drawable.ItemDrawable;
 import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetTheme;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
+import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.DoubleValue;
 import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
+import com.cleanroommc.modularui.value.sync.GenericSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandlers;
@@ -384,19 +389,32 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
         unlocked.setChangeListener(updateVisibility);
         updateVisibility.run();
 
-        locked.child(IKey.lang("gregtech.machine.locked_safe.malfunctioning").asWidget().pos(5, 20).size(166, 9));
-        locked.child(IKey.lang("gregtech.machine.locked_safe.requirements").asWidget().pos(5, 30).size(166, 9));
+        locked.child(GTGuiTextures.DISPLAY.asWidget().pos(14, 13).size(148, 58));
+        locked.child(IKey.lang("gregtech.machine.locked_safe.malfunctioning")
+                .alignment(Alignment.Center).asWidget().pos(20, 17).size(136, 9));
+        locked.child(IKey.lang("gregtech.machine.locked_safe.requirements")
+                .alignment(Alignment.Center).asWidget().pos(20, 29).size(136, 9));
         for (int i = 0; i < unlockInventory.getSlots(); i++) {
-            ModularSlot input = SyncHandlers.itemSlot(unlockInventory, i).accessibility(true, false)
+            final int slotIndex = i;
+            GenericSyncValue<ItemStack> requirement = GenericSyncValue.forItem(
+                    () -> unlockComponents.getStackInSlot(slotIndex), null);
+            syncManager.syncValue("unlock_requirement_" + slotIndex, requirement);
+            ItemDrawable ghostItem = new ItemDrawable();
+            Icon ghostIcon = ghostItem.asIcon().alignment(Alignment.Center);
+
+            ModularSlot input = SyncHandlers.itemSlot(unlockInventory, slotIndex).accessibility(true, false)
                     .filter(stack -> syncManager.isClient() ? locked.isEnabled() :
                             !isSafeUnlocked() && unlockProgress < 0)
-                    .singletonSlotGroup().changeListener(trackChanges(unlockInventory, i));
-            locked.child(new ItemSlot().slot(input).pos(70 + 18 * i, 40).background(GTGuiTextures.SLOT));
-            locked.child(new ItemSlot().pos(70 + 18 * i, 58)
-                    .slot(SyncHandlers.itemSlot(unlockComponents, i).accessibility(false, false).canDragInto(false))
-                    .disableThemeBackground(true).disableHoverThemeBackground(true));
+                    .singletonSlotGroup().changeListener(trackChanges(unlockInventory, slotIndex));
+            locked.child(new ItemSlot().slot(input).pos(70 + 18 * i, 46).background(GTGuiTextures.SLOT)
+                    .overlay(new DynamicDrawable(() -> {
+                        if (!input.getStack().isEmpty()) return IDrawable.EMPTY;
+                        ghostItem.setItem(requirement.getValue());
+                        return ghostIcon;
+                    })));
         }
 
+        loot.child(GTGuiTextures.DISPLAY.asWidget().pos(5, 5).size(166, 74));
         for (int i = 0; i < safeLootInventory.getSlots(); i++) {
             ModularSlot output = new ModularSlot(safeLootInventory, i) {
                 @Override

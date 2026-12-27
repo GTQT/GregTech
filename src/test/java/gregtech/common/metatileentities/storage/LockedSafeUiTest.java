@@ -11,6 +11,7 @@ import com.cleanroommc.modularui.drawable.text.LangKey;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
+import com.cleanroommc.modularui.value.sync.GenericSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.ModularSyncManager;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
@@ -24,12 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import static com.cleanroommc.modularui.widget.WidgetTree.findChildAt;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(HeadlessMteTestExtension.class)
 class LockedSafeUiTest {
@@ -73,27 +69,24 @@ class LockedSafeUiTest {
 
     @Test
     void onlyInputsReceiveItemsAndOnlyLootCanBeTaken() {
-        assertEquals(6, locked.getChildren().size());
-        assertEquals("gregtech.machine.locked_safe.malfunctioning", labelKey(0));
-        assertEquals("gregtech.machine.locked_safe.requirements", labelKey(1));
+        assertEquals(5, locked.getChildren().size());
+        assertEquals("gregtech.machine.locked_safe.malfunctioning", labelKey(1));
+        assertEquals("gregtech.machine.locked_safe.requirements", labelKey(2));
         for (int i = 0; i < 2; i++) {
-            ModularSlot input = slot(locked, 2 + i * 2);
-            ModularSlot display = slot(locked, 3 + i * 2);
+            ModularSlot input = slot(locked, 3 + i);
             assertEquals(i, input.getSlotIndex());
-            assertEquals(i, display.getSlotIndex());
-            assertNotSame(input.getItemHandler(), display.getItemHandler());
             assertTrue(input.isCanPut());
             assertFalse(input.isCanTake());
             assertTrue(input.getSlotGroup().allowShiftTransfer());
-            assertFalse(display.isCanPut());
-            assertFalse(display.isCanTake());
-            assertFalse(display.canDragIntoSlot());
+            GenericSyncValue<?> requirement = sync.findSyncHandler("unlock_requirement_" + i,
+                    GenericSyncValue.class);
+            assertNotNull(requirement);
         }
-        assertEquals(27, loot.getChildren().size());
+        assertEquals(28, loot.getChildren().size());
         for (int i = 0; i < 27; i++) {
-            ModularSlot output = slot(loot, i);
+            ModularSlot output = slot(loot, i + 1);
             assertEquals(i, output.getSlotIndex());
-            assertSame(slot(loot, 0).getItemHandler(), output.getItemHandler());
+            assertSame(slot(loot, 1).getItemHandler(), output.getItemHandler());
             assertFalse(output.isCanPut());
             assertTrue(output.isCanTake());
         }
@@ -101,8 +94,8 @@ class LockedSafeUiTest {
 
     @Test
     void serverChecksTheLiveLockEvenBeforeThePanelRefreshes() {
-        ModularSlot input = slot(locked, 2);
-        ModularSlot output = slot(loot, 26);
+        ModularSlot input = slot(locked, 3);
+        ModularSlot output = slot(loot, 27);
         ItemStack diamond = new ItemStack(Items.DIAMOND);
         output.putStack(diamond);
         assertTrue(input.getFilter().test(diamond));
@@ -117,7 +110,7 @@ class LockedSafeUiTest {
 
     @Test
     void inPlaceChangesNotifyBothInventoriesOnlyOnTheServer() {
-        for (ModularSlot slot : new ModularSlot[] { slot(locked, 4), slot(loot, 26) }) {
+        for (ModularSlot slot : new ModularSlot[] { slot(locked, 4), slot(loot, 27) }) {
             int before = dirtyWrites;
             slot.onSlotChangedReal(ItemStack.EMPTY, false, true, false);
             slot.onSlotChangedReal(ItemStack.EMPTY, false, false, true);
@@ -142,13 +135,15 @@ class LockedSafeUiTest {
         assertBounds(bar, 5, 5, 166, 74);
         assertBounds(locked, 0, 0, 176, 79);
         assertBounds(loot, 0, 0, 176, 79);
-        assertBounds(locked.getChildren().get(0), 5, 20, 166, 9);
-        assertBounds(locked.getChildren().get(1), 5, 30, 166, 9);
-        for (int i = 0; i < 4; i++) {
-            assertBounds(locked.getChildren().get(2 + i), 70 + i / 2 * 18, 40 + i % 2 * 18, 18, 18);
+        assertBounds(locked.getChildren().get(0), 14, 13, 148, 58);
+        assertBounds(locked.getChildren().get(1), 20, 17, 136, 9);
+        assertBounds(locked.getChildren().get(2), 20, 29, 136, 9);
+        for (int i = 0; i < 2; i++) {
+            assertBounds(locked.getChildren().get(3 + i), 70 + i * 18, 46, 18, 18);
         }
+        assertBounds(loot.getChildren().get(0), 5, 5, 166, 74);
         for (int i = 0; i < 27; i++) {
-            assertBounds(loot.getChildren().get(i), 8 + i % 9 * 18, 15 + i / 9 * 18, 18, 18);
+            assertBounds(loot.getChildren().get(i + 1), 8 + i % 9 * 18, 15 + i / 9 * 18, 18, 18);
         }
         Area inventory = findChildAt(panel, "player_inventory").getArea();
         assertEquals(76, inventory.height);
