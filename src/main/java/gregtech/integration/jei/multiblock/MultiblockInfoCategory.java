@@ -4,6 +4,7 @@ import gregtech.api.GTValues;
 import gregtech.api.gui.GuiTextures;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.util.GTLog;
+import gregtech.api.util.PostUhvVisibility;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
@@ -95,6 +96,7 @@ public class MultiblockInfoCategory implements IRecipeCategory<MultiblockInfoRec
     public static void registerRecipes(IModRegistry registry) {
         List<MultiblockInfoRecipeWrapper> recipes = new ArrayList<>();
         for (MultiblockControllerBase controller : REGISTER) {
+            if (PostUhvVisibility.isMetaTileEntityHidden(controller)) continue;
             try {
                 recipes.add(new MultiblockInfoRecipeWrapper(controller));
             } catch (Exception e) {

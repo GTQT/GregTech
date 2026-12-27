@@ -3906,6 +3906,9 @@ tile.large_multiblock_casing.steam_casing.name=Industrial Steam Casing
 tile.long_distance_item_pipeline.name=Long Distance Item Pipe
 tile.long_distance_fluid_pipeline.name=Long Distance Fluid Pipe
 
+gregtech.config.client.showPostUhvContent=Show content above UHV
+gregtech.config.client.showPostUhvContent.tooltip=Show UEV and higher tiers in creative tabs, creative search and JEI/HEI. Machines and recipes remain available either way. Requires a restart.
+
 # Creative tabs
 itemGroup.gregtech.main=GregTech
 itemGroup.gregtech.machines=Machines (GT)

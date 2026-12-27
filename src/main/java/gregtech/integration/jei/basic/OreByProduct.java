@@ -286,7 +286,7 @@ public class OreByProduct implements IRecipeWrapper {
             addEmptyOutputs(6);
         }
 
-        int maxTier = JeiOverclockHelper.resolveMaxOverclockTier(GTValues.LV, GregTechAPI.isHighTier());
+        int maxTier = JeiOverclockHelper.resolveVisibleMaxOverclockTier(GTValues.LV, GregTechAPI.isHighTier());
         // scuffed positioning because we can't have good ui(until mui soontm)
         jeiTexts.add(
                 new JeiInteractableText(0, 160, GTValues.VOCNF[GTValues.LV], 0x111111, GTValues.LV, true)

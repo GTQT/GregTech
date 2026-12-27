@@ -8,6 +8,7 @@ import gregtech.api.pattern.StructureElementPreviewEntry;
 import gregtech.api.pattern.casing.StructureChannel;
 import gregtech.api.pattern.element.StructureElementPreview;
 import gregtech.api.util.BlockInfo;
+import gregtech.api.util.PostUhvVisibility;
 import gregtech.client.renderer.scene.StructurePreviewRenderer;
 import gregtech.client.utils.TrackedDummyWorld;
 import gregtech.common.ConfigHolder;
@@ -440,7 +441,7 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
         int end = Math.min(channels.size(), (channelPage + 1) * CHANNEL_ROWS);
         for (int i = channelPage * CHANNEL_ROWS; i < end; i++) {
             StructureChannel channel = channels.get(i);
-            int[] range = model.getChannelRangeUnchecked(i);
+            StructurePreviewModel.ChannelRange range = model.rangeFor(i);
             int value = model.getChannelValue(channel);
             int rowY = CHANNEL_TOP + (i - channelPage * CHANNEL_ROWS) * 16;
 
@@ -449,8 +450,8 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
 
             int trackY = rowY + fontRenderer.FONT_HEIGHT + 1;
             Gui.drawRect(sliderX, trackY, sliderX + sliderWidth, trackY + 4, 0xFF56646E);
-            int stepCount = StructurePreviewModel.getSliderStepCount(range[0], range[1]);
-            int sliderIndex = StructurePreviewModel.channelValueToSliderIndex(value, range[0], range[1]);
+            int stepCount = range.steps();
+            int sliderIndex = range.indexOf(value);
             int handleX = sliderX + (int) ((stepCount == 0 ? 0.0F : (float) sliderIndex / stepCount) * (sliderWidth - 4));
             Gui.drawRect(handleX, trackY - 1, handleX + 4, trackY + 5, 0xFF4488CC);
 
@@ -567,7 +568,7 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
         tips.add(TextFormatting.GRAY + I18n.format("gregtech.multiblock.preview.channel_range", range[0], range[1]));
         if (value > 0) {
             ItemStack indicator = channel.getIndicatorItem(value);
-            if (!indicator.isEmpty()) {
+            if (!indicator.isEmpty() && !PostUhvVisibility.isStackHidden(indicator)) {
                 tips.add(TextFormatting.AQUA + I18n.format("gregtech.multiblock.preview.channel_current",
                         indicator.getDisplayName()));
             }
@@ -751,8 +752,9 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
             BlockInfo[] infos = group.getCandidates();
             List<String> tooltip = StructurePreviewModel.localizeTooltip(
                     StructurePreviewModel.buildPreviewTooltipKeys(entry, group, pattern));
-            return new PreviewCandidate(infos, StructurePreviewModel.itemCandidatesFrom(infos), tooltip,
-                    displayNameOf(infos), group.getChannelName());
+            List<ItemStack> items = StructurePreviewModel.itemCandidatesFrom(infos);
+            if (PostUhvVisibility.isPostUhvHidden()) items.removeIf(PostUhvVisibility::isStackHidden);
+            return new PreviewCandidate(infos, items, tooltip, displayNameOf(infos), group.getChannelName());
         }
 
         @NotNull
@@ -762,6 +764,7 @@ public class MultiblockInfoRecipeWrapper implements IRecipeWrapper {
                     continue;
                 }
                 ItemStack stack = StructurePreviewModel.blockInfoToItemStack(info, false);
+                if (PostUhvVisibility.isStackHidden(stack)) continue;
                 if (!stack.isEmpty() && !stack.getDisplayName().startsWith("tile.")) {
                     return stack.getDisplayName();
                 }

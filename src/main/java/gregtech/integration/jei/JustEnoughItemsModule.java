@@ -19,21 +19,27 @@ import gregtech.api.metatileentity.registry.MTERegistry;
 import gregtech.api.modules.GregTechModule;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
+import gregtech.api.recipes.RecipeMaps;
 import gregtech.api.recipes.category.GTRecipeCategory;
 import gregtech.api.recipes.category.ICategoryOverride;
 import gregtech.api.recipes.ingredients.GTRecipeOreInput;
 import gregtech.api.recipes.ingredients.IntCircuitIngredient;
+import gregtech.api.recipes.machines.IResearchRecipeMap;
 import gregtech.api.recipes.machines.IScannerRecipeMap;
 import gregtech.api.recipes.machines.RecipeMapFurnace;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.properties.PropertyKey;
 import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.util.Mods;
+import gregtech.api.util.PostUhvVisibility;
 import gregtech.api.worldgen.config.BedrockFluidDepositDefinition;
 import gregtech.api.worldgen.config.OreDepositDefinition;
 import gregtech.api.worldgen.config.WorldGenRegistry;
 import gregtech.common.ConfigHolder;
 import gregtech.common.blocks.MetaBlocks;
+import gregtech.common.crafting.GTShapedOreRecipe;
+import gregtech.common.crafting.GTShapelessOreRecipe;
+import gregtech.common.crafting.ShapedOreEnergyTransferRecipe;
 import gregtech.common.items.MetaItems;
 import gregtech.common.items.ToolItems;
 import gregtech.common.metatileentities.MetaTileEntities;
@@ -59,6 +65,7 @@ import gregtech.integration.jei.recipe.GTRecipeWrapper;
 import gregtech.integration.jei.recipe.IntCircuitCategory;
 import gregtech.integration.jei.recipe.IntCircuitRecipeWrapper;
 import gregtech.integration.jei.recipe.RecipeMapCategory;
+import gregtech.integration.jei.recipe.ResearchRecipeVisibility;
 import gregtech.integration.jei.utils.CollapsibleForestryGroups;
 import gregtech.integration.jei.utils.CollapsibleItemGroups;
 import gregtech.integration.jei.utils.CollapsibleTicGroups;
@@ -72,6 +79,8 @@ import gregtech.modules.GregTechModules;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.CraftingManager;
+import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.common.event.FMLLoadCompleteEvent;
 import net.minecraftforge.fml.relauncher.Side;
@@ -84,12 +93,14 @@ import mezz.jei.api.IJeiHelpers;
 import mezz.jei.api.IJeiRuntime;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.IModRegistry;
+import mezz.jei.api.IRecipeRegistry;
 import mezz.jei.api.ISubtypeRegistry;
 import mezz.jei.api.JEIPlugin;
 import mezz.jei.api.ingredients.IIngredientRegistry;
 import mezz.jei.api.ingredients.VanillaTypes;
 import mezz.jei.api.recipe.IRecipeCategory;
 import mezz.jei.api.recipe.IRecipeCategoryRegistration;
+import mezz.jei.api.recipe.IRecipeWrapper;
 import mezz.jei.api.recipe.VanillaRecipeCategoryUid;
 import mezz.jei.config.Constants;
 import mezz.jei.input.IShowsRecipeFocuses;
@@ -185,8 +196,28 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void onRuntimeAvailable(@NotNull IJeiRuntime jeiRuntime) {
         JustEnoughItemsModule.jeiRuntime = jeiRuntime;
+        if (!PostUhvVisibility.isPostUhvHidden()) return;
+
+        List<ItemStack> hidden = ingredientRegistry.getAllIngredients(VanillaTypes.ITEM).stream()
+                .filter(PostUhvVisibility::isStackHidden)
+                .collect(Collectors.toCollection(ArrayList::new));
+        if (!hidden.isEmpty()) {
+            ingredientRegistry.removeIngredientsAtRuntime(VanillaTypes.ITEM, hidden);
+        }
+
+        // HEI indexes GT workbench recipes independently of recipe maps and the ingredient list.
+        IRecipeRegistry recipes = jeiRuntime.getRecipeRegistry();
+        for (IRecipe recipe : CraftingManager.REGISTRY) {
+            if (!(recipe instanceof GTShapedOreRecipe || recipe instanceof GTShapelessOreRecipe ||
+                    recipe instanceof ShapedOreEnergyTransferRecipe)) continue;
+            if (!PostUhvVisibility.isStackHidden(recipe.getRecipeOutput()) && recipe.getIngredients().stream()
+                    .noneMatch(input -> PostUhvVisibility.isInputHidden(input.getMatchingStacks()))) continue;
+            IRecipeWrapper wrapper = recipes.getRecipeWrapper(recipe, VanillaRecipeCategoryUid.CRAFTING);
+            if (wrapper != null) recipes.hideRecipe(wrapper, VanillaRecipeCategoryUid.CRAFTING);
+        }
     }
 
     @Override
@@ -217,6 +248,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void registerCategories(@NotNull IRecipeCategoryRegistration registry) {
         guiHelper = registry.getJeiHelpers().getGuiHelper();
         registry.addRecipeCategories(new IntCircuitCategory(registry.getJeiHelpers().getGuiHelper()));
@@ -224,6 +256,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
         for (RecipeMap<?> recipeMap : RecipeMap.getRecipeMaps()) {
             if (recipeMap.getRecipeMapUI().isJEIVisible()) {
                 for (GTRecipeCategory category : recipeMap.getRecipesByCategory().keySet()) {
+                    if (PostUhvVisibility.isCategoryHidden(category.getUniqueID())) continue;
                     registry.addRecipeCategories(
                             new RecipeMapCategory(recipeMap, category, registry.getJeiHelpers().getGuiHelper()));
                 }
@@ -239,6 +272,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
     public void register(IModRegistry registry) {
         IJeiHelpers jeiHelpers = registry.getJeiHelpers();
 
@@ -264,6 +298,8 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
         for (RecipeMap<?> recipeMap : RecipeMap.getRecipeMaps()) {
             if (recipeMap.getRecipeMapUI().isJEIVisible()) {
                 for (Map.Entry<GTRecipeCategory, List<Recipe>> entry : recipeMap.getRecipesByCategory().entrySet()) {
+                    String uid = entry.getKey().getUniqueID();
+                    if (PostUhvVisibility.isCategoryHidden(uid)) continue;
                     Stream<Recipe> recipeStream = entry.getValue().stream()
                             .filter(recipe -> !recipe.isHidden() && recipe.hasValidInputsForDisplay());
 
@@ -273,28 +309,27 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
                     }
 
                     if (recipeMap instanceof IScannerRecipeMap scannerMap) {
-                        List<Recipe> scannerRecipes = scannerMap.getRepresentativeRecipes();
-                        if (!scannerRecipes.isEmpty()) {
-                            registry.addRecipes(scannerRecipes.stream()
-                                    .map(r -> new GTRecipeWrapper(recipeMap, r))
-                                    .collect(Collectors.toList()), entry.getKey().getUniqueID());
+                        recipeStream = Stream.concat(scannerMap.getRepresentativeRecipes().stream(), recipeStream);
+                    }
+                    if (PostUhvVisibility.isPostUhvHidden()) {
+                        recipeStream = recipeStream.filter(recipe -> !PostUhvVisibility.isRecipeHidden(recipe));
+                        if (recipeMap instanceof IScannerRecipeMap) {
+                            IResearchRecipeMap assemblyLine = (IResearchRecipeMap) RecipeMaps.ASSEMBLY_LINE_RECIPES;
+                            recipeStream = recipeStream.filter(recipe ->
+                                    !ResearchRecipeVisibility.hasOnlyHiddenTargets(recipe, assemblyLine));
                         }
                     }
 
                     registry.addRecipes(recipeStream.map(r -> new GTRecipeWrapper(recipeMap, r))
-                                    .collect(Collectors.toList()),
-                            entry.getKey().getUniqueID());
+                            .collect(Collectors.toList()), uid);
                 }
             }
         }
 
         for (MetaTileEntity metaTileEntity : getAllMetaTileEntities()) {
+            if (PostUhvVisibility.isMetaTileEntityHidden(metaTileEntity)) continue;
             if (metaTileEntity instanceof ICategoryOverride override && override.shouldOverride()) {
-                for (RecipeMap<?> recipeMap : override.getJEIRecipeMapCategoryOverrides()) {
-                    registerRecipeMapCatalyst(registry, recipeMap, metaTileEntity);
-                }
-                if (override.getJEICategoryOverrides().length != 0)
-                    registry.addRecipeCatalyst(metaTileEntity.getStackForm(), override.getJEICategoryOverrides());
+                registerCatalystOverrides(registry, metaTileEntity, override);
                 if (override.shouldReplace()) continue;
             }
 
@@ -303,12 +338,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
                         .getCapability(GregtechTileCapabilities.CAPABILITY_CONTROLLABLE, null);
 
                 if (workableCapability instanceof ICategoryOverride override && override.shouldOverride()) {
-                    for (RecipeMap<?> recipeMap : override.getJEIRecipeMapCategoryOverrides()) {
-                        registerRecipeMapCatalyst(registry, recipeMap, metaTileEntity);
-                    }
-                    if (override.getJEICategoryOverrides().length != 0)
-                        registry.addRecipeCatalyst(metaTileEntity.getStackForm(),
-                                override.getJEICategoryOverrides());
+                    registerCatalystOverrides(registry, metaTileEntity, override);
                     if (override.shouldReplace()) continue;
                 }
 
@@ -349,7 +379,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
             }
             if (material.hasFlag(GENERATE_BOLT_SCREW) && material.hasFlag(GENERATE_RING) &&
                     material.hasProperty(PropertyKey.TOOL)) {
-                registry.addIngredientInfo(ToolItems.TOOLBELT.get(material), VanillaTypes.ITEM,
+                registerIngredientInfo(registry, ToolItems.TOOLBELT.get(material),
                         "item.gt.tool.toolbelt.tooltip", "item.gt.tool.toolbelt.paint", "item.gt.tool.toolbelt.dye",
                         "item.gt.tool.toolbelt.maintenance");
             }
@@ -367,7 +397,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
         };
         for (MetaTileEntity[] machine : machineLists) {
             if (machine.length < GTValues.LV + 1 || machine[GTValues.LV] == null) continue;
-            registry.addRecipeCatalyst(machine[GTValues.LV].getStackForm(), OreByProductCategory.UID);
+            registerMachineCatalyst(registry, machine[GTValues.LV], OreByProductCategory.UID);
         }
 
         // Material Tree
@@ -407,30 +437,45 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
 
         ingredientRegistry = registry.getIngredientRegistry();
         for (int i = 0; i <= IntCircuitIngredient.CIRCUIT_MAX; i++) {
-            registry.addIngredientInfo(IntCircuitIngredient.getIntegratedCircuit(i), VanillaTypes.ITEM,
+            registerIngredientInfo(registry, IntCircuitIngredient.getIntegratedCircuit(i),
                     "metaitem.circuit.integrated.jei_description");
         }
 
         for (MetaTileEntity machine : MetaTileEntities.CANNER) {
-            if (machine == null) continue;
-            registry.addIngredientInfo(machine.getStackForm(), VanillaTypes.ITEM,
-                    "gregtech.machine.canner.jei_description");
+            if (machine == null || PostUhvVisibility.isMetaTileEntityHidden(machine)) continue;
+            registerIngredientInfo(registry, machine.getStackForm(), "gregtech.machine.canner.jei_description");
         }
 
         // Multiblock info page registration
         MultiblockInfoCategory.REGISTER.forEach(mte -> {
+            if (PostUhvVisibility.isMetaTileEntityHidden(mte)) return;
             String[] desc = mte.getDescription();
             if (desc.length > 0) {
-                registry.addIngredientInfo(mte.getStackForm(), VanillaTypes.ITEM, mte.getDescription());
+                registerIngredientInfo(registry, mte.getStackForm(), desc);
             }
         });
-        registry.addIngredientInfo(new ItemStack(MetaBlocks.BRITTLE_CHARCOAL), VanillaTypes.ITEM,
+        registerIngredientInfo(registry, new ItemStack(MetaBlocks.BRITTLE_CHARCOAL),
                 I18n.format("tile.brittle_charcoal.tooltip.1", I18n.format("tile.brittle_charcoal.tooltip.2")));
 
         // Refresh Ore Ingredients Cache
         GTRecipeOreInput.refreshStackCache();
     }
 
+    @SideOnly(Side.CLIENT)
+    private static void registerIngredientInfo(IModRegistry registry, ItemStack stack, String... description) {
+        if (!PostUhvVisibility.isStackHidden(stack)) {
+            registry.addIngredientInfo(stack, VanillaTypes.ITEM, description);
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void registerMachineCatalyst(IModRegistry registry, MetaTileEntity machine, String uid) {
+        if (!PostUhvVisibility.isMetaTileEntityHidden(machine) && !PostUhvVisibility.isCategoryHidden(uid)) {
+            registry.addRecipeCatalyst(machine.getStackForm(), uid);
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
     private static void registerNuclearRecipes(IModRegistry registry) {
         Collection<ItemStack> fissionFuels = FissionFuelRegistry.getAllFissionableRods();
         List<FissionFuelInfo> fissionFuelInfos = new ArrayList<>();
@@ -438,7 +483,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
             fissionFuelInfos.add(new FissionFuelInfo(fuel));
         }
         registry.addRecipes(fissionFuelInfos, FissionFuelCategory.UID);
-        registry.addRecipeCatalyst(MetaTileEntities.FISSION_REACTOR.getStackForm(), FissionFuelCategory.UID);
+        registerMachineCatalyst(registry, MetaTileEntities.FISSION_REACTOR, FissionFuelCategory.UID);
 
         Collection<net.minecraftforge.fluids.Fluid> coolants = CoolantRegistry.getAllCoolants();
         List<CoolantInfo> coolantInfos = new ArrayList<>();
@@ -446,7 +491,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
             coolantInfos.add(new CoolantInfo(coolant, CoolantRegistry.getCoolant(coolant).getHotCoolant()));
         }
         registry.addRecipes(coolantInfos, CoolantCategory.UID);
-        registry.addRecipeCatalyst(MetaTileEntities.FISSION_REACTOR.getStackForm(), CoolantCategory.UID);
+        registerMachineCatalyst(registry, MetaTileEntities.FISSION_REACTOR, CoolantCategory.UID);
 
         Collection<ModeratorRegistry.ModeratorInfo> moderators = ModeratorRegistry.getAllModerators();
         List<ModeratorInfo> moderatorInfos = new ArrayList<>();
@@ -454,8 +499,8 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
             moderatorInfos.add(new ModeratorInfo(moderator.getRegistryName(), moderator.getMeta()));
         }
         registry.addRecipes(moderatorInfos, ModeratorCategory.UID);
-        registry.addRecipeCatalyst(MetaTileEntities.FISSION_REACTOR.getStackForm(), ModeratorCategory.UID);
-        registry.addRecipeCatalyst(MetaTileEntities.MODERATOR_PORT.getStackForm(), ModeratorCategory.UID);
+        registerMachineCatalyst(registry, MetaTileEntities.FISSION_REACTOR, ModeratorCategory.UID);
+        registerMachineCatalyst(registry, MetaTileEntities.MODERATOR_PORT, ModeratorCategory.UID);
     }
 
     @SideOnly(Side.CLIENT)
@@ -479,9 +524,21 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
         }
     }
 
+    @SideOnly(Side.CLIENT)
+    private void registerCatalystOverrides(IModRegistry registry, MetaTileEntity machine, ICategoryOverride override) {
+        for (RecipeMap<?> recipeMap : override.getJEIRecipeMapCategoryOverrides()) {
+            registerRecipeMapCatalyst(registry, recipeMap, machine);
+        }
+        for (String uid : override.getJEICategoryOverrides()) {
+            registerMachineCatalyst(registry, machine, uid);
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
     private void registerRecipeMapCatalyst(IModRegistry registry, RecipeMap<?> recipeMap,
                                            MetaTileEntity metaTileEntity) {
         for (GTRecipeCategory category : recipeMap.getRecipesByCategory().keySet()) {
+            if (PostUhvVisibility.isCategoryHidden(category.getUniqueID())) continue;
             RecipeMapCategory jeiCategory = RecipeMapCategory.getCategoryFor(category);
             if (jeiCategory != null) {
                 registry.addRecipeCatalyst(metaTileEntity.getStackForm(), jeiCategory.getUid());
@@ -489,16 +546,17 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
         }
 
         if (recipeMap instanceof RecipeMapFurnace) {
-            registry.addRecipeCatalyst(metaTileEntity.getStackForm(), VanillaRecipeCategoryUid.SMELTING);
+            registerMachineCatalyst(registry, metaTileEntity, VanillaRecipeCategoryUid.SMELTING);
             return;
         }
         if (recipeMap.getSmallRecipeMap() != null) {
-            registry.addRecipeCatalyst(metaTileEntity.getStackForm(),
+            registerMachineCatalyst(registry, metaTileEntity,
                     GTValues.MODID + "." + recipeMap.getSmallRecipeMap().unlocalizedName);
             return;
         }
 
         for (GTRecipeCategory category : recipeMap.getRecipesByCategory().keySet()) {
+            if (PostUhvVisibility.isCategoryHidden(category.getUniqueID())) continue;
             RecipeMapCategory jeiCategory = RecipeMapCategory.getCategoryFor(category);
             // don't allow a Steam Machine to be a JEI tab icon
             if (jeiCategory != null && !(metaTileEntity instanceof SteamMetaTileEntity)) {
@@ -507,7 +565,8 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
                     icon = guiHelper.drawableBuilder(textureArea.imageLocation, 0, 0, 18, 18)
                             .setTextureSize(18, 18)
                             .build();
-                } else if (icon == null) {
+                } else if (icon == null ||
+                        (icon instanceof ItemStack stack && PostUhvVisibility.isStackHidden(stack))) {
                     icon = metaTileEntity.getStackForm();
                 }
                 jeiCategory.setIcon(icon);
