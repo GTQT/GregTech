@@ -9,7 +9,6 @@ import gregtech.api.capability.IGhostSlotConfigurable;
 import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
-import gregtech.api.capability.impl.NotifiableFluidTank;
 import gregtech.api.capability.impl.NotifiableItemStackHandler;
 import gregtech.api.items.itemhandlers.FilteredDualHandler;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
@@ -133,7 +132,7 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
         int size = getTankSize();
         IFluidTank[] tanks = new IFluidTank[size];
         for (int index = 0; index < tanks.length; index++) {
-            tanks[index] = new NotifiableFluidTank(getTankCapacity(), null, isExportHatch);
+            tanks[index] = new DirtyTrackingFluidTank(getTankCapacity(), this, null, isExportHatch);
         }
         return tanks;
     }

@@ -20,7 +20,6 @@ import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.GhostCircuitSlotWidget;
-import gregtech.api.util.TaskScheduler;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumTank;
@@ -453,7 +452,7 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
                 writeCustomData(GregtechDataCodes.LOCK_FILL,
                         buffer -> NetworkUtils.writeFluidStack(buffer, lockedFluid));
             }
-            markTransferDirty();
+            DirtyTrackingFluidTank.markTransferDirty(MetaTileEntityFluidHatch.this);
             return accepted;
         }
 
@@ -461,14 +460,10 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
         @Nullable
         public FluidStack drainInternal(int maxDrain, boolean doDrain) {
             FluidStack drained = super.drainInternal(maxDrain, doDrain);
-            if (doDrain && drained != null && drained.amount > 0) markTransferDirty();
+            if (doDrain && drained != null && drained.amount > 0) {
+                DirtyTrackingFluidTank.markTransferDirty(MetaTileEntityFluidHatch.this);
+            }
             return drained;
-        }
-
-        private void markTransferDirty() {
-            World world = getWorld();
-            if (world != null && (world.isRemote || TaskScheduler.isPreviewWorld(world.getClass()))) return;
-            MetaTileEntityFluidHatch.this.markDirty();
         }
 
         @Override
@@ -489,7 +484,8 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
         }
 
         @Override
-        public boolean test(@NotNull FluidStack fluidStack) {
+        public boolean test(@Nullable FluidStack fluidStack) {
+            if (fluidStack == null) return false;
             if (!isExportHatch) return true;
             return !locked || lockedFluid == null || fluidStack.isFluidEqual(lockedFluid);
         }
