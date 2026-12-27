@@ -20,6 +20,7 @@ import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.GhostCircuitSlotWidget;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.util.GTTransferUtils;
+import gregtech.api.util.TaskScheduler;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.common.covers.filter.ItemFilterContainer;
@@ -164,11 +165,12 @@ public class MetaTileEntityHugeItemBus extends MetaTileEntityMultiblockNotifiabl
 
     @Override
     public void setWorkingEnabled(boolean workingEnabled) {
+        if (this.workingEnabled == workingEnabled) return;
         this.workingEnabled = workingEnabled;
         World world = getWorld();
-        if (world != null && !world.isRemote) {
-            writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
-        }
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
+        markDirty();
+        writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
     }
 
     @Override

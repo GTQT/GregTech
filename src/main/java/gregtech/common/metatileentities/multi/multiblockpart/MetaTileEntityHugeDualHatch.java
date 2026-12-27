@@ -22,6 +22,7 @@ import gregtech.api.mui.widget.GhostCircuitSlotWidget;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.util.GTTransferUtils;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.TaskScheduler;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.common.covers.filter.FluidFilterContainer;
@@ -335,7 +336,7 @@ public class MetaTileEntityHugeDualHatch extends MetaTileEntityMultiblockNotifia
 
     @Override
     protected void registerSidePanelButtons(@NotNull SidePanel sidePanel) {
-        BooleanSyncValue workingValue = new BooleanSyncValue(() -> workingEnabled, val -> workingEnabled = val);
+        BooleanSyncValue workingValue = new BooleanSyncValue(this::isWorkingEnabled, this::setWorkingEnabled);
         sidePanel.add(new ToggleButton()
                 .value(workingValue)
                 .overlay(GTGuiTextures.BUTTON_DUAL_OUTPUT)
@@ -423,11 +424,12 @@ public class MetaTileEntityHugeDualHatch extends MetaTileEntityMultiblockNotifia
 
     @Override
     public void setWorkingEnabled(boolean workingEnabled) {
+        if (this.workingEnabled == workingEnabled) return;
         this.workingEnabled = workingEnabled;
         World world = getWorld();
-        if (world != null && !world.isRemote) {
-            writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
-        }
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
+        markDirty();
+        writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
     }
 
     @Override
