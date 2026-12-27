@@ -3,13 +3,6 @@ package gregtech.integration.jei.recipe;
 import gregtech.api.GTValues;
 import gregtech.api.capability.IMultipleTankHandler;
 import gregtech.api.capability.impl.FluidTankList;
-import gregtech.api.gui.BlankUIHolder;
-import gregtech.api.gui.IRenderContext;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.Widget;
-import gregtech.api.gui.widgets.ProgressWidget;
-import gregtech.api.gui.widgets.SlotWidget;
-import gregtech.api.gui.widgets.TankWidget;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
@@ -34,10 +27,7 @@ import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.IFluidTank;
-import net.minecraftforge.items.ItemStackHandler;
-import net.minecraftforge.items.SlotItemHandler;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -66,12 +56,10 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
 
     private final RecipeMap<?> recipeMap;
     private final GTRecipeCategory category;
-    private final @Nullable ModularUI modularUI;
+    private final @Nullable LegacyJeiRecipeLayout legacyLayout;
     private final @Nullable JeiRecipeLayout layout;
     private final int itemInputs, fluidInputs;
     private final long animationStart = System.nanoTime();
-    private final @Nullable ItemStackHandler importItems, exportItems;
-    private final @Nullable FluidTankList importFluids, exportFluids;
     private final IDrawable backgroundDrawable;
     private Object iconIngredient;
     private IDrawable icon;
@@ -93,28 +81,12 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
         layout = JeiRecipeLayout.resolve(recipeMap.getRecipeMapUI(), itemInputs, recipeMap.getMaxOutputs(),
                 fluidInputs, recipeMap.getMaxFluidOutputs());
         if (layout != null) {
-            modularUI = null;
-            importItems = exportItems = null;
-            importFluids = exportFluids = null;
+            legacyLayout = null;
             backgroundDrawable = guiHelper.createBlankDrawable(layout.width,
                     layout.height(recipeMap.getRecipeMapUI().getPropertyHeightShift()));
         } else {
-            FluidTank[] importFluidTanks = new FluidTank[recipeMap.getMaxFluidInputs()];
-            for (int i = 0; i < importFluidTanks.length; i++)
-                importFluidTanks[i] = new FluidTank(16000);
-            FluidTank[] exportFluidTanks = new FluidTank[recipeMap.getMaxFluidOutputs()];
-            for (int i = 0; i < exportFluidTanks.length; i++)
-                exportFluidTanks[i] = new FluidTank(16000);
-            this.modularUI = recipeMap.getRecipeMapUI().createJeiUITemplate(
-                    (importItems = new ItemStackHandler(
-                            recipeMap.getMaxInputs() + recipeMap.getExtraInput())),
-                    (exportItems = new ItemStackHandler(recipeMap.getMaxOutputs())),
-                    (importFluids = new FluidTankList(false, importFluidTanks)),
-                    (exportFluids = new FluidTankList(false, exportFluidTanks)), 0)
-                    .build(new BlankUIHolder(), Minecraft.getMinecraft().player);
-            this.modularUI.initWidgets();
-            this.backgroundDrawable = guiHelper.createBlankDrawable(modularUI.getWidth(),
-                    modularUI.getHeight() * 2 / 3 + recipeMap.getRecipeMapUI().getPropertyHeightShift());
+            legacyLayout = new LegacyJeiRecipeLayout(recipeMap, () -> Minecraft.getMinecraft().player);
+            backgroundDrawable = guiHelper.createBlankDrawable(legacyLayout.width(), legacyLayout.height());
         }
         gtCategories.put(category, this);
         recipeMapCategories.compute(recipeMap, (k, v) -> {
@@ -189,7 +161,12 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
         } else {
             recipeWrapper.setLayoutDraw(null);
             pageVoltageTier = voltageTierOf(recipeWrapper);
-            initLegacySlots(recipeWrapper, ingredients, itemStackGroup, fluidStackGroup);
+            legacyLayout.forEachSlot(
+                    (output, index, id, x, y, width, height) ->
+                            initItem(itemStackGroup, recipeWrapper, output, index, id, x, y, width, height),
+                    (output, index, id, x, y, width, height) ->
+                            initFluid(fluidStackGroup, recipeWrapper, ingredients, output, index, id,
+                                    x, y, width, height));
         }
 
         if (ConfigHolder.machines.enableResearch && this.recipeMap == RecipeMaps.ASSEMBLY_LINE_RECIPES) {
@@ -210,30 +187,6 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
         fluidStackGroup.addTooltipCallback(recipeWrapper::addFluidTooltip);
         itemStackGroup.set(ingredients);
         fluidStackGroup.set(ingredients);
-    }
-
-    private void initLegacySlots(GTRecipeWrapper wrapper, IIngredients ingredients,
-                                 IGuiItemStackGroup items, IGuiFluidStackGroup fluids) {
-        for (Widget widget : modularUI.guiWidgets.values()) {
-            if (widget instanceof SlotWidget slot && slot.getHandle() instanceof SlotItemHandler handle) {
-                boolean output = handle.getItemHandler() == exportItems;
-                if (!output && handle.getItemHandler() != importItems) continue;
-                int index = handle.getSlotIndex();
-                initItem(items, wrapper, output, index, output ? importItems.getSlots() + index : index,
-                        slot.getPosition().x + 1, slot.getPosition().y + 1,
-                        slot.getSize().width - 2, slot.getSize().height - 2);
-            } else if (widget instanceof TankWidget tank) {
-                int index = indexOfTank(importFluids, tank.fluidTank);
-                boolean output = index < 0;
-                if (output) index = indexOfTank(exportFluids, tank.fluidTank);
-                if (index < 0) continue;
-                int offset = tank.fluidRenderOffset;
-                initFluid(fluids, wrapper, ingredients, output, index,
-                        output ? importFluids.getFluidTanks().size() + index : index,
-                        tank.getPosition().x + offset, tank.getPosition().y + offset,
-                        tank.getSize().width - 2 * offset, tank.getSize().height - 2 * offset);
-            }
-        }
     }
 
     private static void initItem(IGuiItemStackGroup group, GTRecipeWrapper wrapper, boolean output, int index,
@@ -340,12 +293,8 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
 
     @Override
     public void drawExtras(@NotNull Minecraft minecraft) {
-        if (modularUI == null) return;
-        for (Widget widget : modularUI.guiWidgets.values()) {
-            if (widget instanceof ProgressWidget) widget.detectAndSendChanges();
-            widget.drawInBackground(0, 0, minecraft.getRenderPartialTicks(), new IRenderContext() {});
-            widget.drawInForeground(0, 0);
-        }
+        if (legacyLayout == null) return;
+        legacyLayout.drawExtras(minecraft);
         drawVoltageFrame(pageVoltageTier);
     }
 
