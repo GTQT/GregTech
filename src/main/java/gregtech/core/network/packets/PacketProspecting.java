@@ -39,7 +39,7 @@ public class PacketProspecting {
         this.posX = posX;
         this.posZ = posZ;
         this.mode = mode;
-        if (mode == ProspectorMode.BEDROCK_FLUID || mode == ProspectorMode.BEDROCK_ORE) {
+        if (mode.isChunkMode()) {
             // noinspection unchecked
             map = new HashMap[1][1];
         } else {
@@ -77,7 +77,7 @@ public class PacketProspecting {
                     int y = buffer.readShort();
                     String name = buffer.readString(1000);
                     packet.map[i][j].put(y, name);
-                    if (packet.mode == ProspectorMode.ORE || y == 1)
+                    if (packet.mode.isOreMode() || y == 1)
                         packet.ores.add(name);
                     checkOut++;
                 }
@@ -130,9 +130,9 @@ public class PacketProspecting {
         buffer.writeInt(posZ);
         buffer.writeInt(mode.ordinal());
         int aSize = 0;
-        if (this.mode == ProspectorMode.ORE)
+        if (this.mode.isOreMode())
             aSize = 16;
-        else if (this.mode == ProspectorMode.BEDROCK_FLUID || this.mode == ProspectorMode.BEDROCK_ORE)
+        else if (this.mode.isChunkMode())
             aSize = 1;
         int checkOut = 0;
         for (int i = 0; i < aSize; i++)
@@ -152,12 +152,12 @@ public class PacketProspecting {
     }
 
     public void addBlock(int x, int y, int z, String orePrefix) {
-        if (this.mode == ProspectorMode.ORE) {
+        if (this.mode.isOreMode()) {
             if (map[x][z] == null)
                 map[x][z] = new HashMap<>();
             map[x][z].put(y, orePrefix);
             ores.add(orePrefix);
-        } else if (this.mode == ProspectorMode.BEDROCK_FLUID || this.mode == ProspectorMode.BEDROCK_ORE) {
+        } else if (this.mode.isChunkMode()) {
             if (map[x][z] == null)
                 map[x][z] = new HashMap<>();
             map[x][z].put(y, orePrefix);

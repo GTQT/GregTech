@@ -5,6 +5,7 @@ import gregtech.api.items.armor.ArmorLogicMath;
 import gregtech.api.items.armor.ArmorMetaItem;
 import gregtech.common.ConfigHolder;
 import gregtech.common.items.MetaItems;
+import gregtech.common.items.behaviors.OvenGloveBehavior;
 
 import net.minecraft.inventory.EntityEquipmentSlot;
 import net.minecraft.item.EnumRarity;
@@ -13,6 +14,10 @@ public class MetaArmor extends ArmorMetaItem<ArmorMetaItem<?>.ArmorMetaValueItem
 
     @Override
     public void registerSubItems() {
+        MetaItems.OVEN_GLOVE = addItem(0, "oven_glove")
+                .setMaxStackSize(1)
+                .addComponents(new OvenGloveBehavior());
+
         MetaItems.NIGHTVISION_GOGGLES = addItem(1, "nightvision_goggles").setArmorLogic(new NightvisionGoggles(2,
                 80_000L * (long) Math.max(1, Math.pow(1, ConfigHolder.tools.voltageTierNightVision - 1)),
                 ConfigHolder.tools.voltageTierNightVision, EntityEquipmentSlot.HEAD));
@@ -94,7 +99,7 @@ public class MetaArmor extends ArmorMetaItem<ArmorMetaItem<?>.ArmorMetaValueItem
                 .setArmorLogic(new BreathingApparatus(EntityEquipmentSlot.CHEST, 800, 6000));
         MetaItems.FILTERED_TANK = addItem(64, "filtered_tank")
                 .setArmorLogic(new BreathingApparatus(EntityEquipmentSlot.CHEST, 1000, 24000));
-        
+
         MetaItems.ASBESTOS_MASK = addItem(65, "asbestos.mask")
                 .setArmorLogic(new AsbestosSuit(EntityEquipmentSlot.HEAD, 250));
         MetaItems.ASBESTOS_CHESTPLATE = addItem(66, "asbestos.chestplate")

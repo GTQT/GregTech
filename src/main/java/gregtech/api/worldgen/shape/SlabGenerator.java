@@ -15,7 +15,7 @@ import java.util.Random;
  *
  * <p>
  * {@link #getMaxSize()} 返回真实包围盒 {@code (radiusMax * 2, yRadius * 2, radiusMax * 2)}（即各轴最大偏移的两倍）：
- * 生成引擎用 {@code getMaxSize().getY() / 2 + 4 = yRadius + 4} 收缩高度上限、用 X/Z 算贫矿壳，
+ * 生成引擎用 {@code getMaxSize().getY() / 2 + 4 = yRadius + 4} 收缩高度上限、用 X/Z 算伴生小矿的重叠范围，
  * 低估会把矿生成到高度上限之外。{@link PlateGenerator} 在这里返回了以 Z 深度充当的 Y，会导致矿脉根本不生成，
  * 所以本类不复用它。本类也不做旋转，正方形 footprint 天然不需要。
  *

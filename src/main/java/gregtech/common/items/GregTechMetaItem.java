@@ -50,6 +50,7 @@ import gregtech.common.items.behaviors.FacadeItem;
 import gregtech.common.items.behaviors.FertilizerBehavior;
 import gregtech.common.items.behaviors.FoamSprayerBehavior;
 import gregtech.common.items.behaviors.GTBoatBehavior;
+import gregtech.common.items.behaviors.HandProspectorBehavior;
 import gregtech.common.items.behaviors.IntCircuitBehaviour;
 import gregtech.common.items.behaviors.ItemMagnetBehavior;
 import gregtech.common.items.behaviors.LighterBehaviour;
@@ -1105,64 +1106,50 @@ public final class GregTechMetaItem extends StandardMetaItem {
 
         //480
         PROSPECTOR_LV = addItem(480, "prospector.lv").setTier(1)
-                .addComponents(ElectricStats.createElectricItem(100_000L, GTValues.LV),
-                        new ProspectorScannerBehavior(2, GTValues.LV))
+                .addComponents(new HandProspectorBehavior(1))
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
-        PROSPECTOR_MV = addItem(481, "prospector.mv").setTier(2)
-                .addComponents(ElectricStats.createElectricItem(500_000L, GTValues.MV),
-                        new ProspectorScannerBehavior(2, GTValues.MV))
-                .setMaxStackSize(1)
-                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
         PROSPECTOR_HV = addItem(482, "prospector.hv").setTier(3)
+                .addComponents(new HandProspectorBehavior(3))
+                .setMaxStackSize(1)
+                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
+        PROSPECTOR_LUV = addItem(483, "prospector.luv").setTier(6)
+                .addComponents(new HandProspectorBehavior(5))
+                .setMaxStackSize(1)
+                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
+        ELECTRIC_PROSPECTOR_LV = addItem(484, "electric_prospector.lv").setTier(1)
+                .addComponents(ElectricStats.createElectricItem(100_000L, GTValues.LV),
+                        new ProspectorScannerBehavior(1, GTValues.LV))
+                .setMaxStackSize(1)
+                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
+        ELECTRIC_PROSPECTOR_HV = addItem(485, "electric_prospector.hv").setTier(3)
                 .addComponents(ElectricStats.createElectricItem(1_000_000L, GTValues.HV),
                         new ProspectorScannerBehavior(3, GTValues.HV))
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
-        PROSPECTOR_EV = addItem(483, "prospector.ev").setTier(4)
-                .addComponents(ElectricStats.createElectricItem(5_000_000L, GTValues.EV),
-                        new ProspectorScannerBehavior(3, GTValues.EV))
-                .setMaxStackSize(1)
-                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
-        PROSPECTOR_IV = addItem(484, "prospector.iv").setTier(5)
-                .addComponents(ElectricStats.createElectricItem(10_000_000L, GTValues.IV),
-                        new ProspectorScannerBehavior(4, GTValues.IV))
-                .setMaxStackSize(1)
-                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
-        PROSPECTOR_LUV = addItem(485, "prospector.luv").setTier(6)
-                .addComponents(ElectricStats.createElectricItem(50_000_000L, GTValues.LuV),
-                        new ProspectorScannerBehavior(4, GTValues.LuV))
-                .setMaxStackSize(1)
-                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
-        PROSPECTOR_ZPM = addItem(486, "prospector.zpm").setTier(7)
-                .addComponents(ElectricStats.createElectricItem(100_000_000L, GTValues.ZPM),
-                        new ProspectorScannerBehavior(5, GTValues.ZPM))
-                .setMaxStackSize(1)
-                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
-        PROSPECTOR_UV = addItem(487, "prospector.uv").setTier(8)
-                .addComponents(ElectricStats.createElectricItem(500_000_000L, GTValues.UV),
-                        new ProspectorScannerBehavior(5, GTValues.UV))
-                .setMaxStackSize(1)
-                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
-        PROSPECTOR_UHV = addItem(488, "prospector.uhv").setTier(9)
-                .addComponents(ElectricStats.createElectricItem(1_000_000_000L, GTValues.UHV),
-                        new ProspectorScannerBehavior(6, GTValues.UHV))
+
+        ELECTRIC_PROSPECTOR_LUV = addItem(486, "electric_prospector.luv").setTier(6)
+                .addComponents(ElectricStats.createElectricItem(102_400_000L, GTValues.LuV),
+                        new ProspectorScannerBehavior(5, GTValues.LuV))
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
 
-        // Misc Crafting Items: ID 491-515
-        ENERGIUM_DUST = addItem(491, "energium_dust");
-        ENGRAVED_LAPOTRON_CHIP = addItem(492, "engraved.lapotron_chip");
-        // Free ID: 493, 494, 495, 496
-        NEUTRON_REFLECTOR = addItem(497, "neutron_reflector");
-        GELLED_TOLUENE = addItem(498, "gelled_toluene");
-        CARBON_FIBERS = addItem(499, "carbon.fibers");
-        CARBON_MESH = addItem(500, "carbon.mesh");
-        CARBON_FIBER_PLATE = addItem(501, "carbon.plate");
-        DUCT_TAPE = addItem(502, "duct_tape");
-        WIRELESS = addItem(503, "wireless");
-        CAMERA = addItem(504, "camera");
-        BASIC_TAPE = addItem(505, "basic_tape");
+        // Misc Crafting Items: ID 490-515
+        ENERGIUM_DUST = addItem(499, "energium_dust");
+        ENGRAVED_LAPOTRON_CHIP = addItem(500, "engraved.lapotron_chip");
+        NEUTRON_REFLECTOR = addItem(501, "neutron_reflector");
+        GELLED_TOLUENE = addItem(502, "gelled_toluene");
+        CARBON_FIBERS = addItem(503, "carbon.fibers");
+        CARBON_MESH = addItem(504, "carbon.mesh");
+        CARBON_FIBER_PLATE = addItem(505, "carbon.plate");
+        DUCT_TAPE = addItem(506, "duct_tape");
+        WIRELESS = addItem(507, "wireless");
+        CAMERA = addItem(508, "camera");
+        BASIC_TAPE = addItem(509, "basic_tape");
 
         // Tool
         MINING_LASER = addItem(510, "mining_laser")

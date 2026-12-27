@@ -1444,8 +1444,20 @@ metaitem.voltage_coil.opv.tooltip=Legendary Coil
 metaitem.voltage_coil.max.name=Maximum Voltage Coil
 metaitem.voltage_coil.max.tooltip=Maximum Coil
 
+metaitem.oven_glove.name=Oven Glove
+metaitem.oven_glove_0.name=Pizza Glove
+metaitem.oven_glove_1.name=Cake Glove
+metaitem.oven_glove_2.name=Lava Glove
+metaitem.oven_glove_3.name=BBQ Glove
+metaitem.oven_glove.desc.1=Protecting your fingers since 1890
+metaitem.oven_glove.desc.2=Durability: %s/%s
+metaitem.oven_glove.desc.broken=This glove is too damaged to protect you. You need to repair it.
+
+metaitem.nightvision_goggles.name=NightVision Goggles
+
 metaitem.liquid_fuel_jetpack.name=Liquid-Fueled Impeller Jetpack
 metaitem.liquid_fuel_jetpack.tooltip=Uses Combustion Generator Fuels for Thrust
+
 metaitem.coal_jetpack.name=Coal Jetpack
 gregtech.tooltip.coal_jetpack.steam=§7Steam: §e%s §7/ §e%s §7mB
 gregtech.tooltip.coal_jetpack.water=§7Water: §e%s §7/ §e%s §7mB
@@ -1454,9 +1466,9 @@ gregtech.tooltip.coal_jetpack.heat_tooltip=Heat: %,d K / %,d K
 gregtech.tooltip.coal_jetpack.flight=Flies above §e%s §7K, and the hotter it runs the faster it lifts
 gregtech.tooltip.coal_jetpack.fuel=Burns furnace fuel to boil water into steam
 gregtech.tooltip.coal_jetpack.open_ui=Sneak + right-click to open the boiler UI
+
 metaitem.electric_jetpack.name=Electric Thruster Jetpack
 metaitem.advanced_electric_jetpack.name=Advanced Thruster Jetpack
-metaitem.nightvision_goggles.name=NightVision Goggles
 
 metaitem.hazmat.chestplate.name=Hazmat Suite Chestplate
 metaitem.hazmat.leggings.name=Hazmat Suite Leggings
@@ -3191,21 +3203,46 @@ tile.laser_pipe_normal.name=Laser Transmitting Cable
 tile.laser_pipe_normal.tooltip1=Transmitting power with §fno loss§7 in straight lines
 
 
-metaitem.prospector.lv.name=Electric Prospector's Scanner (LV)
-metaitem.prospector.mv.name=Electric Prospector's Scanner (MV)
-metaitem.prospector.hv.name=Electric Prospector's Scanner (HV)
-metaitem.prospector.ev.name=Electric Prospector's Scanner (EV)
-metaitem.prospector.iv.name=Electric Prospector's Scanner (IV)
-metaitem.prospector.luv.name=Electric Prospector's Scanner (LuV)
-metaitem.prospector.zpm.name=Electric Prospector's Scanner (ZPM)
-metaitem.prospector.uv.name=Electric Prospector's Scanner (UV)
-metaitem.prospector.uhv.name=Electric Prospector's Scanner (UHV)
+metaitem.prospector.lv.name=Prospector's Scanner (LV)
+metaitem.prospector.hv.name=Prospector's Scanner (HV)
+metaitem.prospector.luv.name=Prospector's Scanner (LuV)
+metaitem.electric_prospector.lv.name=Electric Prospector's Scanner (LV)
+metaitem.electric_prospector.hv.name=Electric Prospector's Scanner (HV)
+metaitem.electric_prospector.luv.name=Electric Prospector's Scanner (LuV)
 metaitem.prospector.mode.ores=§aOre Prospection Mode
+metaitem.prospector.mode.all_ores=§aOre Prospection Mode (incl. Small Ores)
 metaitem.prospector.mode.bedrock_fluid=§bFluid Prospection Mode
 metaitem.prospector.mode.bedrock_ore=§6Bedrock Ore Prospection Mode
+metaitem.prospector.mode.pollution=§cPollution Prospection Mode
 metaitem.prospector.tooltip.ores=Scans Ores in a %s Chunk Radius
 metaitem.prospector.tooltip.fluids=Scans Ores and Bedrock Fluids in a %s Chunk Radius
 metaitem.prospector.tooltip.bedrock_ore=Scans Bedrock Ores and Fluids in a %s Chunk Radius
+tooltip.detrav.scanner.durability=Durability: %s / %s
+tooltip.detrav.scanner.range=Chunks: %s x %s
+tooltip.detrav.scanner.success.chance=Chance of a successful scan: §r%s%%
+tooltip.detrav.scanner.usage.button=Right-click rock to prospect the area, or bedrock to prospect underground fluids
+detrav.scanner.mode.0=Set Mode: Ores
+detrav.scanner.mode.1=Set Mode: Ores and Small Ores
+detrav.scanner.mode.2=Set Mode: Underground Fluids
+detrav.scanner.mode.3=Set Mode: Pollution
+detrav.scanner.distance.texts.0= §nnext to you,§r
+detrav.scanner.distance.texts.1= §nclose to you,§r
+detrav.scanner.distance.texts.2= §nat medium range,§r
+detrav.scanner.distance.texts.3= §nat long range,§r
+detrav.scanner.distance.texts.4= §nfar away,§r
+detrav.scanner.found.texts.0=Found nothing of interest
+detrav.scanner.found.texts.1= §8traces§r.
+detrav.scanner.found.texts.2= §7small sample§r.
+detrav.scanner.found.texts.3= §2medium sample§r.
+detrav.scanner.found.texts.4= §elarge sample§r.
+detrav.scanner.found.texts.5= §dvery large sample§r.
+detrav.scanner.found.texts.6=Found %s
+detrav.scanner.found.fluid=Found %s %s L
+detrav.scanner.success=All chunks scanned successfully!
+detrav.scanner.fail.chunks=Failed on %s chunks. Better luck next time!
+detrav.scanner.prospecting=Prospecting at
+terminal.prospector.pollution=Pollution
+terminal.prospector.pollution.info=Flux pollution: %s
 behavior.prospector.not_enough_energy=Not Enough Energy!
 behavior.prospector.added_waypoint=Waypoint added!
 metaitem.tricorder_scanner.name=Portable Scanner

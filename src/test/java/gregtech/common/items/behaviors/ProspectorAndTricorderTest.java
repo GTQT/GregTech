@@ -21,9 +21,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ProspectorAndTricorderTest {
 
@@ -49,7 +47,7 @@ class ProspectorAndTricorderTest {
         player.setSneaking(true);
         assertEquals(EnumActionResult.SUCCESS,
                 scanner.onItemRightClick(player.world, player, EnumHand.MAIN_HAND).getType());
-        assertEquals(0, stack.getTagCompound().getInteger("Mode"));
+        assertEquals(1, stack.getTagCompound().getInteger("Mode"));
     }
 
     @Test

@@ -6,6 +6,7 @@ import gregtech.api.util.Mods;
 import gregtech.api.worldgen.config.BedrockFluidDepositBuilder;
 import gregtech.api.worldgen.config.OreDepositBuilder;
 import gregtech.api.worldgen.config.OreDepositDefinition;
+import gregtech.api.worldgen.config.SmallOreBuilder;
 import gregtech.api.worldgen.config.WorldGenRegistry;
 import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.blocks.StoneVariantBlock.StoneType;
@@ -19,7 +20,7 @@ import net.minecraft.init.Blocks;
 import com.google.common.collect.ImmutableMap;
 
 /**
- * 生成内容与原 JSON 完全一致。
+ * 默认世界生成内容：普通矿脉、独立小矿与基岩流体矿脉。
  */
 public final class WorldgenDefinitions {
 
@@ -29,6 +30,7 @@ public final class WorldgenDefinitions {
         registerOverworldVeins(registry);
         registerNetherVeins(registry);
         registerEndVeins(registry);
+        registerSmallOres(registry);
         registerBedrockFluidVeins(registry);
     }
 
@@ -284,6 +286,41 @@ public final class WorldgenDefinitions {
                 10, 0.2f, 5, 50, Materials.Platinum,
                 Materials.Bornite, Materials.Cooperite, Materials.Platinum, Materials.Palladium, 14, 16)
                 .dimensionName("the_end").build());
+    }
+
+    /**
+     * 独立小矿：移植 GT5U SmallOres 中主世界、下界、末地的条目。
+     * 其余 GT5U 条目位于 GalacticGreg 行星或暮色森林等当前默认定义未接入的维度。
+     */
+    private static void registerSmallOres(WorldGenRegistry registry) {
+        registerSmallOre(registry, "small/copper", Materials.Copper, 60, 180, 32, 0, -1, 1);
+        registerSmallOre(registry, "small/tin", Materials.Tin, 80, 220, 32, 0, -1, 1);
+        registerSmallOre(registry, "small/bismuth", Materials.Bismuth, 80, 120, 8, -1);
+        registerSmallOre(registry, "small/coal", Materials.Coal, 120, 250, 24, 0);
+        registerSmallOre(registry, "small/iron", Materials.Iron, 40, 100, 16, 0, -1, 1);
+        registerSmallOre(registry, "small/lead", Materials.Lead, 40, 180, 16, -1, 1);
+        registerSmallOre(registry, "small/zinc", Materials.Zinc, 80, 210, 24, 0, -1, 1);
+        registerSmallOre(registry, "small/gold", Materials.Gold, 20, 60, 8, 0, 1);
+        registerSmallOre(registry, "small/silver", Materials.Silver, 20, 60, 20, 0, -1, 1);
+        registerSmallOre(registry, "small/nickel", Materials.Nickel, 80, 150, 8, 0, 1);
+        registerSmallOre(registry, "small/lapis", Materials.Lapis, 10, 50, 4, 0);
+        registerSmallOre(registry, "small/diamond", Materials.Diamond, 5, 15, 2, 0);
+        registerSmallOre(registry, "small/redstone", Materials.Redstone, 5, 25, 8, 0, -1);
+        registerSmallOre(registry, "small/nether_quartz", Materials.NetherQuartz, 30, 120, 64, -1);
+        registerSmallOre(registry, "small/saltpeter", Materials.Saltpeter, 10, 60, 8, -1);
+        registerSmallOre(registry, "small/sulfur", Materials.Sulfur, 5, 60, 40, -1);
+        registerSmallOre(registry, "small/realgar", Materials.Realgar, 15, 85, 32, -1);
+        registerSmallOre(registry, "small/certus_quartz", Materials.CertusQuartz, 5, 115, 16, -1);
+    }
+
+    private static void registerSmallOre(WorldGenRegistry registry, String name, Material material,
+                                         int minY, int maxY, int amount, int... dimensionIds) {
+        SmallOreBuilder.definitionBuilder(name)
+                .material(material)
+                .heightRange(minY, maxY)
+                .amount(amount)
+                .enableInDim(dimensionIds)
+                .buildAndRegister(registry);
     }
 
     private static void registerBedrockFluidVeins(WorldGenRegistry registry) {

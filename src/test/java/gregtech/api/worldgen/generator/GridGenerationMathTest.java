@@ -13,13 +13,7 @@ import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class GridGenerationMathTest {
 
@@ -113,33 +107,6 @@ class GridGenerationMathTest {
                 GridGenerationMath.computeVeinHeightRange(20, 100, 10, 50, 0));
         assertNull(GridGenerationMath.computeVeinHeightRange(50, 58, 8, 100, 0));
         assertNull(GridGenerationMath.computeVeinHeightRange(0, 100, 10, 3, 0));
-    }
-
-    @Test
-    void leanShellProximityAndProbabilityHandleZeroExtentsAndAllAxes() {
-        assertTrue(GridGenerationMath.isChunkNearLeanShell(26, 26, 0, 0, 10, 10));
-        assertTrue(GridGenerationMath.isChunkNearLeanShell(100, -60, 96, -64, 10, 10));
-        assertTrue(GridGenerationMath.isChunkNearLeanShell(122, -38, 96, -64, 10, 10));
-        assertFalse(GridGenerationMath.isChunkNearLeanShell(123, -60, 96, -64, 10, 10));
-        assertFalse(GridGenerationMath.isChunkNearLeanShell(100, -37, 96, -64, 10, 10));
-
-        assertEquals(-1.0, GridGenerationMath.computeLeanOreProbability(1, 1, 1, 0, 10, 10));
-        assertEquals(-1.0, GridGenerationMath.computeLeanOreProbability(1, 1, 1, 10, 0, 10));
-        assertEquals(-1.0, GridGenerationMath.computeLeanOreProbability(1, 1, 1, 10, 10, 0));
-        assertEquals(-1.0, GridGenerationMath.computeLeanOreProbability(5, 6, 7, 10, 12, 14));
-        assertEquals(-1.0, GridGenerationMath.computeLeanOreProbability(0, 6, 0, 10, 12, 14));
-        assertEquals(-1.0, GridGenerationMath.computeLeanOreProbability(0, 0, 7, 10, 12, 14));
-        double delta = GridGenerationMath.LEAN_ORE_PROB_FAR - GridGenerationMath.LEAN_ORE_PROB_NEAR;
-        double expectedY = GridGenerationMath.LEAN_ORE_PROB_NEAR + delta * (2.0 * (7.0 / 12.0) - 1.0);
-        double expectedZ = GridGenerationMath.LEAN_ORE_PROB_NEAR + delta * (2.0 * (8.0 / 14.0) - 1.0);
-        assertEquals(expectedY, GridGenerationMath.computeLeanOreProbability(0, 7, 0, 10, 12, 14), 1e-12);
-        assertEquals(expectedZ, GridGenerationMath.computeLeanOreProbability(0, 0, 8, 10, 12, 14), 1e-12);
-        assertEquals(GridGenerationMath.LEAN_ORE_PROB_FAR,
-                GridGenerationMath.computeLeanOreProbability(10, 0, 0, 10, 12, 14), 1e-12);
-        assertEquals(GridGenerationMath.LEAN_ORE_PROB_FAR,
-                GridGenerationMath.computeLeanOreProbability(0, 12, 0, 10, 12, 14), 1e-12);
-        assertEquals(GridGenerationMath.LEAN_ORE_PROB_FAR,
-                GridGenerationMath.computeLeanOreProbability(0, 0, 14, 10, 12, 14), 1e-12);
     }
 
     @Test

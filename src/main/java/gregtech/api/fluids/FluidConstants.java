@@ -44,5 +44,10 @@ public final class FluidConstants {
      */
     public static final int CRYOGENIC_FLUID_THRESHOLD = 120;
 
+    /**
+     * Threshold above which fluids are hot enough to burn bare hands.
+     */
+    public static final int HOT_FLUID_THRESHOLD = 350;
+
     private FluidConstants() {}
 }

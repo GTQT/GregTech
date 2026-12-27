@@ -20,6 +20,8 @@ import gregtech.api.worldgen.config.OreDepositDefinition;
 import gregtech.api.worldgen.config.WorldGenRegistry;
 import gregtech.api.worldgen.filler.FillerEntry;
 import gregtech.api.worldgen.generator.WorldHeightCompat;
+import gregtech.common.blocks.BlockLeanOre;
+import gregtech.common.gui.widget.prospector.PollutionScannerHelper;
 import gregtech.common.gui.widget.prospector.ProspectingTexture;
 import gregtech.common.gui.widget.prospector.ProspectorMode;
 import gregtech.core.network.packets.PacketProspecting;
@@ -137,6 +139,7 @@ public class WidgetProspectingMap extends Widget {
 
             switch (mode) {
                 case ORE:
+                case ALL_ORES:
                     BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
                     // 拓展高度世界（FFD 洞穴与山崖）的矿物可以一直分布到 Y=-64；高度图也跟着世界高度走，
                     // 所以从世界底部开始扫，而不是固定从 Y=1 开始。
@@ -149,6 +152,9 @@ public class WidgetProspectingMap extends Widget {
                                 IBlockState state = chunk.getBlockState(pos);
                                 ItemStack itemBlock = GTUtility.toItem(state);
                                 if (GTUtility.isOre(itemBlock)) {
+                                    if (mode == ProspectorMode.ORE && state.getBlock() instanceof BlockLeanOre) {
+                                        continue;
+                                    }
                                     boolean added = false;
                                     String oreDictString = OreDictUnifier.getOreDictionaryNames(itemBlock).stream()
                                             .findFirst()
@@ -217,6 +223,10 @@ public class WidgetProspectingMap extends Widget {
                         // y=4: vein type id for internal lookup
                         packet.addBlock(0, 4, 0, oreEntry.getType().id);
                     }
+                    break;
+                case POLLUTION:
+                    int pollution = PollutionScannerHelper.getChunkPollution(world, chunk.x, chunk.z);
+                    packet.addBlock(0, 1, 0, String.valueOf(pollution));
                     break;
                 default:
                     break;
@@ -294,7 +304,7 @@ public class WidgetProspectingMap extends Widget {
             // pick the color of the highest element for the waypoint color
             final int[] maxAmount = { 0 };
 
-            if (this.mode == ProspectorMode.ORE) { // draw ore
+            if (this.mode.isOreMode()) { // draw ore
                 tooltips.add(I18n.format("terminal.prospector.ore"));
                 HashMap<String, Integer> oreInfo = new HashMap<>();
                 HashMap<String, Integer> oreHeight = new HashMap<>();
@@ -367,6 +377,12 @@ public class WidgetProspectingMap extends Widget {
                                 texture.map[cX][cZ].get(3)));
                         hoveredNames.add(oreNames);
                     }
+                }
+            } else if (this.mode == ProspectorMode.POLLUTION) {
+                tooltips.add(I18n.format("terminal.prospector.pollution"));
+                if (texture.map[cX][cZ] != null && !texture.map[cX][cZ].isEmpty()) {
+                    tooltips.add(I18n.format("terminal.prospector.pollution.info",
+                            texture.map[cX][cZ].get(1)));
                 }
             }
 

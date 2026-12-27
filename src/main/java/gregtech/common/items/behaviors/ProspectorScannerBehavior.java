@@ -141,7 +141,7 @@ public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory,
 
     private String getTranslationKey() {
         int clampedTier = ItemBehaviorMath.clampModeIndex(tier, GTValues.VN.length);
-        return String.format("metaitem.prospector.%s.name", GTValues.VN[clampedTier].toLowerCase(Locale.ROOT));
+        return String.format("metaitem.electric_prospector.%s.name", GTValues.VN[clampedTier].toLowerCase(Locale.ROOT));
     }
 
     @Override

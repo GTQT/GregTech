@@ -34,39 +34,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static gregtech.api.GTValues.EV;
-import static gregtech.api.GTValues.HV;
-import static gregtech.api.GTValues.IV;
-import static gregtech.api.GTValues.LV;
-import static gregtech.api.GTValues.LuV;
-import static gregtech.api.GTValues.MODID;
-import static gregtech.api.GTValues.MV;
-import static gregtech.api.GTValues.ULV;
-import static gregtech.api.GTValues.UV;
-import static gregtech.api.GTValues.VA;
-import static gregtech.api.GTValues.ZPM;
+import static gregtech.api.GTValues.*;
 import static gregtech.api.recipes.RecipeMaps.LATHE_RECIPES;
-import static gregtech.api.unification.material.Materials.Aluminium;
-import static gregtech.api.unification.material.Materials.BlueSteel;
-import static gregtech.api.unification.material.Materials.Darmstadtium;
-import static gregtech.api.unification.material.Materials.HSSE;
-import static gregtech.api.unification.material.Materials.NaquadahAlloy;
-import static gregtech.api.unification.material.Materials.Neutronium;
-import static gregtech.api.unification.material.Materials.RedSteel;
-import static gregtech.api.unification.material.Materials.StainlessSteel;
-import static gregtech.api.unification.material.Materials.Titanium;
-import static gregtech.api.unification.material.Materials.TungstenSteel;
-import static gregtech.api.unification.material.Materials.VanadiumSteel;
-import static gregtech.api.unification.material.Materials.Wood;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_BOLT_SCREW;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_CURVED_PLATE;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_GEAR;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_LONG_ROD;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_PLATE;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_RING;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROD;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SMALL_GEAR;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SPRING_SMALL;
+import static gregtech.api.unification.material.Materials.*;
+import static gregtech.api.unification.material.info.MaterialFlags.*;
 import static gregtech.api.unification.material.properties.PropertyKey.GEM;
 import static gregtech.api.util.Mods.Names.GTQT_TEST;
 import static net.minecraftforge.fml.common.Loader.isModLoaded;
@@ -562,7 +533,29 @@ public class ToolRecipeHandler {
         registerFlintToolRecipes();
         registerMortarRecipes();
         if(!isModLoaded(GTQT_TEST))registerSoftToolRecipes();
+        registerHandProspectorRecipes();
         registerElectricRecipes();
+    }
+
+    private static void registerHandProspectorRecipes() {
+        addHandProspectorRecipe(MetaItems.PROSPECTOR_LV.getStackForm(), Materials.Steel, MetaItems.EMITTER_LV,
+                MetaItems.SENSOR_LV, MarkerMaterials.Tier.LV);
+        addHandProspectorRecipe(MetaItems.PROSPECTOR_HV.getStackForm(), Materials.StainlessSteel,
+                MetaItems.EMITTER_HV, MetaItems.SENSOR_HV, MarkerMaterials.Tier.HV);
+        addHandProspectorRecipe(MetaItems.PROSPECTOR_LUV.getStackForm(), Materials.RhodiumPlatedPalladium,
+                MetaItems.EMITTER_LuV, MetaItems.SENSOR_LuV, MarkerMaterials.Tier.LuV);
+    }
+
+    private static void addHandProspectorRecipe(ItemStack result, Material material, MetaValueItem emitter,
+                                                MetaValueItem sensor, Material circuitTier) {
+        ModHandler.addShapedRecipe("hand_prospector_" + result.getItem().getTranslationKey(result), result,
+                "EPS", "CDC", "PBP",
+                'E', emitter.getStackForm(),
+                'P', new UnificationEntry(OrePrefix.plate, material),
+                'S', sensor.getStackForm(),
+                'D', new UnificationEntry(OrePrefix.plate, Materials.Glass),
+                'C', new UnificationEntry(OrePrefix.circuit, circuitTier),
+                'B', new UnificationEntry(OrePrefix.toolHeadDrill, material));
     }
 
     private static void registerFlintToolRecipes() {
@@ -649,17 +642,6 @@ public class ToolRecipeHandler {
 
     private static void registerElectricRecipes() {
         for (MetaValueItem batteryItem : batteryItems.get(LV)) {
-            ModHandler.addShapedEnergyTransferRecipe("prospector_lv_" + batteryItem.unlocalizedName,
-                    MetaItems.PROSPECTOR_LV.getStackForm(),
-                    batteryItem::isItemEqual, true, true,
-                    "EPS", "CDC", "PBP",
-                    'E', MetaItems.EMITTER_LV.getStackForm(),
-                    'P', new UnificationEntry(OrePrefix.plate, Materials.Steel),
-                    'S', MetaItems.SENSOR_LV.getStackForm(),
-                    'D', new UnificationEntry(OrePrefix.plate, Materials.Glass),
-                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.LV),
-                    'B', batteryItem.getStackForm());
-
             ModHandler.addShapedEnergyTransferRecipe("magnet_lv_" + batteryItem.unlocalizedName,
                     MetaItems.ITEM_MAGNET_LV.getStackForm(),
                     batteryItem::isItemEqual, true, true,
@@ -671,17 +653,6 @@ public class ToolRecipeHandler {
         }
 
         for (MetaValueItem batteryItem : batteryItems.get(MV)) {
-            ModHandler.addShapedEnergyTransferRecipe("prospector_mv_" + batteryItem.unlocalizedName,
-                    MetaItems.PROSPECTOR_MV.getStackForm(),
-                    batteryItem::isItemEqual, true, true,
-                    "EPS", "CDC", "PBP",
-                    'E', MetaItems.EMITTER_MV.getStackForm(),
-                    'P', new UnificationEntry(OrePrefix.plate, Aluminium),
-                    'S', MetaItems.SENSOR_MV.getStackForm(),
-                    'D', new UnificationEntry(OrePrefix.plate, Materials.Glass),
-                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.MV),
-                    'B', batteryItem.getStackForm());
-
             ModHandler.addShapedEnergyTransferRecipe("tricorder_" + batteryItem.unlocalizedName,
                     MetaItems.TRICORDER_SCANNER.getStackForm(),
                     batteryItem::isItemEqual, true, true,
@@ -704,17 +675,6 @@ public class ToolRecipeHandler {
         }
 
         for (MetaValueItem batteryItem : batteryItems.get(HV)) {
-            ModHandler.addShapedEnergyTransferRecipe("prospector_hv_" + batteryItem.unlocalizedName,
-                    MetaItems.PROSPECTOR_HV.getStackForm(),
-                    batteryItem::isItemEqual, true, true,
-                    "EPS", "CDC", "PBP",
-                    'E', MetaItems.EMITTER_HV.getStackForm(),
-                    'P', new UnificationEntry(OrePrefix.plate, Materials.StainlessSteel),
-                    'S', MetaItems.SENSOR_HV.getStackForm(),
-                    'D', MetaItems.COVER_SCREEN.getStackForm(),
-                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.HV),
-                    'B', batteryItem.getStackForm());
-
             ModHandler.addShapedEnergyTransferRecipe("magnet_hv_" + batteryItem.unlocalizedName,
                     MetaItems.ITEM_MAGNET_HV.getStackForm(),
                     batteryItem::isItemEqual, true, true,
@@ -724,35 +684,33 @@ public class ToolRecipeHandler {
                     'C', new UnificationEntry(OrePrefix.cableGtSingle, Materials.Gold),
                     'B', batteryItem.getStackForm());
         }
-        //ev
-        for (MetaValueItem batteryItem : batteryItems.get(EV)) {
-            ModHandler.addShapedEnergyTransferRecipe("prospector_ev_" + batteryItem.unlocalizedName,
-                    MetaItems.PROSPECTOR_EV.getStackForm(),
+        for (MetaValueItem batteryItem : batteryItems.get(LV)) {
+            ModHandler.addShapedEnergyTransferRecipe("electric_prospector_lv_" + batteryItem.unlocalizedName,
+                    MetaItems.ELECTRIC_PROSPECTOR_LV.getStackForm(),
                     batteryItem::isItemEqual, true, true,
                     "EPS", "CDC", "PBP",
-                    'E', MetaItems.EMITTER_EV.getStackForm(),
-                    'P', new UnificationEntry(OrePrefix.plate, Titanium),
-                    'S', MetaItems.SENSOR_EV.getStackForm(),
+                    'E', MetaItems.EMITTER_LV.getStackForm(),
+                    'P', new UnificationEntry(OrePrefix.plate, Materials.Steel),
+                    'S', MetaItems.SENSOR_LV.getStackForm(),
                     'D', MetaItems.COVER_SCREEN.getStackForm(),
-                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.EV),
+                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.LV),
                     'B', batteryItem.getStackForm());
         }
-        //iv
-        for (MetaValueItem batteryItem : batteryItems.get(IV)) {
-            ModHandler.addShapedEnergyTransferRecipe("prospector_iv_" + batteryItem.unlocalizedName,
-                    MetaItems.PROSPECTOR_IV.getStackForm(),
+        for (MetaValueItem batteryItem : batteryItems.get(HV)) {
+            ModHandler.addShapedEnergyTransferRecipe("electric_prospector_hv_" + batteryItem.unlocalizedName,
+                    MetaItems.ELECTRIC_PROSPECTOR_HV.getStackForm(),
                     batteryItem::isItemEqual, true, true,
                     "EPS", "CDC", "PBP",
-                    'E', MetaItems.EMITTER_IV.getStackForm(),
-                    'P', new UnificationEntry(OrePrefix.plate, TungstenSteel),
-                    'S', MetaItems.SENSOR_IV.getStackForm(),
+                    'E', MetaItems.EMITTER_HV.getStackForm(),
+                    'P', new UnificationEntry(OrePrefix.plate, Materials.StainlessSteel),
+                    'S', MetaItems.SENSOR_HV.getStackForm(),
                     'D', MetaItems.COVER_SCREEN.getStackForm(),
-                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.IV),
+                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.HV),
                     'B', batteryItem.getStackForm());
         }
         for (MetaValueItem batteryItem : batteryItems.get(LuV)) {
-            ModHandler.addShapedEnergyTransferRecipe("prospector_luv_" + batteryItem.unlocalizedName,
-                    MetaItems.PROSPECTOR_LUV.getStackForm(),
+            ModHandler.addShapedEnergyTransferRecipe("electric_prospector_luv_" + batteryItem.unlocalizedName,
+                    MetaItems.ELECTRIC_PROSPECTOR_LUV.getStackForm(),
                     batteryItem::isItemEqual, true, true,
                     "EPS", "CDC", "PBP",
                     'E', MetaItems.EMITTER_LuV.getStackForm(),
@@ -762,47 +720,5 @@ public class ToolRecipeHandler {
                     'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.LuV),
                     'B', batteryItem.getStackForm());
         }
-        //zpm
-        for (MetaValueItem batteryItem : batteryItems.get(ZPM)) {
-            ModHandler.addShapedEnergyTransferRecipe("prospector_zpm_" + batteryItem.unlocalizedName,
-                    MetaItems.PROSPECTOR_ZPM.getStackForm(),
-                    batteryItem::isItemEqual, true, true,
-                    "EPS", "CDC", "PBP",
-                    'E', MetaItems.EMITTER_ZPM.getStackForm(),
-                    'P', new UnificationEntry(OrePrefix.plate, NaquadahAlloy),
-                    'S', MetaItems.SENSOR_ZPM.getStackForm(),
-                    'D', MetaItems.COVER_SCREEN.getStackForm(),
-                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.ZPM),
-                    'B', batteryItem.getStackForm());
-        }
-        //uv
-        for (MetaValueItem batteryItem : batteryItems.get(UV)) {
-            ModHandler.addShapedEnergyTransferRecipe("prospector_uv_" + batteryItem.unlocalizedName,
-                    MetaItems.PROSPECTOR_UV.getStackForm(),
-                    batteryItem::isItemEqual, true, true,
-                    "EPS", "CDC", "PBP",
-                    'E', MetaItems.EMITTER_UV.getStackForm(),
-                    'P', new UnificationEntry(OrePrefix.plate, Darmstadtium),
-                    'S', MetaItems.SENSOR_UV.getStackForm(),
-                    'D', MetaItems.COVER_SCREEN.getStackForm(),
-                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.UV),
-                    'B', batteryItem.getStackForm());
-        }
-        /*
-        //uhv
-        for (MetaValueItem batteryItem : batteryItems.get(UHV)) {
-            ModHandler.addShapedEnergyTransferRecipe("prospector_uhv_" + batteryItem.unlocalizedName,
-                    MetaItems.PROSPECTOR_UHV.getStackForm(),
-                    batteryItem::isItemEqual, true, true,
-                    "EPS", "CDC", "PBP",
-                    'E', MetaItems.EMITTER_UHV.getStackForm(),
-                    'P', new UnificationEntry(OrePrefix.plate, Neutronium),
-                    'S', MetaItems.SENSOR_UHV.getStackForm(),
-                    'D', MetaItems.COVER_SCREEN.getStackForm(),
-                    'C', new UnificationEntry(OrePrefix.circuit, MarkerMaterials.Tier.UHV),
-                    'B', batteryItem.getStackForm());
-        }
-
-         */
     }
 }

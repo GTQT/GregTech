@@ -1440,8 +1440,20 @@ metaitem.voltage_coil.opv.tooltip=传奇线圈
 metaitem.voltage_coil.max.name=上限压线圈
 metaitem.voltage_coil.max.tooltip=至高线圈
 
+metaitem.oven_glove.name=烤箱手套
+metaitem.oven_glove_0.name=披萨手套
+metaitem.oven_glove_1.name=蛋糕手套
+metaitem.oven_glove_2.name=熔岩手套
+metaitem.oven_glove_3.name=烧烤手套
+metaitem.oven_glove.desc.1=自1890年起保护您的手指
+metaitem.oven_glove.desc.2=耐久：%s/%s
+metaitem.oven_glove.desc.broken=这副手套破损严重，无法保护你。你需要修理它。
+
+metaitem.nightvision_goggles.name=夜视护目镜
+
 metaitem.liquid_fuel_jetpack.name=液体燃料叶轮喷气背包
 metaitem.liquid_fuel_jetpack.tooltip=利用内燃发电机的燃料来提供推进动力
+
 metaitem.coal_jetpack.name=燃煤喷气背包
 gregtech.tooltip.coal_jetpack.steam=§7蒸汽：§e%s §7/ §e%s §7mB
 gregtech.tooltip.coal_jetpack.water=§7水：§e%s §7/ §e%s §7mB
@@ -1450,9 +1462,10 @@ gregtech.tooltip.coal_jetpack.heat_tooltip=温度：%,d K / %,d K
 gregtech.tooltip.coal_jetpack.flight=温度高于§e%s K§7才能飞行，温度越高升力越大
 gregtech.tooltip.coal_jetpack.fuel=燃烧固体燃料，把水烧成蒸汽
 gregtech.tooltip.coal_jetpack.open_ui=潜行右击打开锅炉界面
+
 metaitem.electric_jetpack.name=电力推进喷气背包
+
 metaitem.advanced_electric_jetpack.name=进阶推进喷气背包
-metaitem.nightvision_goggles.name=夜视护目镜
 
 metaitem.hazmat.chestplate.name=防化服胸甲
 metaitem.hazmat.leggings.name=防化服护腿
@@ -3188,21 +3201,46 @@ tile.laser_pipe_normal.name=激光传导线缆
 tile.laser_pipe_normal.tooltip1=§f无损§7传递能量，仅限直线摆放
 
 
-metaitem.prospector.lv.name=电动勘探扫描仪（LV）
-metaitem.prospector.mv.name=电动勘探扫描仪（MV）
-metaitem.prospector.hv.name=电动勘探扫描仪（HV）
-metaitem.prospector.ev.name=电动勘探扫描仪（EV）
-metaitem.prospector.iv.name=电动勘探扫描仪（IV）
-metaitem.prospector.luv.name=电动勘探扫描仪（LuV）
-metaitem.prospector.zpm.name=电动勘探扫描仪（ZPM）
-metaitem.prospector.uv.name=电动勘探扫描仪（UV）
-metaitem.prospector.uhv.name=电动勘探扫描仪（UHV）
+metaitem.prospector.lv.name=探矿仪（LV）
+metaitem.prospector.hv.name=探矿仪（HV）
+metaitem.prospector.luv.name=探矿仪（LuV）
+metaitem.electric_prospector.lv.name=电子探矿仪（LV）
+metaitem.electric_prospector.hv.name=电子探矿仪（HV）
+metaitem.electric_prospector.luv.name=电子探矿仪（LuV）
 metaitem.prospector.mode.ores=§a矿物勘探模式
+metaitem.prospector.mode.all_ores=§a矿物勘探模式（含贫瘠矿）
 metaitem.prospector.mode.bedrock_fluid=§b流体勘探模式
 metaitem.prospector.mode.bedrock_ore=§6基岩矿脉勘探模式
+metaitem.prospector.mode.pollution=§c污染勘探模式
 metaitem.prospector.tooltip.ores=在半径为%s个区块的范围内扫描矿物
 metaitem.prospector.tooltip.fluids=在半径为%s个区块的范围内扫描矿物与基岩流体矿脉
 metaitem.prospector.tooltip.bedrock_ore=在半径为%s个区块的范围内扫描矿物与基岩矿脉
+tooltip.detrav.scanner.durability=耐久： %s / %s
+tooltip.detrav.scanner.range=勘探范围(区块)： %s x %s
+tooltip.detrav.scanner.success.chance=扫描成功几率： §r%s%%
+tooltip.detrav.scanner.usage.button=右键岩石方块以勘探当前区域，右键基岩以勘探地下流体
+detrav.scanner.mode.0=设置模式：矿石
+detrav.scanner.mode.1=设置模式：矿石（含贫瘠矿石）
+detrav.scanner.mode.2=设置模式：地下流体
+detrav.scanner.mode.3=设置模式：污染
+detrav.scanner.distance.texts.0= §n位于当前区块§r，
+detrav.scanner.distance.texts.1= §n距离1-2区块§r，
+detrav.scanner.distance.texts.2= §n距离3-5区块§r，
+detrav.scanner.distance.texts.3= §n距离6-8区块§r，
+detrav.scanner.distance.texts.4= §n距离9区块及以上§r，
+detrav.scanner.found.texts.0=没有发现矿石
+detrav.scanner.found.texts.1= §8零星(1-9)§r.
+detrav.scanner.found.texts.2= §7少量(10-29)§r.
+detrav.scanner.found.texts.3= §2中等(30-59)§r.
+detrav.scanner.found.texts.4= §e较多(60-99)§r.
+detrav.scanner.found.texts.5= §d极多(100+)§r.
+detrav.scanner.found.texts.6=发现%s
+detrav.scanner.found.fluid=发现%s %s L
+detrav.scanner.success=全部区块勘探成功!
+detrav.scanner.fail.chunks=%s区块勘探失败，祝你下次好运！
+detrav.scanner.prospecting=正在勘探
+terminal.prospector.pollution=污染
+terminal.prospector.pollution.info=咒波污染：%s
 behavior.prospector.not_enough_energy=能量不足！
 behavior.prospector.added_waypoint=路径点已添加！
 metaitem.tricorder_scanner.name=便携式扫描仪

@@ -6,6 +6,7 @@ import net.minecraft.inventory.EntityEquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.DamageSource;
 
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public class DamageSources {
@@ -46,6 +47,14 @@ public class DamageSources {
         return TURBINE;
     }
 
+    public static DamageSource getHotItemDamage(@Nullable ItemStack damagingStack) {
+        return new DamageSourceHotItem(damagingStack);
+    }
+
+    public static DamageSource getColdItemDamage(@Nullable ItemStack damagingStack) {
+        return new DamageSourceColdItem(damagingStack);
+    }
+
     public static DamageSource getPlayerDamage(@Nullable EntityPlayer source) {
         ItemStack stack = source != null ? source.getHeldItemMainhand() : ItemStack.EMPTY;
         return DamageSourceHelper.createEntityDamageSource("player", source, stack);
@@ -54,5 +63,38 @@ public class DamageSources {
     public static DamageSource getMobDamage(@Nullable EntityLivingBase source) {
         ItemStack stack = source != null ? source.getItemStackFromSlot(EntityEquipmentSlot.MAINHAND) : ItemStack.EMPTY;
         return DamageSourceHelper.createEntityDamageSource("mob", source, stack);
+    }
+
+    /**
+     * Temperature damage caused by carrying an item. The damaging stack is kept so
+     * protection items can tell which held item caused the damage.
+     */
+    public static class DamageSourceItemTemperature extends DamageSource {
+        private final ItemStack damagingStack;
+
+        protected DamageSourceItemTemperature(@NotNull String damageType, @Nullable ItemStack damagingStack) {
+            super(damageType);
+            this.damagingStack = damagingStack;
+        }
+
+        @Nullable
+        public ItemStack getDamagingStack() {
+            return damagingStack;
+        }
+    }
+
+    public static class DamageSourceHotItem extends DamageSourceItemTemperature {
+
+        public DamageSourceHotItem(@Nullable ItemStack damagingStack) {
+            super("heat", damagingStack);
+            setFireDamage();
+        }
+    }
+
+    public static class DamageSourceColdItem extends DamageSourceItemTemperature {
+
+        public DamageSourceColdItem(@Nullable ItemStack damagingStack) {
+            super("frost", damagingStack);
+        }
     }
 }

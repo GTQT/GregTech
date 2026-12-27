@@ -5,16 +5,15 @@ import gregtech.api.worldgen.shape.SphereGenerator;
 import gregtech.common.worldgen.LootTableHelper;
 import gregtech.worldgen.impl.RubberTreeLayout;
 
+import net.jqwik.api.Assume;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.items.ItemStackHandler;
-
-import net.jqwik.api.Assume;
-import net.jqwik.api.ForAll;
-import net.jqwik.api.Property;
-import net.jqwik.api.constraints.IntRange;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,10 +21,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class WorldgenGeometryPropertyTest {
 
@@ -50,26 +46,6 @@ class WorldgenGeometryPropertyTest {
             @ForAll int cx1, @ForAll int cz1, @ForAll int cx2, @ForAll int cz2) {
         Assume.that(cx1 != cx2 || cz1 != cz2);
         assertNotEquals(GridGenerationMath.packChunkKey(cx1, cz1), GridGenerationMath.packChunkKey(cx2, cz2));
-    }
-
-    @Property
-    void leanOreProbabilityIsMonotonicFromInnerToOuterBox(
-            @ForAll @IntRange(min = 2, max = 30) int outerHalf,
-            @ForAll @IntRange(min = 0, max = 29) int r1,
-            @ForAll @IntRange(min = 0, max = 29) int r2) {
-        int inner = outerHalf / 2;
-        assertEquals(-1.0, GridGenerationMath.computeLeanOreProbability(
-                r1 % (inner + 1), r2 % (inner + 1), 0, outerHalf, outerHalf, outerHalf));
-        int span = outerHalf - inner;
-        int d1 = inner + 1 + (r1 % span);
-        int d2 = inner + 1 + (r2 % span);
-        int lo = Math.min(d1, d2);
-        int hi = Math.max(d1, d2);
-        double pLo = GridGenerationMath.computeLeanOreProbability(lo, 0, 0, outerHalf, outerHalf, outerHalf);
-        double pHi = GridGenerationMath.computeLeanOreProbability(hi, 0, 0, outerHalf, outerHalf, outerHalf);
-        assertTrue(pLo >= pHi);
-        assertTrue(pLo < GridGenerationMath.LEAN_ORE_PROB_NEAR);
-        assertTrue(pHi >= GridGenerationMath.LEAN_ORE_PROB_FAR - 1e-12);
     }
 
     @Property

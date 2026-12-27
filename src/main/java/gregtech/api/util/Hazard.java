@@ -194,11 +194,15 @@ public enum Hazard {
      * @param intensity raw damage per second, before armor
      */
     public final void applyTo(@NotNull EntityLivingBase entity, float intensity) {
+        applyTo(entity, intensity, null);
+    }
+
+    public final void applyTo(@NotNull EntityLivingBase entity, float intensity, @Nullable DamageSource sourceOverride) {
         if (intensity <= 0f || !entity.isEntityAlive()) return;
         float resisted = HazardMath.computeResistedHazardDamage(intensity, armorResistanceOf(entity));
         if (resisted <= 0f) return;
 
-        DamageSource source = damageSource.setDamageBypassesArmor();
+        DamageSource source = (sourceOverride == null ? damageSource : sourceOverride).setDamageBypassesArmor();
         entity.attackEntityFrom(source, resisted);
         EntityDamageUtil.damageArmorForHazard(entity, source, resisted);
         effect.apply(entity, intensity, resisted);
@@ -216,7 +220,7 @@ public enum Hazard {
     /** Applies every hazard this (material, prefix) pair carries. */
     public static void applyAll(@NotNull EntityLivingBase entity, @NotNull Material material,
                                 @NotNull OrePrefix prefix) {
-        applyAll(entity, material, prefix, hazard -> true);
+        applyAll(entity, material, prefix, hazard -> true, null);
     }
 
     /**
@@ -226,6 +230,17 @@ public enum Hazard {
      */
     public static void applyAll(@NotNull EntityLivingBase entity, @NotNull Material material,
                                 @NotNull OrePrefix prefix, @NotNull Predicate<Hazard> filter) {
+        applyAll(entity, material, prefix, filter, null);
+    }
+
+    /**
+     * Applies every hazard this (material, prefix) pair carries. When the hazard
+     * comes from a carried item stack, that stack is attached to heat damage so
+     * item-based protection can identify it.
+     */
+    public static void applyAll(@NotNull EntityLivingBase entity, @NotNull Material material,
+                                @NotNull OrePrefix prefix, @NotNull Predicate<Hazard> filter,
+                                @Nullable ItemStack damagingStack) {
         boolean applied = false;
         for (Hazard hazard : VALUES) {
             if (!filter.test(hazard)) continue;
@@ -240,7 +255,15 @@ public enum Hazard {
 
             // Each hazard clears the filter on its own account: shielding against heat does
             // not by itself shield against the cold of the same stack.
-            hazard.applyTo(entity, raw);
+            DamageSource source = null;
+            if (damagingStack != null) {
+                if (hazard == HEAT) {
+                    source = DamageSources.getHotItemDamage(damagingStack);
+                } else if (hazard == FROST) {
+                    source = DamageSources.getColdItemDamage(damagingStack);
+                }
+            }
+            hazard.applyTo(entity, raw, source);
             applied = true;
         }
     }

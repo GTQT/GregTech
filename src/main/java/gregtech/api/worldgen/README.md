@@ -11,7 +11,8 @@
 |---|---|
 | `gregtech.api.worldgen.config.OreDepositBuilder` | 普通矿脉（地下矿体 + 地表指示物） |
 | `gregtech.api.worldgen.config.BedrockFluidDepositBuilder` | 基岩流体矿脉（流体钻机抽取的那类） |
-| `gregtech.api.worldgen.config.WorldGenRegistry` | 注册表入口（`getOreDeposits()` / `addVeinDefinitions()` / `addNamedDimension()`） |
+| `gregtech.api.worldgen.config.SmallOreBuilder` | 独立小矿（与矿脉无关、按区块生成） |
+| `gregtech.api.worldgen.config.WorldGenRegistry` | 注册表入口（`getOreDeposits()` / `addVeinDefinitions()` / `addSmallOreDefinition()` / `addNamedDimension()`） |
 | `gregtech.api.worldgen.config.DepositBuilder` | 上述两个 builder 的公共基类（通用字段方法） |
 
 注册流程一句话：**builder 链式配置 → `build()` 构建定义 → `registry.addVeinDefinitions()` 注册**，
@@ -232,6 +233,25 @@ BedrockFluidDepositBuilder.definitionBuilder("myaddon/geyser_deposit")
 默认定义里 6 个主世界油田 + 1 个下界岩浆田全部在 `WorldgenDefinitions.registerBedrockFluidVeins`
 里，可以对照数值。
 
+### 4.1 独立小矿（与矿脉无关）
+
+独立小矿使用 `SmallOreBuilder`，不依赖矿脉的 shape/filler，每个区块按 `amount` 独立生成：
+
+```java
+SmallOreBuilder.definitionBuilder("myaddon/small_tin")
+        .material(Materials.Tin)
+        .heightRange(80, 220)                        // Y 范围 [min, max)
+        .amount(32)                                  // 每区块数量参数
+        .enableInDim(0, -1, 1)                       // 主世界、下界、末地
+        .buildAndRegister(WorldGenRegistry.INSTANCE);
+```
+
+- 生成时机在所有石材层之后、矿脉之前；只替换识别为 `StoneType` 的石头。
+- 每个定义按 `max(1, amount / 2 + random(amount) / 2)` 决定本区块尝试次数。
+- `enableInDim(int...)` / `enableInDim(String...)` 可多次调用，维度过滤按 OR 合并。
+- 默认没有启用任何维度，必须显式调用 `enableInDim(...)` 或 `dimensionFilter(...)`。
+- 默认定义见 `WorldgenDefinitions.registerSmallOres(...)`，目前移植了 GT5U 的主世界/下界/末地条目。
+
 ## 5. 高级：自定义 shape / filler / populator
 
 ### 5.1 大平板矿脉（SlabGenerator）
@@ -278,7 +298,7 @@ OreDepositBuilder.definitionBuilder("myaddon/anthracite_layer")
 关于尺寸与高度的三个数字：
 
 - **`getMaxSize()` 是各轴最大偏移的两倍**：`(radiusMax * 2, yRadius * 2, radiusMax * 2)`。引擎用
-  `getMaxSize().getY() / 2 + 4 = yRadius + 4` 收缩 `maxHeight`，用 X/Z 算贫矿壳——示例二 `yRadius = 3`
+  `getMaxSize().getY() / 2 + 4 = yRadius + 4` 收缩 `maxHeight`，用 X/Z 算伴生小矿的重叠范围——示例二 `yRadius = 3`
   收缩 7 格，`.minHeight(52).maxHeight(83)` 得到中心 Y 52~75、板子实际覆盖 49~78（还会被地形顶面再夹一次）。
 - **半径上限 48**：引擎只在矿脉中心所在的 3×3 chunk 网格（中心 ±48 格）内落块，越界的方块会被静默丢弃，
   所以构造器直接用 `IllegalArgumentException` 拦下 `radiusMax > 48`。
@@ -387,7 +407,7 @@ OreDepositBuilder.definitionBuilder("myaddon/cross_vein")
    - `VeinSystemInit` 会把它转成 bedrockOres 的 `VeinType` id（`/`→`_`），前缀保证唯一
 2. **`weight` 与 `density` 必填且非 0**（`OreDepositBuilder` 校验），`fluid` 必填（基岩流体校验）
 3. 矿脉材料的 `ore:` 写法已不存在——`layeredFill` 直接收 `Material`，底层自动映射 `Map<StoneType, IBlockState>`
-4. **`getMaxSize()` 必须是真实包围盒**：低估会让矿生成到高度上限之外，或让贫矿壳算错
+4. **`getMaxSize()` 必须是真实包围盒**：低估会让矿生成到高度上限之外，或让伴生小矿的重叠范围算错
 5. **薄板/薄层配 `layeredFill` 会退化**（primary 要 `layer ≥ 3`），薄结构建议 `simpleFill` / `weightRandomFill`
 6. **流体方块必须带 `LEVEL` 属性**（`BlockFluidBase`），`fluidBall` 目前有坐标偏移 bug，别用
 7. **`surfaceRock` 只对产出可统一到带 `ORE` 属性材料的矿脉生效**，石材球撒不出地表石
@@ -403,6 +423,7 @@ OreDepositBuilder.definitionBuilder("myaddon/cross_vein")
 |---|---|
 | `registerOverworldVeins` | 主世界层状矿脉 + 4 个石材球 + 原油球 |
 | `registerNetherVeins` / `registerEndVeins` | 下界 / 末地层状矿脉（用 `dimensionName` 过滤） |
+| `registerSmallOres` | GT5U 独立小矿（主世界 / 下界 / 末地条目） |
 | `registerBedrockFluidVeins` | 6 个主世界油田 + 下界岩浆田 |
 
 ## 9. builder 方法速查
@@ -421,3 +442,4 @@ OreDepositBuilder.definitionBuilder("myaddon/cross_vein")
 | `layeredFill` / `simpleFill` / `weightRandomFill` / `ignoreBedrockFill` / `stoneSmoothSphereFill` / `fluidFill` | `OreDepositBuilder` | filler |
 | `surfaceRock` / `surfaceBlock` / `fluidSpring` / `fluidBall` | `OreDepositBuilder` | populator |
 | `yields` / `depletion` / `fluid` | `BedrockFluidDepositBuilder` | 基岩流体矿脉 |
+| `material` / `heightRange` / `amount` / `enableInDim` / `dimensionFilter` | `SmallOreBuilder` | 独立小矿 |

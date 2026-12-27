@@ -19,7 +19,7 @@ import baubles.api.BaublesApi;
 import baubles.api.cap.IBaublesItemHandler;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 
 @GregTechModule(
@@ -33,7 +33,7 @@ public class BaublesModule extends IntegrationSubmodule {
     @NotNull
     @Override
     public List<Class<?>> getEventBusSubscribers() {
-        return Collections.singletonList(BaublesModule.class);
+        return Arrays.asList(BaublesModule.class, OvenGloveEventHandler.class);
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
@@ -54,6 +54,7 @@ public class BaublesModule extends IntegrationSubmodule {
         MetaItems.BATTERY_HV_SODIUM.addComponents(new BaubleBehavior(BaubleType.TRINKET));
         MetaItems.ENERGIUM_CRYSTAL.addComponents(new BaubleBehavior(BaubleType.TRINKET));
         MetaItems.LAPOTRON_CRYSTAL.addComponents(new BaubleBehavior(BaubleType.TRINKET));
+        MetaItems.OVEN_GLOVE.addComponents(new BaubleBehavior(BaubleType.RING));
         MetaItems.BATTERY_EV_VANADIUM.addComponents(new BaubleBehavior(BaubleType.TRINKET));
         MetaItems.BATTERY_IV_VANADIUM.addComponents(new BaubleBehavior(BaubleType.TRINKET));
         MetaItems.BATTERY_LUV_VANADIUM.addComponents(new BaubleBehavior(BaubleType.TRINKET));

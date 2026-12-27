@@ -193,10 +193,10 @@ public class MetaPrefixItem extends StandardMetaItem {
         // Pincers let a player handle a hot or cold stack bare-handed, at the cost of their own durability.
         // Only thermal stacks wear them out — a pair in hand should not decay on its own.
         if (Hazard.carriesThermal(material, prefix) && wearsOutPincers(entity)) {
-            Hazard.applyAll(entity, material, prefix, hazard -> !hazard.isThermal());
+            Hazard.applyAll(entity, material, prefix, hazard -> !hazard.isThermal(), itemStack);
             return;
         }
-        Hazard.applyAll(entity, material, prefix);
+        Hazard.applyAll(entity, material, prefix, hazard -> true, itemStack);
     }
 
     /**

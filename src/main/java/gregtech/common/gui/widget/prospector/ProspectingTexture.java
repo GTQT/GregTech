@@ -44,7 +44,7 @@ public class ProspectingTexture extends AbstractTexture {
         this.darkMode = darkMode;
         this.radius = radius;
         this.mode = mode;
-        if (this.mode == ProspectorMode.BEDROCK_FLUID || this.mode == ProspectorMode.BEDROCK_ORE) {
+        if (this.mode.isChunkMode()) {
             // noinspection unchecked
             map = new HashMap[(radius * 2 - 1)][(radius * 2 - 1)];
         } else {
@@ -85,7 +85,7 @@ public class ProspectingTexture extends AbstractTexture {
             return;
         }
 
-        if (this.mode == ProspectorMode.BEDROCK_FLUID || this.mode == ProspectorMode.BEDROCK_ORE) {
+        if (this.mode.isChunkMode()) {
             map[currentColumn][currentRow] = packet.map[0][0] == null ?
                     emptyTag : packet.map[0][0];
         } else {
@@ -106,12 +106,12 @@ public class ProspectingTexture extends AbstractTexture {
 
         for (int i = 0; i < wh; i++) {
             for (int j = 0; j < wh; j++) {
-                boolean isChunkMode = this.mode == ProspectorMode.BEDROCK_FLUID || this.mode == ProspectorMode.BEDROCK_ORE;
+                boolean isChunkMode = this.mode.isChunkMode();
                 Map<Integer, String> data = this.map[isChunkMode ? i / 16 : i][isChunkMode ? j / 16 : j];
                 // draw bg
                 image.setRGB(i, j, ((data == null) ^ darkMode) ? Color.darkGray.getRGB() : Color.WHITE.getRGB());
                 // draw ore
-                if (this.mode == ProspectorMode.ORE && data != null) {
+                if (this.mode.isOreMode() && data != null) {
                     for (String orePrefix : data.values()) {
                         if (!selected.equals(SELECTED_ALL) && !selected.equals(orePrefix)) continue;
                         MaterialStack mterialStack = OreDictUnifier.getMaterial(OreDictUnifier.get(orePrefix));
@@ -185,6 +185,19 @@ public class ProspectingTexture extends AbstractTexture {
                                     c.getRGB());
                         }
                     }
+                }
+            }
+        }
+        if (this.mode == ProspectorMode.POLLUTION) {
+            for (int cx = 0; cx < this.radius * 2 - 1; cx++) {
+                for (int cz = 0; cz < this.radius * 2 - 1; cz++) {
+                    if (this.map[cx][cz] == null || this.map[cx][cz].isEmpty()) continue;
+                    int amount = Integer.parseInt(this.map[cx][cz].get(1));
+                    if (amount <= 0) continue;
+                    int alpha = Math.min(0xB0, 0x18 + amount * 8);
+                    Gui.drawRect(x + cx * 16 + 1, y + cz * 16 + 1,
+                            x + cx * 16 + 15, y + cz * 16 + 15,
+                            alpha << 24 | 0xFF0000);
                 }
             }
         }

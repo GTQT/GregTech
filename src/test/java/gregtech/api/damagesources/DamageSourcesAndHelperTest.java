@@ -13,13 +13,8 @@ import net.minecraft.util.EntityDamageSource;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class DamageSourcesAndHelperTest {
 
@@ -67,5 +62,25 @@ class DamageSourcesAndHelperTest {
         assertSame(DamageSources.getTurbineDamage(), DamageSources.getTurbineDamage());
         assertEquals("player", DamageSources.getPlayerDamage(null).getDamageType());
         assertEquals("mob", DamageSources.getMobDamage(null).getDamageType());
+    }
+
+    @Test
+    void hotItemDamageSourceCarriesTheDamagingStack() {
+        ItemStack stack = new ItemStack(Items.IRON_INGOT);
+        DamageSource source = DamageSources.getHotItemDamage(stack);
+
+        assertTrue(source instanceof DamageSources.DamageSourceHotItem);
+        assertSame(stack, ((DamageSources.DamageSourceHotItem) source).getDamagingStack());
+        assertEquals("heat", source.getDamageType());
+    }
+
+    @Test
+    void coldItemDamageSourceCarriesTheDamagingStack() {
+        ItemStack stack = new ItemStack(Items.IRON_INGOT);
+        DamageSource source = DamageSources.getColdItemDamage(stack);
+
+        assertTrue(source instanceof DamageSources.DamageSourceColdItem);
+        assertSame(stack, ((DamageSources.DamageSourceColdItem) source).getDamagingStack());
+        assertEquals("frost", source.getDamageType());
     }
 }

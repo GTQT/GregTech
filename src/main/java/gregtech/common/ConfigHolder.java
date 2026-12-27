@@ -319,6 +319,13 @@ public class ConfigHolder {
 
     public static class WorldGenOptions {
 
+        @Config.Comment({ "Whether to place small ores as placer ores for an orevein.", "Default: true" })
+        public boolean oreveinPlacerOres = true;
+
+        @Config.Comment({ "Multiplier to control how many placer ores get generated.", "Default: 2" })
+        @Config.RangeInt(min = 0)
+        public int oreveinPlacerOresMultiplier = 2;
+
         @Config.Comment({ "Specifies the minimum number of veins in a section.", "Default: 1" })
         public int minVeinsInSection = 1;
 

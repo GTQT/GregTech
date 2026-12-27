@@ -1,30 +1,21 @@
 package gregtech.api.worldgen.generator;
 
-import gregtech.api.unification.material.Material;
-import gregtech.api.unification.ore.StoneType;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.random.XoShiRo256PlusPlusRandom;
 import gregtech.api.worldgen.config.OreDepositDefinition;
 import gregtech.api.worldgen.config.WorldGenRegistry;
-import gregtech.api.worldgen.filler.BlockFiller;
-import gregtech.api.worldgen.filler.FillerEntry;
-import gregtech.api.worldgen.filler.LayeredBlockFiller;
 import gregtech.api.worldgen.populator.IBlockModifierAccess;
 import gregtech.api.worldgen.populator.IVeinPopulator;
 import gregtech.api.worldgen.populator.VeinBufferPopulator;
 import gregtech.api.worldgen.populator.VeinChunkPopulator;
 import gregtech.api.worldgen.shape.IBlockGeneratorAccess;
 import gregtech.common.ConfigHolder;
-import gregtech.common.blocks.BlockLeanOre;
-import gregtech.common.blocks.BlockOre;
-import gregtech.common.blocks.MetaBlocks;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.BlockPos.MutableBlockPos;
-import net.minecraft.util.math.Vec3i;
 import net.minecraft.world.World;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.chunk.Chunk;
@@ -46,7 +37,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -206,7 +196,7 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
         }
     }
 
-    /** Writes veins, their chunk populators and the lean ore shells after all stone layers of the chunk were placed. */
+    /** Writes veins, their chunk populators and placer small ores after all stone layers of the chunk were placed. */
     public void populateOreLayers(World world, int chunkX, int chunkZ, Random random) {
         long chunkId = GridGenerationMath.packChunkKey(chunkX, chunkZ);
         ChunkDataEntry chunkDataEntry = dataByChunkPos.get(chunkId);
@@ -220,8 +210,16 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
                     ((VeinChunkPopulator) veinPopulator).populateChunk(world, chunkX, chunkZ, random, definition, this);
                 }
             }
+            if (ConfigHolder.worldgen.oreveinPlacerOres) {
+                for (OreDepositDefinition definition : chunkDataEntry.generatedOres) {
+                    if (!definition.isVein()) continue;
+                    BlockPos veinCenter = veinGeneratedMap.get(definition);
+                    if (veinCenter != null) {
+                        SmallOreGenerator.generateOreVeinSmallOres(world, definition, veinCenter, chunkX, chunkZ);
+                    }
+                }
+            }
         }
-        scatterLeanOres(world, chunkX, chunkZ);
     }
 
     @Override
@@ -346,138 +344,6 @@ public class CachedGridEntry implements GridEntryInfo, IBlockGeneratorAccess, IB
             dataEntry.setBlock(localX, worldY, localZ, definition, index);
         }
     }
-
-    // === Lean Ore Scattering ===
-
-    /**
-     * Scatters lean ore blocks in a hollow box around each vein.
-     *
-     * <p>Treating the normal ore area (the vein's max-size bounding box) as the inner box, the lean
-     * ore shell is the region between it and the outer box — the inner box scaled up by 2 around the
-     * same center. Probability linearly increases from 1/25 (outer surface) to 1/16 (inner surface).
-     */
-    private void scatterLeanOres(World world, int chunkX, int chunkZ) {
-        if (veinGeneratedMap == null || veinGeneratedMap.isEmpty()) return;
-
-        // 散落循环中的全部读写都发生在本区块内，可直接访问区块存储而无需走 World API
-        Chunk chunk = world.getChunk(chunkX, chunkZ);
-        ExtendedBlockStorage[] storage = chunk.getBlockStorageArray();
-        boolean extended = WorldHeightCompat.isExtended(world);
-        boolean wroteAnything = false;
-
-        int chunkBaseX = chunkX * 16;
-        int chunkBaseZ = chunkZ * 16;
-        long worldSeed = world.getSeed();
-
-        for (Map.Entry<OreDepositDefinition, BlockPos> entry : veinGeneratedMap.entrySet()) {
-            OreDepositDefinition definition = entry.getKey();
-            BlockPos veinCenter = entry.getValue();
-
-            // 小盒子（正常矿区域）半宽 = maxSize / 2，大盒子 = 小盒子以中心等比例放大 2 倍，半宽 = maxSize
-            Vec3i maxSize = definition.getShapeGenerator().getMaxSize();
-            int outerHalfX = maxSize.getX();
-            int outerHalfY = maxSize.getY();
-            int outerHalfZ = maxSize.getZ();
-
-            if (!GridGenerationMath.isChunkNearLeanShell(veinCenter.getX(), veinCenter.getZ(),
-                    chunkBaseX, chunkBaseZ, outerHalfX, outerHalfZ)) {
-                continue;
-            }
-
-            Set<Material> materials = collectPrimaryMaterials(definition);
-            if (materials.isEmpty()) continue;
-
-            // 贫瘠矿方块只与主材料相关、与候选位置无关，每条矿脉确定一次即可，
-            // 避免数千个候选位置各自重复扫描 MetaBlocks.LEAN_ORES
-            BlockLeanOre leanBlock = null;
-            for (Material material : materials) {
-                leanBlock = findLeanOreBlock(material);
-                if (leanBlock != null) break;
-            }
-            if (leanBlock == null) continue;
-
-            // 盒壳垂直范围：以矿脉中心为中心，上下各一个大盒半宽
-            int yMin = veinCenter.getY() - outerHalfY;
-            int yMax = veinCenter.getY() + outerHalfY;
-            int yRange = yMax - yMin;
-
-            long seed = worldSeed ^ ((long) chunkX << 32) ^ chunkZ ^
-                    ((long) veinCenter.getX() << 16) ^ veinCenter.getZ();
-            Random rand = new Random(seed);
-            MutableBlockPos pos = new MutableBlockPos();
-
-            for (int localX = 0; localX < 16; localX++) {
-                for (int localZ = 0; localZ < 16; localZ++) {
-                    int worldX = chunkBaseX + localX;
-                    int worldZ = chunkBaseZ + localZ;
-
-                    int ddx = Math.abs(worldX - veinCenter.getX());
-                    int ddz = Math.abs(worldZ - veinCenter.getZ());
-                    // 水平方向已超出大盒子时，任意高度都不可能落在盒壳内，快速剪枝
-                    if (ddx > outerHalfX || ddz > outerHalfZ) continue;
-
-                    for (int dy = 0; dy <= yRange; dy++) {
-                        int y = yMin + dy;
-                        if (y <= minY) continue;
-
-                        int ddy = Math.abs(y - veinCenter.getY());
-                        // 小盒子内是正常矿区域，跳过；外盒按归一化距离线性插值概率
-                        double prob = GridGenerationMath.computeLeanOreProbability(
-                                ddx, ddy, ddz, outerHalfX, outerHalfY, outerHalfZ);
-                        if (prob < 0.0 || rand.nextFloat() > prob) continue;
-
-                        // 盒内读写全部直通区块存储，绕开 World#getBlockState/setBlockState 的完整路径
-                        pos.setPos(worldX, y, worldZ);
-                        IBlockState currentState = getBlockStateFast(world, storage, pos, extended);
-                        StoneType stoneType = StoneType.computeStoneType(currentState, world, pos);
-                        if (stoneType == null) continue;
-
-                        IBlockState leanState = leanBlock.getOreBlock(stoneType);
-                        // 不满足快速写入条件（光照/方块实体）时内部自动回退 World API
-                        setBlockStateDirect(world, storage, pos, leanState, extended);
-                        wroteAnything = true;
-                    }
-                }
-            }
-        }
-
-        // 直接写入存储不会自动标记区块脏，有实际写入时需手动补上，否则更改可能不会保存
-        if (wroteAnything) {
-            chunk.setModified(true);
-        }
-    }
-
-    /**
-     * Collects the primary ore materials from a vein definition's layered filler.
-     */
-    private static Set<Material> collectPrimaryMaterials(OreDepositDefinition definition) {
-        Set<Material> materials = new HashSet<>();
-        BlockFiller filler = definition.getBlockFiller();
-        if (filler instanceof LayeredBlockFiller layered) {
-            FillerEntry primary = layered.getPrimary();
-            for (IBlockState state : primary.getPossibleResults()) {
-                Block block = state.getBlock();
-                if (block instanceof BlockOre oreBlock) {
-                    materials.add(oreBlock.material);
-                }
-            }
-        }
-        return materials;
-    }
-
-    /**
-     * Finds the {@link BlockLeanOre} instance for the given material.
-     */
-    private static BlockLeanOre findLeanOreBlock(Material material) {
-        for (BlockLeanOre block : MetaBlocks.LEAN_ORES) {
-            if (block.material == material) {
-                return block;
-            }
-        }
-        return null;
-    }
-
-    // === End Lean Ore Scattering ===
 
     // === Direct Chunk Storage Access ===
 

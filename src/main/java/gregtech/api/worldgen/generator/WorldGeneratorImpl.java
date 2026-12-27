@@ -48,12 +48,14 @@ public class WorldGeneratorImpl implements IWorldGenerator {
                         chunkZ));
             }
         }
-        // Two passes: every stone layer (non-vein deposit) of all nine grid entries is written before the first vein.
+        // Two passes for non-vein deposits and veins, plus the independent small-ore layer in between: every stone
+        // layer of all nine grid entries is written before small ores and before the first vein.
         // Otherwise a sphere from a grid entry processed later would overwrite the stone around veins that were
         // already written, leaving those veins on their old base block (deepslate ores inside a marble sphere).
         for (CachedGridEntry entry : entries) {
             entry.populateStoneLayers(world, chunkX, chunkZ);
         }
+        SmallOreGenerator.generateChunk(world, chunkX, chunkZ);
         for (CachedGridEntry entry : entries) {
             entry.populateOreLayers(world, chunkX, chunkZ, random);
         }

@@ -32,6 +32,9 @@ public class WorldGenRegistry {
     private final Int2ObjectMap<String> namedDimensions = new Int2ObjectOpenHashMap<>();
 
     private final List<OreDepositDefinition> registeredVeinDefinitions = new java.util.ArrayList<>();
+    private final List<SmallOreDefinition> registeredSmallOreDefinitions = new java.util.ArrayList<>();
+    private final List<SmallOreDefinition> registeredSmallOreDefinitionsView =
+            Collections.unmodifiableList(registeredSmallOreDefinitions);
     private final List<BedrockFluidDepositDefinition> registeredBedrockVeinDefinitions = new java.util.ArrayList<>();
     private final Map<WorldProvider, WorldOreVeinCache> oreVeinCache = new WeakHashMap<>();
 
@@ -124,8 +127,19 @@ public class WorldGenRegistry {
         registeredBedrockVeinDefinitions.add(definition);
     }
 
+    /**
+     * 代码注册独立小矿定义。
+     */
+    public void addSmallOreDefinition(SmallOreDefinition definition) {
+        registeredSmallOreDefinitions.add(definition);
+    }
+
     List<OreDepositDefinition> getRegisteredOreDeposits() {
         return Collections.unmodifiableList(registeredVeinDefinitions);
+    }
+
+    List<SmallOreDefinition> getRegisteredSmallOreDefinitions() {
+        return registeredSmallOreDefinitionsView;
     }
 
     List<BedrockFluidDepositDefinition> getRegisteredBedrockVeinDeposits() {
@@ -138,6 +152,10 @@ public class WorldGenRegistry {
 
     public static List<BedrockFluidDepositDefinition> getBedrockVeinDeposits() {
         return INSTANCE.getRegisteredBedrockVeinDeposits();
+    }
+
+    public static List<SmallOreDefinition> getSmallOreDefinitions() {
+        return INSTANCE.getRegisteredSmallOreDefinitions();
     }
 
     public static Int2ObjectMap<String> getNamedDimensions() {

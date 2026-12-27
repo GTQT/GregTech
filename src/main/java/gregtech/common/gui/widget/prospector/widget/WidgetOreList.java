@@ -65,6 +65,7 @@ public class WidgetOreList extends DraggableScrollableWidgetGroup {
     public void addOres(Set<String> ores, ProspectorMode mode) {
         switch (mode) {
             case ORE:
+            case ALL_ORES:
                 ores.stream().sorted().forEach(this::addOre);
                 break;
             case BEDROCK_FLUID:

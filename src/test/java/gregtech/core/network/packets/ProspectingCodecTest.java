@@ -6,10 +6,7 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ProspectingCodecTest {
 
@@ -51,7 +48,7 @@ class ProspectingCodecTest {
             packet.addBlock(0, 0, 0, "metadata");
             packet.addBlock(0, 1, 0, "water");
             PacketProspecting read = PacketProspecting.readPacketData(packet.writePacketData());
-            assertEquals(mode == ProspectorMode.ORE, packet.ores.contains("metadata"));
+            assertEquals(mode.isOreMode(), packet.ores.contains("metadata"));
             assertEquals(packet.ores, read.ores);
             assertFalse(read.ores.isEmpty());
             assertTrue(read.ores.contains("water"));

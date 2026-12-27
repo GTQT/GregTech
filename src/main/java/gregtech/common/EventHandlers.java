@@ -11,6 +11,7 @@ import gregtech.api.unification.material.Materials;
 import gregtech.api.util.BlockUtility;
 import gregtech.api.util.CapesRegistry;
 import gregtech.api.util.DimensionHazardHandler;
+import gregtech.api.util.FluidContainerHazardHandler;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.virtualregistry.VirtualEnderRegistry;
 import gregtech.api.worldgen.bedrockFluids.BedrockFluidVeinSaveData;
@@ -25,7 +26,6 @@ import gregtech.common.metatileentities.multi.electric.centralmonitor.MetaTileEn
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.entity.EntityOtherPlayerMP;
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
@@ -269,6 +269,7 @@ public class EventHandlers {
         EntityPlayer player = event.player;
         if (event.phase == TickEvent.Phase.START && !player.world.isRemote) {
             DimensionHazardHandler.onPlayerTick(player);
+            FluidContainerHazardHandler.onPlayerTick(player);
 
             IAttributeInstance movementSpeed = player.getEntityAttribute(SharedMonsterAttributes.MOVEMENT_SPEED);
             if (movementSpeed == null) return;

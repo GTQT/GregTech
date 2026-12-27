@@ -566,15 +566,13 @@ public final class MetaItems {
     public static MetaItem<?>.MetaValueItem POWER_UNIT_IV;
 
     public static MetaItem<?>.MetaValueItem NANO_SABER;
+
     public static MetaItem<?>.MetaValueItem PROSPECTOR_LV;
-    public static MetaItem<?>.MetaValueItem PROSPECTOR_MV;
     public static MetaItem<?>.MetaValueItem PROSPECTOR_HV;
-    public static MetaItem<?>.MetaValueItem PROSPECTOR_EV;
-    public static MetaItem<?>.MetaValueItem PROSPECTOR_IV;
     public static MetaItem<?>.MetaValueItem PROSPECTOR_LUV;
-    public static MetaItem<?>.MetaValueItem PROSPECTOR_ZPM;
-    public static MetaItem<?>.MetaValueItem PROSPECTOR_UV;
-    public static MetaItem<?>.MetaValueItem PROSPECTOR_UHV;
+    public static MetaItem<?>.MetaValueItem ELECTRIC_PROSPECTOR_LV;
+    public static MetaItem<?>.MetaValueItem ELECTRIC_PROSPECTOR_HV;
+    public static MetaItem<?>.MetaValueItem ELECTRIC_PROSPECTOR_LUV;
 
     public static MetaItem<?>.MetaValueItem MINING_LASER;
 
@@ -626,6 +624,8 @@ public final class MetaItems {
     public static MetaItem<?>.MetaValueItem VOLTAGE_COIL_UV;
 
     public static MetaItem<?>.MetaValueItem CLIPBOARD;
+
+    public static MetaItem<?>.MetaValueItem OVEN_GLOVE;
 
     public static ArmorMetaItem<?>.ArmorMetaValueItem NIGHTVISION_GOGGLES;
 
@@ -844,6 +844,7 @@ public final class MetaItems {
     public static MetaItem<?>.MetaValueItem WIRELESS_ENERGY_COVER_OUTPUT_UXV;
     public static MetaItem<?>.MetaValueItem WIRELESS_ENERGY_COVER_OUTPUT_OPV;
     public static MetaItem<?>.MetaValueItem WIRELESS_ENERGY_COVER_OUTPUT_MAX;
+
 
     private static final List<OrePrefix> orePrefixes = new ArrayList<>();
 
