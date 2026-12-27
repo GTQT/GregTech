@@ -20,6 +20,7 @@ import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.GhostCircuitSlotWidget;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.util.GTTransferUtils;
+import gregtech.api.util.TaskScheduler;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.common.covers.filter.ItemFilterContainer;
@@ -164,11 +165,12 @@ public class MetaTileEntityHugeItemBus extends MetaTileEntityMultiblockNotifiabl
 
     @Override
     public void setWorkingEnabled(boolean workingEnabled) {
+        if (this.workingEnabled == workingEnabled) return;
         this.workingEnabled = workingEnabled;
         World world = getWorld();
-        if (world != null && !world.isRemote) {
-            writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
-        }
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
+        markDirty();
+        writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
     }
 
     @Override
@@ -318,8 +320,6 @@ public class MetaTileEntityHugeItemBus extends MetaTileEntityMultiblockNotifiabl
 
         int backgroundHeight = gridTop + rowSize * 18 + 94;
 
-        IItemHandlerModifiable handler = largeSlotItemStackHandler;
-
         ModularPanel panel = GTGuis.createPanel(this, backgroundWidth, backgroundHeight)
                 .child(IKey.lang(getMetaFullName()).asWidget().pos(5, 5))
                 .child(SlotGroupWidget.playerInventory(false).left(7).bottom(7))
@@ -336,25 +336,20 @@ public class MetaTileEntityHugeItemBus extends MetaTileEntityMultiblockNotifiabl
                         .minElementMargin(0, 0)
                         .minColWidth(18).minRowHeight(18)
                         .alignX(0.5f)
-                        .mapTo(rowSize, rowSize * rowSize, index -> new ItemSlot()
-                                .slot(new ModularSlot(handler, index) {
-
-                                    @Override
-                                    public int getSlotStackLimit() {
-                                        return getSlotCapacity();
-                                    }
-                                }
-                                        .ignoreMaxStackSize(true)
-                                        .slotGroup("item_inv")
-                                        .changeListener((newItem, onlyAmountChanged, client, init) -> {
-                                            if (onlyAmountChanged &&
-                                                    handler instanceof GTItemStackHandler gtHandler) {
-                                                gtHandler.onContentsChanged(index);
-                                            }
-                                        })
-                                        .accessibility(!isExportHatch, true))));
+                        .mapTo(rowSize, rowSize * rowSize, index -> new ItemSlot().slot(itemSlot(index))));
 
         return panel;
+    }
+
+    ModularSlot itemSlot(int index) {
+        ModularSlot slot = new ModularSlot(largeSlotItemStackHandler, index) {
+            @Override
+            public int getSlotStackLimit() {
+                return getSlotCapacity();
+            }
+        };
+        return MetaTileEntityItemBus.trackedSlot(slot, largeSlotItemStackHandler, !isExportHatch, this::markDirty, null)
+                .ignoreMaxStackSize(true).slotGroup("item_inv");
     }
 
     @Override

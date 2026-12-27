@@ -22,6 +22,7 @@ import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.GhostCircuitSlotWidget;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.TaskScheduler;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.common.covers.filter.FluidFilterContainer;
@@ -263,16 +264,7 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
             widgets.add(new ArrayList<>());
             for (int j = 0; j < rowSize; j++) {
                 int index = i * rowSize + j;
-                IItemHandlerModifiable handler = isExportHatch ? getExportItems() : getImportItems();
-                widgets.get(i).add(new ItemSlot()
-                        .slot(new ModularSlot(handler, index)
-                                .slotGroup("item_inv")
-                                .changeListener((newItem, onlyAmountChanged, client, init) -> {
-                                    if (onlyAmountChanged && handler instanceof GTItemStackHandler gtHandler) {
-                                        gtHandler.onContentsChanged(index);
-                                    }
-                                })
-                                .accessibility(!isExportHatch, true)));
+                widgets.get(i).add(new ItemSlot().slot(itemSlot(index)));
             }
 
             IFluidTank tankHandler = dualHandler.getTankAt(i);
@@ -309,9 +301,16 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
         return panel;
     }
 
+    ModularSlot itemSlot(int index) {
+        ModularSlot slot = new ModularSlot(isExportHatch ? getExportItems() : getImportItems(), index);
+        IItemHandlerModifiable backing = isExportHatch ? exportItems : importItems;
+        return MetaTileEntityItemBus.trackedSlot(slot, backing, !isExportHatch, this::markDirty, dualHandler)
+                .slotGroup("item_inv");
+    }
+
     @Override
     protected void registerSidePanelButtons(@NotNull SidePanel sidePanel) {
-        BooleanSyncValue workingValue = new BooleanSyncValue(() -> workingEnabled, val -> workingEnabled = val);
+        BooleanSyncValue workingValue = new BooleanSyncValue(this::isWorkingEnabled, this::setWorkingEnabled);
         sidePanel.add(new ToggleButton()
                 .value(workingValue)
                 .overlay(GTGuiTextures.BUTTON_DUAL_OUTPUT)
@@ -407,11 +406,12 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
 
     @Override
     public void setWorkingEnabled(boolean workingEnabled) {
+        if (this.workingEnabled == workingEnabled) return;
         this.workingEnabled = workingEnabled;
         World world = getWorld();
-        if (world != null && !world.isRemote) {
-            writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
-        }
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
+        markDirty();
+        writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
     }
 
     @Override

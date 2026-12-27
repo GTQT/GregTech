@@ -1,7 +1,7 @@
 package gregtech.integration.jei.basic;
 
 import gregtech.api.GTValues;
-import gregtech.api.gui.GuiTextures;
+import gregtech.api.mui.GTGuiTextures;
 import gregtech.common.metatileentities.MetaTileEntities;
 
 import net.minecraft.client.Minecraft;
@@ -29,8 +29,8 @@ public class ModeratorCategory extends BasicRecipeCategory<ModeratorInfo, Modera
         super("moderator", "fission.moderator.name", guiHelper.createBlankDrawable(176, 70), guiHelper);
 
         this.icon = guiHelper.createDrawableIngredient(MetaTileEntities.FISSION_REACTOR.getStackForm());
-        this.slot = guiHelper.drawableBuilder(GuiTextures.SLOT.imageLocation, 0, 0, 18, 18).setTextureSize(18, 18)
-                .build();
+        this.slot = guiHelper.drawableBuilder(GTGuiTextures.SLOT.getLocation(), 0, 0, 18, 18)
+                .setTextureSize(18, 18).build();
     }
 
     @Nullable

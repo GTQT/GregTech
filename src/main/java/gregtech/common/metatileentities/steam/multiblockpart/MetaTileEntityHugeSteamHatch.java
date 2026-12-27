@@ -26,7 +26,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
-import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.IFluidTank;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -44,7 +43,6 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widgets.RichTextWidget;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
-import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -169,13 +167,9 @@ public class MetaTileEntityHugeSteamHatch extends MetaTileEntityMultiblockPart
                 .child(new GTFluidSlot().syncHandler(tankSyncHandler)
                         .pos(69, 52)
                         .disableBackground())
-                .child(new ItemSlot().slot(new ModularSlot(this.importItems, 0)
-                                .slotGroup("item_inv")
-                                .filter(itemStack -> FluidUtil.getFluidHandler(itemStack) != null))
+                .child(new ItemSlot().slot(MetaTileEntitySteamHatch.containerSlot(this, true))
                         .pos(90, 16))
-                .child(new ItemSlot().slot(new ModularSlot(this.exportItems, 0)
-                                .slotGroup("item_inv")
-                                .accessibility(false, true))
+                .child(new ItemSlot().slot(MetaTileEntitySteamHatch.containerSlot(this, false))
                         .pos(90, 53));
     }
 

@@ -12,7 +12,6 @@ import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.capability.impl.NotifiableItemStackHandler;
-import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.AbilityInstances;
@@ -23,6 +22,7 @@ import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.GhostCircuitSlotWidget;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.TaskScheduler;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.common.metatileentities.MetaTileEntities;
@@ -267,19 +267,7 @@ public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
             widgets.add(new ArrayList<>());
             for (int j = 0; j < rowSize; j++) {
                 int index = i * rowSize + j;
-                IItemHandlerModifiable handler = commonItems;
-                widgets.get(i)
-                        .add(new ItemSlot()
-                                .slot(new ModularSlot(handler, index)
-                                        .slotGroup("item_inv")
-                                        .changeListener((newItem, onlyAmountChanged, client, init) -> {
-                                            if (onlyAmountChanged &&
-                                                    handler instanceof GTItemStackHandler gtHandler) {
-                                                gtHandler.onContentsChanged(index);
-                                            }
-                                        })
-                                        .accessibility(true, true)));
-
+                widgets.get(i).add(new ItemSlot().slot(itemSlot(index)));
             }
             widgets.get(i).add(new GTFluidSlot()
                     .syncHandler(GTFluidSlot.sync(commonFluids.getTankAt(i))
@@ -299,9 +287,13 @@ public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
                         .matrix(widgets));
     }
 
+    ModularSlot itemSlot(int index) {
+        return MetaTileEntityItemBus.trackedSlot(commonItems, index, true, this::markDirty).slotGroup("item_inv");
+    }
+
     @Override
     protected void registerSidePanelButtons(@NotNull SidePanel sidePanel) {
-        BooleanSyncValue workingValue = new BooleanSyncValue(() -> workingEnabled, val -> workingEnabled = val);
+        BooleanSyncValue workingValue = new BooleanSyncValue(this::isWorkingEnabled, this::setWorkingEnabled);
         sidePanel.add(new ToggleButton()
                 .value(workingValue)
                 .overlay(GTGuiTextures.BUTTON_DUAL_OUTPUT)
@@ -356,11 +348,12 @@ public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
 
     @Override
     public void setWorkingEnabled(boolean workingEnabled) {
+        if (this.workingEnabled == workingEnabled) return;
         this.workingEnabled = workingEnabled;
         World world = getWorld();
-        if (world != null && !world.isRemote) {
-            writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
-        }
+        if (world == null || world.isRemote || TaskScheduler.isPreviewWorld(world.getClass())) return;
+        markDirty();
+        writeCustomData(GregtechDataCodes.WORKING_ENABLED, buf -> buf.writeBoolean(workingEnabled));
     }
 
     @Override
