@@ -169,14 +169,27 @@ public class MetaTileEntitySteamHatch extends MetaTileEntityMultiblockPart
                 .child(new GTFluidSlot().syncHandler(tankSyncHandler)
                         .pos(69, 52)
                         .disableBackground())
-                .child(new ItemSlot().slot(new ModularSlot(this.importItems, 0)
-                                .slotGroup("item_inv")
-                                .filter(itemStack -> FluidUtil.getFluidHandler(itemStack) != null))
+                .child(new ItemSlot().slot(containerSlot(this, true))
                         .pos(90, 16))
-                .child(new ItemSlot().slot(new ModularSlot(this.exportItems, 0)
-                                .slotGroup("item_inv")
-                                .accessibility(false, true))
+                .child(new ItemSlot().slot(containerSlot(this, false))
                         .pos(90, 53));
+    }
+
+    static ModularSlot containerSlot(MetaTileEntity hatch, boolean input) {
+        IItemHandlerModifiable inventory = input ? hatch.getImportItems() : hatch.getExportItems();
+        ModularSlot slot = new ModularSlot(inventory, 0)
+                .slotGroup("item_inv")
+                .accessibility(input, true)
+                .canDragInto(input)
+                .changeListener((stack, amountOnly, client, init) -> {
+                    if (client || init || (input && !amountOnly && !stack.isEmpty())) return;
+                    if (inventory instanceof GTItemStackHandler handler) {
+                        handler.onContentsChanged(0);
+                    } else {
+                        hatch.markDirty();
+                    }
+                });
+        return input ? slot.filter(stack -> FluidUtil.getFluidHandler(stack) != null) : slot;
     }
 
     @Override
