@@ -1,6 +1,7 @@
 package gregtech.common.metatileentities.multi.multiblockpart;
 
 import gregtech.api.GTValues;
+import gregtech.api.capability.DualHandler;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
@@ -353,17 +354,22 @@ public class MetaTileEntityItemBus extends MetaTileEntityMultiblockNotifiablePar
     }
 
     static ModularSlot trackedSlot(IItemHandlerModifiable inventory, int index, boolean input, Runnable markDirty) {
-        return new ModularSlot(inventory, index)
-                .accessibility(input, true)
+        return trackedSlot(new ModularSlot(inventory, index), inventory, input, markDirty, null);
+    }
+
+    static ModularSlot trackedSlot(ModularSlot slot, IItemHandlerModifiable backing, boolean input,
+                                   Runnable markDirty, @Nullable DualHandler dualHandler) {
+        return slot.accessibility(input, true)
                 .canDragInto(input)
                 .changeListener((stack, amountOnly, client, init) -> {
                     // Empty-hand pickup can split the live stack to zero without a handler write.
                     if (client || init || (input && !amountOnly && !stack.isEmpty())) return;
-                    if (inventory instanceof GTItemStackHandler gtHandler) {
-                        gtHandler.onContentsChanged(index);
+                    if (backing instanceof GTItemStackHandler gtHandler) {
+                        gtHandler.onContentsChanged(slot.getSlotIndex());
                     } else {
                         markDirty.run();
                     }
+                    if (dualHandler != null) dualHandler.onContentsChanged();
                 });
     }
 

@@ -276,8 +276,6 @@ public class MetaTileEntityMoldItemBus extends MetaTileEntityMultiblockNotifiabl
                 rowSize * 18 + 14); // Bus Inv width
         int backgroundHeight = 18 + 18 * rowSize + 94;
 
-        IItemHandlerModifiable handler = importItems;
-
         return GTGuis.createPanel(this, backgroundWidth, backgroundHeight)
                 .child(IKey.lang(getMetaFullName()).asWidget().pos(5, 5))
                 .child(SlotGroupWidget.playerInventory(false).left(7).bottom(7))
@@ -287,16 +285,11 @@ public class MetaTileEntityMoldItemBus extends MetaTileEntityMultiblockNotifiabl
                         .minElementMargin(0, 0)
                         .minColWidth(18).minRowHeight(18)
                         .alignX(0.5f)
-                        .mapTo(rowSize, rowSize * rowSize, index -> new ItemSlot()
-                                .slot(new ModularSlot(handler, index)
-                                        .slotGroup("item_inv")
-                                        .changeListener((newItem, onlyAmountChanged, client, init) -> {
-                                            if (onlyAmountChanged &&
-                                                    handler instanceof GTItemStackHandler gtHandler) {
-                                                gtHandler.onContentsChanged(index);
-                                            }
-                                        })
-                                        .accessibility(true, true))));
+                        .mapTo(rowSize, rowSize * rowSize, index -> new ItemSlot().slot(itemSlot(index))));
+    }
+
+    ModularSlot itemSlot(int index) {
+        return MetaTileEntityItemBus.trackedSlot(importItems, index, true, this::markDirty).slotGroup("item_inv");
     }
 
     @Override
