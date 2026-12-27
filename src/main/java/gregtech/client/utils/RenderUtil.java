@@ -34,6 +34,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import codechicken.lib.vec.Matrix4;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.GuiDraw;
+import com.cleanroommc.modularui.drawable.UITexture;
 import com.cleanroommc.modularui.integration.recipeviewer.RecipeViewerGhostIngredientSlot;
 import com.cleanroommc.modularui.theme.SlotTheme;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
@@ -458,18 +459,25 @@ public class RenderUtil {
 
     public static void renderTextureArea(TextureArea textureArea, float x, float y, float width, float height,
                                          float z) {
-        double imageU = textureArea.offsetX;
-        double imageV = textureArea.offsetY;
-        double imageWidth = textureArea.imageWidth;
-        double imageHeight = textureArea.imageHeight;
-        Minecraft.getMinecraft().renderEngine.bindTexture(textureArea.imageLocation);
+        renderTextureQuad(textureArea.imageLocation, x, y, width, height, z, textureArea.offsetX, textureArea.offsetY,
+                textureArea.offsetX + textureArea.imageWidth, textureArea.offsetY + textureArea.imageHeight);
+    }
+
+    public static void renderUITexture(UITexture texture, float x, float y, float width, float height, float z) {
+        renderTextureQuad(texture.getLocation(), x, y, width, height, z,
+                texture.u0, texture.v0, texture.u1, texture.v1);
+    }
+
+    private static void renderTextureQuad(ResourceLocation location, float x, float y, float width, float height,
+                                          float z, double u0, double v0, double u1, double v1) {
+        Minecraft.getMinecraft().renderEngine.bindTexture(location);
         Tessellator tessellator = Tessellator.getInstance();
         BufferBuilder bufferbuilder = tessellator.getBuffer();
         bufferbuilder.begin(7, DefaultVertexFormats.POSITION_TEX);
-        bufferbuilder.pos(x, y + height, z).tex(imageU, imageV + imageHeight).endVertex();
-        bufferbuilder.pos(x + width, y + height, z).tex(imageU + imageWidth, imageV + imageHeight).endVertex();
-        bufferbuilder.pos(x + width, y, z).tex(imageU + imageWidth, imageV).endVertex();
-        bufferbuilder.pos(x, y, z).tex(imageU, imageV).endVertex();
+        bufferbuilder.pos(x, y + height, z).tex(u0, v1).endVertex();
+        bufferbuilder.pos(x + width, y + height, z).tex(u1, v1).endVertex();
+        bufferbuilder.pos(x + width, y, z).tex(u1, v0).endVertex();
+        bufferbuilder.pos(x, y, z).tex(u0, v0).endVertex();
         tessellator.draw();
     }
 
