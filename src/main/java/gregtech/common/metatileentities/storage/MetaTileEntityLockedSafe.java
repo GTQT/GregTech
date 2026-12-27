@@ -1,17 +1,12 @@
 package gregtech.common.metatileentities.storage;
 
 import gregtech.api.GTValues;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.widgets.LabelWidget;
-import gregtech.api.gui.widgets.ProgressWidget;
-import gregtech.api.gui.widgets.ProgressWidget.MoveType;
-import gregtech.api.gui.widgets.ServerWidgetGroup;
-import gregtech.api.gui.widgets.SlotWidget;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.IFastRenderMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.mui.GTGuiTextures;
+import gregtech.api.mui.GTGuis;
 import gregtech.api.recipes.crafting.Component;
 import gregtech.api.recipes.ingredients.GTRecipeInput;
 import gregtech.api.recipes.ingredients.GTRecipeItemInput;
@@ -47,12 +42,28 @@ import codechicken.lib.render.pipeline.ColourMultiplier;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
+import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.factory.PosGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
+import com.cleanroommc.modularui.theme.WidgetTheme;
+import com.cleanroommc.modularui.theme.WidgetThemeEntry;
+import com.cleanroommc.modularui.value.DoubleValue;
+import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
+import com.cleanroommc.modularui.value.sync.IntSyncValue;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.value.sync.SyncHandlers;
+import com.cleanroommc.modularui.widget.ParentWidget;
+import com.cleanroommc.modularui.widgets.ProgressWidget;
+import com.cleanroommc.modularui.widgets.slot.IOnSlotChanged;
+import com.cleanroommc.modularui.widgets.slot.ItemSlot;
+import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.Random;
-import java.util.function.DoubleSupplier;
 
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_CONTENTS_SEED;
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_LOCKED_STATE;
@@ -64,12 +75,12 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
             new Cuboid6(3 / 16.0, 0 / 16.0, 3 / 16.0, 13 / 16.0, 14 / 16.0, 13 / 16.0));
     private static Component[] ALLOWED_COMPONENTS;
     private final ItemStackHandler unlockComponents = new GTItemStackHandler(this, 2);
-    private final ItemStackHandler safeLootInventory = new GTItemStackHandler(this, 27);
+    private final GTItemStackHandler safeLootInventory = new GTItemStackHandler(this, 27);
     private int unlockProgress = -1;
     private int unlockComponentTier = 1;
     private boolean isSafeUnlocked = false;
     private long unlockComponentsSeed = 0L;
-    private final ItemStackHandler unlockInventory = new GTItemStackHandler(this, 2) {
+    private final GTItemStackHandler unlockInventory = new GTItemStackHandler(this, 2) {
 
         @NotNull
         @Override
@@ -352,37 +363,86 @@ public class MetaTileEntityLockedSafe extends MetaTileEntity implements IFastRen
     }
 
     @Override
-    protected ModularUI createUI(EntityPlayer entityPlayer) {
-        DoubleSupplier supplier = () -> 0.2 + (unlockProgress / (MAX_UNLOCK_PROGRESS * 1.0)) * 0.8;
-        ModularUI.Builder builder = ModularUI.defaultBuilder()
-                .widget(new ProgressWidget(supplier, 5, 5, 166, 74,
-                        GuiTextures.PROGRESS_BAR_UNLOCK,
-                        MoveType.VERTICAL_INVERTED))
-                .bindPlayerInventory(entityPlayer.inventory);
+    public boolean usesMui2() {
+        return true;
+    }
 
-        ServerWidgetGroup lockedGroup = new ServerWidgetGroup(() -> !isSafeUnlocked && unlockProgress < 0);
-        lockedGroup.addWidget(new LabelWidget(5, 20, "gregtech.machine.locked_safe.malfunctioning"));
-        lockedGroup.addWidget(new LabelWidget(5, 30, "gregtech.machine.locked_safe.requirements"));
+    @Override
+    public ModularPanel buildUI(PosGuiData data, PanelSyncManager syncManager, UISettings settings) {
+        IntSyncValue progress = new IntSyncValue(() -> unlockProgress);
+        BooleanSyncValue unlocked = new BooleanSyncValue(this::isSafeUnlocked);
+        syncManager.syncValue("unlock_progress", progress);
+        syncManager.syncValue("unlocked", unlocked);
 
-        lockedGroup.addWidget(
-                new SlotWidget(unlockInventory, 0, 70, 40, false, true).setBackgroundTexture(GuiTextures.SLOT));
-        lockedGroup.addWidget(
-                new SlotWidget(unlockInventory, 1, 70 + 18, 40, false, true).setBackgroundTexture(GuiTextures.SLOT));
+        ParentWidget<?> locked = new ParentWidget<>().name("locked").pos(0, 0).size(176, 79);
+        ParentWidget<?> loot = new ParentWidget<>().name("loot").pos(0, 0).size(176, 79);
+        Runnable updateVisibility = () -> {
+            locked.setEnabled(!unlocked.getBoolValue() && progress.getIntValue() < 0);
+            loot.setEnabled(unlocked.getBoolValue());
+        };
+        progress.setChangeListener(updateVisibility);
+        unlocked.setChangeListener(updateVisibility);
+        updateVisibility.run();
 
-        lockedGroup.addWidget(new SlotWidget(unlockComponents, 0, 70, 58, false, false));
-        lockedGroup.addWidget(new SlotWidget(unlockComponents, 1, 70 + 18, 58, false, false));
-
-        ServerWidgetGroup unlockedGroup = new ServerWidgetGroup(() -> isSafeUnlocked);
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 9; col++) {
-                unlockedGroup.addWidget(new SlotWidget(safeLootInventory, col + row * 9,
-                        8 + col * 18, 15 + row * 18, true, false));
-            }
+        locked.child(IKey.lang("gregtech.machine.locked_safe.malfunctioning").asWidget().pos(5, 20).size(166, 9));
+        locked.child(IKey.lang("gregtech.machine.locked_safe.requirements").asWidget().pos(5, 30).size(166, 9));
+        for (int i = 0; i < unlockInventory.getSlots(); i++) {
+            ModularSlot input = SyncHandlers.itemSlot(unlockInventory, i).accessibility(true, false)
+                    .filter(stack -> syncManager.isClient() ? locked.isEnabled() :
+                            !isSafeUnlocked() && unlockProgress < 0)
+                    .singletonSlotGroup().changeListener(trackChanges(unlockInventory, i));
+            locked.child(new ItemSlot().slot(input).pos(70 + 18 * i, 40).background(GTGuiTextures.SLOT));
+            locked.child(new ItemSlot().pos(70 + 18 * i, 58)
+                    .slot(SyncHandlers.itemSlot(unlockComponents, i).accessibility(false, false).canDragInto(false))
+                    .disableThemeBackground(true).disableHoverThemeBackground(true));
         }
 
-        return builder.widget(unlockedGroup)
-                .widget(lockedGroup)
-                .build(getHolder(), entityPlayer);
+        for (int i = 0; i < safeLootInventory.getSlots(); i++) {
+            ModularSlot output = new ModularSlot(safeLootInventory, i) {
+                @Override
+                public boolean canTakeStack(EntityPlayer player) {
+                    return (syncManager.isClient() ? unlocked.getBoolValue() : isSafeUnlocked()) &&
+                            super.canTakeStack(player);
+                }
+            }.accessibility(false, true).canDragInto(false).changeListener(trackChanges(safeLootInventory, i));
+            loot.child(new ItemSlot().slot(output).pos(8 + i % 9 * 18, 15 + i / 9 * 18)
+                    .disableThemeBackground(true).disableHoverThemeBackground(true));
+        }
+
+        return GTGuis.createPanel(this, 176, 176)
+                .child(new UnlockProgressBar(progress))
+                .bindPlayerInventory()
+                .child(loot)
+                .child(locked);
+    }
+
+    private static final class UnlockProgressBar extends ProgressWidget {
+
+        private UnlockProgressBar(IntSyncValue progress) {
+            pos(5, 5).size(166, 74);
+            texture(GTGuiTextures.PROGRESS_BAR_UNLOCK, 74);
+            direction(ProgressWidget.Direction.UP);
+            value(new DoubleValue.Dynamic(() -> 0.2 + (progress.getIntValue() / (MAX_UNLOCK_PROGRESS * 1.0)) * 0.8,
+                    null));
+        }
+
+        @SideOnly(Side.CLIENT)
+        @Override
+        public void draw(ModularGuiContext context, WidgetThemeEntry<?> entry) {
+            WidgetTheme theme = getActiveWidgetTheme(entry, isHovering());
+            getEmptyTexture().draw(context, 0, 0, getArea().width, getArea().height, theme);
+            float covered = getProgressUV(1.0f - getCurrentProgress());
+            if (covered > 0) {
+                getFullTexture()[0].drawSubArea(0, 0, getArea().width, getArea().height * covered,
+                        0, 0, 1, covered, theme);
+            }
+        }
+    }
+
+    private static IOnSlotChanged trackChanges(GTItemStackHandler inventory, int index) {
+        return (stack, amountOnly, client, init) -> {
+            if (!client && !init && (amountOnly || stack.isEmpty())) inventory.onContentsChanged(index);
+        };
     }
 
     @Override

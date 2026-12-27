@@ -769,6 +769,8 @@ public class GTGuiTextures {
             ColorType.DEFAULT);
     public static final UITexture PROGRESS_BAR_SLICE = progressBar("textures/gui/progress_bar/progress_bar_slice.png",
             ColorType.DEFAULT);
+    public static final UITexture PROGRESS_BAR_UNLOCK = progressBar(
+            "textures/gui/progress_bar/progress_bar_unlock.png", 166, 144);
     public static final UITexture PROGRESS_BAR_UNPACKER = progressBar(
             "textures/gui/progress_bar/progress_bar_unpacker.png", ColorType.DEFAULT);
     public static final UITexture PROGRESS_BAR_WIREMILL = progressBar(
