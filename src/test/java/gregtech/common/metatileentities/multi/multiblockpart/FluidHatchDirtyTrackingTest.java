@@ -27,6 +27,7 @@ import java.lang.reflect.Field;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -78,7 +79,7 @@ class FluidHatchDirtyTrackingTest {
         }
     }
 
-    private static Stream<Arguments> worlds() throws IllegalAccessException {
+    static Stream<Arguments> worlds() throws IllegalAccessException {
         return Stream.of(Arguments.of(new QueuedUnloadTestWorld(true), 0),
                 Arguments.of(modularPreview(), 0), Arguments.of(new HeadlessServerWorld(), 1));
     }
@@ -150,6 +151,23 @@ class FluidHatchDirtyTrackingTest {
         assertNull(tank.drain(0, true));
         assertEquals(capacity, tank.getFluidAmount());
         assertEquals(1, dirtyCount);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void lockedExportRejectsNullWithoutChangingItsFilter(boolean steam) {
+        MetaTileEntityFluidHatch hatch = hatch(steam, true);
+        NBTTagCompound data = hatch.writeToNBT(new NBTTagCompound());
+        data.setBoolean("IsLocked", true);
+        data.setTag("LockedFluid", new FluidStack(FluidRegistry.WATER, 1).writeToNBT(new NBTTagCompound()));
+        hatch.readFromNBT(data);
+        assertFalse(hatch.fluidTank.test(null));
+        assertEquals(0, hatch.fluidTank.fill(null, false));
+        assertEquals(0, hatch.fluidTank.fill(null, true));
+        assertEquals(0, hatch.fluidTank.fill(new FluidStack(FluidRegistry.LAVA, 1), true));
+        assertEquals(1, hatch.fluidTank.fill(new FluidStack(FluidRegistry.WATER, 1), false));
+        assertNull(hatch.fluidTank.getFluid());
+        assertEquals(0, dirtyCount);
     }
 
     @ParameterizedTest
