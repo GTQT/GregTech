@@ -1,7 +1,7 @@
 package gregtech.integration.jei.basic;
 
 import gregtech.api.GTValues;
-import gregtech.api.gui.GuiTextures;
+import gregtech.api.mui.GTGuiTextures;
 import gregtech.common.metatileentities.MetaTileEntities;
 
 import net.minecraft.client.Minecraft;
@@ -30,9 +30,9 @@ public class FissionFuelCategory extends BasicRecipeCategory<FissionFuelInfo, Fi
         super("fission_fuel", "fission.fuel.name", guiHelper.createBlankDrawable(176, 90), guiHelper);
 
         this.icon = guiHelper.createDrawableIngredient(MetaTileEntities.FISSION_REACTOR.getStackForm());
-        this.slot = guiHelper.drawableBuilder(GuiTextures.SLOT.imageLocation, 0, 0, 18, 18).setTextureSize(18, 18)
-                .build();
-        this.arrow = guiHelper.drawableBuilder(GuiTextures.PROGRESS_BAR_ARROW.imageLocation, 0, 20, 20, 20)
+        this.slot = guiHelper.drawableBuilder(GTGuiTextures.SLOT.getLocation(), 0, 0, 18, 18)
+                .setTextureSize(18, 18).build();
+        this.arrow = guiHelper.drawableBuilder(GTGuiTextures.PROGRESS_BAR_ARROW.getLocation(), 0, 20, 20, 20)
                 .setTextureSize(20, 40).build();
     }
 
