@@ -2,12 +2,6 @@ package gregtech.common.metatileentities.multi.multiblockpart;
 
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IFuelRodHandler;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.widgets.AdvancedTextWidget;
-import gregtech.api.gui.widgets.BlockableSlotWidget;
-import gregtech.api.gui.widgets.ClickButtonWidget;
-import gregtech.api.gui.widgets.SlotWidget;
 import gregtech.api.items.itemhandlers.LockableItemStackHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
@@ -18,6 +12,8 @@ import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.SCMultiblockAbility;
 import gregtech.api.metatileentity.multiblock.nuclear.fission.FissionFuelRegistry;
 import gregtech.api.metatileentity.multiblock.nuclear.fission.components.FuelRod;
+import gregtech.api.mui.GTGuiTextures;
+import gregtech.api.mui.GTGuis;
 import gregtech.api.unification.material.properties.IFissionFuelStats;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
@@ -32,7 +28,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -42,6 +37,18 @@ import net.minecraftforge.items.ItemStackHandler;
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
+import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.drawable.Rectangle;
+import com.cleanroommc.modularui.factory.PosGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.utils.Alignment;
+import com.cleanroommc.modularui.value.sync.DoubleSyncValue;
+import com.cleanroommc.modularui.value.sync.GenericSyncValue;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.cleanroommc.modularui.widgets.slot.ItemSlot;
+import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -91,31 +98,56 @@ public class MetaTileEntityFuelRodImportBus extends MetaTileEntityMultiblockNoti
         return new LockableItemStackHandler(this, false);
     }
 
-    private ModularUI.Builder createUITemplate(EntityPlayer player) {
-        ModularUI.Builder builder = ModularUI.builder(GuiTextures.BACKGROUND, 176, 163).label(10, 5, getMetaFullName());
+    @Override
+    public boolean usesMui2() {
+        return true;
+    }
 
-        builder.widget(new BlockableSlotWidget(importItems, 0, 40, 18, true, true)
-                .setIsBlocked(this::isLocked).setBackgroundTexture(GuiTextures.SLOT));
+    @Override
+    public ModularPanel buildUI(PosGuiData data, PanelSyncManager syncManager, UISettings settings) {
+        syncManager.registerSlotGroup("item_inv", 1);
+        DoubleSyncValue depletion = new DoubleSyncValue(this::getCurrentDepletionRatio);
+        GenericSyncValue<ItemStack> depleted = GenericSyncValue.forItem(this::getDepletedFuel, null);
+        syncManager.syncValue("depletion", depletion);
+        syncManager.syncValue("depleted_rod", depleted);
+        syncManager.registerSyncedAction("void_partial_fuel", false, true, buffer -> voidPartialFuel());
 
-        builder.widget(new SlotWidget(partialFuelDisplay, 0, 118, 18, false, false)
-                .setBackgroundTexture(GuiTextures.MAINTENANCE_ICON));
+        ModularSlot fuel = new ModularSlot(importItems, 0) {
+            @Override
+            public boolean canTakeStack(EntityPlayer player) {
+                return !isLocked() && super.canTakeStack(player);
+            }
+        };
+        MetaTileEntityItemBus.trackedSlot(fuel, importItems, true, this::markDirty, null).slotGroup("item_inv");
+        ModularSlot display = new ModularSlot(partialFuelDisplay, 0)
+                .accessibility(false, false).canDragInto(false);
 
-        builder.widget(new ClickButtonWidget(140, 18, 18, 18, "", (d) -> voidPartialFuel())
-                .setTooltipText("gregtech.gui.void_fuel")
-                .setButtonTexture(GuiTextures.BUTTON_VOID_NONE)
-                .setShouldClientCallback(true));
-
-        builder.widget(new AdvancedTextWidget(10, 43, (list) -> {
-            list.add(new TextComponentTranslation("gregtech.gui.fission.depletion",
-                    String.format("%.2f", getCurrentDepletionRatio() * 100)));
-        }, 0));
-        builder.widget(new AdvancedTextWidget(10, 60, (list) -> {
-            ItemStack depleted = getDepletedFuel();
-            String translation = depleted.getItem().getItemStackDisplayName(depleted);
-            list.add(new TextComponentTranslation("gregtech.gui.fission.depleted_rod", translation.substring(0, Math.min(translation.length(), 18)) + "..."));
-        }, 0));
-
-        return builder.bindPlayerInventory(player.inventory, GuiTextures.SLOT, 7, 80);
+        return GTGuis.defaultPanel(this)
+                .child(IKey.lang(getMetaFullName()).alignment(Alignment.CenterLeft).asWidget()
+                        .pos(10, 5).size(156, 10))
+                .child(new ItemSlot().slot(fuel).pos(40, 18).background(GTGuiTextures.SLOT))
+                .child(new Rectangle().color(0x80404040).asWidget().pos(41, 19).size(16)
+                        .disableHoverThemeBackground(true).setEnabledIf(widget -> isLocked()))
+                .child(new ItemSlot().slot(display).pos(118, 18).background(GTGuiTextures.MAINTENANCE_ICON)
+                        .disableHoverThemeBackground(true))
+                .child(new ButtonWidget<>().name("void_partial_fuel").pos(140, 18).size(18)
+                        .background(GTGuiTextures.OVERLAY_VOID_NONE).disableHoverThemeBackground(true)
+                        .addTooltipLine(IKey.lang("gregtech.gui.void_fuel"))
+                        .onMousePressed(button -> {
+                            syncManager.callSyncedAction("void_partial_fuel");
+                            return true;
+                        }))
+                .child(IKey.lang("gregtech.gui.fission.depletion",
+                        () -> new Object[] { String.format("%.2f", depletion.getDoubleValue() * 100) })
+                        .color(0xFF000000).shadow(false).alignment(Alignment.CenterLeft).asWidget()
+                        .pos(10, 43).size(156, 10))
+                .child(IKey.lang("gregtech.gui.fission.depleted_rod", () -> {
+                    ItemStack stack = depleted.getValue();
+                    String name = stack.getItem().getItemStackDisplayName(stack);
+                    return new Object[] { name.substring(0, Math.min(name.length(), 18)) + "..." };
+                }).color(0xFF000000).shadow(false).alignment(Alignment.CenterLeft).asWidget()
+                        .pos(10, 60).size(156, 10))
+                .bindPlayerInventory();
     }
 
     public double getCurrentDepletionRatio() {
@@ -145,7 +177,8 @@ public class MetaTileEntityFuelRodImportBus extends MetaTileEntityMultiblockNoti
 
             @Override
             public @NotNull ItemStack getStackInSlot(int slot) {
-                return getLockedObject();
+                World world = getWorld();
+                return world != null && world.isRemote ? super.getStackInSlot(slot) : getLockedObject();
             }
         };
     }
@@ -156,11 +189,6 @@ public class MetaTileEntityFuelRodImportBus extends MetaTileEntityMultiblockNoti
         if (!getWorld().isRemote && getOffsetTimer() % 5 == 0) {
             pullItemsFromNearbyHandlers(getFrontFacing());
         }
-    }
-
-    @Override
-    protected ModularUI createUI(EntityPlayer entityPlayer) {
-        return createUITemplate(entityPlayer).build(getHolder(), entityPlayer);
     }
 
     @Override
