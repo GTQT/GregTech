@@ -12,6 +12,7 @@ import gregtech.client.renderer.texture.cube.AlignedOrientedOverlayRenderer;
 import gregtech.client.renderer.texture.cube.LDPipeOverlayRenderer;
 import gregtech.client.renderer.texture.cube.OrientedOverlayRenderer;
 import gregtech.client.renderer.texture.cube.SidedCubeRenderer;
+import gregtech.client.renderer.texture.cube.SimpleCubeRenderer;
 import gregtech.client.renderer.texture.cube.SimpleOrientedCubeRenderer;
 import gregtech.client.renderer.texture.cube.SimpleOverlayRenderer;
 import gregtech.client.renderer.texture.cube.SimpleSidedCubeRenderer;
@@ -76,6 +77,10 @@ public class Textures {
             "casings/solid/machine_primitive_bricks");
     public static final SimpleOverlayRenderer COKE_BRICKS = new SimpleOverlayRenderer(
             "casings/solid/machine_coke_bricks");
+    public static final SimpleCubeRenderer COKE_BRICKS_CUBE = new SimpleCubeRenderer(
+            "blocks/casings/solid/machine_coke_bricks");
+    public static final SimpleCubeRenderer PRIMITIVE_BRICKS_CUBE = new SimpleCubeRenderer(
+            "blocks/casings/solid/machine_primitive_bricks");
     public static final SimpleOverlayRenderer HEAT_PROOF_CASING = new SimpleOverlayRenderer(
             "casings/solid/machine_casing_heatproof");
     public static final SimpleOverlayRenderer FROST_PROOF_CASING = new SimpleOverlayRenderer(

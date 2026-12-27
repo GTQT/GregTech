@@ -48,7 +48,7 @@ public class MetaTileEntityCokeOvenHatch extends MetaTileEntityMultiblockPart {
     @Override
     public ICubeRenderer getBaseTexture() {
         if(getController()==null)
-            return Textures.COKE_BRICKS;
+            return Textures.COKE_BRICKS_CUBE;
         return super.getBaseTexture();
     }
 

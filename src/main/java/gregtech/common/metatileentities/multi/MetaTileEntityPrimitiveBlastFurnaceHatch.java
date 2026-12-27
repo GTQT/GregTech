@@ -39,7 +39,7 @@ public class MetaTileEntityPrimitiveBlastFurnaceHatch extends MetaTileEntityMult
     @Override
     public ICubeRenderer getBaseTexture() {
         if(getController()==null)
-            return Textures.PRIMITIVE_BRICKS;
+            return Textures.PRIMITIVE_BRICKS_CUBE;
         return super.getBaseTexture();
     }
 
