@@ -12,7 +12,6 @@ import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.ItemHandlerProxy;
 import gregtech.api.capability.impl.NotifiableItemStackHandler;
-import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.AbilityInstances;
@@ -267,19 +266,7 @@ public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
             widgets.add(new ArrayList<>());
             for (int j = 0; j < rowSize; j++) {
                 int index = i * rowSize + j;
-                IItemHandlerModifiable handler = commonItems;
-                widgets.get(i)
-                        .add(new ItemSlot()
-                                .slot(new ModularSlot(handler, index)
-                                        .slotGroup("item_inv")
-                                        .changeListener((newItem, onlyAmountChanged, client, init) -> {
-                                            if (onlyAmountChanged &&
-                                                    handler instanceof GTItemStackHandler gtHandler) {
-                                                gtHandler.onContentsChanged(index);
-                                            }
-                                        })
-                                        .accessibility(true, true)));
-
+                widgets.get(i).add(new ItemSlot().slot(itemSlot(index)));
             }
             widgets.get(i).add(new GTFluidSlot()
                     .syncHandler(GTFluidSlot.sync(commonFluids.getTankAt(i))
@@ -297,6 +284,10 @@ public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
                         .minColWidth(18).minRowHeight(18)
                         .leftRel(0.5f)
                         .matrix(widgets));
+    }
+
+    ModularSlot itemSlot(int index) {
+        return MetaTileEntityItemBus.trackedSlot(commonItems, index, true, this::markDirty).slotGroup("item_inv");
     }
 
     @Override

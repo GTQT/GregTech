@@ -263,16 +263,7 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
             widgets.add(new ArrayList<>());
             for (int j = 0; j < rowSize; j++) {
                 int index = i * rowSize + j;
-                IItemHandlerModifiable handler = isExportHatch ? getExportItems() : getImportItems();
-                widgets.get(i).add(new ItemSlot()
-                        .slot(new ModularSlot(handler, index)
-                                .slotGroup("item_inv")
-                                .changeListener((newItem, onlyAmountChanged, client, init) -> {
-                                    if (onlyAmountChanged && handler instanceof GTItemStackHandler gtHandler) {
-                                        gtHandler.onContentsChanged(index);
-                                    }
-                                })
-                                .accessibility(!isExportHatch, true)));
+                widgets.get(i).add(new ItemSlot().slot(itemSlot(index)));
             }
 
             IFluidTank tankHandler = dualHandler.getTankAt(i);
@@ -307,6 +298,13 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
                         .matrix(widgets));
 
         return panel;
+    }
+
+    ModularSlot itemSlot(int index) {
+        ModularSlot slot = new ModularSlot(isExportHatch ? getExportItems() : getImportItems(), index);
+        IItemHandlerModifiable backing = isExportHatch ? exportItems : importItems;
+        return MetaTileEntityItemBus.trackedSlot(slot, backing, !isExportHatch, this::markDirty, dualHandler)
+                .slotGroup("item_inv");
     }
 
     @Override

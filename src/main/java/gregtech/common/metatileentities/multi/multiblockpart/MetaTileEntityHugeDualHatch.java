@@ -285,25 +285,7 @@ public class MetaTileEntityHugeDualHatch extends MetaTileEntityMultiblockNotifia
             widgets.add(new ArrayList<>());
             for (int j = 0; j < rowSize; j++) {
                 int index = i * rowSize + j;
-                IItemHandlerModifiable handler = isExportHatch ? getExportItems() : getImportItems();
-                widgets.get(i)
-                        .add(new ItemSlot()
-                                .slot(new ModularSlot(handler, index) {
-
-                                    @Override
-                                    public int getSlotStackLimit() {
-                                        return getSlotCapacity();
-                                    }
-                                }
-                                        .ignoreMaxStackSize(true)
-                                        .slotGroup("item_inv")
-                                        .changeListener((newItem, onlyAmountChanged, client, init) -> {
-                                            if (onlyAmountChanged &&
-                                                    handler instanceof LargeSlotItemStackHandler gtHandler) {
-                                                gtHandler.onContentsChanged(index);
-                                            }
-                                        })
-                                        .accessibility(!isExportHatch, true)));
+                widgets.get(i).add(new ItemSlot().slot(itemSlot(index)));
             }
 
             IFluidTank tankHandler = dualHandler.getTankAt(i);
@@ -338,6 +320,17 @@ public class MetaTileEntityHugeDualHatch extends MetaTileEntityMultiblockNotifia
                         .matrix(widgets));
 
         return panel;
+    }
+
+    ModularSlot itemSlot(int index) {
+        ModularSlot slot = new ModularSlot(isExportHatch ? getExportItems() : getImportItems(), index) {
+            @Override
+            public int getSlotStackLimit() {
+                return getSlotCapacity();
+            }
+        };
+        return MetaTileEntityItemBus.trackedSlot(slot, largeSlotItemStackHandler, !isExportHatch,
+                this::markDirty, dualHandler).ignoreMaxStackSize(true).slotGroup("item_inv");
     }
 
     @Override
