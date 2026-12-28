@@ -1,21 +1,6 @@
 package gregtech.common.metatileentities.multi.multiblockpart;
 
 import gregtech.api.capability.IWirelessController;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.widgets.AdvancedTextWidget;
-import gregtech.api.gui.resources.FluxWirelessTextures;
-import gregtech.api.gui.resources.IGuiTexture;
-import gregtech.api.gui.widgets.FluxActionButtonWidget;
-import gregtech.api.gui.widgets.FluxChannelListWidget;
-import gregtech.api.gui.widgets.FluxChannelSelectorWidget;
-import gregtech.api.gui.widgets.FluxInventoryRangeWidget;
-import gregtech.api.gui.widgets.FluxSwitchWidget;
-import gregtech.api.gui.widgets.FluxTabGroup;
-import gregtech.api.gui.widgets.FluxTabListRenderer;
-import gregtech.api.gui.widgets.FluxTextFieldWidget;
-import gregtech.api.gui.widgets.FluxWirelessBackgroundWidget;
-import gregtech.api.gui.widgets.WidgetGroup;
-import gregtech.api.gui.widgets.tab.IGuiTextureTabInfo;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.AbilityInstances;
@@ -27,16 +12,14 @@ import gregtech.api.wireless.WirelessEnergyService;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityPowerSubstation;
+import gregtech.common.mui.WirelessChannelPanel;
 import gregtech.common.wireless.WirelessEnergyServiceImpl;
-import gregtech.common.wireless.WirelessChannelUi;
 
 import net.minecraft.client.resources.I18n;
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -44,6 +27,10 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import codechicken.lib.render.CCRenderState;
 import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Matrix4;
+import com.cleanroommc.modularui.factory.PosGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -237,185 +224,13 @@ public class MetaTileEntityWirelessController extends MetaTileEntityMultiblockPa
     }
 
     @Override
-    protected ModularUI createUI(EntityPlayer player) {
-        UUID playerId = player.getUniqueID();
-        String[] editedChannelName = { getChannelName(playerId) };
-        String[] newChannelName = { "" };
-        boolean[] wirelessEnabled = { isWirelessCharging(playerId) };
-        int[] wirelessRange = { getWirelessSlotMask(playerId) };
-        FluxTabGroup<WidgetGroup> tabs = new FluxTabGroup<>(0, 0,
-                new FluxTabListRenderer(0, 1, 2, 4, 6, 7));
-
-        WidgetGroup home = new WidgetGroup(0, 0, 176, 166);
-        home.addWidget(new FluxChannelSelectorWidget(20, 8, () -> getChannelName(playerId)));
-        home.addWidget(translatedLabel(20, 30, "gregtech.wireless.gui.pss_transfer",
-                () -> new Object[] { getMaxTransferPerTick() }, 0xFFB4B4B4));
-        home.addWidget(translatedLabel(20, 42, "gregtech.wireless.gui.energy",
-                () -> new Object[] { getStored(playerId) }, 0xFFB4B4B4));
-        home.addWidget(translatedLabel(20, 54, "gregtech.wireless.gui.input_rate",
-                () -> new Object[] { getInput(playerId) }, 0xFFB4B4B4));
-        home.addWidget(translatedLabel(20, 66, "gregtech.wireless.gui.output_rate",
-                () -> new Object[] { getOutput(playerId) }, 0xFFB4B4B4));
-
-        WidgetGroup selection = new WidgetGroup(0, 0, 176, 166);
-        selection.addWidget(translatedLabel(19, 10, "gregtech.wireless.gui.sort.name",
-                () -> new Object[0], 0xFFB4B4B4));
-        selection.addWidget(translatedLabel(122, 10, "gregtech.wireless.gui.total",
-                () -> new Object[] { WirelessChannelUi.getChannels(playerId).size() }, 0xFFB4B4B4));
-        selection.addWidget(new FluxChannelListWidget(15, 22, () -> WirelessChannelUi.getChannels(playerId),
-                () -> channelId, this::setChannelId));
-
-        WidgetGroup wireless = new WidgetGroup(0, 0, 176, 166);
-        wireless.addWidget(translatedLabel(68, 12, "gregtech.wireless.gui.wireless_charging",
-                () -> new Object[0], 0xFFB4B4B4));
-        wireless.addWidget(new FluxInventoryRangeWidget(() -> wirelessRange[0], range -> wirelessRange[0] = range));
-        wireless.addWidget(translatedLabel(20, 156, "gregtech.wireless.gui.enable_wireless",
-                () -> new Object[0], FluxWirelessTextures.NETWORK_COLOR));
-        wireless.addWidget(new FluxSwitchWidget(140, 156, () -> wirelessEnabled[0],
-                enabled -> wirelessEnabled[0] = enabled));
-        wireless.addWidget(new FluxActionButtonWidget(70, 130, 36, "gregtech.wireless.gui.apply",
-                data -> setWirelessCharging(playerId, wirelessEnabled[0], wirelessRange[0])));
-
-        WidgetGroup statistics = new WidgetGroup(0, 0, 176, 166);
-        statistics.addWidget(new FluxChannelSelectorWidget(20, 8, () -> getChannelName(playerId)));
-        statistics.addWidget(translatedLabel(12, 30, "gregtech.wireless.gui.channel_id",
-                () -> new Object[] { channelId }, 0xFFB4B4B4));
-        statistics.addWidget(translatedLabel(12, 42, "gregtech.wireless.gui.energy",
-                () -> new Object[] { getStored(playerId) }, 0xFFB4B4B4));
-        statistics.addWidget(translatedLabel(12, 54, "gregtech.wireless.gui.input_rate",
-                () -> new Object[] { getInput(playerId) }, 0xFFB4B4B4));
-        statistics.addWidget(translatedLabel(12, 66, "gregtech.wireless.gui.output_rate",
-                () -> new Object[] { getOutput(playerId) }, 0xFFB4B4B4));
-
-        WidgetGroup settings = new WidgetGroup(0, 0, 176, 166);
-        settings.addWidget(translatedLabel(14, 18, "gregtech.wireless.gui.channel_name",
-                () -> new Object[0], 0xFF606060));
-        FluxTextFieldWidget channelName = new FluxTextFieldWidget(16, 28, 144, 12,
-                () -> editedChannelName[0], name -> editedChannelName[0] = name);
-        channelName.setValidator(value -> true);
-        settings.addWidget(channelName);
-        FluxActionButtonWidget deleteButton = new FluxActionButtonWidget(18, 140, 36,
-                "gregtech.wireless.gui.delete", data -> {
-                    if (deleteChannel(playerId)) tabs.selectTabFromServer(0);
-                }).requireDoubleShift();
-        deleteButton.setTooltipText("gregtech.wireless.gui.delete_hint");
-        settings.addWidget(deleteButton);
-        settings.addWidget(new FluxActionButtonWidget(62, 140, 52, "gregtech.wireless.gui.transfer_1m",
-                data -> transferToNextChannel(playerId)));
-        FluxActionButtonWidget applyName = new FluxActionButtonWidget(122, 140, 36,
-                "gregtech.wireless.gui.apply", data -> renameChannel(playerId, editedChannelName[0]));
-        applyName.setEnabledSupplier(() -> hasText(channelName));
-        settings.addWidget(applyName);
-
-        WidgetGroup create = new WidgetGroup(0, 0, 176, 166);
-        create.addWidget(translatedLabel(14, 18, "gregtech.wireless.gui.channel_name",
-                () -> new Object[0], 0xFF606060));
-        FluxTextFieldWidget createdName = new FluxTextFieldWidget(16, 28, 144, 12,
-                () -> newChannelName[0], name -> newChannelName[0] = name);
-        createdName.setValidator(value -> true);
-        create.addWidget(createdName);
-        FluxActionButtonWidget createButton = new FluxActionButtonWidget(70, 150, 36,
-                "gregtech.wireless.gui.create", data -> {
-                    if (createChannel(playerId, newChannelName[0])) tabs.selectTabFromServer(1);
-                });
-        createButton.setEnabledSupplier(() -> hasText(createdName));
-        create.addWidget(createButton);
-
-        tabs.addTab(new IGuiTextureTabInfo(IGuiTexture.EMPTY, "gregtech.wireless.gui.tab.home"), home);
-        tabs.addTab(new IGuiTextureTabInfo(IGuiTexture.EMPTY, "gregtech.wireless.gui.tab.selection"), selection);
-        tabs.addTab(new IGuiTextureTabInfo(IGuiTexture.EMPTY, "gregtech.wireless.gui.tab.wireless"), wireless);
-        tabs.addTab(new IGuiTextureTabInfo(IGuiTexture.EMPTY, "gregtech.wireless.gui.tab.statistics"), statistics);
-        tabs.addTab(new IGuiTextureTabInfo(IGuiTexture.EMPTY, "gregtech.wireless.gui.tab.settings"), settings);
-        tabs.addTab(new IGuiTextureTabInfo(IGuiTexture.EMPTY, "gregtech.wireless.gui.tab.create"), create);
-        tabs.setOnTabChanged((oldTab, newTab) -> {
-            if (newTab == 2) {
-                wirelessEnabled[0] = isWirelessCharging(playerId);
-                wirelessRange[0] = getWirelessSlotMask(playerId);
-            } else if (newTab == 4) {
-                editedChannelName[0] = getChannelName(playerId);
-            } else if (newTab == 5) {
-                newChannelName[0] = "";
-            }
-        });
-
-        return ModularUI.builder(IGuiTexture.EMPTY, 176, 166)
-                .shouldColor(false)
-                .widget(new FluxWirelessBackgroundWidget())
-                .widget(tabs)
-                .build(getHolder(), player);
-    }
-
-    private String getStored(UUID owner) {
-        return WirelessEnergyServiceImpl.getService() == null ? "0" :
-                WirelessEnergyServiceImpl.getService().getView(owner, channelId).getStored().toString();
-    }
-
-    private String getInput(UUID owner) {
-        return WirelessEnergyServiceImpl.getService() == null ? "0" :
-                WirelessEnergyServiceImpl.getService().getView(owner, channelId).getInputPerSecond().toString();
-    }
-
-    private String getOutput(UUID owner) {
-        return WirelessEnergyServiceImpl.getService() == null ? "0" :
-                WirelessEnergyServiceImpl.getService().getView(owner, channelId).getOutputPerSecond().toString();
-    }
-
-    private AdvancedTextWidget translatedLabel(int x, int y, String key,
-                                               java.util.function.Supplier<Object[]> args, int color) {
-        return new AdvancedTextWidget(x, y, lines -> lines.add(new TextComponentTranslation(key, args.get())), color);
-    }
-
-    private String getChannelName(UUID owner) {
-        WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
-        if (service == null) return "Main";
-        String name = service.getView(owner, channelId).getNetworkName();
-        return name == null || name.isEmpty() || "No Network".equals(name) ? "Main" : name;
-    }
-
-    private void renameChannel(UUID owner, String name) {
-        WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
-        if (service != null) service.renameChannel(owner, channelId, name);
-    }
-
-    private boolean createChannel(UUID owner, String name) {
-        if (name == null || name.trim().isEmpty()) return false;
-        WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
-        int createdChannel = service == null ? -1 : service.createChannel(owner, name);
-        if (createdChannel >= 0) setChannelId(createdChannel);
-        return createdChannel >= 0;
-    }
-
-    private boolean deleteChannel(UUID owner) {
-        WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
-        if (service == null || !service.deleteChannel(owner, channelId)) return false;
-        setChannelId(WirelessChannelUi.channelIdAt(owner, 0));
+    public boolean usesMui2() {
         return true;
     }
 
-    private void transferToNextChannel(UUID owner) {
-        WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
-        if (service != null) service.transfer(owner, channelId, WirelessChannelUi.nextChannelId(owner, channelId),
-                BigInteger.valueOf(1_000_000L), TransferContext.ADMIN);
-    }
-
-    private boolean isWirelessCharging(UUID owner) {
-        WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
-        return service != null && service.getView(owner, channelId).isWirelessChargingEnabled();
-    }
-
-    private int getWirelessSlotMask(UUID owner) {
-        WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
-        return service == null ? 0 : service.getView(owner, channelId).getWirelessChargingSlots();
-    }
-
-    private void setWirelessCharging(UUID owner, boolean enabled, int slotMask) {
-        WirelessEnergyService service = WirelessEnergyServiceImpl.getService();
-        if (service != null) service.setWirelessCharging(owner, channelId, enabled, slotMask);
-    }
-
-    private static boolean hasText(FluxTextFieldWidget textField) {
-        String text = textField.getCurrentString();
-        return text != null && !text.trim().isEmpty();
+    @Override
+    public @NotNull ModularPanel buildUI(PosGuiData guiData, PanelSyncManager syncManager, UISettings settings) {
+        return WirelessChannelPanel.controller(this, guiData, syncManager, this::getMaxTransferPerTick);
     }
 
     private int getEffectiveChannelId(WirelessEnergyService service, UUID ownerId) {

@@ -1,16 +1,8 @@
 package gregtech.api.recipes;
 
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.recipes.RecipeMap;
-import gregtech.api.recipes.RecipeMapBuilder;
+import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.recipes.builders.BlastRecipeBuilder;
-import gregtech.api.recipes.builders.ImplosionRecipeBuilder;
-import gregtech.api.recipes.builders.SimpleRecipeBuilder;
 import gregtech.core.sound.GTSoundEvents;
-import net.minecraft.init.SoundEvents;
-
-import static gregtech.api.GTValues.LV;
-import static gregtech.api.GTValues.VA;
 
 public final class GCYMRecipeMaps {
 
@@ -20,12 +12,17 @@ public final class GCYMRecipeMaps {
             .itemOutputs(0)
             .fluidInputs(3)
             .fluidOutputs(1)
-            .itemSlotOverlay(GuiTextures.FURNACE_OVERLAY_1,false)
-            .itemSlotOverlay(GuiTextures.FURNACE_OVERLAY_1,true)
-            .fluidSlotOverlay(GuiTextures.FURNACE_OVERLAY_2,false)
+            .uiBuilder(b -> {
+                for (int i = 0; i < 9; i++) {
+                    b.itemSlotOverlay(GTGuiTextures.FURNACE_OVERLAY_1, i, false);
+                }
+                for (int i = 0; i < 3; i++) {
+                    b.fluidSlotOverlay(GTGuiTextures.FURNACE_OVERLAY_2, i, false);
+                }
+                b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW);
+            })
             .sound(GTSoundEvents.FURNACE)
             .build();
-
 
     private GCYMRecipeMaps() {}
 }

@@ -47,7 +47,7 @@ import static gregtech.api.capability.GregtechDataCodes.FISSION_LOCK_UPDATE;
 
 public class MetaTileEntityCoolantImportHatch extends MetaTileEntityMultiblockNotifiablePart
         implements IMultiblockAbilityPart<ICoolantHandler>, ICoolantHandler,
-        IControllable, IFissionReactorHatch, CoolantHatchPanel.LegacyTankUI {
+        IControllable, IFissionReactorHatch {
 
     public MetaTileEntityCoolantExportHatch pairedHatch;
     private boolean workingEnabled;

@@ -2,13 +2,14 @@ package gregtech.integration.jei.utils;
 
 import gregtech.api.gui.impl.ModularUIContainer;
 import gregtech.api.gui.impl.ModularUIGui;
-import gregtech.api.gui.resources.IGuiTexture;
+import gregtech.api.mui.GTGuiTextures;
 import gregtech.integration.jei.recipe.IntCircuitRecipeWrapper;
 
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 
+import com.cleanroommc.modularui.drawable.UITexture;
 import mezz.jei.api.ISubtypeRegistry.ISubtypeInterpreter;
 import mezz.jei.api.gui.IRecipeLayout;
 import mezz.jei.api.recipe.IRecipeCategory;
@@ -23,6 +24,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -61,20 +63,32 @@ class JeiButtonAndHandlerTest {
 
     @Test
     void jeiButtonRenderDrawsTexturesOnlyWhenActive() {
-        IGuiTexture tex1 = Mockito.mock(IGuiTexture.class);
-        IGuiTexture tex2 = Mockito.mock(IGuiTexture.class);
+        List<float[]> clearDraws = new ArrayList<>();
+        List<float[]> infoDraws = new ArrayList<>();
+        UITexture first = recordingTexture(GTGuiTextures.BUTTON_CLEAR_GRID, clearDraws);
+        UITexture second = recordingTexture(GTGuiTextures.INFO_ICON, infoDraws);
         boolean[] active = { true };
-        JeiButton button = new JeiButton(10.0f, 20.0f, 16, 12)
-                .setTextures(tex1, tex2)
+        JeiButton button = new JeiButton(166, 2, 10, 10)
+                .setTextures(first, second)
                 .setActiveSupplier(() -> active[0]);
 
-        button.render(null, 100, 100, 15, 25);
-        Mockito.verify(tex1).draw(10.0f, 20.0f, 16, 12);
-        Mockito.verify(tex2).draw(10.0f, 20.0f, 16, 12);
-
+        button.render(null, 176, 100, 166, 2);
+        float[] bounds = { 166, 2, 10, 10 };
+        assertArrayEquals(bounds, clearDraws.get(0), 0.0f);
+        assertArrayEquals(bounds, infoDraws.get(0), 0.0f);
         active[0] = false;
-        button.render(null, 100, 100, 15, 25);
-        Mockito.verifyNoMoreInteractions(tex1, tex2);
+        button.render(null, 176, 100, 166, 2);
+        assertEquals(1, clearDraws.size());
+        assertEquals(1, infoDraws.size());
+    }
+
+    private static UITexture recordingTexture(UITexture icon, List<float[]> draws) {
+        return new UITexture(icon.getLocation(), icon.u0, icon.v0, icon.u1, icon.v1, null) {
+            @Override
+            public void draw(float x, float y, float width, float height) {
+                draws.add(new float[] { x, y, width, height });
+            }
+        };
     }
 
     @Test

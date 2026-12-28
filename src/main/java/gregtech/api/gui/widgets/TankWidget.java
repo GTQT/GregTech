@@ -1,6 +1,5 @@
 package gregtech.api.gui.widgets;
 
-import gregtech.api.GTValues;
 import gregtech.api.fluids.GTFluid;
 import gregtech.api.gui.IRenderContext;
 import gregtech.api.gui.Widget;
@@ -12,7 +11,6 @@ import gregtech.api.util.Position;
 import gregtech.api.util.Size;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.client.utils.RenderUtil;
-import gregtech.client.utils.TooltipHelper;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -26,7 +24,6 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvent;
 import net.minecraft.util.text.TextComponentTranslation;
-import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidTank;
@@ -509,15 +506,6 @@ public class TankWidget extends Widget implements IIngredientSlot {
     }
 
     public static void addIngotMolFluidTooltip(FluidStack fluidStack, List<String> tooltip) {
-        // Add tooltip showing how many "ingot moles" (increments of 144) this fluid is if shift is held
-        if (TooltipHelper.isShiftDown() && fluidStack.amount > GTValues.L) {
-            int numIngots = fluidStack.amount / GTValues.L;
-            int extra = fluidStack.amount % GTValues.L;
-            String fluidAmount = String.format(" %,d L = %,d * %d L", fluidStack.amount, numIngots, GTValues.L);
-            if (extra != 0) {
-                fluidAmount += String.format(" + %d L", extra);
-            }
-            tooltip.add(TextFormatting.GRAY + LocalizationUtils.format("gregtech.gui.amount_raw", fluidAmount));
-        }
+        FluidTooltipUtil.addIngotMolFluidTooltip(fluidStack, tooltip);
     }
 }

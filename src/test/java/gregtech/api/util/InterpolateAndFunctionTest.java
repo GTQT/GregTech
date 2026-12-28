@@ -10,6 +10,7 @@ import gregtech.api.util.interpolate.RGBInterpolator;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.FloatRange;
+import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.DoubleSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -92,6 +94,21 @@ class InterpolateAndFunctionTest {
         assertArrayEquals(new float[] { 100f / 255f, 155f / 255f, 1f }, seen.get(6), 1e-6f);
         assertArrayEquals(new float[] { 200f / 255f, 55f / 255f, 1f }, seen.get(7), 1e-6f);
         assertArrayEquals(new float[] { 1f, 100f / 255f, 155f / 255f }, seen.get(9), 1e-6f);
+    }
+
+    @Test
+    void pairedProgressValidatesDimensionsAndSharesTheLastSample() {
+        assertThrows(IllegalArgumentException.class, () -> GTUtility.createPairedSupplier(0, 16, 0.5));
+        assertThrows(IllegalArgumentException.class, () -> GTUtility.createPairedSupplier(20, 0, 0.5));
+
+        Pair<DoubleSupplier, DoubleSupplier> pair = GTUtility.createPairedSupplier(20, 16, 0.5);
+        assertEquals(0.0, pair.getRight().getAsDouble());
+        double first = pair.getLeft().getAsDouble();
+        double second = pair.getRight().getAsDouble();
+        assertTrue(first >= 0.0 && first <= 1.0);
+        assertTrue(second >= 0.0 && second < 1.0);
+        assertTrue(first == 1.0 || second == 0.0);
+        assertEquals(second, pair.getRight().getAsDouble());
     }
 
     @Test

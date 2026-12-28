@@ -1,11 +1,12 @@
 package gregtech.integration.theoneprobe.element;
 
-import gregtech.api.gui.impl.FluidStyle;
 import gregtech.integration.theoneprobe.TheOneProbeModule;
 
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.PacketBuffer;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TopElementsCodecTest {
@@ -31,9 +33,13 @@ class TopElementsCodecTest {
         int prevId = TheOneProbeModule.FLUID_STACK_ELEMENT;
         try {
             TheOneProbeModule.FLUID_STACK_ELEMENT = 71;
-            FluidStackElement empty = new FluidStackElement(null, new FluidStyle().width(20).height(18));
+            FluidStackElement empty = new FluidStackElement(null, 20, 18);
             ByteBuf buf = Unpooled.buffer();
             assertDoesNotThrow(() -> empty.toBytes(buf));
+            assertEquals(9, buf.readableBytes());
+            assertFalse(buf.getBoolean(0));
+            assertEquals(20, buf.getInt(1));
+            assertEquals(18, buf.getInt(5));
 
             FluidStackElement decoded = new FluidStackElement(buf);
             assertEquals(20, decoded.getWidth());
@@ -55,7 +61,7 @@ class TopElementsCodecTest {
             TheOneProbeModule.CHANCED_FLUID_STACK_ELEMENT = 73;
             FluidStack water = new FluidStack(FluidRegistry.WATER, 1500);
 
-            FluidStackElement elem = new FluidStackElement(water, new FluidStyle().width(16).height(16));
+            FluidStackElement elem = new FluidStackElement(water);
             ByteBuf buf1 = Unpooled.buffer();
             elem.toBytes(buf1);
             assertTrue(buf1.getBoolean(0));
@@ -74,6 +80,33 @@ class TopElementsCodecTest {
         } finally {
             TheOneProbeModule.FLUID_STACK_ELEMENT = prevFluid;
             TheOneProbeModule.CHANCED_FLUID_STACK_ELEMENT = prevChanced;
+        }
+    }
+
+    @Test
+    void chancedFluidPreservesLegacyPayloadAndDimensionOrder() {
+        FluidStack water = new FluidStack(FluidRegistry.WATER, 1500);
+        water.tag = new NBTTagCompound();
+        water.tag.setString("source", "tank");
+        PacketBuffer legacy = new PacketBuffer(Unpooled.buffer());
+        legacy.writeBoolean(true);
+        legacy.writeCompoundTag(water.writeToNBT(new NBTTagCompound()));
+        legacy.writeInt(1500);
+        legacy.writeInt(20);
+        legacy.writeInt(18);
+        legacy.writeInt(2500);
+        ByteBuf encoded = Unpooled.buffer();
+        try {
+            ByteBuf input = legacy.duplicate();
+            ChancedFluidStackElement decoded = new ChancedFluidStackElement(input);
+            assertEquals(0, input.readableBytes());
+            assertEquals(20, decoded.getWidth());
+            assertEquals(18, decoded.getHeight());
+            decoded.toBytes(encoded);
+            assertEquals(legacy, encoded);
+        } finally {
+            encoded.release();
+            legacy.release();
         }
     }
 

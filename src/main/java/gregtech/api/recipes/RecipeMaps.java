@@ -1,7 +1,6 @@
 package gregtech.api.recipes;
 
 import gregtech.api.GTValues;
-import gregtech.api.gui.GuiTextures;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.recipes.builders.AssemblyLineRecipeBuilder;
 import gregtech.api.recipes.builders.BlastRecipeBuilder;
@@ -267,6 +266,7 @@ public final class RecipeMaps {
             .itemOutputs(3)
             .fluidInputs(1)
             .fluidOutputs(1)
+            .uiBuilder(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW))
             .sound(GTSoundEvents.FURNACE)
             .build();
 
@@ -1065,8 +1065,7 @@ public final class RecipeMaps {
             new FusionRecipeBuilder())
             .fluidInputs(2)
             .fluidOutputs(1)
-            // todo figure out what to do here for mui2
-            .progressBar(GuiTextures.PROGRESS_BAR_FUSION)
+            .uiBuilder(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_FUSION))
             .sound(GTSoundEvents.ARC)
             .build();
 
@@ -1120,11 +1119,12 @@ public final class RecipeMaps {
             "implosion_compressor", new ImplosionRecipeBuilder().duration(20).EUt(VA[LV]))
             .itemInputs(3)
             .itemOutputs(2)
-            // todo figure out what to do here for mui2
-            .itemSlotOverlay(GuiTextures.IMPLOSION_OVERLAY_1, false, true)
-            .itemSlotOverlay(GuiTextures.IMPLOSION_OVERLAY_2, false, false)
-            .itemSlotOverlay(GuiTextures.DUST_OVERLAY, true, true)
-            .progressBar(GuiTextures.PROGRESS_BAR_ARROW_MULTIPLE)
+            .uiBuilder(b -> b
+                    .itemSlotOverlay(GTGuiTextures.IMPLOSION_OVERLAY_2, 0, false)
+                    .itemSlotOverlay(GTGuiTextures.IMPLOSION_OVERLAY_2, 1, false)
+                    .itemSlotOverlay(GTGuiTextures.IMPLOSION_OVERLAY_1, 2, false)
+                    .itemSlotOverlay(GTGuiTextures.DUST_OVERLAY, 1, true)
+                    .progressBar(GTGuiTextures.PROGRESS_BAR_ARROW_MULTIPLE))
             .sound(SoundEvents.ENTITY_GENERIC_EXPLODE)
             .build();
 
@@ -1133,10 +1133,10 @@ public final class RecipeMaps {
             "electric_implosion_recipes", new SimpleRecipeBuilder().duration(20).EUt(VA[LV]))
             .itemInputs(1)
             .itemOutputs(2)
-            .itemSlotOverlay(GuiTextures.IMPLOSION_OVERLAY_1, false, true)
-            .itemSlotOverlay(GuiTextures.IMPLOSION_OVERLAY_2, false, false)
-            .itemSlotOverlay(GuiTextures.DUST_OVERLAY, true, true)
-            .progressBar(GuiTextures.PROGRESS_BAR_ARROW_MULTIPLE)
+            .uiBuilder(b -> b
+                    .itemSlotOverlay(GTGuiTextures.IMPLOSION_OVERLAY_1, 0, false)
+                    .itemSlotOverlay(GTGuiTextures.DUST_OVERLAY, 1, true)
+                    .progressBar(GTGuiTextures.PROGRESS_BAR_ARROW_MULTIPLE))
             .sound(SoundEvents.ENTITY_GENERIC_EXPLODE)
             .build();
     /**
@@ -1164,14 +1164,20 @@ public final class RecipeMaps {
             .itemOutputs(3)
             .fluidInputs(5)
             .fluidOutputs(4)
-            // todo figure out what to do here for mui2
-            .itemSlotOverlay(GuiTextures.MOLECULAR_OVERLAY_1, false, false)
-            .itemSlotOverlay(GuiTextures.MOLECULAR_OVERLAY_2, false, true)
-            .itemSlotOverlay(GuiTextures.VIAL_OVERLAY_1, true)
-            .fluidSlotOverlay(GuiTextures.MOLECULAR_OVERLAY_3, false, false)
-            .fluidSlotOverlay(GuiTextures.MOLECULAR_OVERLAY_4, false, true)
-            .fluidSlotOverlay(GuiTextures.VIAL_OVERLAY_2, true)
-            .progressBar(GuiTextures.PROGRESS_BAR_ARROW_MULTIPLE)
+            .uiBuilder(b -> {
+                b.itemSlotOverlay(GTGuiTextures.MOLECULAR_OVERLAY_1, 0, false)
+                        .itemSlotOverlay(GTGuiTextures.MOLECULAR_OVERLAY_1, 1, false)
+                        .itemSlotOverlay(GTGuiTextures.MOLECULAR_OVERLAY_2, 2, false);
+                for (int i = 0; i < 3; i++) {
+                    b.itemSlotOverlay(GTGuiTextures.VIAL_OVERLAY_1, i, true);
+                }
+                for (int i = 0; i < 4; i++) {
+                    b.fluidSlotOverlay(GTGuiTextures.MOLECULAR_OVERLAY_3, i, false)
+                            .fluidSlotOverlay(GTGuiTextures.VIAL_OVERLAY_2, i, true);
+                }
+                b.fluidSlotOverlay(GTGuiTextures.MOLECULAR_OVERLAY_4, 4, false)
+                        .progressBar(GTGuiTextures.PROGRESS_BAR_ARROW_MULTIPLE);
+            })
             .sound(GTSoundEvents.CHEMICAL_REACTOR)
             .build()
             .setSmallRecipeMap(CHEMICAL_RECIPES);
@@ -1443,6 +1449,7 @@ public final class RecipeMaps {
             .modifyItemOutputs(false)
             .modifyFluidInputs(false)
             .modifyFluidOutputs(false)
+            .uiBuilder(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW))
             .sound(GTSoundEvents.FIRE)
             .disableJeiOverclockButton()
             .build();
@@ -1468,6 +1475,7 @@ public final class RecipeMaps {
             .itemOutputs(1)
             .fluidInputs(1)
             .fluidOutputs(1)
+            .uiBuilder(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW))
             .sound(GTSoundEvents.FIRE)
             .build();
 
@@ -1863,6 +1871,7 @@ public final class RecipeMaps {
             .itemOutputs(2)
             .fluidInputs(2)
             .fluidOutputs(2)
+            .uiBuilder(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW))
             .sound(GTSoundEvents.COOLING)
             .build();
 
@@ -2001,6 +2010,7 @@ public final class RecipeMaps {
             .itemOutputs(9)
             .fluidInputs(2)
             .fluidOutputs(3)
+            .uiBuilder(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW))
             .sound(GTSoundEvents.MOTOR)
             .build();
 
@@ -2008,6 +2018,7 @@ public final class RecipeMaps {
             .itemInputs(1)
             .itemOutputs(9)
             .fluidInputs(1)
+            .uiBuilder(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW))
             .build();
 
     public static final RecipeMap<SimpleRecipeBuilder> TREE_GROWTH_RECIPES = new RecipeMapBuilder<>("tree_growth", new SimpleRecipeBuilder())
@@ -2025,6 +2036,7 @@ public final class RecipeMaps {
             "battery_accumulator", new SimpleRecipeBuilder())
             .fluidInputs(1)
             .fluidOutputs(1)
+            .uiBuilder(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW))
             .build();
 
 

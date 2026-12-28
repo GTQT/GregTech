@@ -1,7 +1,5 @@
 package gregtech.integration.theoneprobe.element;
 
-import gregtech.api.gui.IFluidStyle;
-import gregtech.api.gui.impl.FluidStyle;
 import gregtech.api.util.FluidStackHelper;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.client.utils.RenderUtil;
@@ -15,6 +13,7 @@ import net.minecraftforge.fluids.FluidStack;
 import io.netty.buffer.ByteBuf;
 import mcjty.theoneprobe.api.IElement;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * New TOP Element for Fluid stacks.
@@ -29,21 +28,24 @@ import org.jetbrains.annotations.NotNull;
 
 public class FluidStackElement implements IElement {
 
-    private final FluidStack fluidStack;
-    private final IFluidStyle style;
+    private final @Nullable FluidStack fluidStack;
+    private final int width;
+    private final int height;
 
-    public FluidStackElement(FluidStack fluidStack, IFluidStyle style) {
+    public FluidStackElement(@Nullable FluidStack fluidStack) {
+        this(fluidStack, 16, 16);
+    }
+
+    public FluidStackElement(@Nullable FluidStack fluidStack, int width, int height) {
         this.fluidStack = fluidStack;
-        this.style = style;
+        this.width = width;
+        this.height = height;
     }
 
     public FluidStackElement(@NotNull ByteBuf buf) {
-        if (buf.readBoolean()) {
-            this.fluidStack = FluidStackHelper.readFromBuf(buf);
-        } else {
-            this.fluidStack = null;
-        }
-        this.style = new FluidStyle().width(buf.readInt()).height(buf.readInt());
+        this.fluidStack = buf.readBoolean() ? FluidStackHelper.readFromBuf(buf) : null;
+        this.width = buf.readInt();
+        this.height = buf.readInt();
     }
 
     @Override
@@ -73,12 +75,12 @@ public class FluidStackElement implements IElement {
 
     @Override
     public int getWidth() {
-        return this.style.width();
+        return this.width;
     }
 
     @Override
     public int getHeight() {
-        return this.style.height();
+        return this.height;
     }
 
     @Override
@@ -89,8 +91,8 @@ public class FluidStackElement implements IElement {
         } else {
             buf.writeBoolean(false);
         }
-        buf.writeInt(style.width());
-        buf.writeInt(style.height());
+        buf.writeInt(width);
+        buf.writeInt(height);
     }
 
     @Override

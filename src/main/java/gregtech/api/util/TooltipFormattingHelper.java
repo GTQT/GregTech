@@ -1,5 +1,7 @@
 package gregtech.api.util;
 
+import gregtech.api.GTValues;
+
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -17,16 +19,25 @@ public final class TooltipFormattingHelper {
         return tooltips != null && !tooltips.isEmpty() && !"null".equals(tooltips);
     }
 
+    static @Nullable String ingotMolTooltip(int amount, boolean shiftDown, Locale locale) {
+        if (!shiftDown || amount <= GTValues.L) return null;
+        return formatIngotMolBreakdown(amount, GTValues.L, locale);
+    }
+
     @NotNull
     public static String formatIngotMolBreakdown(int amount, int unitL) {
+        return formatIngotMolBreakdown(amount, unitL, Locale.ROOT);
+    }
+
+    private static @NotNull String formatIngotMolBreakdown(int amount, int unitL, Locale locale) {
         if (unitL <= 0) {
             throw new IllegalArgumentException("unitL must be positive: " + unitL);
         }
         int numIngots = amount / unitL;
         int extra = amount % unitL;
-        String fluidAmount = String.format(Locale.ROOT, " %,d L = %,d * %d L", amount, numIngots, unitL);
+        String fluidAmount = String.format(locale, " %,d L = %,d * %d L", amount, numIngots, unitL);
         if (extra != 0) {
-            fluidAmount += String.format(Locale.ROOT, " + %d L", extra);
+            fluidAmount += String.format(locale, " + %d L", extra);
         }
         return fluidAmount;
     }

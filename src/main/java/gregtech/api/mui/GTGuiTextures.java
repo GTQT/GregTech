@@ -72,6 +72,14 @@ public class GTGuiTextures {
     public static final UITexture INDICATOR_NO_STEAM_STEEL = fullImage(
             "textures/gui/base/indicator_no_steam_steel.png");
     public static final UITexture TANK_ICON = fullImage("textures/gui/base/tank_icon.png");
+    public static final UITexture INFO_ICON = fullImage("textures/gui/widget/information.png");
+    public static final UITexture MULTIBLOCK_CATEGORY = fullImage("textures/gui/icon/multiblock_category.png");
+    public static final UITexture ARC_FURNACE_RECYCLING_CATEGORY = fullImage(
+            "textures/gui/icon/arc_furnace_recycling.png");
+    public static final UITexture MACERATOR_RECYCLING_CATEGORY = fullImage(
+            "textures/gui/icon/macerator_recycling.png");
+    public static final UITexture EXTRACTOR_RECYCLING_CATEGORY = fullImage(
+            "textures/gui/icon/extractor_recycling.png");
 
     // STEAM GAUGE
     public static final UITexture STEAM_GAUGE_BG_BRONZE = fullImage("textures/gui/background/steam_dial_bronze.png");
@@ -233,6 +241,7 @@ public class GTGuiTextures {
 
     public static final UITexture[] BUTTON_MATCH_ALL = slice("textures/gui/widget/ore_filter/button_match_all.png",
             16, 32, 16, 16, ColorType.DEFAULT);
+    public static final UITexture BUTTON_CLEAR_GRID = fullImage("textures/gui/widget/button_clear_grid.png");
     public static final UITexture BUTTON_LOCK = fullImage("textures/gui/widget/button_lock.png");
 
     public static final UITexture OREDICT_ERROR = fullImage("textures/gui/widget/ore_filter/error.png");

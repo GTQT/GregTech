@@ -1,6 +1,5 @@
 package gregtech.integration.theoneprobe.element;
 
-import gregtech.api.gui.impl.FluidStyle;
 import gregtech.integration.theoneprobe.TheOneProbeModule;
 import gregtech.integration.theoneprobe.provider.RecipeOutputInfoProvider;
 
@@ -16,7 +15,7 @@ public class ChancedFluidStackElement extends FluidStackElement {
     private final int chance;
 
     public ChancedFluidStackElement(@NotNull FluidStack stack, int chance) {
-        super(stack, new FluidStyle());
+        super(stack);
         this.chance = chance;
     }
 

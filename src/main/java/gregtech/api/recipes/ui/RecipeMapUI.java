@@ -572,6 +572,49 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
 
     /* *********************** MUI 2 *********************** */
 
+    JeiRecipeLayout createStandardJeiLayout(int itemInputs, int itemOutputs, int fluidInputs, int fluidOutputs) {
+        JeiRecipeLayout.Builder layout = JeiRecipeLayout.builder()
+                .progress(progressTexture, progressDirection, 200, 78, 23, 20, 20);
+        addJeiSlotGroup(layout, false, itemInputs, fluidInputs);
+        addJeiSlotGroup(layout, true, itemOutputs, fluidOutputs);
+        return layout.build();
+    }
+
+    private void addJeiSlotGroup(JeiRecipeLayout.Builder layout, boolean output, int items, int fluids) {
+        boolean fluidOnly = items == 0;
+        int primary = fluidOnly ? fluids : items;
+        int[] grid = determineSlotsGrid(primary);
+        int columns = grid[0];
+        int rows = grid[1];
+        int left = output ? 106 : 70 - columns * 18;
+        int top = 33 - rows * 9;
+        boolean groupOfTwelve = items + fluids == 12;
+        if (groupOfTwelve || (!output && items >= 6 && fluids >= 2)) top -= 9;
+
+        for (int i = 0; i < primary; i++) {
+            int x = left + 18 * (i % columns);
+            int y = top + 18 * (i / columns);
+            UITexture overlay = jeiOverlay(output, fluidOnly, i);
+            if (fluidOnly) layout.fluidSlot(output, i, x, y, overlay);
+            else layout.itemSlot(output, i, x, y, overlay);
+        }
+        if (fluidOnly || fluids == 0) return;
+
+        if (groupOfTwelve) top += 2;
+        boolean beside = columns < 3 && rows >= fluids;
+        for (int i = 0; i < fluids; i++) {
+            int column = beside ? columns : i % 3;
+            if (!output) column = columns - 1 - column;
+            int row = beside ? i : rows + i / 3;
+            layout.fluidSlot(output, i, left + 18 * column, top + 18 * row, jeiOverlay(output, true, i));
+        }
+    }
+
+    private @Nullable UITexture jeiOverlay(boolean output, boolean fluid, int index) {
+        Int2ObjectMap<IDrawable> group = overlays.get(computeKey(output, fluid));
+        return group != null && group.get(index) instanceof UITexture texture ? texture : null;
+    }
+
     public ModularPanel constructPanel(MetaTileEntity mte, UnaryOperator<PanelBuilder> builderFunction) {
         return builderFunction.apply(new PanelBuilder()).build(mte);
     }

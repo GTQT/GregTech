@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -160,11 +161,23 @@ public class FluidTooltipUtil {
     }
 
     public static void addIngotMolFluidTooltip(@NotNull RichTooltip tooltip, @NotNull FluidStack fluidStack) {
-        // Add tooltip showing how many "ingot moles" (increments of 144) this fluid is if shift is held
-        if (TooltipHelper.isShiftDown() && fluidStack.amount > GTValues.L) {
-            String fluidAmount = TooltipFormattingHelper.formatIngotMolBreakdown(fluidStack.amount, GTValues.L);
-            tooltip.addLine(KeyUtil.lang(TextFormatting.GRAY, "gregtech.gui.amount_raw", fluidAmount));
+        String amount = ingotMolAmount(fluidStack, Locale.ROOT);
+        if (amount != null) {
+            tooltip.addLine(KeyUtil.lang(TextFormatting.GRAY, "gregtech.gui.amount_raw", amount));
         }
+    }
+
+    public static void addIngotMolFluidTooltip(@NotNull FluidStack fluidStack, @NotNull List<String> tooltip) {
+        String amount = ingotMolAmount(fluidStack, Locale.getDefault(Locale.Category.FORMAT));
+        if (amount != null) {
+            tooltip.add(String.format(Locale.ROOT, "%s%s", TextFormatting.GRAY,
+                    LocalizationUtils.format("gregtech.gui.amount_raw", amount)));
+        }
+    }
+
+    private static @Nullable String ingotMolAmount(FluidStack stack, Locale locale) {
+        if (!GTValues.isClientSide()) return null;
+        return TooltipFormattingHelper.ingotMolTooltip(stack.amount, TooltipHelper.isShiftDown(), locale);
     }
 
     public static @NotNull IKey getFluidModNameKey(@NotNull FluidStack fluidStack) {

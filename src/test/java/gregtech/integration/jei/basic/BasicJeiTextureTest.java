@@ -5,6 +5,7 @@ import gregtech.testutil.HeadlessRecipeTestExtension;
 
 import net.minecraft.util.ResourceLocation;
 
+import com.cleanroommc.modularui.drawable.UITexture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.objectweb.asm.ClassReader;
@@ -58,6 +59,29 @@ class BasicJeiTextureTest {
         assertEquals(Arrays.asList("SLOT", "FLUID_SLOT"), checkDrawables("OreByProductCategory"));
     }
 
+    @Test
+    void multiblockAndRecipeIconsUseFullImagesAtTheirOriginalDisplaySizes() throws IOException {
+        assertFullImage(GTGuiTextures.MULTIBLOCK_CATEGORY, "icon/multiblock_category", 16);
+        assertFullImage(GTGuiTextures.INFO_ICON, "widget/information", 18);
+        assertFullImage(GTGuiTextures.BUTTON_CLEAR_GRID, "widget/button_clear_grid", 18);
+        assertFullImage(GTGuiTextures.ARC_FURNACE_RECYCLING_CATEGORY, "icon/arc_furnace_recycling", 16);
+        assertFullImage(GTGuiTextures.MACERATOR_RECYCLING_CATEGORY, "icon/macerator_recycling", 16);
+        assertFullImage(GTGuiTextures.EXTRACTOR_RECYCLING_CATEGORY, "icon/extractor_recycling", 16);
+        assertEquals(Collections.singletonList("MULTIBLOCK_CATEGORY"),
+                checkDrawables("/gregtech/integration/jei/multiblock/MultiblockInfoCategory", "<init>"));
+        assertEquals(Arrays.asList("SLOT", "INFO_ICON"),
+                checkDrawables("/gregtech/integration/jei/multiblock/MultiblockInfoRecipeWrapper", "setRecipeLayout"));
+    }
+
+    private static void assertFullImage(UITexture texture, String path, int size) throws IOException {
+        assertEquals("gregtech:textures/gui/" + path + ".png", texture.getLocation().toString());
+        assertImageSize(texture.getLocation(), size, size);
+        assertEquals(0.0f, texture.u0);
+        assertEquals(0.0f, texture.v0);
+        assertEquals(1.0f, texture.u1);
+        assertEquals(1.0f, texture.v1);
+    }
+
     private static void assertImageSize(ResourceLocation location, int width, int height) throws IOException {
         String path = "/assets/" + location.getNamespace() + "/" + location.getPath();
         try (InputStream stream = BasicJeiTextureTest.class.getResourceAsStream(path)) {
@@ -70,6 +94,10 @@ class BasicJeiTextureTest {
     }
 
     private static List<String> checkDrawables(String category) throws IOException {
+        return checkDrawables(category, "<init>");
+    }
+
+    private static List<String> checkDrawables(String category, String methodName) throws IOException {
         ClassNode type = new ClassNode();
         try (InputStream stream = BasicJeiTextureTest.class.getResourceAsStream(category + ".class")) {
             assertNotNull(stream, category);
@@ -77,7 +105,7 @@ class BasicJeiTextureTest {
         }
         List<String> textures = new ArrayList<>();
         for (MethodNode method : type.methods) {
-            if (!"<init>".equals(method.name)) continue;
+            if (!methodName.equals(method.name)) continue;
             for (AbstractInsnNode node : method.instructions.toArray()) {
                 if (node.getOpcode() != Opcodes.GETSTATIC) continue;
                 FieldInsnNode field = (FieldInsnNode) node;
@@ -88,8 +116,13 @@ class BasicJeiTextureTest {
                     AbstractInsnNode size = assertCall(crop, "drawableBuilder", 0, 20, 20, 20);
                     assertCall(size, "setTextureSize", 20, 40);
                 } else {
-                    AbstractInsnNode size = assertCall(crop, "drawableBuilder", 0, 0, 18, 18);
-                    assertCall(size, "setTextureSize", 18, 18);
+                    int pixels = switch (field.name) {
+                        case "MULTIBLOCK_CATEGORY" -> 16;
+                        case "INFO_ICON" -> 20;
+                        default -> 18;
+                    };
+                    AbstractInsnNode size = assertCall(crop, "drawableBuilder", 0, 0, pixels, pixels);
+                    assertCall(size, "setTextureSize", pixels, pixels);
                 }
             }
         }

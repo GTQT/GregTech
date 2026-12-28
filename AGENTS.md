@@ -1,14 +1,14 @@
 # GregTech (GTQT Fork) 工程开发规范
 
-本文件是 `GregTech`（`master-gtqt` 分支）的工程开发规范。所有新增代码、缺陷修复和重构均须遵守；若仓库中的旧代码与本文冲突，以本文为准，不要照搬历史遗留的不规范写法。
+本文件是 `GregTech`（`master` 分支）的工程开发规范。所有新增代码、缺陷修复和重构均须遵守；若仓库中的旧代码与本文冲突，以本文为准，不要照搬历史遗留的不规范写法。
 
 ---
 
 ## 1. 项目概览、构建环境与下游依赖
 
-- **项目简介**：基于 GTCEu 2.9 的 Minecraft 1.12.2 核心基础库（modid 为 `gregtech`，构建产物为 `build/libs/gregtech-gtqt-1.12.2-1.9.0.jar`）。
+- **项目简介**：基于 GTCEu 2.9 的 Minecraft 1.12.2 核心基础库（modid 为 `gregtech`，构建产物为 `build/libs/gregtech-meowmel-1.12.2-2.0.0.jar`）。
 - **构建环境**：始终使用仓库自带的 Gradle Wrapper（`gradlew`/`gradlew.bat`）与 RetroFuturaGradle；基于 MC 1.12.2、Forge 14.23.5.2847、`stable_39` mappings。项目通过 Jabel 支持部分 Java 17 语法，但**目标字节码为 Java 8**，不得调用 Java 8 运行时不存在的 JDK API。项目启用了 Mixin（`mixins/`，核心加载类 `GregTechMixinLoadingPlugin`）与 Access Transformer（`gregtech_at.cfg`）。
-- **下游依赖范围**：本仓库被工作区内的 **8 个下游模组（共 1,284+ 个 Java 文件）**直接依赖（`GTQTCore`、`Pollution`、`Drtech`、`GregTechFoodOption`、`GregTech-SteamTech`、`ApplyGray`、`GTQTGalaxy`、`QuantumHue-Visualizer`）。这些下游模组不仅使用 `gregtech.api.*`，还大量直接引用 `gregtech.common.*`（`blocks`、`metatileentities`、`items`、`ConfigHolder`）和 `gregtech.client.*`（`renderer`、`utils`）。**修改任何 `public`/`protected` 签名或删除类之前，必须先在这 8 个下游仓库中核对所有调用点。**
+- **下游依赖范围**：本仓库被工作区内的下游模组直接依赖（`GTQTCore`（已吸收原 `GregTechFoodOption` 与 `GregTech-SteamTech`）、`Pollution`、`DrTech`、`GTQTPackCompat`、`ApplyGray`、`GTQTGalaxy`、`Satisfactory-MC`、`QuantumHue-Visualizer`）。这些下游模组不仅使用 `gregtech.api.*`，还大量直接引用 `gregtech.common.*`（`blocks`、`metatileentities`、`items`、`ConfigHolder`）和 `gregtech.client.*`（`renderer`、`utils`）。**修改任何 `public`/`protected` 签名或删除类之前，必须先在这些下游仓库中核对所有调用点。**
 
 ---
 
@@ -96,5 +96,5 @@ git diff --check
 
 1. **常规逻辑改动**：必须执行 `git diff --check`、`compileJava` 和 `cleanTest test`，并核对 `build/test-results/test/TEST-*.xml`，确认测试总数符合预期且 0 failures、0 skips。
 2. **启动与运行检查**：改动涉及 `@SideOnly`、网络包、注册流程或 Mixin 时，必须运行 `runServer`（启动至 `Done` 后输入 `stop` 正常退出，日志无类加载报错）；涉及材料、配方、多方块或渲染时，必须运行 `runClient` 确认加载正常。
-3. **下游同步与编译验证**：修改任何下游可见 API 后，执行 `build`，将生成的**主混淆 jar**（`build/libs/gregtech-gtqt-1.12.2-1.9.0.jar`，**注意不是** `-dev.jar` 或 `-sources.jar`）复制到受影响下游仓库的 `libs/` 目录并验证编译通过。
+3. **下游同步与编译验证**：修改任何下游可见 API 后，执行 `build`，将生成的**主混淆 jar**（`build/libs/gregtech-meowmel-1.12.2-2.0.0.jar`，**注意不是** `-dev.jar` 或 `-sources.jar`）复制到受影响下游仓库的 `libs/` 目录并验证编译通过。
 4. **Git 提交要求**：不提交 `run/`、`logs/`、`build/` 等未跟踪的运行与构建目录；按改动文件精确执行 `git add`；不使用破坏性 Git 命令，未经明确要求不执行 `push`。

@@ -15,9 +15,11 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,12 +45,27 @@ class TooltipAndKeyUtilTest {
     }
 
     @Test
+    void ingotBreakdownRequiresShiftAndMoreThanOneIngot() {
+        assertNull(TooltipFormattingHelper.ingotMolTooltip(145, false, Locale.ROOT));
+        assertNull(TooltipFormattingHelper.ingotMolTooltip(143, true, Locale.ROOT));
+        assertNull(TooltipFormattingHelper.ingotMolTooltip(144, true, Locale.ROOT));
+        assertEquals(" 145 L = 1 * 144 L + 1 L", TooltipFormattingHelper.ingotMolTooltip(145, true, Locale.ROOT));
+        assertEquals(" 288 L = 2 * 144 L", TooltipFormattingHelper.ingotMolTooltip(288, true, Locale.ROOT));
+        assertEquals(" 300 L = 2 * 144 L + 12 L", TooltipFormattingHelper.ingotMolTooltip(300, true, Locale.ROOT));
+        assertEquals(" 1,440 L = 10 * 144 L", TooltipFormattingHelper.ingotMolTooltip(1440, true, Locale.ROOT));
+        assertEquals(" 1.440 L = 10 * 144 L", TooltipFormattingHelper.ingotMolTooltip(1440, true, Locale.GERMANY));
+    }
+
+    @Test
     void conditionalComponentHonorsConditionFlag() {
         List<String> out = new ArrayList<>();
         ITooltipComponent custom = (mte, tip) -> tip.add("hello");
-        new ConditionalComponent(false, custom).addInformation(null, out);
+        ConditionalComponent disabled = new ConditionalComponent(false, custom);
+        ConditionalComponent enabled = new ConditionalComponent(true, custom);
+
+        disabled.addInformation(null, out);
         assertTrue(out.isEmpty());
-        new ConditionalComponent(true, custom).addInformation(null, out);
+        enabled.addInformation(null, out);
         assertEquals(Arrays.asList("hello"), out);
     }
 

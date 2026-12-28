@@ -74,6 +74,7 @@ import gregtech.integration.jei.utils.MetaItemSubtypeHandler;
 import gregtech.integration.jei.utils.ModularUIGuiHandler;
 import gregtech.integration.jei.utils.MultiblockInfoRecipeFocusShower;
 import gregtech.integration.jei.utils.ToolSubtypeHandler;
+import gregtech.integration.jei.utils.render.CompositeDrawable;
 import gregtech.modules.GregTechModules;
 
 import net.minecraft.client.resources.I18n;
@@ -86,6 +87,7 @@ import net.minecraftforge.fml.common.event.FMLLoadCompleteEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import com.cleanroommc.modularui.drawable.UITexture;
 import mezz.jei.Internal;
 import mezz.jei.api.ICollapsibleGroupRegistry;
 import mezz.jei.api.IGuiHelper;
@@ -115,6 +117,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -570,18 +573,32 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
             RecipeMapCategory jeiCategory = RecipeMapCategory.getCategoryFor(category);
             // don't allow a Steam Machine to be a JEI tab icon
             if (jeiCategory != null && !(metaTileEntity instanceof SteamMetaTileEntity)) {
-                Object icon = category.getJEIIcon();
-                if (icon instanceof TextureArea textureArea) {
-                    icon = guiHelper.drawableBuilder(textureArea.imageLocation, 0, 0, 18, 18)
-                            .setTextureSize(18, 18)
-                            .build();
-                } else if (icon == null ||
-                        (icon instanceof ItemStack stack && PostUhvVisibility.isStackHidden(stack))) {
-                    icon = metaTileEntity.getStackForm();
-                }
-                jeiCategory.setIcon(icon);
+                jeiCategory.setIcon(CategoryIcon.resolve(category.getJEIIcon(), guiHelper,
+                        metaTileEntity::getStackForm));
             }
         }
     }
 
+    @SideOnly(Side.CLIENT)
+    static final class CategoryIcon {
+
+        private static final int SIZE = 18;
+
+        static Object resolve(Object icon, IGuiHelper helper, Supplier<ItemStack> fallback) {
+            if (icon instanceof UITexture texture) {
+                return CompositeDrawable.startBuilder(SIZE, SIZE)
+                        .then((minecraft, x, y) -> texture.draw(x, y, SIZE, SIZE))
+                        .build();
+            }
+            if (icon instanceof TextureArea area) {
+                return helper.drawableBuilder(area.imageLocation, 0, 0, SIZE, SIZE)
+                        .setTextureSize(SIZE, SIZE)
+                        .build();
+            }
+            if (icon == null || (icon instanceof ItemStack stack && PostUhvVisibility.isStackHidden(stack))) {
+                return fallback.get();
+            }
+            return icon;
+        }
+    }
 }

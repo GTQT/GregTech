@@ -99,9 +99,13 @@ class JeiRecipeLayoutTest {
     }
 
     @Test
-    void onlyExplicitProvidersOptInAndResolvingDoesNotInvokeTheDrawHook() {
+    void explicitProvidersAreValidatedWithoutInvokingTheDrawHook() {
         assertFalse(JeiRecipeLayout.Provider.class.isAssignableFrom(RecipeMapUI.class));
         assertNull(JeiRecipeLayout.resolve(new Object(), 1, 1, 1, 1));
+        assertNull(JeiRecipeLayout.resolve(null, 1, 1, 1, 1));
+        JeiRecipeLayout.Provider missing = () -> null;
+        assertThrows(NullPointerException.class, () -> JeiRecipeLayout.resolve(missing, 1, 1, 1, 1));
+
         AtomicInteger draws = new AtomicInteger();
         JeiRecipeLayout layout = JeiRecipeLayout.builder().onDraw(recipe -> draws.incrementAndGet()).build();
         JeiRecipeLayout.Provider provider = () -> layout;
