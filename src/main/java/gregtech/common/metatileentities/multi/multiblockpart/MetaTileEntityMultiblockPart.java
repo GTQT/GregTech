@@ -53,6 +53,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static gregtech.api.capability.GregtechDataCodes.SYNC_CONTROLLER;
@@ -64,6 +65,7 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     protected ICubeRenderer hatchTexture = null;
     private BlockPos controllerPos;
     private MultiblockControllerBase controllerTile;
+    private final List<MultiblockControllerBase> attachedControllers = new ArrayList<>(1);
 
     // Move multiblock parts from the generic machines tab into their own tab
     {
@@ -122,6 +124,33 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
 
     public MultiblockControllerBase getController() {
         return resolveController(false);
+    }
+
+    /** Read-only server query. Do not repair the cached attachment or unqueue either chunk. */
+    public @Nullable MultiblockControllerBase peekActiveController() {
+        if (getWorld() == null || getWorld().isRemote) return null;
+        return controllerTile != null && isActiveAttachment(controllerTile) ? controllerTile : null;
+    }
+
+    private boolean isActiveAttachment(MultiblockControllerBase controller) {
+        return isControllerPresent(controller, false) && controller.getMultiblockParts().contains(this);
+    }
+
+    private boolean isControllerPresent(MultiblockControllerBase controller, boolean allowPendingUnload) {
+        World world = getWorld();
+        if (world == null) return getHolder() == null && controller.getHolder() == null;
+        BlockPos pos = controller.getPos();
+        if (world.isRemote || controller.getWorld() != world || !controller.isValid() ||
+                pos == null || !world.isValid(pos)) return false;
+        Chunk chunk = ChunkUnloadChecks.getActiveLoadedChunk(world, pos);
+        if (chunk == null && allowPendingUnload) {
+            // A queued unload may be cancelled. Reading World here would unqueue it.
+            long key = ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4);
+            chunk = ChunkUnloadChecks.getLoadedChunkWithoutUnqueue(world, key);
+            return chunk != null && chunk.getTileEntityMap().get(pos) == controller.getHolder();
+        }
+        return chunk != null && chunk.getTileEntityMap().get(pos) == controller.getHolder() &&
+                world.getTileEntity(pos) == controller.getHolder();
     }
 
     @Nullable
@@ -387,15 +416,39 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
         }
     }
 
+    public boolean hasMultipleFormedControllers() {
+        if (attachedControllers.size() < 2) return false;
+        boolean found = false;
+        for (MultiblockControllerBase controller : attachedControllers) {
+            if (!isControllerPresent(controller, true) || !controller.getMultiblockParts().contains(this) ||
+                    !controller.isStructureFormed()) continue;
+            if (found) return true;
+            found = true;
+        }
+        return false;
+    }
+
+    private void pruneAttachments(MultiblockControllerBase changed, boolean adding) {
+        BlockPos replaced = adding ? changed.getPos() : null;
+        // Attachment callbacks precede publication of the formed state and parts list.
+        attachedControllers.removeIf(controller -> controller == changed ||
+                replaced != null && replaced.equals(controller.getPos()) || !isControllerPresent(controller, true));
+    }
+
     @Override
     public void addToMultiBlock(MultiblockControllerBase controllerBase) {
+        pruneAttachments(controllerBase, true);
+        attachedControllers.add(controllerBase);
         setController(controllerBase);
         scheduleRenderUpdate();
     }
 
     @Override
     public void removeFromMultiBlock(MultiblockControllerBase controllerBase) {
-        setController(null);
+        pruneAttachments(controllerBase, false);
+        int remaining = attachedControllers.size();
+        MultiblockControllerBase last = remaining == 0 ? null : attachedControllers.get(remaining - 1);
+        if (controllerTile != last || last == null && controllerPos != null) setController(last);
         scheduleRenderUpdate();
     }
 

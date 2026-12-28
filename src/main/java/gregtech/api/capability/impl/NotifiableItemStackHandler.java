@@ -6,6 +6,8 @@ import gregtech.api.metatileentity.MetaTileEntity;
 
 import net.minecraftforge.items.IItemHandlerModifiable;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,6 +16,7 @@ public class NotifiableItemStackHandler extends GTItemStackHandler
 
     List<MetaTileEntity> notifiableEntities = new ArrayList<>();
     private final boolean isExport;
+    @Nullable CircuitRecipeInput pendingCircuitInput;
 
     public NotifiableItemStackHandler(MetaTileEntity metaTileEntity, int slots, MetaTileEntity entityToNotify,
                                       boolean isExport) {
@@ -27,6 +30,7 @@ public class NotifiableItemStackHandler extends GTItemStackHandler
     @Override
     public void onContentsChanged(int slot) {
         super.onContentsChanged(slot);
+        if (pendingCircuitInput != null) pendingCircuitInput.releaseIfConsumed();
         for (MetaTileEntity metaTileEntity : notifiableEntities) {
             if (metaTileEntity != null && metaTileEntity.isValid()) {
                 addToNotifiedList(metaTileEntity, this, isExport);

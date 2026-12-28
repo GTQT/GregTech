@@ -25,6 +25,7 @@ import gregtech.api.util.AssemblyLineManager;
 import gregtech.api.util.ClipboardUtil;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
+import gregtech.api.util.PostUhvVisibility;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.client.utils.TooltipHelper;
 import gregtech.integration.RecipeCompatUtil;
@@ -94,7 +95,14 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
             for (GTRecipeInput input : sortedInputs) {
                 // Recipe inputs are immutable after registration. Copying them here makes HEI retain a
                 // distinct, deep-NBT ItemStack in its hash cache for every recipe occurrence.
-                list.add(Arrays.asList(input.getInputStacks()));
+                ItemStack[] candidates = input.getInputStacks();
+                if (PostUhvVisibility.isPostUhvHidden() && candidates.length > 1) {
+                    list.add(Arrays.stream(candidates)
+                            .filter(stack -> !PostUhvVisibility.isStackHidden(stack))
+                            .collect(Collectors.toList()));
+                } else {
+                    list.add(Arrays.asList(candidates));
+                }
             }
             ingredients.setInputLists(VanillaTypes.ITEM, list);
         }
@@ -126,6 +134,7 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
                             .getDataStickEntry(researchId);
                     if (possibleRecipes != null) {
                         for (Recipe r : possibleRecipes) {
+                            if (PostUhvVisibility.isRecipeHidden(r)) continue;
                             ItemStack researchItem = r.getOutputs().get(0);
                             researchItem = researchItem.copy();
                             researchItem.setCount(1);
@@ -402,7 +411,7 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
     }
 
     private void buildOverclockTooltip(@NotNull List<String> tooltips) {
-        List<long[]> ocTiers = JeiOverclockHelper.buildOverclockTierTable(recipe.getEUt(), recipe.getDuration());
+        List<long[]> ocTiers = JeiOverclockHelper.buildVisibleOverclockTierTable(recipe.getEUt(), recipe.getDuration());
         if (ocTiers.size() <= 1) return;
 
         int maxVisible = Math.min(6, ocTiers.size());
@@ -479,7 +488,7 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
     public void initJeiTexts() {
         if (recipeMap != null && recipeMap.jeiOverclockButtonEnabled()) {
             int recipeTier = Math.max(GTValues.LV, GTUtility.getTierByVoltage(recipe.getEUt()));
-            int maxTier = JeiOverclockHelper.resolveMaxOverclockTier(recipeTier, GregTechAPI.isHighTier());
+            int maxTier = JeiOverclockHelper.resolveVisibleMaxOverclockTier(recipeTier, GregTechAPI.isHighTier());
             int minTier = recipeTier;
             // scuffed positioning because we can't have good ui(until mui soontm)
             jeiTexts.add(

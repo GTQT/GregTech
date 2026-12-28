@@ -344,6 +344,11 @@ public class MetaTileEntityProcessingArray extends RecipeMapMultiblockController
             return (!currentMachineStack.isEmpty() && this.activeRecipeMap != null);
         }
 
+        @Override
+        protected @Nullable RecipeMap<?> getCircuitOrderMap() {
+            return machineChanged ? null : activeRecipeMap;
+        }
+
         @Nullable
         @Override
         protected RecipeMap<?> getConfiguredRecipeMap() {

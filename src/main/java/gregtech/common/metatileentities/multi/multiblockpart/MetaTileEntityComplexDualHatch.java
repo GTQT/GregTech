@@ -4,8 +4,11 @@ import gregtech.api.GTValues;
 import gregtech.api.capability.DualHandler;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.ICircuitRecipeInput;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IGhostSlotConfigurable;
+import gregtech.api.capability.INotifiableHandler;
+import gregtech.api.capability.impl.CircuitRecipeInput;
 import gregtech.api.capability.impl.FluidHandlerProxy;
 import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
@@ -17,6 +20,7 @@ import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.AbilityInstances;
 import gregtech.api.metatileentity.multiblock.IMultiblockAbilityPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
+import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.GhostCircuitSlotWidget;
@@ -68,9 +72,10 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
-        implements IMultiblockAbilityPart<DualHandler>, IControllable, IGhostSlotConfigurable {
+        implements IMultiblockAbilityPart<DualHandler>, IControllable, ICircuitRecipeInput, IGhostSlotConfigurable {
 
     //item
     @Nullable
@@ -164,6 +169,7 @@ public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
     public void update() {
         super.update();
         if (!getWorld().isRemote && getOffsetTimer() % 5 == 0) {
+            if (circuitInventory != null && circuitInventory.isReserved()) return;
             if (workingEnabled) {
                 long timer = getOffsetTimer() / 5;
                 if (timer % 2 == 0) {
@@ -205,6 +211,12 @@ public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
     }
 
     @Override
+    public @Nullable CircuitRecipeInput getCircuitInput() {
+        if (!hasGhostCircuitInventory() || circuitInventory == null) return null;
+        return new CircuitRecipeInput(this, circuitInventory, commonItems, commonFluids);
+    }
+
+    @Override
     public int getGhostCircuitConfig() {
         if (this.circuitInventory == null) {
             return 0;
@@ -231,6 +243,26 @@ public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
                 MultiblockAbility.EXPORT_FLUIDS,
                 MultiblockAbility.EXPORT_ITEMS
         );
+    }
+
+    @Override
+    public void addToMultiBlock(MultiblockControllerBase controller) {
+        super.addToMultiBlock(controller);
+        forEachInputNotifier(handler -> handler.addNotifiableMetaTileEntity(controller));
+    }
+
+    @Override
+    public void removeFromMultiBlock(MultiblockControllerBase controller) {
+        forEachInputNotifier(handler -> handler.removeNotifiableMetaTileEntity(controller));
+        super.removeFromMultiBlock(controller);
+    }
+
+    private void forEachInputNotifier(Consumer<INotifiableHandler> action) {
+        action.accept(circuitInventory);
+        if (commonItems instanceof INotifiableHandler items) action.accept(items);
+        for (var tank : commonFluids) {
+            if (tank.getDelegate() instanceof INotifiableHandler handler) action.accept(handler);
+        }
     }
 
     @Override
@@ -388,12 +420,11 @@ public class MetaTileEntityComplexDualHatch extends MetaTileEntityMultiblockPart
         if (data.hasKey("autoCollapse")) {
             this.autoCollapse = data.getBoolean("autoCollapse");
         }
+        GTUtility.readItems(commonItems, "commonItems", data);
+        commonFluids.deserializeNBT(data.getCompoundTag("commonFluids"));
         if (this.circuitInventory != null) {
             this.circuitInventory.read(data);
         }
-
-        GTUtility.readItems(commonItems, "commonItems", data);
-        commonFluids.deserializeNBT(data.getCompoundTag("commonFluids"));
     }
 
     @Override

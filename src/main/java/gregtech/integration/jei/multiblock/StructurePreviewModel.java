@@ -8,16 +8,21 @@ import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pattern.AbilityGroupLimit;
 import gregtech.api.pattern.AbilityPlacementTracker;
 import gregtech.api.pattern.MultiPiecePattern;
+import gregtech.api.pattern.RepeatGroupPiece;
 import gregtech.api.pattern.StructureCellOverrides;
 import gregtech.api.pattern.StructureElementPreviewEntry;
+import gregtech.api.pattern.StructurePiece;
 import gregtech.api.pattern.StructureRuntime;
+import gregtech.api.pattern.casing.GTStructureChannels;
 import gregtech.api.pattern.casing.StructureChannel;
+import gregtech.api.pattern.element.StructureDefinition;
 import gregtech.api.pattern.element.StructureElementPreview;
 import gregtech.api.pattern.element.StructureElementPreview.CandidateGroup;
 import gregtech.api.util.BlockInfo;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
+import gregtech.api.util.PostUhvVisibility;
 import gregtech.client.renderer.scene.StructurePreviewRenderer;
 import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.AbilityCountControl;
 import gregtech.integration.jei.multiblock.MultiblockInfoRecipeWrapper.CandidateChoice;
@@ -49,9 +54,12 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +67,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 /**
  * Holds non-GL multiblock preview state: channels, ability limits, cell overrides,
@@ -89,7 +99,7 @@ public final class StructurePreviewModel {
     @Nullable
     private BlockPos previewNormalizationOffset;
     private List<StructureChannel> supportedChannels = Collections.emptyList();
-    private int[][] channelRanges = new int[0][];
+    private final Map<String, ChannelRange> channelRanges = new HashMap<>();
     private int compactControlsHeight = CompactPreviewLayout.CONTROLS_HEIGHT;
     @NotNull
     private Map<MultiblockAbility<?>, Integer> previewAbilityCounts = Collections.emptyMap();
@@ -140,12 +150,43 @@ public final class StructurePreviewModel {
     void initializeMetadata() {
         if (metadataInitialized) return;
         this.supportedChannels = controller.getSupportedChannels();
-        this.channelRanges = new int[supportedChannels.size()][];
-        for (int i = 0; i < supportedChannels.size(); i++) {
-            channelRanges[i] = controller.getChannelRange(supportedChannels.get(i));
+        Map<String, List<CandidateGroup>> groups = supportedChannels.isEmpty() ? Collections.emptyMap() :
+                candidateChannels(hasWorldController(), controller::getStructureDefinitionForTooling);
+        for (StructureChannel channel : supportedChannels) {
+            String name = channel.getName();
+            ChannelRange range = new ChannelRange(controller.getChannelRange(channel),
+                    groups.getOrDefault(name, Collections.emptyList()));
+            channelRanges.put(name, range);
+            if (channelValues.containsKey(name)) commitChannelValue(name, channelValues.get(name));
         }
         this.compactControlsHeight = CompactPreviewLayout.controlsHeight(supportedChannels.size());
         this.metadataInitialized = true;
+    }
+
+    static Map<String, List<CandidateGroup>> candidateChannels(boolean worldController,
+                                                              Supplier<StructureDefinition<?>> source) {
+        // The builder sends its channel values to the server, including saved selections above UHV.
+        if (worldController || !PostUhvVisibility.isPostUhvHidden()) return Collections.emptyMap();
+        StructureDefinition<?> definition = source.get();
+        Map<String, List<CandidateGroup>> groups = new HashMap<>();
+        definition.forEachToolingPreviewGroup(group -> {
+            String name = group.getChannelName();
+            if (name != null && !name.isEmpty()) {
+                groups.computeIfAbsent(name, key -> new ArrayList<>()).add(group);
+            }
+        });
+        groups.remove(GTStructureChannels.STRUCTURE_PIECE.getName());
+        if (groups.isEmpty()) return groups;
+        for (StructurePiece piece : definition.getCompiledPattern().getPieceList()) {
+            for (String axis : piece.getTemplate().getAisleChannelNames()) groups.remove(axis);
+            if (piece instanceof RepeatGroupPiece) {
+                String[] axes = ((RepeatGroupPiece) piece).getRepeatChannelNames();
+                if (axes != null) {
+                    for (String axis : axes) groups.remove(axis);
+                }
+            }
+        }
+        return groups;
     }
 
     void applyMinimumAbilityCounts() {
@@ -192,6 +233,7 @@ public final class StructurePreviewModel {
                     if (!stack.isEmpty()) inputs.add(stack);
                 }
             });
+            if (PostUhvVisibility.isPostUhvHidden()) inputs.removeIf(PostUhvVisibility::isStackHidden);
             ingredientInputs.addAll(inputs);
             ingredientInputsInitialized = true;
         }
@@ -241,12 +283,24 @@ public final class StructurePreviewModel {
     }
 
     int[] getChannelRangeUnchecked(int index) {
-        return channelRanges[index];
+        return rangeFor(index).bounds;
+    }
+
+    ChannelRange rangeFor(int index) {
+        return channelRanges.get(supportedChannels.get(index).getName());
     }
 
     @NotNull
     Map<String, Integer> getChannelValues() {
-        return channelValues;
+        Map<String, Integer> effective = channelValues;
+        for (Map.Entry<String, ChannelRange> entry : channelRanges.entrySet()) {
+            ChannelRange range = entry.getValue();
+            if (range.visible == null || range.bounds[0] <= 1 || channelValues.containsKey(entry.getKey())) continue;
+            // Auto normally assembles candidate one. Keep Auto selected if the preview needs a different default.
+            if (effective == channelValues) effective = new HashMap<>(channelValues);
+            effective.put(entry.getKey(), range.bounds[0]);
+        }
+        return effective;
     }
 
     @NotNull
@@ -257,7 +311,7 @@ public final class StructurePreviewModel {
     public void seedPreviewChannels(@NotNull Map<String, Integer> values) {
         for (Map.Entry<String, Integer> entry : values.entrySet()) {
             if (entry.getValue() != null && entry.getValue() > 0) {
-                channelValues.put(entry.getKey(), entry.getValue());
+                commitChannelValue(entry.getKey(), entry.getValue());
             }
         }
     }
@@ -266,9 +320,8 @@ public final class StructurePreviewModel {
         int index = supportedChannels.indexOf(channel);
         int committed = channelValues.getOrDefault(channel.getName(), 0);
         if (index < 0) return committed;
-        int min = channelRanges[index][0], max = channelRanges[index][1];
-        return sliderIndexToChannelValue(
-                channelDrag.indexFor(index, channelValueToSliderIndex(committed, min, max)), min, max);
+        ChannelRange range = rangeFor(index);
+        return range.valueAt(channelDrag.indexFor(index, range.indexOf(committed)));
     }
 
     public int getPreviewChannelValue(@NotNull String name) {
@@ -276,6 +329,8 @@ public final class StructurePreviewModel {
     }
 
     boolean commitChannelValue(@NotNull String name, int value) {
+        ChannelRange range = channelRanges.get(name);
+        if (range != null && range.visible != null) value = range.valueAt(range.indexOf(value));
         if (value <= 0) {
             return channelValues.remove(name) != null;
         }
@@ -289,27 +344,19 @@ public final class StructurePreviewModel {
     boolean stepChannel(int channelIndex, int delta) {
         if (channelIndex < 0 || channelIndex >= supportedChannels.size()) return false;
         String name = supportedChannels.get(channelIndex).getName();
-        int min = channelRanges[channelIndex][0], max = channelRanges[channelIndex][1];
-        int currentIndex = channelValueToSliderIndex(channelValues.getOrDefault(name, 0), min, max);
-        int newIndex = Math.max(0, Math.min(getSliderStepCount(min, max), currentIndex + delta));
-        int newValue = sliderIndexToChannelValue(newIndex, min, max);
-        if (newValue == 0) channelValues.remove(name);
-        else channelValues.put(name, newValue);
-        return true;
+        ChannelRange range = rangeFor(channelIndex);
+        int currentIndex = range.indexOf(channelValues.getOrDefault(name, 0));
+        return commitChannelValue(name, range.valueAt(currentIndex + delta));
     }
 
     boolean applyChannelSliderValue(int channelIndex, int sliderIndex) {
         if (channelIndex < 0 || channelIndex >= supportedChannels.size()) return false;
-        int min = channelRanges[channelIndex][0], max = channelRanges[channelIndex][1];
-        int requested = sliderIndexToChannelValue(sliderIndex, min, max);
-        int firstValue = Math.max(1, min);
-        int clamped = requested <= 0 || max < firstValue ? 0 : Math.max(firstValue, Math.min(max, requested));
-        return commitChannelValue(supportedChannels.get(channelIndex).getName(), clamped);
+        return commitChannelValue(supportedChannels.get(channelIndex).getName(),
+                rangeFor(channelIndex).valueAt(sliderIndex));
     }
 
     void beginChannelDrag(int channelIndex, int trackX, int trackWidth, int mouseX) {
-        int steps = channelIndex < 0 || channelIndex >= channelRanges.length ? 0
-                : getSliderStepCount(channelRanges[channelIndex][0], channelRanges[channelIndex][1]);
+        int steps = channelIndex < 0 || channelIndex >= supportedChannels.size() ? 0 : rangeFor(channelIndex).steps();
         channelDrag.begin(channelIndex, trackX, trackWidth, steps, mouseX);
     }
 
@@ -339,6 +386,47 @@ public final class StructurePreviewModel {
     static int sliderIndexToChannelValue(int index, int min, int max) {
         int firstValue = Math.max(1, min);
         return index <= 0 || max < firstValue ? 0 : Math.min(max, firstValue + index - 1);
+    }
+
+    static final class ChannelRange {
+
+        final int[] bounds;
+        private final int[] visible;
+
+        ChannelRange(int[] original, List<CandidateGroup> groups) {
+            BitSet hidden = new BitSet();
+            for (CandidateGroup group : groups) {
+                Iterator<ItemStack> stacks = group.getItemCandidates().iterator();
+                for (int value = 1; value <= original[1] && stacks.hasNext(); value++) {
+                    if (PostUhvVisibility.isStackHidden(stacks.next())) hidden.set(value);
+                }
+            }
+            if (hidden.isEmpty()) {
+                bounds = original;
+                visible = null;
+                return;
+            }
+            // A channel value indexes the original block array. Only slider positions may be renumbered.
+            visible = IntStream.rangeClosed(Math.max(1, original[0]), original[1])
+                    .filter(value -> !hidden.get(value)).toArray();
+            bounds = visible.length == 0 ? new int[] { 0, 0 } : new int[] { visible[0], visible[visible.length - 1] };
+        }
+
+        int steps() {
+            return visible == null ? getSliderStepCount(bounds[0], bounds[1]) : visible.length;
+        }
+
+        int indexOf(int value) {
+            if (visible == null) return channelValueToSliderIndex(value, bounds[0], bounds[1]);
+            if (value <= 0 || visible.length == 0) return 0;
+            int index = Arrays.binarySearch(visible, value);
+            return index >= 0 ? index + 1 : Math.max(1, -index - 1);
+        }
+
+        int valueAt(int index) {
+            if (visible == null) return sliderIndexToChannelValue(index, bounds[0], bounds[1]);
+            return index <= 0 || visible.length == 0 ? 0 : visible[Math.min(index, visible.length) - 1];
+        }
     }
 
     // ---- Ability counts ----
@@ -627,6 +715,8 @@ public final class StructurePreviewModel {
             for (PreviewCandidate candidate : previewCandidates) {
                 for (BlockInfo info : candidate.getBlockCandidates()) {
                     if (info != null && info.getBlockState().getBlock() != Blocks.AIR) {
+                        if (PostUhvVisibility.isPostUhvHidden() &&
+                                PostUhvVisibility.isStackHidden(blockInfoToItemStack(info, true))) continue;
                         cachedCandidateBlocks.add(info);
                         cachedCandidateOwners.add(candidate);
                     }
@@ -655,6 +745,7 @@ public final class StructurePreviewModel {
         Set<ItemStack> out = new ObjectLinkedOpenCustomHashSet<>(ITEM_AND_DAMAGE);
         appendCellCandidates(out, entry.getPreview().getLimited());
         appendCellCandidates(out, entry.getPreview().getCommon());
+        if (PostUhvVisibility.isPostUhvHidden()) out.removeIf(PostUhvVisibility::isStackHidden);
         return out;
     }
 
@@ -674,10 +765,11 @@ public final class StructurePreviewModel {
         for (PreviewCandidate candidate : previewCandidates) {
             String channelName = candidate.getChannelName();
             if (channelName == null || channelName.isEmpty()) continue;
-            List<ItemStack> items = candidate.getItemCandidates();
-            for (int i = 0; i < items.size(); i++) {
-                ItemStack stack = items.get(i);
-                if (stack != null && !stack.isEmpty()) {
+            // applyChoice converts the original index to a one-based structure channel value.
+            BlockInfo[] infos = candidate.getBlockCandidates();
+            for (int i = 0; i < infos.length; i++) {
+                ItemStack stack = blockInfoToItemStack(infos[i], true);
+                if (!stack.isEmpty() && !PostUhvVisibility.isStackHidden(stack)) {
                     choices.add(new CandidateChoice(candidate, i, stack));
                 }
             }
