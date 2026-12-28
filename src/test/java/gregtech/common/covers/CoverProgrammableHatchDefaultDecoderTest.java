@@ -1,9 +1,13 @@
 package gregtech.common.covers;
 
+import gregtech.api.capability.CircuitCommitResult;
+import gregtech.api.capability.CircuitIntent;
+import gregtech.api.capability.CircuitOrder;
 import gregtech.api.capability.IGhostSlotConfigurable;
 import gregtech.api.items.metaitem.StandardMetaItem;
 import gregtech.common.items.behaviors.ProgrammableCircuit;
-import gregtech.testutil.HeadlessMteTestExtension;
+import gregtech.testutil.CircuitOrderMachine;
+import gregtech.testutil.HeadlessRecipeTestExtension;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
@@ -14,6 +18,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.util.Collections;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -21,7 +27,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(HeadlessMteTestExtension.class)
+@ExtendWith(HeadlessRecipeTestExtension.class)
 class CoverProgrammableHatchDefaultDecoderTest {
 
     private static ItemStack circuitTemplate;
@@ -67,5 +73,19 @@ class CoverProgrammableHatchDefaultDecoderTest {
         assertTrue(inv.getStackInSlot(1).isEmpty());
         verify(cfg).setGhostCustomStack(ItemStack.EMPTY);
         verify(cfg).setGhostCustomStack(argThat(s -> s.getItem() == Items.DIAMOND));
+    }
+
+    @Test
+    void pendingClearDoesNotSpendAProgrammingItemUntilTheOrderIsRemoved() {
+        CircuitOrderMachine machine = new CircuitOrderMachine(null);
+        CircuitOrder order = new CircuitOrder(CircuitIntent.CLEAR,
+                Collections.singletonList(new ItemStack(Items.STICK)), Collections.emptyList());
+        assertEquals(CircuitCommitResult.COMMITTED, machine.tryCommit(order));
+        machine.items.setStackInSlot(1, circuitTemplate.copy());
+        CoverProgrammableHatch.processImportItems(machine.getImportItems(), machine);
+        assertEquals(1, machine.items.getStackInSlot(1).getCount());
+        machine.items.extractItem(0, 1, false);
+        CoverProgrammableHatch.processImportItems(machine.getImportItems(), machine);
+        assertTrue(machine.items.getStackInSlot(1).isEmpty());
     }
 }

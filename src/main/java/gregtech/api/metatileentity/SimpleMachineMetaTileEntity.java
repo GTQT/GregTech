@@ -3,7 +3,9 @@ package gregtech.api.metatileentity;
 import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IActiveOutputSide;
+import gregtech.api.capability.ICircuitRecipeInput;
 import gregtech.api.capability.IGhostSlotConfigurable;
+import gregtech.api.capability.impl.CircuitRecipeInput;
 import gregtech.api.capability.impl.EnergyContainerHandler;
 import gregtech.api.capability.impl.FluidHandlerProxy;
 import gregtech.api.capability.impl.FluidTankList;
@@ -88,7 +90,7 @@ import static gregtech.api.capability.GregtechDataCodes.UPDATE_DISALLOW_SAME_ITE
 import static gregtech.api.capability.GregtechDataCodes.UPDATE_OUTPUT_FACING;
 
 public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
-        implements IActiveOutputSide, IGhostSlotConfigurable, IUpgradeSlots {
+        implements IActiveOutputSide, ICircuitRecipeInput, IGhostSlotConfigurable, IUpgradeSlots {
 
     protected final GTItemStackHandler chargerInventory;
     /** 升级插件槽位；界面入口由 {@link MetaTileEntity#registerSidePanelButtons} 挂到侧边栏上。 */
@@ -401,6 +403,12 @@ public class SimpleMachineMetaTileEntity extends WorkableTieredMetaTileEntity
         // use direct outputFacing field instead of getter method because otherwise
         // it will just return SOUTH for null output facing
         return super.isValidFrontFacing(facing) && facing != outputFacingItems && facing != outputFacingFluids;
+    }
+
+    @Override
+    public @Nullable CircuitRecipeInput getCircuitInput() {
+        if (!hasGhostCircuitInventory() || circuitInventory == null) return null;
+        return new CircuitRecipeInput(this, circuitInventory, importItems, importFluids);
     }
 
     @Override

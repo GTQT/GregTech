@@ -3,7 +3,10 @@ package gregtech.api.capability.impl;
 import gregtech.api.capability.INotifiableHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
 
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidTank;
+
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +15,7 @@ public class NotifiableFluidTank extends FluidTank implements INotifiableHandler
 
     List<MetaTileEntity> notifiableEntities = new ArrayList<>();
     private final boolean isExport;
+    @Nullable CircuitRecipeInput pendingCircuitInput;
 
     public NotifiableFluidTank(int capacity, MetaTileEntity entityToNotify, boolean isExport) {
         super(capacity);
@@ -20,8 +24,15 @@ public class NotifiableFluidTank extends FluidTank implements INotifiableHandler
     }
 
     @Override
+    public void setFluid(@Nullable FluidStack fluid) {
+        super.setFluid(fluid);
+        if (pendingCircuitInput != null) pendingCircuitInput.releaseIfConsumed();
+    }
+
+    @Override
     protected void onContentsChanged() {
         super.onContentsChanged();
+        if (pendingCircuitInput != null) pendingCircuitInput.releaseIfConsumed();
         for (MetaTileEntity metaTileEntity : notifiableEntities) {
             if (metaTileEntity != null && metaTileEntity.isValid()) {
                 addToNotifiedList(metaTileEntity, this, isExport);

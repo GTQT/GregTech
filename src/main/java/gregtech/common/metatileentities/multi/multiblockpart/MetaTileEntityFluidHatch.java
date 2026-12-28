@@ -2,13 +2,16 @@ package gregtech.common.metatileentities.multi.multiblockpart;
 
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.ICircuitRecipeInput;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IFilter;
 import gregtech.api.capability.IFilteredFluidContainer;
 import gregtech.api.capability.IGhostSlotConfigurable;
+import gregtech.api.capability.impl.CircuitRecipeInput;
 import gregtech.api.capability.impl.FilteredItemHandler;
 import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
+import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.NotifiableFluidTank;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.metatileentity.MetaTileEntity;
@@ -68,8 +71,9 @@ import java.util.List;
 
 public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiablePart
         implements IMultiblockAbilityPart<IFluidTank>, IControllable,
-                   IGhostSlotConfigurable, IColorChannelPart {
+                   ICircuitRecipeInput, IGhostSlotConfigurable, IColorChannelPart {
     public static final int INITIAL_INVENTORY_SIZE = 8000;
+    private static final IItemHandlerModifiable NO_RECIPE_ITEMS = new ItemHandlerList();
 
     // only holding this for convenience
     protected final HatchFluidTank fluidTank;
@@ -98,6 +102,12 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
     @Override
     public boolean hasGhostCircuitInventory() {
         return !isExportHatch;
+    }
+
+    @Override
+    public @Nullable CircuitRecipeInput getCircuitInput() {
+        if (!hasGhostCircuitInventory() || circuitInventory == null) return null;
+        return new CircuitRecipeInput(this, circuitInventory, NO_RECIPE_ITEMS, importFluids);
     }
 
     @Override
@@ -162,7 +172,7 @@ public class MetaTileEntityFluidHatch extends MetaTileEntityMultiblockNotifiable
     public void update() {
         super.update();
         if (!getWorld().isRemote) {
-            if (workingEnabled) {
+            if (workingEnabled && (circuitInventory == null || !circuitInventory.isReserved())) {
                 fillContainerFromInternalTank(fluidTank);
                 if (isExportHatch) {
                     pushFluidsIntoNearbyHandlers(getFrontFacing());

@@ -1,6 +1,7 @@
 package gregtech.api.capability.impl;
 
 import gregtech.api.GTValues;
+import gregtech.api.capability.CircuitIntent;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IEnergyContainer;
@@ -58,10 +59,24 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import static gregtech.api.GTValues.ULV;
-import static gregtech.api.recipes.logic.OverclockingLogic.*;
+import static gregtech.api.recipes.logic.OverclockingLogic.PERFECT_DURATION_FACTOR;
+import static gregtech.api.recipes.logic.OverclockingLogic.STD_DURATION_FACTOR;
+import static gregtech.api.recipes.logic.OverclockingLogic.STD_VOLTAGE_FACTOR;
+import static gregtech.api.recipes.logic.OverclockingLogic.standardOC;
 
 public abstract class AbstractRecipeLogic extends MTETrait
         implements IWorkable, IParallelableRecipeLogic, AccessorAbstractRecipeLogic {
+
+    final CircuitOrders circuitOrders = new CircuitOrders(this);
+
+    /** This query must not refresh a dynamic machine or invalidate cached recipes. */
+    protected @Nullable RecipeMap<?> getCircuitOrderMap() {
+        return getRecipeMap();
+    }
+
+    boolean acceptsCircuitInput(CircuitRecipeInput input) {
+        return input.canStart(getInputInventory(), getInputTank());
+    }
 
     private static final String ALLOW_OVERCLOCKING = "AllowOverclocking";
     private static final String OVERCLOCK_VOLTAGE = "OverclockVoltage";
@@ -876,7 +891,9 @@ public abstract class AbstractRecipeLogic extends MTETrait
         RecipeMap<?> map = getRecipeMap();
         if (map == null || !isRecipeMapValid(map) || !map.ownsRecipe(this.previousRecipe)) return false;
         if (this.previousRecipe.getEUt() > this.getMaxVoltage()) return false;
-        return this.previousRecipe.matches(false, getInputInventory(), getInputTank());
+        IItemHandlerModifiable items = getInputInventory();
+        IMultipleTankHandler tanks = getInputTank();
+        return circuitOrders.allows(previousRecipe, items, tanks) && previousRecipe.matches(false, items, tanks);
     }
 
     /**
@@ -1188,7 +1205,8 @@ public abstract class AbstractRecipeLogic extends MTETrait
         if (!recipeMap.ownsRecipe(locked)) {
             return null;
         }
-        if (locked.getEUt() <= maxVoltage && locked.matches(false, inputs, fluidInputs)) {
+        if (locked.getEUt() <= maxVoltage && circuitOrders.allows(locked, inputs, fluidInputs) &&
+                locked.matches(false, inputs, fluidInputs)) {
             return locked;
         }
         return null;
@@ -1226,6 +1244,11 @@ public abstract class AbstractRecipeLogic extends MTETrait
 
         if (getLockedRecipe() != null) {
             return matchLockedRecipe(map, maxVoltage, inputs, fluidInputs);
+        }
+        CircuitIntent intent = circuitOrders.forScope(inputs, fluidInputs);
+        if (intent == null) return null;
+        if (intent != CircuitIntent.UNMANAGED) {
+            return CircuitOrders.find(map, maxVoltage, inputs, fluidInputs, intent);
         }
         return map.findRecipe(maxVoltage, inputs, fluidInputs);
     }
@@ -1330,7 +1353,9 @@ public abstract class AbstractRecipeLogic extends MTETrait
         if (checkOutputSpaceItems(recipe, getOutputInventory()) &&
                 checkOutputSpaceFluids(recipe, getOutputTank())) {
             this.isOutputsFull = false;
-            if (consumeSingleRecipeInputs(recipe, importInventory, importFluids)) {
+            if (circuitOrders.allows(recipe, importInventory, importFluids) &&
+                    consumeSingleRecipeInputs(recipe, importInventory, importFluids)) {
+                circuitOrders.releaseConsumed();
                 this.singleTotalOperations = currentOps;
                 this.metaTileEntity.addNotifiedInput(importInventory);
                 return recipe;
@@ -2244,6 +2269,7 @@ public abstract class AbstractRecipeLogic extends MTETrait
 
     @Override
     public void deserializeNBT(@NotNull NBTTagCompound compound) {
+        circuitOrders.reset();
         this.enableBatch = compound.getBoolean("Batch");
         this.lockRecipe = compound.getBoolean("LockRecipe");
         this.overflowMode = compound.getBoolean("overflowMode");
