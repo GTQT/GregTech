@@ -1,7 +1,7 @@
 package gregtech.core.network.packets;
 
 import gregtech.api.worldgen.bedrockFluids.BedrockFluidVeinHandler.FluidVeinWorldEntry;
-import gregtech.common.gui.widget.prospector.ProspectorMode;
+import gregtech.common.mui.prospector.ProspectorMode;
 import gregtech.core.network.packets.KeysPressedCodecHelper.DecodedKeys;
 
 import net.minecraft.nbt.NBTTagCompound;

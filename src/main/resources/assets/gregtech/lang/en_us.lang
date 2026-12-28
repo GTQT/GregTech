@@ -3209,6 +3209,8 @@ metaitem.prospector.luv.name=Prospector's Scanner (LuV)
 metaitem.electric_prospector.lv.name=Electric Prospector's Scanner (LV)
 metaitem.electric_prospector.hv.name=Electric Prospector's Scanner (HV)
 metaitem.electric_prospector.luv.name=Electric Prospector's Scanner (LuV)
+metaitem.electric_prospector.zpm.name=Electric Prospector's Scanner (ZPM)
+metaitem.electric_prospector.uv.name=Electric Prospector's Scanner (UV)
 metaitem.prospector.mode.ores=§aOre Prospection Mode
 metaitem.prospector.mode.all_ores=§aOre Prospection Mode (incl. Small Ores)
 metaitem.prospector.mode.bedrock_fluid=§bFluid Prospection Mode
@@ -9649,6 +9651,7 @@ terminal.component.searching=searching
 
 # currently used in prospector
 terminal.prospector.list=All Resources
+terminal.prospector.dark_mode=Dark mode
 terminal.prospector.ore=Ore Data
 terminal.prospector.fluid=Fluid Deposit Data
 terminal.prospector.fluid.info=%s %s - %s%%

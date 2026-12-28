@@ -3,21 +3,15 @@ package gregtech.common.items.behaviors;
 import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechCapabilities;
 import gregtech.api.capability.IElectricItem;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.impl.ModularUIContainer;
-import gregtech.api.gui.widgets.LabelWidget;
 import gregtech.api.items.gui.ItemUIFactory;
-import gregtech.api.items.gui.PlayerInventoryHolder;
 import gregtech.api.items.metaitem.stats.IItemBehaviour;
+import gregtech.api.mui.factory.MetaItemGuiFactory;
 import gregtech.api.util.GTUtility;
-import gregtech.common.gui.widget.prospector.ProspectorMode;
-import gregtech.common.gui.widget.prospector.widget.WidgetOreList;
-import gregtech.common.gui.widget.prospector.widget.WidgetProspectingMap;
-import gregtech.common.gui.widget.terminal.SearchComponent;
+import gregtech.api.util.LocalizationUtils;
+import gregtech.common.mui.prospector.ProspectorMode;
+import gregtech.common.mui.prospector.ProspectorScan;
+import gregtech.common.mui.prospector.ProspectorSyncHandler;
 
-import net.minecraft.client.resources.I18n;
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -28,47 +22,40 @@ import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.Constants;
 
+import com.cleanroommc.modularui.factory.HandGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.function.Consumer;
 
-public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory, SearchComponent.IWidgetSearch<String> {
+public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory {
 
-    private static final long VOLTAGE_FACTOR = 16L;
     private static final int FLUID_PROSPECTION_THRESHOLD = GTValues.HV;
     private static final int BEDROCK_ORE_PROSPECTION_THRESHOLD = GTValues.EV;
 
     private final int radius;
     private final int tier;
 
-    private WidgetOreList widgetOreList;
-
     public ProspectorScannerBehavior(int radius, int tier) {
-        this.radius = radius + 1;
+        this.radius = radius;
         this.tier = tier;
     }
 
     @Override
     public ActionResult<ItemStack> onItemRightClick(@NotNull World world, @NotNull EntityPlayer player, EnumHand hand) {
         ItemStack heldItem = player.getHeldItem(hand);
-        if (!world.isRemote) {
+        if (!world.isRemote && !player.isSpectator()) {
             if (player.isSneaking()) {
-                ItemStack stack = player.getHeldItem(hand);
-                ProspectorMode current = getMode(stack);
-                ProspectorMode next = current;
-                do {
-                    next = next.next();
-                    if (isModeAvailable(next, tier)) {
-                        setMode(stack, next);
-                        player.sendStatusMessage(new TextComponentTranslation(next.unlocalizedName), true);
-                        break;
-                    }
-                } while (next != current);
-            } else if (checkCanUseScanner(heldItem, player, true)) {
-                new PlayerInventoryHolder(player, hand).openUI();
+                ProspectorMode next = getMode(heldItem).next();
+                while (!isModeAvailable(next, tier)) next = next.next();
+                setMode(heldItem, next);
+                player.sendStatusMessage(new TextComponentTranslation(next.unlocalizedName), true);
+            } else if (!isModeAvailable(getMode(heldItem), tier)) {
+                return ActionResult.newResult(EnumActionResult.FAIL, heldItem);
+            } else if (player.isCreative() || ProspectorScan.canPay(battery(heldItem), ProspectorScan.cost(tier))) {
+                MetaItemGuiFactory.open(player, hand);
             } else {
                 player.sendMessage(new TextComponentTranslation("behavior.prospector.not_enough_energy"));
             }
@@ -107,105 +94,47 @@ public class ProspectorScannerBehavior implements IItemBehaviour, ItemUIFactory,
         tagCompound.setInteger("Mode", mode.ordinal());
     }
 
-    private boolean checkCanUseScanner(ItemStack stack, @NotNull EntityPlayer player, boolean simulate) {
-        int clampedTier = ItemBehaviorMath.clampModeIndex(tier, GTValues.V.length);
-        return player.isCreative() || drainEnergy(stack, GTValues.V[clampedTier] / VOLTAGE_FACTOR, simulate);
-    }
-
-    private static boolean drainEnergy(@NotNull ItemStack stack, long amount, boolean simulate) {
-        IElectricItem electricItem = stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
-        if (electricItem == null) return false;
-
-        return electricItem.discharge(amount, Integer.MAX_VALUE, true, false, simulate) >= amount;
+    private static IElectricItem battery(ItemStack stack) {
+        return stack.getCapability(GregtechCapabilities.CAPABILITY_ELECTRIC_ITEM, null);
     }
 
     @Override
-    public ModularUI createUI(PlayerInventoryHolder holder, @NotNull EntityPlayer entityPlayer) {
-        ProspectorMode mode = getMode(holder.getCurrentItem());
-        ModularUI.Builder builder = ModularUI.builder(GuiTextures.BORDERED_BACKGROUND, 332, 200);
-        WidgetOreList oreList = new WidgetOreList(32 * radius - 6, 18, 332 - 32 * radius, 176);
-        if (entityPlayer.world != null && entityPlayer.world.isRemote) {
-            this.widgetOreList = oreList;
+    public ModularPanel buildUI(HandGuiData data, PanelSyncManager manager, UISettings settings) {
+        EntityPlayer owner = data.getPlayer();
+        ItemStack stack = data.getUsedItemStack();
+        ProspectorMode mode = getMode(stack);
+        int dimension = owner.dimension;
+        if (!manager.isClient()) {
+            settings.canInteractWith(player -> player == owner && player.isEntityAlive() && !player.isSpectator() &&
+                    player.dimension == dimension && player.getHeldItem(data.getHand()) == stack &&
+                    isModeAvailable(mode, tier) && getMode(stack) == mode &&
+                    MetaItemGuiFactory.INSTANCE.canInteractWith(player, data));
         }
-        builder.widget(oreList);
-        builder.widget(new WidgetProspectingMap(6, 18, radius, oreList, mode, 1));
-        // Cardinal directions
-        builder.widget(new LabelWidget(3 + (16 * (radius * 2 - 1)) / 2, 14, "N", 0xAAAAAA).setShadow(true));
-        builder.widget(new LabelWidget(3 + (16 * (radius * 2 - 1)) / 2, 14 + 16 * (radius * 2 - 1), "S", 0xAAAAAA)
-                .setShadow(true));
-        builder.widget(new LabelWidget(3, 15 + (16 * (radius * 2 - 1)) / 2, "W", 0xAAAAAA).setShadow(true));
-        builder.widget(new LabelWidget(3 + 16 * (radius * 2 - 1), 15 + (16 * (radius * 2 - 1)) / 2, "E", 0xAAAAAA)
-                .setShadow(true));
-        return builder.label(6, 6, getTranslationKey()).build(holder, entityPlayer);
-    }
 
-    private String getTranslationKey() {
-        int clampedTier = ItemBehaviorMath.clampModeIndex(tier, GTValues.VN.length);
-        return String.format("metaitem.electric_prospector.%s.name", GTValues.VN[clampedTier].toLowerCase(Locale.ROOT));
+        ModularPanel panel = ModularPanel.defaultPanel("electric_prospector", 316, 218)
+                .disableHoverThemeBackground(true);
+        ProspectorSyncHandler sync = new ProspectorSyncHandler();
+        manager.syncValue("prospector", sync);
+        if (manager.isClient()) {
+            if (GTValues.isClientSide()) sync.attachClient(panel, stack, radius);
+        } else {
+            sync.start(owner, radius, tier, mode, () -> battery(stack));
+        }
+        manager.onServerTick(sync::tick);
+        return panel;
     }
 
     @Override
     public void addInformation(ItemStack itemStack, List<String> lines) {
         IItemBehaviour.super.addInformation(itemStack, lines);
         if (tier >= BEDROCK_ORE_PROSPECTION_THRESHOLD) {
-            lines.add(I18n.format("metaitem.prospector.tooltip.bedrock_ore", radius));
+            lines.add(LocalizationUtils.format("metaitem.prospector.tooltip.bedrock_ore", radius));
         } else if (tier >= FLUID_PROSPECTION_THRESHOLD) {
-            lines.add(I18n.format("metaitem.prospector.tooltip.fluids", radius));
+            lines.add(LocalizationUtils.format("metaitem.prospector.tooltip.fluids", radius));
         } else {
-            lines.add(I18n.format("metaitem.prospector.tooltip.ores", radius));
+            lines.add(LocalizationUtils.format("metaitem.prospector.tooltip.ores", radius));
         }
 
-        lines.add(I18n.format(getMode(itemStack).unlocalizedName));
-    }
-
-    @Override
-    public String resultDisplay(String result) {
-        if (widgetOreList != null) {
-            return widgetOreList.ores.get(result);
-        }
-        return "";
-    }
-
-    @Override
-    public void selectResult(String result) {
-        if (widgetOreList != null) {
-            widgetOreList.setSelected(result);
-        }
-    }
-
-    @Override
-    public void search(String word, Consumer<String> find) {
-        if (widgetOreList != null) {
-            word = word.toLowerCase(Locale.ROOT);
-            for (Map.Entry<String, String> entry : widgetOreList.ores.entrySet()) {
-                if (entry.getKey().toLowerCase(Locale.ROOT).contains(word) ||
-                        entry.getValue().toLowerCase(Locale.ROOT).contains(word)) {
-                    find.accept(entry.getKey());
-                }
-            }
-        }
-    }
-
-    @Override
-    public void onUpdate(ItemStack itemStack, Entity entity) {
-        if (entity instanceof EntityPlayer) {
-            EntityPlayer player = (EntityPlayer) entity;
-            if (player.openContainer instanceof ModularUIContainer) {
-                ModularUIContainer modularUIContainer = (ModularUIContainer) player.openContainer;
-                if (modularUIContainer.getModularUI().holder instanceof PlayerInventoryHolder) {
-                    if (((PlayerInventoryHolder) (modularUIContainer).getModularUI().holder).getCurrentItem() ==
-                            itemStack) {
-                        if (!player.isCreative()) {
-                            if (checkCanUseScanner(itemStack, player, true)) {
-                                int clampedTier = ItemBehaviorMath.clampModeIndex(tier, GTValues.V.length);
-                                drainEnergy(itemStack, GTValues.V[clampedTier] / VOLTAGE_FACTOR, false);
-                            } else {
-                                player.closeScreen();
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        lines.add(LocalizationUtils.format(getMode(itemStack).unlocalizedName));
     }
 }

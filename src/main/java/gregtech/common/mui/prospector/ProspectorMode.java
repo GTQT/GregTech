@@ -1,4 +1,4 @@
-package gregtech.common.gui.widget.prospector;
+package gregtech.common.mui.prospector;
 
 import org.jetbrains.annotations.NotNull;
 

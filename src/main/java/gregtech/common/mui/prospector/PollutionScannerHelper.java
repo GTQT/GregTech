@@ -1,4 +1,4 @@
-package gregtech.common.gui.widget.prospector;
+package gregtech.common.mui.prospector;
 
 import gregtech.api.util.GTLog;
 
