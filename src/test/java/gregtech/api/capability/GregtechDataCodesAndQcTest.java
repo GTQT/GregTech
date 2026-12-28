@@ -86,6 +86,20 @@ class GregtechDataCodesAndQcTest {
     }
 
     @Test
+    void retiredMonitorCodesKeepPluginAndCoverWireIds() {
+        assertEquals(74, GregtechDataCodes.UPDATE_PLUGIN_ITEM);
+        assertEquals(75, GregtechDataCodes.UPDATE_PLUGIN_DATA);
+        assertEquals(76, GregtechDataCodes.UPDATE_PLUGIN_CONFIG);
+        assertEquals(77, GregtechDataCodes.ACTION_PLUGIN_CONFIG);
+        assertFalse(GregtechDataCodes.NAMES.containsKey(78));
+        assertEquals(79, GregtechDataCodes.UPDATE_ADVANCED_VALID_POS);
+        assertFalse(GregtechDataCodes.NAMES.containsKey(80));
+        assertFalse(GregtechDataCodes.NAMES.containsKey(81));
+        assertFalse(GregtechDataCodes.NAMES.containsKey(82));
+        assertEquals(83, GregtechDataCodes.UPDATE_COVER_MODE);
+    }
+
+    @Test
     void registerFieldsSkipsPrivateNonStaticAndNonFinalAndRespectsValidIds() {
         GregtechDataCodes.registerFields(SampleCodes.class, TEST_PUBLIC_CODE);
 

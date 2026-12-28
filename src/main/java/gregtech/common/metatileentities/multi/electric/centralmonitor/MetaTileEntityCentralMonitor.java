@@ -5,9 +5,6 @@ import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.capability.impl.EnergyContainerList;
 import gregtech.api.cover.Cover;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.widgets.WidgetGroup;
 import gregtech.api.metatileentity.IFastRenderMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
@@ -15,6 +12,7 @@ import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
+import gregtech.api.metatileentity.multiblock.ui.MultiblockUIFactory;
 import gregtech.api.pattern.FormedStructureView;
 import gregtech.api.pattern.MultiblockShapeInfo;
 import gregtech.api.pattern.StructureContributionKey;
@@ -42,25 +40,25 @@ import gregtech.api.util.BlockInfo;
 import gregtech.api.util.FacingPos;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.KeyUtil;
+import gregtech.api.util.LocalizationUtils;
 import gregtech.api.util.RelativeDirection;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.client.renderer.ICubeRenderer;
+import gregtech.client.renderer.monitor.CentralMonitorRenderer;
 import gregtech.client.renderer.texture.Textures;
-import gregtech.client.utils.RenderUtil;
 import gregtech.common.ConfigHolder;
 import gregtech.common.blocks.BlockMetalCasing;
 import gregtech.common.blocks.MetaBlocks;
 import gregtech.common.covers.CoverDigitalInterface;
-import gregtech.common.gui.widget.monitor.WidgetScreenGrid;
 import gregtech.common.metatileentities.MetaTileEntities;
+import gregtech.common.mui.monitor.CentralMonitorGridSync;
 import gregtech.common.pipelike.cable.net.EnergyNet;
 import gregtech.common.pipelike.cable.net.WorldENet;
 import gregtech.common.pipelike.cable.tile.TileEntityCable;
 
 import net.minecraft.block.state.IBlockState;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.tileentity.TileEntity;
@@ -68,7 +66,6 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 import net.minecraftforge.common.capabilities.Capability;
@@ -97,8 +94,8 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     public final static int MAX_HEIGHT = 9;
     public final static int MAX_WIDTH = 14;
     private final static long ENERGY_COST = ConfigHolder.machines.centralMonitorEuCost;
-    private static final int MIN_HEIGHT = 2;
-    private static final int MIN_WIDTH = 3;
+    public static final int MIN_HEIGHT = 2;
+    public static final int MIN_WIDTH = 3;
     private static final StructureContributionKey<MonitorDimensions, MonitorDimensions>
             MONITOR_DIMENSIONS_KEY = StructureContributionKey.uniform(
             "gregtech:central_monitor/dimensions");
@@ -134,6 +131,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     private Set<FacingPos> netCovers;
     private Set<FacingPos> remoteCovers;
     private boolean isActive;
+    private long screenGeneration;
     private EnergyContainerList inputEnergy;
 
     public MetaTileEntityCentralMonitor(ResourceLocation metaTileEntityId) {
@@ -463,13 +461,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     }
 
     private void clearScreens() {
-        if (screens != null) {
-            for (MetaTileEntityMonitorScreen[] screen : screens) {
-                for (MetaTileEntityMonitorScreen s : screen) {
-                    if (s != null) s.removeFromMultiBlock(this);
-                }
-            }
-        }
+        // The part's SYNC_CONTROLLER packet owns its attachment, independently of grid snapshots.
         screens = new MetaTileEntityMonitorScreen[width][height];
     }
 
@@ -484,7 +476,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     @Override
     protected void configureDisplayText(MultiblockUIBuilder builder) {
         builder.addCustom((list, syncer) -> {
-            if (isStructureFormed()) {
+            if (syncer.syncBoolean(this::isStructureFormed)) {
                 list.add(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.central_monitor.height",
                         syncer.syncInt(this.height)));
                 list.add(KeyUtil.lang(TextFormatting.GRAY, "gregtech.multiblock.central_monitor.width",
@@ -578,6 +570,40 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
             if (!simulate)
                 inputEnergy.changeEnergy(-energyToDrain);
             return true;
+        }
+        return false;
+    }
+
+    public long getScreenGeneration() {
+        return screenGeneration;
+    }
+
+    public boolean hasMonitorCover(FacingPos cover) {
+        return (netCovers != null && netCovers.contains(cover)) ||
+                (remoteCovers != null && remoteCovers.contains(cover));
+    }
+
+    public boolean canReachMonitor(EntityPlayer player) {
+        World world = getWorld();
+        if (!(player instanceof EntityPlayerMP viewer) || world == null || world != viewer.world ||
+                !viewer.isEntityAlive() || viewer.isSpectator() || !isValid() ||
+                !ChunkUnloadChecks.isBlockActiveAndLoaded(world, getPos()) ||
+                !viewer.getServerWorld().getPlayerChunkMap().isPlayerWatchingChunk(viewer,
+                        getPos().getX() >> 4, getPos().getZ() >> 4) ||
+                world.getTileEntity(getPos()) != getHolder()) {
+            return false;
+        }
+        if (player.getDistanceSqToCenter(getPos()) <= 64) return true;
+        if (!isActive() || screens == null) return false;
+        for (MetaTileEntityMonitorScreen[] column : screens) {
+            if (column == null) continue;
+            for (MetaTileEntityMonitorScreen screen : column) {
+                if (screen != null && screen.isValid() && screen.getWorld() == world &&
+                        player.getDistanceSqToCenter(screen.getPos()) <= 64 &&
+                        ChunkUnloadChecks.isBlockActiveAndLoaded(world, screen.getPos()) &&
+                        world.getTileEntity(screen.getPos()) == screen.getHolder() &&
+                        screen.peekActiveController() == this) return true;
+            }
         }
         return false;
     }
@@ -721,7 +747,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     @Override
     @SideOnly(Side.CLIENT)
     public String[] getDescription() {
-        return new String[] { I18n.format("gregtech.multiblock.central_monitor.tooltip.1") };
+        return new String[] { LocalizationUtils.format("gregtech.multiblock.central_monitor.tooltip.1") };
     }
 
     @Override
@@ -741,8 +767,10 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
         netCovers = new HashSet<>();
         remoteCovers = new HashSet<>();
         inputEnergy = new EnergyContainerList(this.getAbilities(MultiblockAbility.INPUT_ENERGY));
+        setActive(false);
         checkCovers();
         screens = new MetaTileEntityMonitorScreen[width][height];
+        screenGeneration++;
         for (IMultiblockPart part : this.getMultiblockParts()) {
             if (part instanceof MetaTileEntityMonitorScreen screen) {
                 int screenX = screen.getX();
@@ -791,68 +819,7 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     @Override
     @SideOnly(Side.CLIENT)
     public void renderMetaTileEntity(double x, double y, double z, float partialTicks) {
-        World world = getWorld();
-        if (world == null || !isStructureFormed() || screens == null) return;
-        RenderUtil.useStencil(() -> {
-            GlStateManager.pushMatrix();
-            try {
-                RenderUtil.moveToFace(x, y, z, frontFacing);
-                RenderUtil.rotateToFace(frontFacing, upwardsFacing);
-                // Anchor the mask at the far edge because local -X points toward structure RIGHT.
-                RenderUtil.renderRect(-0.5f - width, -0.5f - (height - 2), width, height, 0.001f, 0xFF000000);
-            } finally {
-                GlStateManager.popMatrix();
-            }
-        }, () -> {
-            if (isActive) RenderUtil.useLightMap(240, 240, () -> renderScreens(world, x, y, z, partialTicks));
-        }, true);
-    }
-
-    @SideOnly(Side.CLIENT)
-    private void renderScreens(World world, double x, double y, double z, float partialTicks) {
-        Minecraft mc = Minecraft.getMinecraft();
-        EntityPlayer player = mc.player;
-        RayTraceResult lookedAt = player == null || mc.playerController == null ? null :
-                player.rayTrace(mc.playerController.getBlockReachDistance(), partialTicks);
-        BlockPos origin = getPos();
-        for (int column = 0; column < width; column++) {
-            for (int row = 0; row < height; row++) {
-                MetaTileEntityMonitorScreen screen = screens[column][row];
-                if (screen == null) continue;
-                if (!screen.isValid() || !world.isBlockLoaded(screen.getPos(), false)) {
-                    screen.removeFromMultiBlock(this);
-                    screens[column][row] = null;
-                    continue;
-                }
-                if (!screen.isActive()) continue;
-                BlockPos pos = screen.getPos();
-                GlStateManager.pushMatrix();
-                try {
-                    RenderUtil.moveToFace(x + pos.getX() - origin.getX(), y + pos.getY() - origin.getY(),
-                            z + pos.getZ() - origin.getZ(), frontFacing);
-                    RenderUtil.rotateToFace(frontFacing, upwardsFacing);
-                    screen.renderScreen(partialTicks, lookedAt);
-                } finally {
-                    GlStateManager.popMatrix();
-                }
-            }
-        }
-
-        for (BlockPos pos : parts) {
-            if (!world.isBlockLoaded(pos, false)) continue;
-            if (world.getTileEntity(pos) instanceof IGregTechTileEntity holder &&
-                    holder.getMetaTileEntity() instanceof MetaTileEntityMonitorScreen screen) {
-                int column = screen.getX();
-                int row = screen.getY();
-                if (!CentralMonitorHelper.isScreenCoordInBounds(column, row, width, height)) continue;
-                if (screens[column][row] == screen) continue;
-                if (screens[column][row] != null) {
-                    screens[column][row].removeFromMultiBlock(this);
-                }
-                screen.addToMultiBlock(this);
-                screens[column][row] = screen;
-            }
-        }
+        CentralMonitorRenderer.render(this, x, y, z, partialTicks);
     }
 
     @Override
@@ -887,62 +854,25 @@ public class MetaTileEntityCentralMonitor extends MultiblockWithDisplayBase impl
     }
 
     @Override
-    protected ModularUI createUI(EntityPlayer entityPlayer) {
-        if (!isActive()) {
-            return super.createUI(entityPlayer);
-        } else {
-            WidgetScreenGrid[][] screenGrids = new WidgetScreenGrid[width][height];
-            WidgetGroup group = new WidgetGroup();
-            for (int i = 0; i < width; i++) {
-                for (int j = 0; j < height; j++) {
-                    screenGrids[i][j] = new WidgetScreenGrid(4 * width, 4 * height, i, j);
-                    group.addWidget(screenGrids[i][j]);
-                }
-            }
-            if (!this.getWorld().isRemote) {
-                this.getMultiblockParts().forEach(part -> {
-                    if (part instanceof MetaTileEntityMonitorScreen screen) {
-                        int x = screen.getX();
-                        int y = screen.getY();
-                        if (CentralMonitorHelper.isScreenCoordInBounds(x, y, width, height)) {
-                            screenGrids[x][y].setScreen(screen);
-                        }
-                    }
-                });
-            } else {
-                parts.forEach(partPos -> {
-                    if (!getWorld().isBlockLoaded(partPos, false)) return;
-                    TileEntity tileEntity = getWorld().getTileEntity(partPos);
-                    if (tileEntity instanceof IGregTechTileEntity && ((IGregTechTileEntity) tileEntity)
-                            .getMetaTileEntity() instanceof MetaTileEntityMonitorScreen part) {
-                        int x = part.getX();
-                        int y = part.getY();
-                        if (CentralMonitorHelper.isScreenCoordInBounds(x, y, width, height)) {
-                            screenGrids[x][y].setScreen(part);
-                        }
-                    }
-                });
-            }
-            return ModularUI.builder(GuiTextures.BOXED_BACKGROUND, 28 * width, 28 * height)
-                    .widget(group)
-                    .build(this.getHolder(), entityPlayer);
-        }
+    protected MultiblockUIFactory createUIFactory() {
+        return super.createUIFactory()
+                .addScreenChildren((parent, manager) -> CentralMonitorGridSync.attach(this, parent, manager));
     }
 
     @Override
     @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
-        tooltip.add(I18n.format("gregtech.multiblock.central_monitor.tooltip.1"));
-        tooltip.add(I18n.format("gregtech.multiblock.central_monitor.tooltip.2", MAX_WIDTH, MAX_HEIGHT));
-        tooltip.add(I18n.format("gregtech.multiblock.central_monitor.tooltip.3"));
-        tooltip.add(I18n.format("gregtech.multiblock.central_monitor.tooltip.4", ENERGY_COST));
+        tooltip.add(LocalizationUtils.format("gregtech.multiblock.central_monitor.tooltip.1"));
+        tooltip.add(LocalizationUtils.format("gregtech.multiblock.central_monitor.tooltip.2", MAX_WIDTH, MAX_HEIGHT));
+        tooltip.add(LocalizationUtils.format("gregtech.multiblock.central_monitor.tooltip.3"));
+        tooltip.add(LocalizationUtils.format("gregtech.multiblock.central_monitor.tooltip.4", ENERGY_COST));
     }
 
     @Override
     @SideOnly(Side.CLIENT)
     public void addToolUsages(ItemStack stack, @Nullable World world, List<String> tooltip, boolean advanced) {
-        tooltip.add(I18n.format("gregtech.tool_action.wrench.set_facing"));
+        tooltip.add(LocalizationUtils.format("gregtech.tool_action.wrench.set_facing"));
     }
 
     @Override

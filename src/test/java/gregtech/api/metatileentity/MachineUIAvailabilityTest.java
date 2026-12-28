@@ -44,19 +44,15 @@ class MachineUIAvailabilityTest {
     }
 
     @Test
-    void aRightClickOrAnInactiveLegacyFactoryDoesNotSupplyAMissingPanel() {
+    void unpoweredScreensAndPartsWithoutPanelsDeclineOpening() {
         MetaTileEntity part = new StructureGuardTestSupport.TestAbilityPart();
         assertTrue(part.openGUIOnRightClick());
         assertFalse(part.hasMachineUI());
 
-        MetaTileEntity missingPanel = new MetaTileEntityMonitorScreen(ID) {
-            @Override
-            public boolean usesMui2() {
-                return true;
-            }
-        };
-        assertTrue(missingPanel.openGUIOnRightClick());
-        assertFalse(missingPanel.hasMachineUI());
+        MetaTileEntity unpowered = new MetaTileEntityMonitorScreen(ID);
+        assertTrue(unpowered.usesMui2());
+        assertTrue(unpowered.openGUIOnRightClick());
+        assertFalse(unpowered.hasMachineUI());
     }
 
     @Test
@@ -73,13 +69,18 @@ class MachineUIAvailabilityTest {
     }
 
     @Test
-    void legacyMonitorAndMui2PanelsAreAvailable() {
+    void poweredMonitorAndOtherMui2PanelsAreAvailable() {
         MetaTileEntity clipboard = new MetaTileEntityClipboard(ID);
-        MetaTileEntity screen = new MetaTileEntityMonitorScreen(ID);
+        MetaTileEntity screen = new MetaTileEntityMonitorScreen(ID) {
+            @Override
+            public boolean isMonitorPowered() {
+                return true;
+            }
+        };
         MetaTileEntity energy = new MetaTileEntitySubstationEnergyHatch(ID, GTValues.IV, 16, false);
         MetaTileEntity controller = new MetaTileEntityCentralMonitor(ID);
         assertTrue(clipboard.usesMui2());
-        assertFalse(screen.usesMui2());
+        assertTrue(screen.usesMui2());
         assertTrue(clipboard.hasMachineUI());
         assertTrue(screen.hasMachineUI());
         assertTrue(energy.usesMui2());

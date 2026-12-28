@@ -3,20 +3,9 @@ package gregtech.api.metatileentity.multiblock;
 import gregtech.api.GTValues;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
-import gregtech.api.capability.IControllable;
-import gregtech.api.capability.IDistinctBusController;
 import gregtech.api.capability.IMaintenanceHatch;
 import gregtech.api.capability.IMufflerHatch;
 import gregtech.api.capability.ISideUI;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.Widget;
-import gregtech.api.gui.resources.TextureArea;
-import gregtech.api.gui.widgets.AdvancedTextWidget;
-import gregtech.api.gui.widgets.ImageCycleButtonWidget;
-import gregtech.api.gui.widgets.ImageWidget;
-import gregtech.api.gui.widgets.IndicatorImageWidget;
-import gregtech.api.gui.widgets.ProgressWidget;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIFactory;
 import gregtech.api.mui.widget.side.SideOverviewPage;
@@ -26,7 +15,6 @@ import gregtech.api.unification.material.Materials;
 import gregtech.api.unification.ore.OrePrefix;
 import gregtech.common.ConfigHolder;
 
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
@@ -522,117 +510,6 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
         return this.uiFactory.buildUI(guiData, panelSyncManager);
     }
 
-    @Deprecated
-    protected ModularUI createUI(EntityPlayer entityPlayer) {
-        return createUITemplate(entityPlayer).build(getHolder(), entityPlayer);
-    }
-
-    @Deprecated
-    protected ModularUI.Builder createUITemplate(EntityPlayer entityPlayer) {
-        ModularUI.Builder builder = ModularUI.builder(GuiTextures.BACKGROUND, 198, 208);
-
-        // Display
-        if (this instanceof IProgressBarMultiblock progressMulti && progressMulti.showProgressBar()) {
-            builder.image(4, 4, 190, 109, GuiTextures.DISPLAY);
-
-            if (progressMulti.getNumProgressBars() == 3) {
-                // triple bar
-                ProgressWidget progressBar = new ProgressWidget(
-                        () -> progressMulti.getFillPercentage(0),
-                        4, 115, 62, 7,
-                        progressMulti.getProgressBarTexture(0), ProgressWidget.MoveType.HORIZONTAL)
-                        .setHoverTextConsumer(list -> progressMulti.addBarHoverText(list, 0));
-                builder.widget(progressBar);
-
-                progressBar = new ProgressWidget(
-                        () -> progressMulti.getFillPercentage(1),
-                        68, 115, 62, 7,
-                        progressMulti.getProgressBarTexture(1), ProgressWidget.MoveType.HORIZONTAL)
-                        .setHoverTextConsumer(list -> progressMulti.addBarHoverText(list, 1));
-                builder.widget(progressBar);
-
-                progressBar = new ProgressWidget(
-                        () -> progressMulti.getFillPercentage(2),
-                        132, 115, 62, 7,
-                        progressMulti.getProgressBarTexture(2), ProgressWidget.MoveType.HORIZONTAL)
-                        .setHoverTextConsumer(list -> progressMulti.addBarHoverText(list, 2));
-                builder.widget(progressBar);
-            } else if (progressMulti.getNumProgressBars() == 2) {
-                // double bar
-                ProgressWidget progressBar = new ProgressWidget(
-                        () -> progressMulti.getFillPercentage(0),
-                        4, 115, 94, 7,
-                        progressMulti.getProgressBarTexture(0), ProgressWidget.MoveType.HORIZONTAL)
-                        .setHoverTextConsumer(list -> progressMulti.addBarHoverText(list, 0));
-                builder.widget(progressBar);
-
-                progressBar = new ProgressWidget(
-                        () -> progressMulti.getFillPercentage(1),
-                        100, 115, 94, 7,
-                        progressMulti.getProgressBarTexture(1), ProgressWidget.MoveType.HORIZONTAL)
-                        .setHoverTextConsumer(list -> progressMulti.addBarHoverText(list, 1));
-                builder.widget(progressBar);
-            } else {
-                // single bar
-                ProgressWidget progressBar = new ProgressWidget(
-                        () -> progressMulti.getFillPercentage(0),
-                        4, 115, 190, 7,
-                        progressMulti.getProgressBarTexture(0), ProgressWidget.MoveType.HORIZONTAL)
-                        .setHoverTextConsumer(list -> progressMulti.addBarHoverText(list, 0));
-                builder.widget(progressBar);
-            }
-            builder.widget(new IndicatorImageWidget(174, 93, 17, 17, getLogo())
-                    .setWarningStatus(getWarningLogo(), this::addWarningText)
-                    .setErrorStatus(getErrorLogo(), this::addErrorText));
-        } else {
-            builder.image(4, 4, 190, 117, GuiTextures.DISPLAY);
-            builder.widget(new IndicatorImageWidget(174, 101, 17, 17, getLogo())
-                    .setWarningStatus(getWarningLogo(), this::addWarningText)
-                    .setErrorStatus(getErrorLogo(), this::addErrorText));
-        }
-
-        builder.label(9, 9, getMetaFullName(), 0xFFFFFF);
-        builder.widget(new AdvancedTextWidget(9, 20, this::addDisplayText, 0xFFFFFF)
-                .setMaxWidthLimit(181)
-                .setClickHandler(this::handleDisplayClick));
-
-        // Power Button
-        // todo in the future, refactor so that this class is instanceof IControllable.
-        IControllable controllable = getCapability(GregtechTileCapabilities.CAPABILITY_CONTROLLABLE, null);
-        if (controllable != null) {
-            builder.widget(new ImageCycleButtonWidget(173, 183, 18, 18, GuiTextures.BUTTON_POWER,
-                    controllable::isWorkingEnabled, controllable::setWorkingEnabled));
-            builder.widget(new ImageWidget(173, 201, 18, 6, GuiTextures.BUTTON_POWER_DETAIL));
-        }
-
-        // Voiding Mode Button
-        if (shouldShowVoidingModeButton()) {
-            builder.widget(new ImageCycleButtonWidget(173, 161, 18, 18, GuiTextures.BUTTON_VOID_MULTIBLOCK,
-                    4, this::getVoidingMode, this::setVoidingMode)
-                    .setTooltipHoverString(MultiblockWithDisplayBase::getVoidingModeTooltip));
-        } else {
-            builder.widget(new ImageWidget(173, 161, 18, 18, GuiTextures.BUTTON_VOID_NONE)
-                    .setTooltip("gregtech.gui.multiblock_voiding_not_supported"));
-        }
-
-        // Distinct Buses Button
-        if (this instanceof IDistinctBusController distinct && distinct.canBeDistinct()) {
-            builder.widget(new ImageCycleButtonWidget(173, 143, 18, 18, GuiTextures.BUTTON_DISTINCT_BUSES,
-                    distinct::isDistinct, distinct::setDistinct)
-                    .setTooltipHoverString(i -> "gregtech.multiblock.universal.distinct_" +
-                            (i == 0 ? "disabled" : "enabled")));
-        } else {
-            builder.widget(new ImageWidget(173, 143, 18, 18, GuiTextures.BUTTON_NO_DISTINCT_BUSES)
-                    .setTooltip("gregtech.multiblock.universal.distinct_not_supported"));
-        }
-
-        // Flex Button
-        builder.widget(getFlexButton(173, 125, 18, 18));
-
-        builder.bindPlayerInventory(entityPlayer.inventory, 125);
-        return builder;
-    }
-
     public void outputRecoveryItems(int parallel) {
         for(IMufflerHatch muffler : getAbilities(MultiblockAbility.MUFFLER_HATCH))
         {
@@ -737,20 +614,6 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
         this.itemInfSink = true;
     }
 
-    @Deprecated
-    protected @NotNull TextureArea getLogo() {
-        return GuiTextures.GREGTECH_LOGO_DARK;
-    }
-
-    @Deprecated
-    protected @NotNull TextureArea getWarningLogo() {
-        return GuiTextures.GREGTECH_LOGO_BLINKING_YELLOW;
-    }
-
-    @Deprecated
-    protected @NotNull TextureArea getErrorLogo() {
-        return GuiTextures.GREGTECH_LOGO_BLINKING_RED;
-    }
     /**
      * Returns a list of text indicating any current warnings in this Multiblock.
      * Recommended to only display warnings if the structure is already formed.
@@ -808,20 +671,6 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
                             "gregtech.multiblock.ability." + entry.getKey()))
                                     .setStyle(new Style().setColor(TextFormatting.RED)));
         }
-    }
-
-    /**
-     * Called on serverside when client is clicked on the specific text component
-     * with special click event handler
-     * Data is the data specified in the component
-     */
-    @Deprecated
-    protected void handleDisplayClick(String componentData, Widget.ClickData clickData) {}
-
-    @Deprecated
-    protected Widget getFlexButton(int x, int y, int width, int height) {
-        return new ImageWidget(x, y, width, height, GuiTextures.BUTTON_NO_FLEX)
-                .setTooltip("gregtech.multiblock.universal.no_flex_button");
     }
 
     @Override

@@ -1,36 +1,15 @@
 package gregtech.common.items.behaviors.monitorplugin;
 
-import gregtech.api.gui.IUIHolder;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.Widget;
-import gregtech.api.gui.resources.TextureArea;
-import gregtech.api.gui.widgets.ImageCycleButtonWidget;
-import gregtech.api.gui.widgets.ToggleButtonWidget;
-import gregtech.common.gui.impl.FakeModularUIPluginContainer;
-
 import net.minecraft.init.Bootstrap;
-import net.minecraft.init.Items;
-import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 
 import io.netty.buffer.Unpooled;
-import io.netty.handler.codec.DecoderException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
-
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MonitorPluginSafetyTest {
@@ -38,59 +17,6 @@ class MonitorPluginSafetyTest {
     @BeforeAll
     static void bootstrap() {
         Bootstrap.register();
-    }
-
-    @Test
-    void fakeGuiSyncIdIncrementsMonotonicallyOnRebuilds() {
-        FakeGuiPluginBehavior behavior = new FakeGuiPluginBehavior();
-        int firstSyncId = behavior.allocateNextSyncId();
-        int secondSyncId = behavior.allocateNextSyncId();
-        assertTrue(firstSyncId > 0);
-        assertEquals(firstSyncId + 1, secondSyncId);
-        assertFalse(firstSyncId == secondSyncId);
-    }
-
-    @Test
-    void initialGuiSnapshotRoundTripsSlotsAndWidgetUpdates() {
-        ItemStack stack = new ItemStack(Items.IRON_INGOT, 5);
-        List<FakeGuiPluginBehavior.SlotSnapshot> slots = Collections.singletonList(
-                new FakeGuiPluginBehavior.SlotSnapshot(2, stack));
-        byte[] payload = new byte[] { 1, 2, 3, 4 };
-        List<FakeGuiPluginBehavior.WidgetSyncSnapshot> updates = Collections.singletonList(
-                new FakeGuiPluginBehavior.WidgetSyncSnapshot(7, 1, payload));
-
-        PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
-        try {
-            FakeGuiPluginBehavior.writeInitialGuiSnapshotData(buf, slots, updates);
-            FakeGuiPluginBehavior.PendingInitialGuiSync parsed = FakeGuiPluginBehavior.readInitialGuiSnapshot(buf);
-            assertNotNull(parsed);
-            assertEquals(1, parsed.slots.size());
-            assertEquals(2, parsed.slots.get(0).slotIndex);
-            assertEquals(Items.IRON_INGOT, parsed.slots.get(0).stack.getItem());
-            assertEquals(5, parsed.slots.get(0).stack.getCount());
-            assertEquals(1, parsed.widgetUpdates.size());
-            assertEquals(7, parsed.widgetUpdates.get(0).widgetId);
-            assertEquals(1, parsed.widgetUpdates.get(0).updateId);
-            assertArrayEquals(payload, parsed.widgetUpdates.get(0).payload);
-        } finally {
-            buf.release();
-        }
-    }
-
-    @Test
-    void initialGuiSnapshotHandlesMissingContainerAndRejectsCorruptCounts() {
-        PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
-        try {
-            buf.writeBoolean(false);
-            assertNull(FakeGuiPluginBehavior.readInitialGuiSnapshot(buf));
-
-            buf.clear();
-            buf.writeBoolean(true);
-            buf.writeVarInt(999);
-            assertThrows(DecoderException.class, () -> FakeGuiPluginBehavior.readInitialGuiSnapshot(buf));
-        } finally {
-            buf.release();
-        }
     }
 
     @Test
@@ -106,56 +32,94 @@ class MonitorPluginSafetyTest {
     }
 
     @Test
-    void fakeGuiPluginActionChecksSpectatorAndBlockModifiability() {
-        assertTrue(FakeGuiPluginBehavior.canExecuteFakeGuiAction(true, false, true, true, true));
-        assertFalse(FakeGuiPluginBehavior.canExecuteFakeGuiAction(false, false, true, true, true));
-        assertFalse(FakeGuiPluginBehavior.canExecuteFakeGuiAction(true, true, true, true, true));
-        assertFalse(FakeGuiPluginBehavior.canExecuteFakeGuiAction(true, false, false, true, true));
-        assertFalse(FakeGuiPluginBehavior.canExecuteFakeGuiAction(true, false, true, false, true));
-        assertFalse(FakeGuiPluginBehavior.canExecuteFakeGuiAction(true, false, true, true, false));
+    void textEditsBindToOneLineAndKeepSixteenArgbValues() {
+        TextPluginBehavior plugin = (TextPluginBehavior) new TextPluginBehavior().createPlugin();
+        NBTTagCompound data = new NBTTagCompound();
+        plugin.readFromNBT(data);
+        String limit = new String(new char[100]).replace('\0', 'x');
+        PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
+        try {
+            plugin.applyConfig(30, buf.writeString(limit));
+            buf.clear();
+            buf.writeInt(0x80123456);
+            plugin.applyConfig(31, buf);
+            plugin.setText(15, limit + "x", 0);
+            plugin.applyConfig(32, buf.writeString("invalid"));
+            assertEquals(limit, data.getString("t15"));
+            assertFalse(data.hasKey("t16"));
+            assertEquals(16, data.getIntArray("color").length);
+            TextPluginBehavior restored = new TextPluginBehavior();
+            restored.readFromNBT(data);
+            assertEquals("", restored.texts[0]);
+            assertEquals(limit, restored.texts[15]);
+            assertEquals(0x80123456, restored.colors[15]);
+        } finally {
+            buf.release();
+        }
     }
 
     @Test
-    void fakeGuiContainerForceSyncsToggleAndCycleWidgetsAfterClientAction() {
-        AtomicBoolean toggled = new AtomicBoolean(false);
-        AtomicInteger mode = new AtomicInteger(0);
-        TextureArea tex = new TextureArea(null, 0, 0, 1, 1);
-        ModularUI ui = new ModularUI.Builder(tex, 100, 100)
-                .widget(new ToggleButtonWidget(0, 0, 10, 10, tex, toggled::get, toggled::set))
-                .widget(new ImageCycleButtonWidget(10, 0, 10, 10, tex, 3, mode::get, mode::set))
-                .build(new IUIHolder() {
-
-                    @Override
-                    public boolean isValid() { return true; }
-
-                    @Override
-                    public boolean isRemote() { return false; }
-
-                    @Override
-                    public void markAsDirty() {}
-                }, null);
-        List<Integer> syncedUpdates = new ArrayList<>();
-        FakeModularUIPluginContainer container = new FakeModularUIPluginContainer(ui, null) {
-
-            @Override
-            public void writeUpdateInfo(Widget widget, int updateId, Consumer<PacketBuffer> writer) {
-                syncedUpdates.add(ui.guiWidgets.inverse().get(widget));
-            }
-        };
-        PacketBuffer action = new PacketBuffer(Unpooled.buffer());
+    void pictureUpdatesRejectOutOfRangeValuesAndPersistConfirmedUrl() {
+        OnlinePicPluginBehavior plugin = new OnlinePicPluginBehavior();
+        NBTTagCompound data = new NBTTagCompound();
+        plugin.readFromNBT(data);
+        String limit = new String(new char[200]).replace('\0', 'x');
+        PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
         try {
-            action.writeVarInt(0).writeVarInt(0).writeVarInt(0).writeVarInt(1).writeBoolean(true);
-            container.handleClientAction(action);
-            action.clear();
-            action.writeVarInt(0).writeVarInt(0).writeVarInt(1).writeVarInt(1).writeVarInt(2);
-            container.handleClientAction(action);
-            assertTrue(toggled.get());
-            assertEquals(2, mode.get());
-            assertEquals(2, syncedUpdates.size());
-            assertEquals(0, syncedUpdates.get(0));
-            assertEquals(1, syncedUpdates.get(1));
+            plugin.applyConfig(0, buf.writeString(limit));
+            plugin.setConfig(limit, 180, 0.05f, 1, true, false);
+            plugin.setConfig(limit + "x", 0, 1, 1, false, true);
+            buf.writeFloat(181);
+            plugin.applyConfig(1, buf);
+            buf.writeFloat(-1);
+            plugin.applyConfig(2, buf);
+            buf.writeByte(2);
+            plugin.applyConfig(5, buf);
+            OnlinePicPluginBehavior restored = new OnlinePicPluginBehavior();
+            restored.readFromNBT(data);
+            assertEquals(limit, restored.url);
+            assertEquals(180f, restored.rotation);
+            assertEquals(0.05f, restored.scaleX);
+            assertTrue(restored.flippedX);
+            assertFalse(restored.flippedY);
         } finally {
-            action.release();
+            buf.release();
         }
+    }
+
+    @Test
+    void invalidStringPrefixesAndTrailingBytesCannotCommitDrafts() {
+        TextPluginBehavior text = (TextPluginBehavior) new TextPluginBehavior().createPlugin();
+        OnlinePicPluginBehavior pic = new OnlinePicPluginBehavior();
+        PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
+        try {
+            buf.writeLong(-1L);
+            text.applyConfig(0, buf);
+            buf.clear();
+            buf.writeString("not confirmed").writeByte(1);
+            pic.applyConfig(0, buf);
+            buf.clear();
+            text.applyConfig(0, buf.writeString(new String(new char[101]).replace('\0', 'x')));
+            assertEquals("", text.texts[0]);
+            assertEquals("", pic.url);
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test
+    void oversizedSavedValuesCannotEscapeOntoTheWire() {
+        NBTTagCompound data = new NBTTagCompound();
+        String longString = new String(new char[201]).replace('\0', 'x');
+        data.setString("url", longString);
+        data.setString("t0", longString);
+        data.setFloat("scaleY", 1.01f);
+        TextPluginBehavior text = new TextPluginBehavior();
+        OnlinePicPluginBehavior pic = new OnlinePicPluginBehavior();
+        text.readFromNBT(data);
+        pic.readFromNBT(data);
+        assertEquals(100, text.texts[0].length());
+        assertEquals("", pic.url);
+        assertEquals(1f, pic.scaleY);
     }
 }

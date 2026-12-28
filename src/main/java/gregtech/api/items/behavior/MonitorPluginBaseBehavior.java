@@ -2,19 +2,17 @@ package gregtech.api.items.behavior;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.capability.GregtechDataCodes;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.IUIHolder;
-import gregtech.api.gui.ModularUI;
 import gregtech.api.items.gui.ItemUIFactory;
-import gregtech.api.items.gui.PlayerInventoryHolder;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.metaitem.stats.IItemBehaviour;
+import gregtech.api.mui.factory.MetaItemGuiFactory;
 import gregtech.api.util.IDirtyNotifiable;
-import gregtech.common.gui.widget.monitor.WidgetPluginConfig;
+import gregtech.api.util.LocalizationUtils;
 import gregtech.common.metatileentities.multi.electric.centralmonitor.MetaTileEntityMonitorScreen;
+import gregtech.common.mui.monitor.PluginEditor;
+import gregtech.common.mui.monitor.PluginSyncHandler;
 import gregtech.core.network.packets.PacketPluginSynced;
 
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -29,8 +27,14 @@ import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import com.cleanroommc.modularui.factory.HandGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -56,22 +60,29 @@ public abstract class MonitorPluginBaseBehavior implements IItemBehaviour, ItemU
         return screen;
     }
 
-    abstract public MonitorPluginBaseBehavior createPlugin();
+    public abstract MonitorPluginBaseBehavior createPlugin();
 
-    /***
-     * Do not override createUI below.
-     * 
-     * @param holder       It should be one of PlayerInventoryHolder or MetaTileEntityHolder.
-     * @param entityPlayer Player
-     * @return WidgetGroup back
-     */
-    public WidgetPluginConfig customUI(WidgetPluginConfig widgetGroup, IUIHolder holder, EntityPlayer entityPlayer) {
-        return widgetGroup;
+    public void buildConfig(PluginEditor editor) {}
+
+    public void applyConfig(int field, PacketBuffer buffer) {}
+
+    protected static @Nullable String readConfigText(PacketBuffer buffer, int limit) {
+        int size = buffer.readableBytes();
+        if (size == 0 || size > limit * 4 + 2) return null;
+        int index = buffer.readerIndex();
+        // At most 800 encoded bytes, so a length prefix cannot need a third byte.
+        if (buffer.getByte(index) < 0 && (size < 2 || buffer.getByte(index + 1) < 0)) return null;
+        try {
+            String text = buffer.readString(limit);
+            return buffer.isReadable() ? null : text;
+        } catch (DecoderException | IndexOutOfBoundsException malformed) {
+            return null;
+        }
     }
 
-    /***
-     * Can player using item (right-click) to open the customUI.
-     */
+    @SideOnly(Side.CLIENT)
+    public void releaseClientResources() {}
+
     public boolean hasUI() {
         return false;
     }
@@ -200,47 +211,29 @@ public abstract class MonitorPluginBaseBehavior implements IItemBehaviour, ItemU
      * @param valid
      */
     public void onMonitorValid(MetaTileEntityMonitorScreen screen, boolean valid) {
-        if (valid) {
-            this.screen = screen;
-        } else {
-            this.screen = null;
+        if (!valid && this.screen != null && this.screen.getWorld() != null && this.screen.getWorld().isRemote) {
+            releaseClientResources();
         }
+        this.screen = valid ? screen : null;
     }
 
     @Override
     public ActionResult<ItemStack> onItemRightClick(World world, EntityPlayer player, EnumHand hand) {
-        if (!world.isRemote) {
-            if (hand != EnumHand.MAIN_HAND)
-                return ActionResult.newResult(EnumActionResult.PASS, player.getHeldItem(hand));
-            ItemStack itemStack = player.getHeldItem(hand);
-            MonitorPluginBaseBehavior behavior = getBehavior(itemStack);
-            if (behavior != null && behavior.hasUI()) {
-                PlayerInventoryHolder holder = new PlayerInventoryHolder(player, hand);
-                holder.openUI();
-                return ActionResult.newResult(EnumActionResult.SUCCESS, itemStack);
-            }
+        ItemStack stack = player.getHeldItem(hand);
+        if (hand != EnumHand.MAIN_HAND || !hasUI() || getBehavior(stack) != this) {
+            return ActionResult.newResult(EnumActionResult.PASS, stack);
         }
-        return ActionResult.newResult(EnumActionResult.PASS, player.getHeldItem(hand));
+        if (!world.isRemote) MetaItemGuiFactory.open(player, hand);
+        return ActionResult.newResult(EnumActionResult.SUCCESS, stack);
     }
 
     @Override
-    public final ModularUI createUI(PlayerInventoryHolder playerInventoryHolder, EntityPlayer entityPlayer) {
-        ItemStack itemStack = playerInventoryHolder.getCurrentItem();
-        MonitorPluginBaseBehavior behavior = MonitorPluginBaseBehavior.getBehavior(itemStack);
-        if (behavior != null) {
-            behavior = behavior.createPlugin();
-            behavior.readFromNBT(itemStack.getOrCreateSubCompound("monitor_plugin"));
-            return ModularUI.builder(GuiTextures.BOXED_BACKGROUND, 260, 210)
-                    .widget(behavior.customUI(new WidgetPluginConfig().setBackGround(GuiTextures.BACKGROUND),
-                            playerInventoryHolder, entityPlayer))
-                    .bindCloseListener(this::markAsDirty)
-                    .build(playerInventoryHolder, entityPlayer);
-        }
-        return null;
+    public final ModularPanel buildUI(HandGuiData data, PanelSyncManager manager, UISettings settings) {
+        return PluginSyncHandler.held(this, data, manager, settings);
     }
 
     @Override
     public void addInformation(ItemStack itemStack, List<String> lines) {
-        lines.add(I18n.format("metaitem.plugin.tooltips.1"));
+        lines.add(LocalizationUtils.format("metaitem.plugin.tooltips.1"));
     }
 }

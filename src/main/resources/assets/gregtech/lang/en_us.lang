@@ -9671,6 +9671,26 @@ monitor.gui.title.argb=ARGB:
 monitor.gui.title.slot=Slot:
 monitor.gui.title.plugin=Plugin:
 monitor.gui.title.config=Config
+monitor.gui.target.unavailable=Target unavailable
+monitor.gui.target.active=Active
+monitor.gui.target.idle=Idle
+monitor.gui.target.enabled=Working enabled
+monitor.gui.target.disabled=Working disabled
+monitor.gui.target.progress=Progress
+monitor.gui.target.energy=Energy
+monitor.gui.target.part=Part (0 = host)
+monitor.gui.zoom=Zoom
+monitor.gui.pitch=Pitch
+monitor.gui.yaw=Yaw
+monitor.gui.spin=Spin
+monitor.gui.connect=Connections
+monitor.gui.rotation=Rotation
+monitor.gui.scale_x=X scale
+monitor.gui.scale_y=Y scale
+monitor.gui.flip_x=Flip across X axis
+monitor.gui.flip_y=Flip across Y axis
+monitor.gui.confirm=Confirm
+monitor.gui.clear=Clear
 
 fluid.tile.lava=Lava
 fluid.tile.water=Water

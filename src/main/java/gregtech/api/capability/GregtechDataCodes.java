@@ -138,11 +138,11 @@ public class GregtechDataCodes {
     public static final int UPDATE_PLUGIN_DATA = assignId();
     public static final int UPDATE_PLUGIN_CONFIG = assignId();
     public static final int ACTION_PLUGIN_CONFIG = assignId();
-    public static final int UPDATE_PLUGIN_CLICK = assignId();
+    private static final int RESERVED_MONITOR_78 = assignId();
     public static final int UPDATE_ADVANCED_VALID_POS = assignId();
-    public static final int UPDATE_FAKE_GUI = assignId();
-    public static final int ACTION_FAKE_GUI = assignId();
-    public static final int UPDATE_FAKE_GUI_DETECT = assignId();
+    private static final int RESERVED_MONITOR_80 = assignId();
+    private static final int RESERVED_MONITOR_81 = assignId();
+    private static final int RESERVED_MONITOR_82 = assignId();
 
     // Digital Interface
     public static final int UPDATE_COVER_MODE = assignId();
