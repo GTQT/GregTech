@@ -73,12 +73,12 @@ class MachineUIAvailabilityTest {
     }
 
     @Test
-    void legacyEditorsAndInheritedMui2PanelsAreAvailable() {
+    void legacyMonitorAndMui2PanelsAreAvailable() {
         MetaTileEntity clipboard = new MetaTileEntityClipboard(ID);
         MetaTileEntity screen = new MetaTileEntityMonitorScreen(ID);
         MetaTileEntity energy = new MetaTileEntitySubstationEnergyHatch(ID, GTValues.IV, 16, false);
         MetaTileEntity controller = new MetaTileEntityCentralMonitor(ID);
-        assertFalse(clipboard.usesMui2());
+        assertTrue(clipboard.usesMui2());
         assertFalse(screen.usesMui2());
         assertTrue(clipboard.hasMachineUI());
         assertTrue(screen.hasMachineUI());

@@ -73,6 +73,19 @@ class GregtechDataCodesAndQcTest {
     }
 
     @Test
+    void retiredClipboardCodesKeepSubsequentWireIds() {
+        assertEquals(22, GregtechDataCodes.SYNC_TILE_MODE);
+        assertFalse(GregtechDataCodes.NAMES.containsKey(24));
+        assertFalse(GregtechDataCodes.NAMES.containsKey(25));
+        assertEquals(26, GregtechDataCodes.INIT_CLIPBOARD_NBT);
+        assertEquals("INIT_CLIPBOARD_NBT:26", GregtechDataCodes.getNameFor(26));
+        assertFalse(GregtechDataCodes.NAMES.containsKey(27));
+        assertEquals(28, GregtechDataCodes.PUMP_HEAD_LEVEL);
+        assertEquals(29, GregtechDataCodes.IS_WORKING);
+        assertEquals(119, GregtechDataCodes.UPDATE_COVER_NBT);
+    }
+
+    @Test
     void registerFieldsSkipsPrivateNonStaticAndNonFinalAndRespectsValidIds() {
         GregtechDataCodes.registerFields(SampleCodes.class, TEST_PUBLIC_CODE);
 

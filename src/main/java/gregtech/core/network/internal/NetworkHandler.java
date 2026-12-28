@@ -47,6 +47,15 @@ public final class NetworkHandler implements INetworkHandler {
         return INSTANCE;
     }
 
+    @Override
+    public void reservePacketId(int expectedId) {
+        if (GregTechAPI.moduleManager.hasPassedStage(ModuleStage.PRE_INIT)) {
+            throw new IllegalStateException("Cannot reserve packet ID " + expectedId + " after pre-init");
+        }
+        packetHandler.reservePacketId(expectedId);
+    }
+
+    @Override
     public void registerPacket(Class<? extends IPacket> packetClass) {
         int status = NetworkPacketCodecHelper.validateRegistration(
                 GregTechAPI.moduleManager.hasPassedStage(ModuleStage.PRE_INIT), packetClass);

@@ -20,6 +20,13 @@ public class PacketHandler {
 
     private int ID = 1;
 
+    public void reservePacketId(int expectedId) {
+        if (ID != expectedId) {
+            throw new IllegalStateException("Expected to reserve packet ID " + expectedId + ", next ID is " + ID);
+        }
+        ID++;
+    }
+
     public void registerPacket(Class<? extends IPacket> packetClass) {
         if (packetClass == null) {
             throw new IllegalArgumentException("Packet class cannot be null");

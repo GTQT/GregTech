@@ -4,7 +4,12 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraftforge.fml.common.network.NetworkRegistry.TargetPoint;
 
+import org.jetbrains.annotations.ApiStatus;
+
 public interface INetworkHandler {
+
+    @ApiStatus.Internal
+    void reservePacketId(int expectedId);
 
     void registerPacket(Class<? extends IPacket> packetClass);
 

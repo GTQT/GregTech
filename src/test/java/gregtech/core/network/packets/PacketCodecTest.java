@@ -49,7 +49,6 @@ class PacketCodecTest {
         BlockPos pos = new BlockPos(1, 2, 3);
         data.readByte();
         roundTrip(new PacketClipboardNBTUpdate(-7, pos, 1, data), new PacketClipboardNBTUpdate());
-        roundTrip(new PacketClipboardUIWidgetUpdate(1, pos, 2, data), new PacketClipboardUIWidgetUpdate());
         roundTrip(new PacketPluginSynced(32, pos, 7, data), new PacketPluginSynced());
         roundTrip(new PacketUIClientAction(999, 23, data), new PacketUIClientAction());
         PacketUIWidgetUpdate update = new PacketUIWidgetUpdate(27, 42, data);
