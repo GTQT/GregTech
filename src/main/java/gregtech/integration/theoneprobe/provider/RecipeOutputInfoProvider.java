@@ -3,7 +3,6 @@ package gregtech.integration.theoneprobe.provider;
 import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IWorkable;
 import gregtech.api.capability.impl.AccessorAbstractRecipeLogic;
-import gregtech.api.gui.impl.FluidStyle;
 import gregtech.api.util.ItemMeta;
 import gregtech.api.util.TranslationUtils;
 import gregtech.common.ConfigHolder;
@@ -180,7 +179,7 @@ public class RecipeOutputInfoProvider extends CapabilityInfoProvider<IWorkable> 
 
         for (var output : fluidOutputs.entrySet()) {
             FluidStack stack = new FluidStack(output.getKey(), output.getValue());
-            fluids.add(Pair.of(new FluidNameElement(stack, false), new FluidStackElement(stack, new FluidStyle())));
+            fluids.add(Pair.of(new FluidNameElement(stack, false), new FluidStackElement(stack)));
         }
 
         for (var chanced : chancedFluidOutputs.entrySet()) {

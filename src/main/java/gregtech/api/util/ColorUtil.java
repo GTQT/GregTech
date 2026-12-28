@@ -2,6 +2,8 @@ package gregtech.api.util;
 
 import net.minecraft.item.EnumDyeColor;
 import net.minecraft.util.text.TextFormatting;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
 
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Range;
@@ -36,6 +38,12 @@ public class ColorUtil {
     public static int combineARGB(@Range(from = 0, to = 255) int a, @Range(from = 0, to = 255) int r,
                                   @Range(from = 0, to = 255) int g, @Range(from = 0, to = 255) int b) {
         return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    public static int getFluidColor(Fluid fluid) {
+        if (fluid == FluidRegistry.WATER) return 0x3094CF;
+        if (fluid == FluidRegistry.LAVA) return 0xFFD700;
+        return fluid.getColor();
     }
 
     public static @Nullable EnumDyeColor getDyeColorFromRGB(int color) {

@@ -22,11 +22,11 @@ import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.util.ColorUtil;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.client.renderer.texture.Textures;
 import gregtech.client.utils.RenderUtil;
-import gregtech.common.gui.widget.prospector.widget.WidgetOreList;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityPowerSubstation;
 import gregtech.common.mui.widget.GTTextFieldWidget;
 
@@ -1244,7 +1244,7 @@ public class CoverDigitalInterface extends CoverBase
         float height = CoverDigitalInterfaceHelper.computeFluidBarHeight(fluidStack.amount,
                 fluids[slot].getCapacity());
         RenderUtil.renderFluidOverLay(-7f / 16, 0.4375f - height, 14f / 16, height, 0.002f, fluidStack, 0.8f);
-        int fluidColor = WidgetOreList.getFluidColor(fluidStack.getFluid());
+        int fluidColor = ColorUtil.getFluidColor(fluidStack.getFluid());
         int textColor = CoverDigitalInterfaceHelper.selectContrastTextColor(fluidColor);
         RenderUtil.renderRect(-7f / 16, -7f / 16, 14f / 16, 3f / 16, 0.002f, fluidColor | (255 << 24));
         RenderUtil.renderText(0, -5.5F / 16, 0, 1.0f / (isProxy() ? 110 : 70), textColor,

@@ -1,8 +1,8 @@
 package gregtech.integration.jei.multiblock;
 
 import gregtech.api.GTValues;
-import gregtech.api.gui.GuiTextures;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
+import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.util.GTLog;
 import gregtech.api.util.PostUhvVisibility;
 
@@ -64,7 +64,7 @@ public class MultiblockInfoCategory implements IRecipeCategory<MultiblockInfoRec
 
     public MultiblockInfoCategory(IJeiHelpers helpers) {
         this.guiHelper = helpers.getGuiHelper();
-        this.icon = guiHelper.drawableBuilder(GuiTextures.MULTIBLOCK_CATEGORY.imageLocation, 0, 0, 16, 16)
+        this.icon = guiHelper.drawableBuilder(GTGuiTextures.MULTIBLOCK_CATEGORY.getLocation(), 0, 0, 16, 16)
                 .setTextureSize(16, 16).build();
     }
 

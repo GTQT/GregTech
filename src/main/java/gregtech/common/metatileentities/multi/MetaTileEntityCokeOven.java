@@ -2,7 +2,6 @@ package gregtech.common.metatileentities.multi;
 
 import gregtech.api.GTValues;
 import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.metatileentity.MetaTileEntityUIFactory;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.RecipeMapPrimitiveMultiblockController;
@@ -27,7 +26,6 @@ import gregtech.common.mui.widget.GTFluidSlot;
 import net.minecraft.block.SoundType;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.SoundEvents;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
@@ -175,11 +173,7 @@ public class MetaTileEntityCokeOven extends RecipeMapPrimitiveMultiblockControll
             } else {
                 // allow opening UI on shift-right-click with fluid container item
                 if (!getWorld().isRemote) {
-                    if (usesMui2()) {
-                        MetaTileEntityGuiFactory.open(playerIn, this);
-                    } else {
-                        MetaTileEntityUIFactory.INSTANCE.openUI(getHolder(), (EntityPlayerMP) playerIn);
-                    }
+                    MetaTileEntityGuiFactory.open(playerIn, this);
                 }
                 return true;
             }

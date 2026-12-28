@@ -4,8 +4,10 @@ import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.gui.ModularUI;
 import gregtech.api.gui.widgets.SlotWidget;
 import gregtech.api.gui.widgets.TankWidget;
+import gregtech.api.recipes.GCYMRecipeMaps;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.recipes.RecipeMaps;
+import gregtech.api.recipes.ui.JeiRecipeLayout;
 import gregtech.api.recipes.ui.RecipeMapUI;
 import gregtech.testutil.HeadlessRecipeTestExtension;
 
@@ -21,6 +23,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 @ExtendWith(HeadlessRecipeTestExtension.class)
 class LegacyJeiRecipeLayoutTest {
@@ -47,8 +51,38 @@ class LegacyJeiRecipeLayoutTest {
     }
 
     @Test
+    void nativeLayoutsMatchLegacySlotOrderIdsAndIngredientBounds() {
+        for (RecipeMap<?> map : new RecipeMap<?>[] {
+                RecipeMaps.BLAST_RECIPES, RecipeMaps.FUSION_RECIPES, RecipeMaps.IMPLOSION_RECIPES,
+                RecipeMaps.ELECTRIC_IMPLOSION_RECIPES, RecipeMaps.LARGE_CHEMICAL_RECIPES,
+                RecipeMaps.PRIMITIVE_BLAST_FURNACE_RECIPES, RecipeMaps.PYROLYSE_RECIPES, RecipeMaps.VACUUM_RECIPES,
+                RecipeMaps.COMBS_PRODUCT, RecipeMaps.ATTRACTOR_RECIPES, RecipeMaps.BATTERY_ACCUMULATOR_RECIPES,
+                GCYMRecipeMaps.ALLOY_BLAST_RECIPES, RecipeMaps.MIXER_RECIPES, RecipeMaps.FORGE_HAMMER_RECIPES,
+                RecipeMaps.COMPRESSOR_RECIPES, RecipeMaps.ROASTER_RECIPES }) {
+            int items = map.getMaxInputs() + map.getExtraInput();
+            int fluids = map.getMaxFluidInputs();
+            JeiRecipeLayout layout = JeiRecipeLayout.resolve(map.getRecipeMapUI(), items, map.getMaxOutputs(),
+                    fluids, map.getMaxFluidOutputs());
+            assertNotNull(layout, map.getUnlocalizedName());
+            LegacyJeiRecipeLayout legacy = new LegacyJeiRecipeLayout(map, () -> null);
+            assertEquals(legacy.width(), layout.width);
+            assertEquals(legacy.height(), layout.height(map.getRecipeMapUI().getPropertyHeightShift()));
+            List<Slot> slots = bind(legacy);
+            assertEquals(slots.size(), layout.slots.size(), map.getUnlocalizedName());
+            for (int i = 0; i < slots.size(); i++) {
+                JeiRecipeLayout.Slot slot = layout.slots.get(i);
+                Kind kind = slot.fluid ? (slot.output ? Kind.FLUID_OUT : Kind.FLUID_IN) :
+                        (slot.output ? Kind.ITEM_OUT : Kind.ITEM_IN);
+                slots.get(i).check(kind, slot.index, slot.heiIndex(items, fluids), slot.x + 1, slot.y + 1, 16, 16);
+            }
+        }
+    }
+
+    @Test
     void customTemplateMatchesEntriesAndDelegatesButSkipsForeignHandlers() {
         CustomUI ui = new CustomUI();
+        ui.setUsesMui2();
+        assertNull(JeiRecipeLayout.resolve(ui, 2, 2, 3, 2));
         LegacyJeiRecipeLayout layout = ui.createLayout();
         assertEquals(179, layout.width());
         assertEquals(141, layout.height());

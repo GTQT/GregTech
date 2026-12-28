@@ -1,7 +1,11 @@
 package gregtech.api.util;
 
+import net.minecraft.init.Bootstrap;
 import net.minecraft.item.EnumDyeColor;
 import net.minecraft.util.text.TextFormatting;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
 
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -34,6 +38,21 @@ class ColorAndDyeUtilTest {
         assertEquals(TextFormatting.RED, ColorUtil.getTextFormatting(EnumDyeColor.RED.colorValue));
         assertEquals(0xFF00BE00, ColorUtil.ARGBHelper.GREEN.isolateWithFullAlpha(0xDEADBEEF));
         assertEquals(0x0000BE00, ColorUtil.ARGBHelper.GREEN.replace(0xBE));
+    }
+
+    @Test
+    void fluidDisplayColorsUseVanillaIdentitiesAndPreserveCustomAlpha() {
+        Bootstrap.register();
+        Fluid custom = new Fluid("water", null, null) {
+            @Override
+            public int getColor(FluidStack stack) {
+                return 0xFFEEDDCC;
+            }
+        }.setColor(0x80345678);
+
+        assertEquals(0x3094CF, ColorUtil.getFluidColor(FluidRegistry.WATER));
+        assertEquals(0xFFD700, ColorUtil.getFluidColor(FluidRegistry.LAVA));
+        assertEquals(0x80345678, ColorUtil.getFluidColor(custom));
     }
 
     @Test

@@ -11,6 +11,7 @@ import gregtech.api.gui.widgets.TankWidget;
 import gregtech.api.gui.widgets.WidgetGroup;
 import gregtech.api.unification.OreDictUnifier;
 import gregtech.api.unification.stack.MaterialStack;
+import gregtech.api.util.ColorUtil;
 import gregtech.api.util.Position;
 import gregtech.common.gui.widget.prospector.ProspectorMode;
 import gregtech.common.gui.widget.terminal.gui.widgets.DraggableScrollableWidgetGroup;
@@ -221,11 +222,7 @@ public class WidgetOreList extends DraggableScrollableWidgetGroup {
     }
 
     public static int getFluidColor(Fluid fluid) {
-        if (fluid == FluidRegistry.WATER) {
-            return 3183823;
-        } else {
-            return fluid == FluidRegistry.LAVA ? 16766720 : fluid.getColor();
-        }
+        return ColorUtil.getFluidColor(fluid);
     }
 
     @Override
