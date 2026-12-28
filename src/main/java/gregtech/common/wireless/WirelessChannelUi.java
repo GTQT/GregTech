@@ -7,7 +7,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
-/** Small server-safe helpers for the legacy ModularUI channel selectors. */
 public final class WirelessChannelUi {
 
     private WirelessChannelUi() {}

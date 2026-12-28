@@ -1,7 +1,6 @@
 package gregtech.api.recipes.ui;
 
 import gregtech.api.capability.impl.FluidTankList;
-import gregtech.api.gui.resources.TextureArea;
 import gregtech.api.modules.IModuleManager;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.recipes.RecipeMapBuilder;
@@ -24,6 +23,7 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -53,11 +53,6 @@ class RecipeMapUIGridTest {
         assertArrayEquals(new int[] { 3, 3 }, RecipeMapUI.determineSlotsGrid(7));
         assertArrayEquals(new int[] { 3, 1, 2, 1 }, RecipeMapUI.determineSlotsGrid(3, 2));
 
-        assertEquals(0, RecipeMapUI.computeOverlayKey(false, false, false));
-        assertEquals(1, RecipeMapUI.computeOverlayKey(false, true, false));
-        assertEquals(2, RecipeMapUI.computeOverlayKey(true, false, false));
-        assertEquals(4, RecipeMapUI.computeOverlayKey(false, false, true));
-        assertEquals(7, RecipeMapUI.computeOverlayKey(true, true, true));
         assertEquals(0, RecipeMapUI.computeKey(false, false));
         assertEquals(1, RecipeMapUI.computeKey(false, true));
         assertEquals(2, RecipeMapUI.computeKey(true, false));
@@ -140,17 +135,17 @@ class RecipeMapUIGridTest {
     }
 
     @Test
-    void recipeMapBuilderForwardsLegacySlotOverlaysToRecipeMapUi() {
-        TextureArea itemOv = mock(TextureArea.class);
-        TextureArea fluidOv = mock(TextureArea.class);
-        RecipeMap<SimpleRecipeBuilder> map = new RecipeMapBuilder<>("s1_rmui_legacy_ov", new SimpleRecipeBuilder())
+    void recipeMapBuilderAppliesOverlaysToAllInputsAndOnlyTheLastFluidOutput() {
+        IDrawable item = mock(IDrawable.class);
+        IDrawable fluid = mock(IDrawable.class);
+        RecipeMap<SimpleRecipeBuilder> map = new RecipeMapBuilder<>("s1_rmui_overlays", new SimpleRecipeBuilder())
                 .itemInputs(2).itemOutputs(1).fluidOutputs(2)
-                .itemSlotOverlay(itemOv, false)
-                .fluidSlotOverlay(fluidOv, true, true)
+                .uiBuilder(ui -> ui.itemSlotOverlay(item, false).fluidSlotOverlay(fluid, true, true))
                 .build();
-        assertSame(itemOv, map.getRecipeMapUI().getOverlaysForSlot(false, false, false)[1]);
-        assertSame(itemOv, map.getRecipeMapUI().getOverlaysForSlot(false, false, true)[1]);
-        assertSame(fluidOv, map.getRecipeMapUI().getOverlaysForSlot(true, true, true)[1]);
-        assertEquals(1, map.getRecipeMapUI().getOverlaysForSlot(true, true, false).length);
+        RecipeMapUI<?> ui = map.getRecipeMapUI();
+        assertSame(item, ui.getOverlayMap(false, false).get(0));
+        assertSame(item, ui.getOverlayMap(false, false).get(1));
+        assertNull(ui.getOverlayMap(true, true).get(0));
+        assertSame(fluid, ui.getOverlayMap(true, true).get(1));
     }
 }

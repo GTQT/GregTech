@@ -316,7 +316,7 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
                         pos.getX() >> 4, pos.getZ() >> 4)) return;
         IGregTechTileEntity member = screen.getHolderFromPos(pos);
         MetaTileEntity target = member == null ? null : member.getMetaTileEntity();
-        if (target == null || target.getHolder() != member || !target.isValid() || !target.usesMui2() ||
+        if (target == null || target.getHolder() != member || !target.isValid() ||
                 !canModifyInteraction(player.isSpectator(), modifiable(player, target), screen.canBeModifiedBy(player)) ||
                 !modifiable(player, controller)) return;
         if (screen.traceMonitorHit(player) != null) target.tryOpenMachineUI(player);

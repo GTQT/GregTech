@@ -3,10 +3,6 @@ package gregtech.api.recipes;
 import gregtech.api.GTValues;
 import gregtech.api.GregTechAPI;
 import gregtech.api.capability.IMultipleTankHandler;
-import gregtech.api.capability.impl.FluidTankList;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.resources.TextureArea;
-import gregtech.api.gui.widgets.ProgressWidget.MoveType;
 import gregtech.api.recipes.category.GTRecipeCategory;
 import gregtech.api.recipes.chance.boost.ChanceBoostFunction;
 import gregtech.api.recipes.ingredients.GTRecipeInput;
@@ -65,7 +61,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.function.DoubleSupplier;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -114,7 +109,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     protected @Nullable SoundEvent sound;
     private @Nullable RecipeMap<?> smallRecipeMap;
 
-
     public @NotNull GTRecipeCategory getPrimaryRecipeCategory() {
         return primaryRecipeCategory;
     }
@@ -134,12 +128,11 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                      int maxFluidOutputs) {
         this.unlocalizedName = unlocalizedName;
 
-        this.recipeMapUI = recipeMapUI.apply(this);
-
         this.maxInputs = maxInputs;
         this.maxFluidInputs = maxFluidInputs;
         this.maxOutputs = maxOutputs;
         this.maxFluidOutputs = maxFluidOutputs;
+        this.recipeMapUI = recipeMapUI.apply(this);
         this.primaryRecipeCategory = GTRecipeCategory.create(GTValues.MODID, unlocalizedName, getTranslationKey(),
                 this);
 
@@ -186,42 +179,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
                             "Seems like cross-mod compatibility issue. Report to GTCEu github.",
                     currentOrePrefix, currentMaterial);
         }
-    }
-
-    /**
-     * @deprecated {@link RecipeMapUI#setProgressBar(TextureArea, MoveType)}
-     */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
-    public RecipeMap<R> setProgressBar(TextureArea progressBar, MoveType moveType) {
-        this.recipeMapUI.setProgressBar(progressBar, moveType);
-        return this;
-    }
-
-    /**
-     * @deprecated {@link RecipeMapUI#setItemSlotOverlay(TextureArea, boolean, boolean)}
-     *             {@link RecipeMapUI#setFluidSlotOverlay(TextureArea, boolean, boolean)}
-     */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
-    public RecipeMap<R> setSlotOverlay(boolean isOutput, boolean isFluid, TextureArea slotOverlay) {
-        return this.setSlotOverlay(isOutput, isFluid, false, slotOverlay).setSlotOverlay(isOutput, isFluid, true,
-                slotOverlay);
-    }
-
-    /**
-     * @deprecated {@link RecipeMapUI#setItemSlotOverlay(TextureArea, boolean, boolean)}
-     *             {@link RecipeMapUI#setFluidSlotOverlay(TextureArea, boolean, boolean)}
-     */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
-    public RecipeMap<R> setSlotOverlay(boolean isOutput, boolean isFluid, boolean isLast, TextureArea slotOverlay) {
-        if (isFluid) {
-            this.recipeMapUI.setFluidSlotOverlay(slotOverlay, isOutput, isLast);
-        } else {
-            this.recipeMapUI.setItemSlotOverlay(slotOverlay, isOutput, isLast);
-        }
-        return this;
     }
 
     public RecipeMap<R> setSound(SoundEvent sound) {
@@ -871,75 +828,11 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     }
 
     /**
-     * @deprecated {@link RecipeMapUI#createJeiUITemplate(IItemHandlerModifiable, IItemHandlerModifiable, FluidTankList, FluidTankList, int)}
-     */
-    @Deprecated
-    public ModularUI.Builder createJeiUITemplate(IItemHandlerModifiable importItems, IItemHandlerModifiable exportItems,
-                                                 FluidTankList importFluids, FluidTankList exportFluids, int yOffset) {
-        return recipeMapUI.createJeiUITemplate(importItems, exportItems, importFluids, exportFluids, yOffset);
-    }
-
-    /**
-     * @deprecated {@link RecipeMapUI#createUITemplate(DoubleSupplier, IItemHandlerModifiable, IItemHandlerModifiable, FluidTankList, FluidTankList, int)}
-     */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
-    public ModularUI.Builder createUITemplate(DoubleSupplier progressSupplier, IItemHandlerModifiable importItems,
-                                              IItemHandlerModifiable exportItems, FluidTankList importFluids,
-                                              FluidTankList exportFluids, int yOffset) {
-        return recipeMapUI.createUITemplate(progressSupplier, importItems, exportItems, importFluids, exportFluids,
-                yOffset);
-    }
-
-    /**
-     * @deprecated {@link RecipeMapUI#createUITemplateNoOutputs(DoubleSupplier, IItemHandlerModifiable, IItemHandlerModifiable, FluidTankList, FluidTankList, int)}
-     */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
-    public ModularUI.Builder createUITemplateNoOutputs(DoubleSupplier progressSupplier,
-                                                       IItemHandlerModifiable importItems,
-                                                       IItemHandlerModifiable exportItems, FluidTankList importFluids,
-                                                       FluidTankList exportFluids, int yOffset) {
-        return recipeMapUI.createUITemplateNoOutputs(progressSupplier, importItems, exportItems, importFluids,
-                exportFluids, yOffset);
-    }
-
-    /**
-     * @deprecated
-     */
-    @Deprecated
-    protected void addInventorySlotGroup(ModularUI.Builder builder, IItemHandlerModifiable itemHandler,
-                                         FluidTankList fluidHandler, boolean isOutputs, int yOffset) {}
-
-    /**
-     * @deprecated
-     */
-    @Deprecated
-    protected void addSlot(ModularUI.Builder builder, int x, int y, int slotIndex, IItemHandlerModifiable itemHandler,
-                           FluidTankList fluidHandler, boolean isFluid, boolean isOutputs) {}
-
-    /**
-     * @deprecated
-     */
-    @Deprecated
-    protected TextureArea[] getOverlaysForSlot(boolean isOutput, boolean isFluid, boolean isLast) {
-        return null;
-    }
-
-    /**
      * @deprecated {@link RecipeMapUI#getPropertyHeightShift()}
      */
-    
+    @Deprecated
     public int getPropertyHeightShift() {
         return recipeMapUI.getPropertyHeightShift();
-    }
-
-    /**
-     * @deprecated
-     */
-
-    private boolean shouldShiftWidgets() {
-        return false;
     }
 
     @Method(modid = Mods.Names.GROOVY_SCRIPT)
@@ -1266,25 +1159,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         }
     }
 
-    /**
-     * @deprecated {@link RecipeMapUI#setSpecialTexture(TextureArea, int, int, int, int)}
-     */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
-    protected RecipeMap<R> setSpecialTexture(int x, int y, int width, int height, TextureArea area) {
-        recipeMapUI.setSpecialTexture(area, x, y, width, height);
-        return this;
-    }
-
-    /**
-     * @deprecated {@link RecipeMapUI#addSpecialTexture(ModularUI.Builder)}
-     */
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @Deprecated
-    protected ModularUI.Builder addSpecialTexture(ModularUI.Builder builder) {
-        return recipeMapUI.addSpecialTexture(builder);
-    }
-
     public Collection<Recipe> getRecipeList() {
         ReferenceOpenHashSet<Recipe> recipes = new ReferenceOpenHashSet<>();
         return lookup.getRecipes(true).filter(recipes::add).sorted(RECIPE_DURATION_THEN_EU)
@@ -1457,7 +1331,6 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
         if (!(obj instanceof RecipeMap)) return false;
         return ((RecipeMap<?>) obj).unlocalizedName.equals(this.unlocalizedName);
     }
-
 
     public boolean ownsRecipe(@NotNull Recipe recipe) {
         return recipe.getRecipeCategory().getRecipeMap() == this;

@@ -144,7 +144,7 @@ final class MonitorViewProvider {
             return MonitorView.unavailable(revision);
         }
 
-        boolean openable = target.usesMui2() && target.hasMachineUI();
+        boolean openable = target.hasMachineUI();
         IWorkable work = target instanceof IWorkable directWork ? directWork :
                 target.getCapability(GregtechTileCapabilities.CAPABILITY_WORKABLE, null);
         control = target instanceof IControllable directControl ? directControl :

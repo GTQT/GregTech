@@ -70,7 +70,6 @@ import gregtech.integration.jei.utils.CollapsibleItemGroups;
 import gregtech.integration.jei.utils.CollapsibleTicGroups;
 import gregtech.integration.jei.utils.MachineSubtypeHandler;
 import gregtech.integration.jei.utils.MetaItemSubtypeHandler;
-import gregtech.integration.jei.utils.ModularUIGuiHandler;
 import gregtech.integration.jei.utils.MultiblockInfoRecipeFocusShower;
 import gregtech.integration.jei.utils.ToolSubtypeHandler;
 import gregtech.integration.jei.utils.render.CompositeDrawable;
@@ -90,7 +89,6 @@ import com.cleanroommc.modularui.drawable.UITexture;
 import mezz.jei.Internal;
 import mezz.jei.api.ICollapsibleGroupRegistry;
 import mezz.jei.api.IGuiHelper;
-import mezz.jei.api.IJeiHelpers;
 import mezz.jei.api.IJeiRuntime;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.IModRegistry;
@@ -103,7 +101,6 @@ import mezz.jei.api.recipe.IRecipeCategory;
 import mezz.jei.api.recipe.IRecipeCategoryRegistration;
 import mezz.jei.api.recipe.IRecipeWrapper;
 import mezz.jei.api.recipe.VanillaRecipeCategoryUid;
-import mezz.jei.config.Constants;
 import mezz.jei.input.IShowsRecipeFocuses;
 import mezz.jei.input.InputHandler;
 import org.jetbrains.annotations.ApiStatus;
@@ -276,26 +273,11 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
     @Override
     @SideOnly(Side.CLIENT)
     public void register(IModRegistry registry) {
-        IJeiHelpers jeiHelpers = registry.getJeiHelpers();
-
         registry.addRecipes(IntCircuitRecipeWrapper.create(), IntCircuitCategory.UID);
         MultiblockInfoCategory.registerRecipes(registry);
         registry.addRecipeRegistryPlugin(new FacadeRegistryPlugin());
         registry.addRecipeRegistryPlugin(new OreVeinInfoPlugin());
         registerNuclearRecipes(registry);
-
-        // register transfer handler for all categories
-        ModularUIGuiHandler modularUIGuiHandler = new ModularUIGuiHandler(jeiHelpers.recipeTransferHandlerHelper());
-        modularUIGuiHandler.blacklistCategory(
-                IntCircuitCategory.UID,
-                MaterialTreeCategory.UID,
-                VanillaRecipeCategoryUid.INFORMATION,
-                VanillaRecipeCategoryUid.FUEL);
-        registry.getRecipeTransferRegistry().addRecipeTransferHandler(modularUIGuiHandler,
-                Constants.UNIVERSAL_RECIPE_TRANSFER_UID);
-
-        registry.addAdvancedGuiHandlers(modularUIGuiHandler);
-        registry.addGhostIngredientHandler(modularUIGuiHandler.getGuiContainerClass(), modularUIGuiHandler);
 
         for (RecipeMap<?> recipeMap : RecipeMap.getRecipeMaps()) {
             if (recipeMap.getRecipeMapUI().isJEIVisible()) {

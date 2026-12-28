@@ -4,8 +4,8 @@ import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuiTheme;
 import gregtech.api.mui.GregTechGuiScreen;
 import gregtech.api.mui.factory.CoverGuiFactory;
+import gregtech.api.util.IDirtyNotifiable;
 
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.IStringSerializable;
@@ -38,21 +38,15 @@ import org.jetbrains.annotations.NotNull;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
-public interface CoverWithUI extends Cover, IGuiHolder<SidedPosGuiData>, gregtech.api.gui.IUIHolder {
+public interface CoverWithUI extends Cover, IGuiHolder<SidedPosGuiData>, IDirtyNotifiable {
 
-    @ApiStatus.Experimental
+    @Deprecated
     default boolean usesMui2() {
         return true;
     }
 
     default void openUI(EntityPlayerMP player) {
         CoverGuiFactory.open(player, this);
-    }
-
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.10")
-    default gregtech.api.gui.ModularUI createUI(EntityPlayer player) {
-        return null;
     }
 
     @ApiStatus.NonExtendable
@@ -70,12 +64,11 @@ public interface CoverWithUI extends Cover, IGuiHolder<SidedPosGuiData>, gregtec
     default ModularPanel buildUI(SidedPosGuiData guiData, PanelSyncManager guiSyncManager, UISettings settings) {
         return null;
     }
-    @Override
+
     default boolean isValid() {
         return getCoverableView().isValid();
     }
 
-    @Override
     default boolean isRemote() {
         return getCoverableView().getWorld().isRemote;
     }

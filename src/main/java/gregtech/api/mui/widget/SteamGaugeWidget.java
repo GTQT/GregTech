@@ -1,6 +1,6 @@
 /*
  * Ported from GTNH (https://github.com/GTNewHorizons/GT5-Unofficial)
- * Original source: gregtech/common/gui/modularui/widget/SteamGaugeWidget.java
+ * Original source: modularui/widget/SteamGaugeWidget.java
  * Licensed under LGPLv3
  */
 package gregtech.api.mui.widget;

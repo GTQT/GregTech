@@ -148,9 +148,8 @@ public abstract class SteamMetaTileEntity extends MetaTileEntity {
     }
 
     @Override
-    public boolean usesMui2() {
-        RecipeMap<?> map = getRecipeMap();
-        return map != null && map.getRecipeMapUI().usesMui2();
+    public boolean hasMachineUI() {
+        return super.hasMachineUI() && getRecipeMap() != null;
     }
 
     @Override

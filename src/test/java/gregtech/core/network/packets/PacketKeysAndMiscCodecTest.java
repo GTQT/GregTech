@@ -15,7 +15,6 @@ import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import org.junit.jupiter.api.Test;
 
-import java.util.Collections;
 import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -141,27 +140,6 @@ class PacketKeysAndMiscCodecTest {
         } finally {
             first.release();
             second.release();
-        }
-    }
-
-    @Test
-    void uiOpenRejectsNegativeOrOversizedUpdateCountsAndSupportsEmptyUpdates() {
-        PacketBuffer buf = new PacketBuffer(Unpooled.buffer());
-        PacketBuffer holder = new PacketBuffer(Unpooled.buffer());
-        try {
-            new PacketUIOpen(3, holder, 5, Collections.emptyList()).encode(buf);
-            new PacketUIOpen().decode(buf);
-            assertFalse(buf.isReadable());
-
-            buf.clear();
-            buf.writeVarInt(0).writeVarInt(1).writeVarInt(2).writeVarInt(-1);
-            assertThrows(DecoderException.class, () -> new PacketUIOpen().decode(buf));
-            buf.clear();
-            buf.writeVarInt(0).writeVarInt(1).writeVarInt(2).writeVarInt(5).writeBytes(new byte[3]);
-            assertThrows(DecoderException.class, () -> new PacketUIOpen().decode(buf));
-        } finally {
-            buf.release();
-            holder.release();
         }
     }
 

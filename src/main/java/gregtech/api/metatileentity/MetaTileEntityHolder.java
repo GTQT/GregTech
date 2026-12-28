@@ -4,7 +4,6 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.block.machines.BlockMachine;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.cover.Cover;
-import gregtech.api.gui.IUIHolder;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.MultiblockWithDisplayBase;
 import gregtech.api.metatileentity.registry.MTERegistry;
@@ -48,8 +47,7 @@ import java.util.ArrayList;
 
 import static gregtech.api.capability.GregtechDataCodes.INITIALIZE_MTE;
 
-public class MetaTileEntityHolder extends TickableTileEntityBase implements IGregTechTileEntity, IUIHolder,
-                                                                            IWorldNameable {
+public class MetaTileEntityHolder extends TickableTileEntityBase implements IGregTechTileEntity, IWorldNameable {
 
     public static final int TRACKED_TICKS = 20;
     private static final long RECOVERY_COOLDOWN_TICKS = 20L;
@@ -603,15 +601,6 @@ public class MetaTileEntityHolder extends TickableTileEntityBase implements IGre
             }
         }
         return false;
-    }
-
-    @Override
-    public int getUIColorOverride() {
-        if (metaTileEntity == null) return -1;
-        if (ConfigHolder.client.useSprayCanColorInUI) {
-            return metaTileEntity.getPaintingColor();
-        }
-        return -1;
     }
 
     public void setCustomName(String customName) {

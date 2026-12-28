@@ -1,6 +1,5 @@
 package gregtech.api.recipes.ingredients;
 
-import gregtech.api.items.gui.PlayerInventoryHolder;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.recipes.ingredients.nbtmatch.NBTCondition;
 import gregtech.api.recipes.ingredients.nbtmatch.NBTMatcher;
@@ -159,11 +158,6 @@ public class IntCircuitIngredient extends GTRecipeInput {
     static boolean isIntegratedCircuit(@NotNull ItemStack itemStack,
                                        @Nullable MetaItem<?>.MetaValueItem integratedCircuit) {
         return integratedCircuit != null && integratedCircuit.isItemEqual(itemStack);
-    }
-
-    public static void adjustConfiguration(PlayerInventoryHolder holder, int amount) {
-        adjustConfiguration(holder.getCurrentItem(), amount);
-        holder.markAsDirty();
     }
 
     public static void adjustConfiguration(ItemStack stack, int amount) {

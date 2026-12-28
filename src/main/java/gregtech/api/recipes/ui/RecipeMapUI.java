@@ -1,11 +1,6 @@
 package gregtech.api.recipes.ui;
 
 import gregtech.api.capability.impl.FluidTankList;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.resources.TextureArea;
-import gregtech.api.gui.widgets.SlotWidget;
-import gregtech.api.gui.widgets.TankWidget;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuis;
@@ -24,7 +19,6 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.sync.DoubleSyncValue;
 import com.cleanroommc.modularui.widget.Widget;
-import com.cleanroommc.modularui.widget.sizer.Area;
 import com.cleanroommc.modularui.widgets.ProgressWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
@@ -32,7 +26,6 @@ import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import it.unimi.dsi.fastutil.bytes.Byte2ObjectArrayMap;
 import it.unimi.dsi.fastutil.bytes.Byte2ObjectMap;
-import it.unimi.dsi.fastutil.bytes.Byte2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import org.jetbrains.annotations.ApiStatus;
@@ -60,31 +53,11 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
 
     private boolean isJEIVisible;
 
-    /* *********************** MUI 1 *********************** */
-
-    @Deprecated
-    private final @NotNull Area specialTexturePosition = new Area();
-    @Deprecated
-    private final Byte2ObjectMap<TextureArea> slotOverlays = new Byte2ObjectOpenHashMap<>();
-
-    @Deprecated
-    private TextureArea progressBarTexture = GuiTextures.PROGRESS_BAR_ARROW;
-    @Deprecated
-    private gregtech.api.gui.widgets.ProgressWidget.MoveType moveType = gregtech.api.gui.widgets.ProgressWidget.MoveType.HORIZONTAL;
-    @Deprecated
-    private @Nullable TextureArea specialTexture;
-
-    /* *********************** MUI 2 *********************** */
-
     private final Byte2ObjectMap<Int2ObjectMap<IDrawable>> overlays = new Byte2ObjectArrayMap<>(4);
 
-    @ApiStatus.Experimental
-    private boolean usesMui2 = true;
     private UITexture progressTexture = GTGuiTextures.PROGRESS_BAR_ARROW;
     private ProgressWidget.Direction progressDirection = ProgressWidget.Direction.RIGHT;
     private Consumer<Widget<?>> extraOverlays = null;
-    private int width = GTGuis.DEFAULT_WIDTH;
-    private int height = GTGuis.DEFAULT_HEIGHT;
 
     /**
      * @param recipeMap          the recipemap corresponding to this ui
@@ -124,19 +97,6 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
         this.modifyFluidOutputs = modifyFluidOutputs;
         this.isGenerator = false;
         this.isJEIVisible = true;
-    }
-
-    /**
-     * Compute the storage key for slot overlays.
-     *
-     * @param isOutput if the slot is an output slot
-     * @param isFluid  if the slot is a fluid slot
-     * @param isLast   if the slot is the last slot of its type
-     * @return the key
-     */
-    @ApiStatus.Internal
-    public static byte computeOverlayKey(boolean isOutput, boolean isFluid, boolean isLast) {
-        return (byte) ((isOutput ? 2 : 0) + (isFluid ? 1 : 0) + (isLast ? 4 : 0));
     }
 
     /**
@@ -189,178 +149,9 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
         return sizes;
     }
 
-    /* *********************** MUI 1 *********************** */
-
-    /**
-     * Create a JEI UI Template
-     *
-     * @param importItems  the input item inventory
-     * @param exportItems  the output item inventory
-     * @param importFluids the input fluid inventory
-     * @param exportFluids the output fluid inventory
-     * @param yOffset      the y offset for the gui
-     * @return the populated builder
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public ModularUI.Builder createJeiUITemplate(IItemHandlerModifiable importItems, IItemHandlerModifiable exportItems,
-                                                 FluidTankList importFluids, FluidTankList exportFluids, int yOffset) {
-        ModularUI.Builder builder = ModularUI.defaultBuilder(yOffset);
-        builder.widget(new gregtech.api.gui.widgets.RecipeProgressWidget(200, 78, 23 + yOffset, 20, 20,
-                progressBarTexture, moveType, recipeMap));
-        addInventorySlotGroup(builder, importItems, importFluids, false, yOffset);
-        addInventorySlotGroup(builder, exportItems, exportFluids, true, yOffset);
-        if (specialTexture != null) {
-            addSpecialTexture(builder);
-        }
-        return builder;
-    }
-
-    /**
-     * This DOES NOT include machine control widgets or binds player inventory
-     *
-     * @param progressSupplier a supplier for the progress bar
-     * @param importItems      the input item inventory
-     * @param exportItems      the output item inventory
-     * @param importFluids     the input fluid inventory
-     * @param exportFluids     the output fluid inventory
-     * @param yOffset          the y offset for the gui
-     * @return the populated builder
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public ModularUI.Builder createUITemplate(DoubleSupplier progressSupplier, IItemHandlerModifiable importItems,
-                                              IItemHandlerModifiable exportItems, FluidTankList importFluids,
-                                              FluidTankList exportFluids, int yOffset) {
-        ModularUI.Builder builder = ModularUI.defaultBuilder(yOffset);
-        builder.widget(
-                new gregtech.api.gui.widgets.RecipeProgressWidget(progressSupplier, 78, 23 + yOffset, 20, 20,
-                        progressBarTexture, moveType, recipeMap));
-        addInventorySlotGroup(builder, importItems, importFluids, false, yOffset);
-        addInventorySlotGroup(builder, exportItems, exportFluids, true, yOffset);
-        if (specialTexture != null) {
-            addSpecialTexture(builder);
-        }
-        return builder;
-    }
-
-    /**
-     * This DOES NOT include machine control widgets or binds player inventory
-     *
-     * @param progressSupplier a supplier for the progress bar
-     * @param importItems      the input item inventory
-     * @param exportItems      the output item inventory
-     * @param importFluids     the input fluid inventory
-     * @param exportFluids     the output fluid inventory
-     * @param yOffset          the y offset for the gui
-     * @return the populated builder
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public ModularUI.Builder createUITemplateNoOutputs(DoubleSupplier progressSupplier,
-                                                       IItemHandlerModifiable importItems,
-                                                       IItemHandlerModifiable exportItems, FluidTankList importFluids,
-                                                       FluidTankList exportFluids, int yOffset) {
-        ModularUI.Builder builder = ModularUI.defaultBuilder(yOffset);
-        builder.widget(
-                new gregtech.api.gui.widgets.RecipeProgressWidget(progressSupplier, 78, 23 + yOffset, 20, 20,
-                        progressBarTexture, moveType, recipeMap));
-        addInventorySlotGroup(builder, importItems, importFluids, false, yOffset);
-        if (specialTexture != null) {
-            addSpecialTexture(builder);
-        }
-        return builder;
-    }
-
-    /**
-     * @param builder      the builder to add to
-     * @param itemHandler  the item handler to use
-     * @param fluidHandler the fluid handler to use
-     * @param isOutputs    if slots should be output slots
-     * @param yOffset      the y offset for the gui
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    protected void addInventorySlotGroup(@NotNull ModularUI.Builder builder,
-                                         @NotNull IItemHandlerModifiable itemHandler,
-                                         @NotNull FluidTankList fluidHandler, boolean isOutputs, int yOffset) {
-        int itemInputsCount = itemHandler.getSlots();
-        int fluidInputsCount = fluidHandler.getTanks();
-        boolean invertFluids = false;
-        if (itemInputsCount == 0) {
-            int tmp = itemInputsCount;
-            itemInputsCount = fluidInputsCount;
-            fluidInputsCount = tmp;
-            invertFluids = true;
-        }
-        int[] inputSlotGrid = determineSlotsGrid(itemInputsCount);
-        int itemSlotsToLeft = inputSlotGrid[0];
-        int itemSlotsToDown = inputSlotGrid[1];
-        int startInputsX = isOutputs ? 106 : 70 - itemSlotsToLeft * 18;
-        int startInputsY = 33 - (int) (itemSlotsToDown / 2.0 * 18) + yOffset;
-        boolean wasGroup = itemHandler.getSlots() + fluidHandler.getTanks() == 12;
-        if (wasGroup) startInputsY -= 9;
-        else if (itemHandler.getSlots() >= 6 && fluidHandler.getTanks() >= 2 && !isOutputs) startInputsY -= 9;
-        for (int i = 0; i < itemSlotsToDown; i++) {
-            for (int j = 0; j < itemSlotsToLeft; j++) {
-                int slotIndex = i * itemSlotsToLeft + j;
-                if (slotIndex >= itemInputsCount) break;
-                int x = startInputsX + 18 * j;
-                int y = startInputsY + 18 * i;
-                addSlot(builder, x, y, slotIndex, itemHandler, fluidHandler, invertFluids, isOutputs);
-            }
-        }
-        if (wasGroup) startInputsY += 2;
-        if (fluidInputsCount > 0 || invertFluids) {
-            if (itemSlotsToDown >= fluidInputsCount && itemSlotsToLeft < 3) {
-                int startSpecX = isOutputs ? startInputsX + itemSlotsToLeft * 18 : startInputsX - 18;
-                for (int i = 0; i < fluidInputsCount; i++) {
-                    int y = startInputsY + 18 * i;
-                    addSlot(builder, startSpecX, y, i, itemHandler, fluidHandler, true, isOutputs);
-                }
-            } else {
-                int startSpecY = startInputsY + itemSlotsToDown * 18;
-                for (int i = 0; i < fluidInputsCount; i++) {
-                    int x = isOutputs ? startInputsX + 18 * (i % 3) :
-                            startInputsX + itemSlotsToLeft * 18 - 18 - 18 * (i % 3);
-                    int y = startSpecY + (i / 3) * 18;
-                    addSlot(builder, x, y, i, itemHandler, fluidHandler, true, isOutputs);
-                }
-            }
-        }
-    }
-
-    /**
-     * Add a slot to this ui
-     *
-     * @param builder      the builder to add to
-     * @param x            the x coordinate of the slot
-     * @param y            the y coordinate of the slot
-     * @param slotIndex    the slot index of the slot
-     * @param itemHandler  the item handler to use
-     * @param fluidHandler the fluid handler to use
-     * @param isFluid      if the slot is a fluid slot
-     * @param isOutputs    if slots should be output slots
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    protected void addSlot(ModularUI.Builder builder, int x, int y, int slotIndex, IItemHandlerModifiable itemHandler,
-                           FluidTankList fluidHandler, boolean isFluid, boolean isOutputs) {
-        if (!isFluid) {
-            builder.widget(new SlotWidget(itemHandler, slotIndex, x, y, true, !isOutputs).setBackgroundTexture(
-                    getOverlaysForSlot(isOutputs, false, slotIndex == itemHandler.getSlots() - 1)));
-        } else {
-            builder.widget(new TankWidget(fluidHandler.getTankAt(slotIndex), x, y, 18, 18).setAlwaysShowFull(true)
-                    .setBackgroundTexture(getOverlaysForSlot(isOutputs, true, slotIndex == fluidHandler.getTanks() - 1))
-                    .setContainerClicking(true, !isOutputs));
-        }
-    }
-
     /**
      * @return the height used to determine size of background texture in JEI
      */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
     public int getPropertyHeightShift() {
         int maxPropertyCount = 0;
         if (shouldShiftWidgets()) {
@@ -377,135 +168,9 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
     /**
      * @return widgets should be shifted
      */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
     private boolean shouldShiftWidgets() {
         return recipeMap.getMaxInputs() + recipeMap.getMaxOutputs() >= 6 ||
                 recipeMap.getMaxFluidInputs() + recipeMap.getMaxFluidOutputs() >= 6;
-    }
-
-    /**
-     * @param isOutput if the slot is an output slot
-     * @param isFluid  if the slot is a fluid slot
-     * @param isLast   if the slot is the last slot of its type
-     * @return the overlays for a slot
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    protected TextureArea[] getOverlaysForSlot(boolean isOutput, boolean isFluid, boolean isLast) {
-        TextureArea base = isFluid ? GuiTextures.FLUID_SLOT : GuiTextures.SLOT;
-        byte overlayKey = computeOverlayKey(isOutput, isFluid, isLast);
-        if (slotOverlays.containsKey(overlayKey)) {
-            return new TextureArea[] { base, slotOverlays.get(overlayKey) };
-        }
-        return new TextureArea[] { base };
-    }
-
-    /**
-     * @return the progress bar's move type
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public @NotNull gregtech.api.gui.widgets.ProgressWidget.MoveType progressBarMoveType() {
-        return moveType;
-    }
-
-    /**
-     * @param moveType the new progress bar move type
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public void setProgressBarMoveType(@NotNull gregtech.api.gui.widgets.ProgressWidget.MoveType moveType) {
-        this.moveType = moveType;
-    }
-
-    /**
-     * @return the texture of the progress bar
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public @NotNull TextureArea progressBarTexture() {
-        return progressBarTexture;
-    }
-
-    /**
-     * @param progressBarTexture the new progress bar texture
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public void setProgressBarTexture(@NotNull TextureArea progressBarTexture) {
-        this.progressBarTexture = progressBarTexture;
-    }
-
-    /**
-     * @param progressBarTexture the new progress bar texture
-     * @param moveType           the new progress bar move type
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public void setProgressBar(@NotNull TextureArea progressBarTexture,
-                               @NotNull gregtech.api.gui.widgets.ProgressWidget.MoveType moveType) {
-        this.progressBarTexture = progressBarTexture;
-        this.moveType = moveType;
-    }
-
-    /**
-     * @param specialTexture the special texture to set
-     * @param x              the x coordinate of the texture
-     * @param y              the y coordinate of the texture
-     * @param width          the width of the texture
-     * @param height         the height of the texture
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public void setSpecialTexture(@NotNull TextureArea specialTexture, int x, int y, int width, int height) {
-        setSpecialTexture(specialTexture, new int[] { x, y, width, height });
-    }
-
-    /**
-     * @param specialTexture the special texture to set
-     * @param position       the position of the texture: [x, y, width, height]
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public void setSpecialTexture(@NotNull TextureArea specialTexture, int @NotNull [] position) {
-        this.specialTexture = specialTexture;
-        this.specialTexturePosition.set(
-                position[0],
-                position[1],
-                position[2],
-                position[3]);
-    }
-
-    /**
-     * @return the special texture
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public @Nullable TextureArea specialTexture() {
-        return this.specialTexture;
-    }
-
-    /**
-     * @return the special texture's position
-     */
-    public Area specialTexturePosition() {
-        return this.specialTexturePosition;
-    }
-
-    /**
-     * Add a special texture to a builder
-     *
-     * @param builder the builder to add to
-     * @return the updated builder
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public @NotNull ModularUI.Builder addSpecialTexture(@NotNull ModularUI.Builder builder) {
-        builder.image(specialTexturePosition.x(), specialTexturePosition.y(),
-                specialTexturePosition.w(),
-                specialTexturePosition.h(), specialTexture);
-        return builder;
     }
 
     /**
@@ -514,63 +179,6 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
     public boolean isGenerator() {
         return isGenerator;
     }
-
-    /**
-     * @param texture  the texture to set
-     * @param isOutput if the slot is an output slot
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public void setItemSlotOverlay(@NotNull TextureArea texture, boolean isOutput) {
-        this.slotOverlays.put(computeOverlayKey(isOutput, false, false), texture);
-        this.slotOverlays.put(computeOverlayKey(isOutput, false, true), texture);
-    }
-
-    /**
-     * @param texture    the texture to set
-     * @param isOutput   if the slot is an output slot
-     * @param isLastSlot if the slot is the last slot
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public void setItemSlotOverlay(@NotNull TextureArea texture, boolean isOutput, boolean isLastSlot) {
-        this.slotOverlays.put(computeOverlayKey(isOutput, false, isLastSlot), texture);
-    }
-
-    /**
-     * @param texture  the texture to set
-     * @param isOutput if the slot is an output slot
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public void setFluidSlotOverlay(@NotNull TextureArea texture, boolean isOutput) {
-        this.slotOverlays.put(computeOverlayKey(isOutput, true, false), texture);
-        this.slotOverlays.put(computeOverlayKey(isOutput, true, true), texture);
-    }
-
-    /**
-     * @param texture    the texture to set
-     * @param isOutput   if the slot is an output slot
-     * @param isLastSlot if the slot is the last slot
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    public void setFluidSlotOverlay(@NotNull TextureArea texture, boolean isOutput, boolean isLastSlot) {
-        this.slotOverlays.put(computeOverlayKey(isOutput, true, isLastSlot), texture);
-    }
-
-    /**
-     * @param key     the key to store the slot's texture with
-     * @param texture the texture to store
-     */
-    @Deprecated
-    @ApiStatus.ScheduledForRemoval(inVersion = "2.9")
-    @ApiStatus.Internal
-    public void setSlotOverlay(byte key, @NotNull TextureArea texture) {
-        this.slotOverlays.put(key, texture);
-    }
-
-    /* *********************** MUI 2 *********************** */
 
     JeiRecipeLayout createStandardJeiLayout(int itemInputs, int itemOutputs, int fluidInputs, int fluidOutputs) {
         JeiRecipeLayout.Builder layout = JeiRecipeLayout.builder()
@@ -630,21 +238,11 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
         return k;
     }
 
-    /** Marked experimental as this method will be removed when all GTCEu UIs are ported to MUI2. */
-    @ApiStatus.Experimental
-    @ApiStatus.Internal
-    public void setUsesMui2() {
-        this.usesMui2 = true;
-    }
-
-    /** Marked experimental as this method will be removed when all GTCEu UIs are ported to MUI2. */
-    @ApiStatus.Experimental
+    @Deprecated
     public boolean usesMui2() {
-        return usesMui2;
+        return true;
     }
 
-    // todo this is a quick and dirty method, find a better way
-    /** Marked experimental as this method will be removed when all GTCEu UIs are ported to MUI2. */
     @ApiStatus.Experimental
     public RecipeMapUI<R> buildMui2(@NotNull Consumer<RecipeMapUIBuilder> builderConsumer) {
         builderConsumer.accept(new RecipeMapUIBuilder(this));
