@@ -8,7 +8,6 @@ import gregtech.api.recipes.ui.RecipeMapUIFunction;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundEvent;
 
-import com.cleanroommc.modularui.drawable.UITexture;
 import it.unimi.dsi.fastutil.bytes.Byte2ObjectArrayMap;
 import it.unimi.dsi.fastutil.bytes.Byte2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -65,7 +64,7 @@ public class RecipeMapBuilder<B extends RecipeBuilder<B>> {
     /* *********************** MUI 2 *********************** */
 
     @ApiStatus.Experimental
-    private boolean usesMui2 = false;
+    private boolean usesMui2 = true;
 
     private @Nullable Consumer<RecipeMapUIBuilder> mapUIBuilder;
 
@@ -272,11 +271,7 @@ public class RecipeMapBuilder<B extends RecipeBuilder<B>> {
         return this;
     }
 
-    /**
-     * @apiNote Only needed if you do not set textures using MUI2 methods, i.e. the ones that accept{@link UITexture}.
-     *          <br>
-     *          Marked experimental since this method will disappear once MUI2 is fully supported by all GTCEu UIs.
-     */
+    /** Retained for callers that explicitly selected the current default. */
     @ApiStatus.Experimental
     public @NotNull RecipeMapBuilder<B> usesMui2() {
         this.usesMui2 = true;

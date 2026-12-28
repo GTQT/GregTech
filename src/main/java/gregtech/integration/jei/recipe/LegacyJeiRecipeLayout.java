@@ -21,6 +21,7 @@ import net.minecraftforge.items.SlotItemHandler;
 import java.util.function.Supplier;
 
 @SideOnly(Side.CLIENT)
+@Deprecated
 final class LegacyJeiRecipeLayout {
 
     @FunctionalInterface

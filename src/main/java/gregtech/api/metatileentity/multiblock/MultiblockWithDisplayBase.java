@@ -522,10 +522,12 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
         return this.uiFactory.buildUI(guiData, panelSyncManager);
     }
 
+    @Deprecated
     protected ModularUI createUI(EntityPlayer entityPlayer) {
         return createUITemplate(entityPlayer).build(getHolder(), entityPlayer);
     }
 
+    @Deprecated
     protected ModularUI.Builder createUITemplate(EntityPlayer entityPlayer) {
         ModularUI.Builder builder = ModularUI.builder(GuiTextures.BACKGROUND, 198, 208);
 
@@ -735,14 +737,17 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
         this.itemInfSink = true;
     }
 
+    @Deprecated
     protected @NotNull TextureArea getLogo() {
         return GuiTextures.GREGTECH_LOGO_DARK;
     }
 
+    @Deprecated
     protected @NotNull TextureArea getWarningLogo() {
         return GuiTextures.GREGTECH_LOGO_BLINKING_YELLOW;
     }
 
+    @Deprecated
     protected @NotNull TextureArea getErrorLogo() {
         return GuiTextures.GREGTECH_LOGO_BLINKING_RED;
     }
@@ -750,6 +755,7 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
      * Returns a list of text indicating any current warnings in this Multiblock.
      * Recommended to only display warnings if the structure is already formed.
      */
+    @Deprecated
     protected void addWarningText(List<ITextComponent> textList) {
         MultiblockDisplayText.builder(textList, isStructureFormed(), false)
                 .addMaintenanceProblemLines(getMaintenanceProblems());
@@ -759,6 +765,7 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
      * Returns a list of translation keys indicating any current errors in this Multiblock.
      * Prioritized over any warnings provided by {@link MultiblockWithDisplayBase#addWarningText}.
      */
+    @Deprecated
     protected void addErrorText(List<ITextComponent> textList) {
         if(hasMufflerMechanics()) {
             MultiblockDisplayText.builder(textList, isStructureFormed())
@@ -773,6 +780,7 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
      * each element of list is displayed on new line
      * to use translation, use TextComponentTranslation
      */
+    @Deprecated
     protected void addDisplayText(List<ITextComponent> textList) {
         MultiblockDisplayText.builder(textList, isStructureFormed());
         if (isStructureFormed() && fluxContamination > 0.0F) {
@@ -807,8 +815,10 @@ public abstract class MultiblockWithDisplayBase extends MultiblockControllerBase
      * with special click event handler
      * Data is the data specified in the component
      */
+    @Deprecated
     protected void handleDisplayClick(String componentData, Widget.ClickData clickData) {}
 
+    @Deprecated
     protected Widget getFlexButton(int x, int y, int width, int height) {
         return new ImageWidget(x, y, width, height, GuiTextures.BUTTON_NO_FLEX)
                 .setTooltip("gregtech.multiblock.universal.no_flex_button");

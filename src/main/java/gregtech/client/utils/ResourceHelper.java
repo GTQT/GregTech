@@ -1,4 +1,4 @@
-package gregtech.api.gui.resources;
+package gregtech.client.utils;
 
 import gregtech.api.GTValues;
 import gregtech.api.util.GTUtility;
@@ -23,6 +23,7 @@ import java.util.Map;
  * <p>
  * Modified for improved performance.
  */
+@SideOnly(Side.CLIENT)
 public final class ResourceHelper {
 
     public static final String RESOURCE_PREFIX = GTValues.MODID + ":";
@@ -64,38 +65,19 @@ public final class ResourceHelper {
         return true;
     }
 
-    /**
-     * @param modid           the modid of the texture
-     * @param textureResource the location of the texture
-     * @param format          if the location should be formatted to include "textures/" and ".png"
-     * @return if the resource exists
-     */
-    @SideOnly(Side.CLIENT)
     public static boolean doResourcepacksHaveTexture(@NotNull String modid, @NotNull String textureResource,
                                                      boolean format) {
         if (format) textureResource = String.format(DIR_FORMAT, textureResource);
         return doResourcepacksHaveResource(modid, textureResource);
     }
 
-    /**
-     * @param modid    the modid of the texture, formatted with the root dir and file extension
-     * @param resource the location of the resource
-     * @return if the resource exists
-     */
-    @SideOnly(Side.CLIENT)
     public static boolean doResourcepacksHaveResource(@NotNull String modid, @NotNull String resource) {
         return doResourcepacksHaveResource(new ResourceLocation(modid, resource));
     }
 
-    /**
-     * @param resource the location of the resource, formatted with the root dir and file extension
-     * @return if the resource exists
-     */
-    @SideOnly(Side.CLIENT)
     public static boolean doResourcepacksHaveResource(@NotNull ResourceLocation resource) {
         IResourceManager manager = Minecraft.getMinecraft().getResourceManager();
         try {
-            // check if the texture file exists
             IResource ignored = manager.getResource(resource);
             IOUtils.closeQuietly(ignored);
             return true;
@@ -104,24 +86,12 @@ public final class ResourceHelper {
         }
     }
 
-    /**
-     * Does not check resourcepacks, only the file loading in the mod's folder
-     *
-     * @param modid           the modid of the texture
-     * @param textureResource the location of the texture
-     * @return if the resource exists
-     */
+    // Mod jar resources only, bypassing active resource packs.
     public static boolean isTextureExist(@NotNull String modid, @NotNull String textureResource) {
         URL url = ResourceHelper.class.getResource(String.format("/assets/%s/textures/%s.png", modid, textureResource));
         return url != null;
     }
 
-    /**
-     * Does not check resourcepacks, only the file loading in the mod's folder
-     *
-     * @param textureResource the location of the texture
-     * @return if the resource exists
-     */
     @SuppressWarnings("unused")
     public static boolean isTextureExist(@NotNull ResourceLocation textureResource) {
         return isTextureExist(textureResource.getNamespace(), textureResource.getPath());

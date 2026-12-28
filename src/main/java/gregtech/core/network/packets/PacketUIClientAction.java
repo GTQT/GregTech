@@ -12,6 +12,7 @@ import net.minecraft.inventory.Container;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.PacketBuffer;
 
+@Deprecated
 public class PacketUIClientAction implements IPacket, IServerExecutor {
 
     private int windowId;

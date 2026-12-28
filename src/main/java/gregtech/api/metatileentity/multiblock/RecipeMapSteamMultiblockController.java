@@ -13,13 +13,13 @@ import gregtech.api.metatileentity.MTETrait;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.api.metatileentity.multiblock.ui.MultiblockUIFactory;
 import gregtech.api.mui.GTGuiTheme;
+import gregtech.api.mui.widget.SteamGaugeWidget;
 import gregtech.api.pattern.FormedStructureView;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
 import gregtech.api.util.KeyUtil;
 import gregtech.api.util.tooltips.TooltipBuilder;
 import gregtech.common.ConfigHolder;
-import gregtech.common.gui.widgets.SteamGaugeWidget;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;

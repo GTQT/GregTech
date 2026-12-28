@@ -139,6 +139,11 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     public static final String TAG_KEY_MUFFLED = "Muffled";
     public static final String TAG_KEY_WATERPROOF = "Waterproof";
     public static final int TOOLTIP_DELAY = 0;
+
+    private static final ClassValue<Boolean> OVERRIDES_BUILD_UI = uiOverrides("buildUI", PosGuiData.class,
+            PanelSyncManager.class, UISettings.class);
+    private static final ClassValue<Boolean> OVERRIDES_CREATE_UI = uiOverrides("createUI", EntityPlayer.class);
+
     public final ResourceLocation metaTileEntityId;
     private final MTERegistry registry;
     private final MetaTileEntityUIBuilder uiBuilder = new MetaTileEntityUIBuilder(this);
@@ -524,16 +529,54 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         return true;
     }
 
+    private static ClassValue<Boolean> uiOverrides(String method, Class<?>... parameters) {
+        return new ClassValue<Boolean>() {
+            @Override
+            protected Boolean computeValue(Class<?> type) {
+                if (type == MetaTileEntity.class) return false;
+                try {
+                    type.getDeclaredMethod(method, parameters);
+                    return true;
+                } catch (NoSuchMethodException ignored) {
+                    return get(type.getSuperclass());
+                }
+            }
+        };
+    }
+
+    /** Machines with a conditional panel must also check their instance state here. */
+    public boolean hasMachineUI() {
+        return openGUIOnRightClick() && (usesMui2() ? OVERRIDES_BUILD_UI : OVERRIDES_CREATE_UI).get(getClass());
+    }
+
+    /** Returns whether the interaction was handled. A legacy factory can still decline to open a window. */
+    public final boolean tryOpenMachineUI(EntityPlayer player) {
+        if (!hasMachineUI()) return false;
+        World world = getWorld();
+        if (world == null || world != player.world) return false;
+        if (world.isRemote) return true;
+        if (!(player instanceof EntityPlayerMP serverPlayer)) return false;
+
+        if (usesMui2()) {
+            MetaTileEntityGuiFactory.open(serverPlayer, this);
+        } else {
+            MetaTileEntityUIFactory.INSTANCE.openUI(getHolder(), serverPlayer);
+        }
+        return true;
+    }
+
     /**
      * Creates a UI instance for player opening inventory of this meta tile entity
      *
      * @param entityPlayer player opening inventory
      * @return freshly created UI instance
      */
+    @Deprecated
     protected ModularUI createUI(EntityPlayer entityPlayer) {
         return null;
     }
 
+    @Deprecated
     public ModularUI getModularUI(EntityPlayer entityPlayer) {
         return createUI(entityPlayer);
     }
@@ -689,17 +732,9 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             }
         }
 
-        if (!playerIn.isSneaking() && openGUIOnRightClick()) {
-            if (getWorld() != null && !getWorld().isRemote) {
-                if (usesMui2()) {
-                    MetaTileEntityGuiFactory.open(playerIn, this);
-                } else {
-                    MetaTileEntityUIFactory.INSTANCE.openUI(getHolder(), (EntityPlayerMP) playerIn);
-                }
-
-                if (getOwnerGT() == null) {
-                    this.owner = playerIn.getUniqueID();
-                }
+        if (!playerIn.isSneaking() && tryOpenMachineUI(playerIn)) {
+            if (!playerIn.world.isRemote && getOwnerGT() == null) {
+                this.owner = playerIn.getUniqueID();
             }
             return true;
         } else {
@@ -718,6 +753,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             }
 
             // Try to do cover right-click behavior on this specific side first
+            if (hitResult == null) return false;
             EnumFacing hitFacing = hitResult.sideHit;
             Cover cover = hitFacing == null ? null : getCoverAtSide(hitFacing);
             if (cover != null) {

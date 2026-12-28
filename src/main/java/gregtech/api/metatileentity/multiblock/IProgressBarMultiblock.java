@@ -24,6 +24,7 @@ public interface IProgressBarMultiblock {
     double getFillPercentage(int index);
 
     /** Textures for the progress bar(s). */
+    @Deprecated
     default TextureArea getProgressBarTexture(int index) {
         return GuiTextures.PROGRESS_BAR_MULTI_ENERGY_YELLOW;
     }

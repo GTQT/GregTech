@@ -14,6 +14,7 @@ import java.util.function.Consumer;
  * Do not remove
  */
 @SideOnly(Side.CLIENT)
+@Deprecated
 public class MCGuiUtil {
 
     public static GuiResponder createTextFieldResponder(Consumer<String> onChanged) {

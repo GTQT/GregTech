@@ -1,7 +1,5 @@
 package gregtech.client.gui.gl;
 
-import gregtech.api.gui.resources.IGuiTexture;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
@@ -139,17 +137,8 @@ public final class GDraw {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Textures and items
+    // Items
     // ---------------------------------------------------------------------------------------------
-
-    public static void texture(IGuiTexture texture, int x, int y, int width, int height) {
-        if (texture == null || width <= 0 || height <= 0) return;
-        GlStateManager.color(1F, 1F, 1F, 1F);
-        GlStateManager.enableBlend();
-        GlStateManager.enableTexture2D();
-        texture.draw(x, y, width, height);
-        GlStateManager.disableBlend();
-    }
 
     /** Draws an item stack scaled to the given slot size (16px content stays centered). */
     public static void item(ItemStack stack, int x, int y) {

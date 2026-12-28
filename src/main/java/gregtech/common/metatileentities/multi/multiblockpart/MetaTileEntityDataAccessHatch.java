@@ -113,6 +113,11 @@ public class MetaTileEntityDataAccessHatch extends MetaTileEntityMultiblockNotif
     }
 
     @Override
+    public boolean hasMachineUI() {
+        return !isCreative;
+    }
+
+    @Override
     public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager syncManager, UISettings settings) {
         if (isCreative) return null;
         return MachineSlotPanel.DATA_ACCESS.build(this, syncManager);

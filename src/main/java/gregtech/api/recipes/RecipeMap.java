@@ -873,6 +873,7 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     /**
      * @deprecated {@link RecipeMapUI#createJeiUITemplate(IItemHandlerModifiable, IItemHandlerModifiable, FluidTankList, FluidTankList, int)}
      */
+    @Deprecated
     public ModularUI.Builder createJeiUITemplate(IItemHandlerModifiable importItems, IItemHandlerModifiable exportItems,
                                                  FluidTankList importFluids, FluidTankList exportFluids, int yOffset) {
         return recipeMapUI.createJeiUITemplate(importItems, exportItems, importFluids, exportFluids, yOffset);
@@ -906,21 +907,21 @@ public class RecipeMap<R extends RecipeBuilder<R>> {
     /**
      * @deprecated
      */
-
+    @Deprecated
     protected void addInventorySlotGroup(ModularUI.Builder builder, IItemHandlerModifiable itemHandler,
                                          FluidTankList fluidHandler, boolean isOutputs, int yOffset) {}
 
     /**
      * @deprecated
      */
-
+    @Deprecated
     protected void addSlot(ModularUI.Builder builder, int x, int y, int slotIndex, IItemHandlerModifiable itemHandler,
                            FluidTankList fluidHandler, boolean isFluid, boolean isOutputs) {}
 
     /**
      * @deprecated
      */
-
+    @Deprecated
     protected TextureArea[] getOverlaysForSlot(boolean isOutput, boolean isFluid, boolean isLast) {
         return null;
     }

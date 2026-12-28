@@ -6,7 +6,6 @@ import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IMultipleRecipeMaps;
 import gregtech.api.capability.impl.AbstractRecipeLogic;
-import gregtech.api.gui.resources.TextureArea;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.ItemGTToolbelt;
@@ -573,8 +572,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
             RecipeMapCategory jeiCategory = RecipeMapCategory.getCategoryFor(category);
             // don't allow a Steam Machine to be a JEI tab icon
             if (jeiCategory != null && !(metaTileEntity instanceof SteamMetaTileEntity)) {
-                jeiCategory.setIcon(CategoryIcon.resolve(category.getJEIIcon(), guiHelper,
-                        metaTileEntity::getStackForm));
+                jeiCategory.setIcon(CategoryIcon.resolve(category.getJEIIcon(), metaTileEntity::getStackForm));
             }
         }
     }
@@ -584,15 +582,10 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
 
         private static final int SIZE = 18;
 
-        static Object resolve(Object icon, IGuiHelper helper, Supplier<ItemStack> fallback) {
+        static Object resolve(Object icon, Supplier<ItemStack> fallback) {
             if (icon instanceof UITexture texture) {
                 return CompositeDrawable.startBuilder(SIZE, SIZE)
                         .then((minecraft, x, y) -> texture.draw(x, y, SIZE, SIZE))
-                        .build();
-            }
-            if (icon instanceof TextureArea area) {
-                return helper.drawableBuilder(area.imageLocation, 0, 0, SIZE, SIZE)
-                        .setTextureSize(SIZE, SIZE)
                         .build();
             }
             if (icon == null || (icon instanceof ItemStack stack && PostUhvVisibility.isStackHidden(stack))) {

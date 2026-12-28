@@ -12,6 +12,7 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+@Deprecated
 public class PacketUIWidgetUpdate implements IPacket, IClientExecutor {
 
     public int windowId;

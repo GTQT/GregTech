@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 @SideOnly(Side.CLIENT)
+@Deprecated
 public class ModularUIGuiHandler implements IAdvancedGuiHandler<ModularUIGui>, IGhostIngredientHandler<ModularUIGui>,
                                  IRecipeTransferHandler<ModularUIContainer> {
 

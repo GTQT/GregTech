@@ -5,7 +5,6 @@ import gregtech.api.capability.IGhostSlotConfigurable;
 import gregtech.api.capability.impl.CircuitRecipeInput;
 import gregtech.api.cover.CoverBase;
 import gregtech.api.cover.CoverDefinition;
-import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.SimpleMachineMetaTileEntity;
@@ -34,7 +33,7 @@ import java.util.function.Function;
  * 检测输入总线中的可编程电路，从 NBT 中读取被包裹的物品，
  * 并将其设置到对应机器的虚拟电路槽位中。
  */
-public class CoverProgrammableHatch extends CoverBase implements CoverWithUI, ITickable {
+public class CoverProgrammableHatch extends CoverBase implements ITickable {
 
     public CoverProgrammableHatch(CoverDefinition definition, CoverableView coverableView, EnumFacing attachedSide) {
         super(definition, coverableView, attachedSide);

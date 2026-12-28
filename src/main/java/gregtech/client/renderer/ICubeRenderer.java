@@ -1,7 +1,7 @@
 package gregtech.client.renderer;
 
-import gregtech.api.gui.resources.ResourceHelper;
 import gregtech.client.texture.IconRegistrar;
+import gregtech.client.utils.ResourceHelper;
 
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureMap;

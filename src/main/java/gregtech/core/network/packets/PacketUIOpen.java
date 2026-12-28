@@ -17,6 +17,7 @@ import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
 import java.util.List;
 
+@Deprecated
 public class PacketUIOpen implements IPacket, IClientExecutor {
 
     private int uiFactoryId;

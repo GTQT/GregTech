@@ -1,6 +1,5 @@
 package gregtech.client.renderer.texture.custom;
 
-import gregtech.api.gui.resources.TextTexture;
 import gregtech.api.metatileentity.ITieredMetaTileEntity;
 import gregtech.api.util.TextFormattingUtil;
 import gregtech.client.renderer.texture.Textures;
@@ -12,6 +11,7 @@ import gregtech.common.metatileentities.storage.MetaTileEntityQuantumChest;
 import gregtech.common.metatileentities.storage.MetaTileEntityQuantumStorage;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderItem;
@@ -37,16 +37,16 @@ import codechicken.lib.render.pipeline.IVertexOperation;
 import codechicken.lib.vec.Cuboid6;
 import codechicken.lib.vec.Matrix4;
 import org.jetbrains.annotations.NotNull;
+import org.lwjgl.opengl.GL11;
 
 import java.util.EnumMap;
+import java.util.List;
 
 public class QuantumStorageRenderer implements IconRegistrar {
 
     private static final Cuboid6 glassBox = new Cuboid6(1 / 16.0, 1 / 16.0, 1 / 16.0, 15 / 16.0, 15 / 16.0, 15 / 16.0);
 
     private static final EnumMap<EnumFacing, Cuboid6> boxFacingMap = new EnumMap<>(EnumFacing.class);
-
-    private static final TextTexture textRenderer = new TextTexture().setWidth(32);
 
     @SideOnly(Side.CLIENT)
     private TextureAtlasSprite glassTexture;
@@ -113,33 +113,33 @@ public class QuantumStorageRenderer implements IconRegistrar {
                 hullTexture, BlockRenderLayer.CUTOUT_MIPPED);
     }
 
+    @SideOnly(Side.CLIENT)
     public static void renderChestStack(double x, double y, double z, MetaTileEntityQuantumChest machine,
                                         ItemStack stack, long count, float partialTicks) {
-        if (!ConfigHolder.client.enableFancyChestRender || stack.isEmpty() || count == 0)
+        if (!ConfigHolder.client.enableFancyChestRender || stack.isEmpty() || count == 0 || !canRender(x, y, z, 64))
             return;
 
-        float lastBrightnessX = OpenGlHelper.lastBrightnessX;
-        float lastBrightnessY = OpenGlHelper.lastBrightnessY;
-        World world = machine.getWorld();
-        setLightingCorrectly(world, machine.getPos());
-        EnumFacing frontFacing = machine.getFrontFacing();
-
-        if (canRender(x, y, z, 8 *
-                MathHelper.clamp((double) Minecraft.getMinecraft().gameSettings.renderDistanceChunks / 8, 1.0, 2.5))) {
-            RenderItem itemRenderer = Minecraft.getMinecraft().getRenderItem();
-            float tick = world.getTotalWorldTime() + partialTicks;
-            GlStateManager.pushMatrix();
-            GlStateManager.translate(x, y, z);
-            GlStateManager.translate(0.5D, 0.5D, 0.5D);
-            GlStateManager.rotate(tick * (float) Math.PI * 2 / 40, 0, 1, 0);
-            GlStateManager.scale(0.6f, 0.6f, 0.6f);
-            itemRenderer.renderItem(stack, ItemCameraTransforms.TransformType.FIXED);
-            GlStateManager.popMatrix();
+        try (StorageRenderState ignored = new StorageRenderState()) {
+            if (canRender(x, y, z, 8 * MathHelper.clamp(
+                    (double) Minecraft.getMinecraft().gameSettings.renderDistanceChunks / 8, 1.0, 2.5))) {
+                World world = machine.getWorld();
+                setLightingCorrectly(world, machine.getPos());
+                RenderItem itemRenderer = Minecraft.getMinecraft().getRenderItem();
+                float tick = world.getTotalWorldTime() + partialTicks;
+                GlStateManager.pushMatrix();
+                try {
+                    GlStateManager.translate(x, y, z);
+                    GlStateManager.translate(0.5D, 0.5D, 0.5D);
+                    GlStateManager.rotate(tick * (float) Math.PI * 2 / 40, 0, 1, 0);
+                    GlStateManager.scale(0.6f, 0.6f, 0.6f);
+                    itemRenderer.renderItem(stack, ItemCameraTransforms.TransformType.FIXED);
+                } finally {
+                    GlStateManager.popMatrix();
+                }
+            }
+            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
+            drawSingleAmount(x, y, z, count, machine.getFrontFacing());
         }
-
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
-        renderAmountText(x, y, z, count, frontFacing);
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lastBrightnessX, lastBrightnessY);
     }
 
     public static void renderTankFluid(CCRenderState renderState, Matrix4 translation, IVertexOperation[] pipeline,
@@ -201,38 +201,76 @@ public class QuantumStorageRenderer implements IconRegistrar {
         return distance < range * range;
     }
 
+    @SideOnly(Side.CLIENT)
     public static void renderTankAmount(double x, double y, double z, EnumFacing frontFacing, long amount) {
-        float lastBrightnessX = OpenGlHelper.lastBrightnessX;
-        float lastBrightnessY = OpenGlHelper.lastBrightnessY;
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
+        if (!ConfigHolder.client.enableFancyChestRender || !canRender(x, y, z, 64)) return;
 
-        renderAmountText(x, y, z, amount, frontFacing);
-
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lastBrightnessX, lastBrightnessY);
+        try (StorageRenderState ignored = new StorageRenderState()) {
+            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
+            drawSingleAmount(x, y, z, amount, frontFacing);
+        }
     }
 
+    @SideOnly(Side.CLIENT)
     public static void renderAmountText(double x, double y, double z, long amount, EnumFacing frontFacing) {
-        if (!ConfigHolder.client.enableFancyChestRender || !canRender(x, y, z, 64))
-            return;
+        if (!ConfigHolder.client.enableFancyChestRender || !canRender(x, y, z, 64)) return;
 
-        GlStateManager.pushMatrix();
-        GlStateManager.translate(x, y, z);
-        GlStateManager.translate(frontFacing.getXOffset() * -1 / 16f, frontFacing.getYOffset() * -1 / 16f,
-                frontFacing.getZOffset() * -1 / 16f);
-        RenderUtil.moveToFace(0, 0, 0, frontFacing);
-        if (frontFacing.getAxis() == EnumFacing.Axis.Y) {
-            RenderUtil.rotateToFace(frontFacing, EnumFacing.SOUTH);
-        } else {
-            RenderUtil.rotateToFace(frontFacing, null);
+        try (StorageRenderState ignored = new StorageRenderState()) {
+            drawSingleAmount(x, y, z, amount, frontFacing);
         }
-        String amountText = TextFormattingUtil.formatLongToCompactString(amount, 4);
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void drawSingleAmount(double x, double y, double z, long amount, EnumFacing frontFacing) {
+        moveToDisplay(x, y, z, frontFacing);
         GlStateManager.scale(1f / 64, 1f / 64, 0);
         GlStateManager.translate(-32, -32, 0);
+        drawAmount(amount, 0, 24, 64, 28);
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void moveToDisplay(double x, double y, double z, EnumFacing frontFacing) {
+        GlStateManager.translate(x, y, z);
+        GlStateManager.translate(-frontFacing.getXOffset() / 16f, -frontFacing.getYOffset() / 16f,
+                -frontFacing.getZOffset() / 16f);
+        RenderUtil.moveToFace(0, 0, 0, frontFacing);
+        RenderUtil.rotateToFace(frontFacing, frontFacing.getAxis() == EnumFacing.Axis.Y ? EnumFacing.SOUTH : null);
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void drawAmount(long amount, int x, int y, int width, int height) {
+        FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+        String text = TextFormattingUtil.formatLongToCompactString(amount, 4);
+        List<String> lines = font.listFormattedStringToWidth(text, 32);
+        float top = y + (height - lines.size() * font.FONT_HEIGHT) / 2f;
         GlStateManager.disableLighting();
-        textRenderer.setText(amountText);
-        textRenderer.draw(0, 24, 64, 28);
-        GlStateManager.enableLighting();
-        GlStateManager.popMatrix();
+        for (String line : lines) {
+            font.drawString(line, x + (width - font.getStringWidth(line)) / 2f, top, 0xFFFFFF, false);
+            top += font.FONT_HEIGHT;
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static final class StorageRenderState implements AutoCloseable {
+
+        private final float brightnessX = OpenGlHelper.lastBrightnessX;
+        private final float brightnessY = OpenGlHelper.lastBrightnessY;
+        private final boolean lighting = GL11.glIsEnabled(GL11.GL_LIGHTING);
+
+        private StorageRenderState() {
+            GlStateManager.pushMatrix();
+            GL11.glPushAttrib(GL11.GL_CURRENT_BIT);
+        }
+
+        @Override
+        public void close() {
+            GL11.glPopAttrib();
+            GlStateManager.resetColor();
+            GlStateManager.popMatrix();
+            if (lighting) GlStateManager.enableLighting();
+            else GlStateManager.disableLighting();
+            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, brightnessX, brightnessY);
+        }
     }
 
     public static void setLightingCorrectly(IBlockAccess world, BlockPos pos) {
@@ -309,56 +347,24 @@ public class QuantumStorageRenderer implements IconRegistrar {
     /**
      * 渲染4个流体槽的数量显示（正面分成2x2网格）
      */
+    @SideOnly(Side.CLIENT)
     public static void renderMultiTankAmount(double x, double y, double z, EnumFacing frontFacing, long[] amounts) {
-        float lastBrightnessX = OpenGlHelper.lastBrightnessX;
-        float lastBrightnessY = OpenGlHelper.lastBrightnessY;
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
+        try (StorageRenderState ignored = new StorageRenderState()) {
+            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
+            moveToDisplay(x, y, z, frontFacing);
+            for (int i = 0; i < amounts.length; i++) {
+                if (amounts[i] <= 0) continue;
 
-        float[][] textOffsets = {
-                {-0.25f, -0.25f},   // 槽位0: 左下
-                { 0.25f, -0.25f},   // 槽位1: 右下
-                {-0.25f,  0.25f},   // 槽位2: 左上
-                { 0.25f,  0.25f}    // 槽位3: 右上
-        };
-
-        for (int i = 0; i < amounts.length; i++) {
-            if (amounts[i] <= 0) continue;
-
-            GlStateManager.pushMatrix();
-            GlStateManager.translate(x, y, z);
-
-            GlStateManager.translate(frontFacing.getXOffset() * -1 / 16f,
-                    frontFacing.getYOffset() * -1 / 16f,
-                    frontFacing.getZOffset() * -1 / 16f);
-            RenderUtil.moveToFace(0, 0, 0, frontFacing);
-
-            if (frontFacing.getAxis() == EnumFacing.Axis.Y) {
-                RenderUtil.rotateToFace(frontFacing, EnumFacing.SOUTH);
-            } else {
-                RenderUtil.rotateToFace(frontFacing, null);
+                GlStateManager.pushMatrix();
+                try {
+                    GlStateManager.translate((i & 1) == 0 ? -0.25f : 0.25f, 0, (i & 2) == 0 ? -0.25f : 0.25f);
+                    GlStateManager.scale(0.5f / 64, 0.5f / 64, 0);
+                    GlStateManager.translate(-16, -16, 0);
+                    drawAmount(amounts[i], 0, 7, 32, 14);
+                } finally {
+                    GlStateManager.popMatrix();
+                }
             }
-
-            float x_offset = textOffsets[i][0];
-            float z_offset = textOffsets[i][1];
-
-            GlStateManager.translate(x_offset, 0, z_offset);
-
-            String amountText = TextFormattingUtil.formatLongToCompactString(amounts[i], 4);
-
-            float scale_factor = 0.5f / 64;
-            GlStateManager.scale(scale_factor, scale_factor, 0);
-
-            GlStateManager.translate(-16, -16, 0);
-
-            GlStateManager.disableLighting();
-            textRenderer.setText(amountText);
-
-            textRenderer.draw(0, 7, 32, 14);
-            GlStateManager.enableLighting();
-
-            GlStateManager.popMatrix();
         }
-
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lastBrightnessX, lastBrightnessY);
     }
 }

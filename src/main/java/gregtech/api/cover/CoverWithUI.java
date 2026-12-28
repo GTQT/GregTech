@@ -42,18 +42,11 @@ public interface CoverWithUI extends Cover, IGuiHolder<SidedPosGuiData>, gregtec
 
     @ApiStatus.Experimental
     default boolean usesMui2() {
-        // this is gonna cause problems if implementing classes expect this to be false
-        // all of our covers use mui2 though
         return true;
     }
 
     default void openUI(EntityPlayerMP player) {
-        if (usesMui2()) {
-            CoverGuiFactory.open(player, this);
-        } else {
-            // todo remove in 2.10
-            CoverUIFactory.INSTANCE.openUI(this, player);
-        }
+        CoverGuiFactory.open(player, this);
     }
 
     @Deprecated

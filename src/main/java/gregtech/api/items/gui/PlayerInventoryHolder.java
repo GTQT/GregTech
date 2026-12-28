@@ -12,6 +12,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 
 import java.util.function.BooleanSupplier;
 
+@Deprecated
 public class PlayerInventoryHolder implements IUIHolder {
 
     public static void openHandItemUI(EntityPlayer player, EnumHand hand) {

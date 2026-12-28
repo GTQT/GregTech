@@ -775,6 +775,7 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
     }
 
     @Override
+    @Deprecated
     public ModularUI createUI(PlayerInventoryHolder holder, EntityPlayer entityPlayer) {
         ItemStack itemStack = holder.getCurrentItem();
         T metaValueItem = getItem(itemStack);

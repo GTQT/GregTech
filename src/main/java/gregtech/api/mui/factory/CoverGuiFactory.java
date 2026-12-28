@@ -119,10 +119,10 @@ public class CoverGuiFactory extends AbstractUIFactory<SidedPosGuiData> {
             if (!(player instanceof EntityPlayerMP playerMP)) return;
             MetaTileEntity current = resolveHost(cover);
             if (current == null || !current.isValid()) return;
-            if (player.world != current.getWorld()) return;
-            MetaTileEntityGuiFactory.open(playerMP, current);
+            current.tryOpenMachineUI(playerMP);
         });
 
+        if (!host.hasMachineUI()) return;
         ItemStack icon = host.getStackForm();
         SidePanel sidePanel = new SidePanel(guiData, syncManager);
         sidePanel.add(new ButtonWidget<>()

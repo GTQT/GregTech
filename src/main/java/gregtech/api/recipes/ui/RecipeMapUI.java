@@ -79,7 +79,7 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
     private final Byte2ObjectMap<Int2ObjectMap<IDrawable>> overlays = new Byte2ObjectArrayMap<>(4);
 
     @ApiStatus.Experimental
-    private boolean usesMui2 = false;
+    private boolean usesMui2 = true;
     private UITexture progressTexture = GTGuiTextures.PROGRESS_BAR_ARROW;
     private ProgressWidget.Direction progressDirection = ProgressWidget.Direction.RIGHT;
     private Consumer<Widget<?>> extraOverlays = null;

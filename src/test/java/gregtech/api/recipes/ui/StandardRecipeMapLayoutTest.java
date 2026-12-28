@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -139,19 +138,23 @@ class StandardRecipeMapLayoutTest {
         RecipeMap<?> map = RecipeMaps.ASSEMBLY_LINE_RECIPES;
         RecipeMapUI<?> ui = new RecipeMapUI<>(map, true, true, true, true);
         int inputs = map.getMaxInputs() + map.getExtraInput();
-        assertNull(JeiRecipeLayout.resolve(ui, inputs, 1, 4, 0));
+        assertTrue(ui.usesMui2());
+        JeiRecipeLayout original = JeiRecipeLayout.resolve(ui, inputs, 1, 4, 0);
         ui.buildMui2(b -> b.itemSlotOverlay(GTGuiTextures.DATA_ORB_OVERLAY, 16, false));
-        JeiRecipeLayout layout = JeiRecipeLayout.resolve(ui, inputs, 1, 4, 0);
-        assertNotNull(layout);
-        assertEquals(22, layout.slots.size());
-        assertSame(GTGuiTextures.DATA_ORB_OVERLAY, layout.slots.get(16).overlay);
-        assertEquals(17, layout.slots.get(21).heiIndex(inputs, 4));
+        JeiRecipeLayout configured = JeiRecipeLayout.resolve(ui, inputs, 1, 4, 0);
+        for (JeiRecipeLayout layout : new JeiRecipeLayout[] { original, configured }) {
+            assertNotNull(layout);
+            assertEquals(22, layout.slots.size());
+            assertEquals(17, layout.slots.get(21).heiIndex(inputs, 4));
+        }
+        assertNull(original.slots.get(16).overlay);
+        assertSame(GTGuiTextures.DATA_ORB_OVERLAY, configured.slots.get(16).overlay);
     }
 
     @Test
-    void explicitProviderOwnsItsTemplateRegardlessOfMachineUiMode() {
+    void explicitProviderOwnsItsTemplateRegardlessOfMachineProgressTexture() {
         CokeOvenUI<?> ui = new CokeOvenUI<>(RecipeMaps.COKE_OVEN_RECIPES);
-        assertFalse(ui.usesMui2());
+        assertTrue(ui.usesMui2());
         JeiRecipeLayout original = JeiRecipeLayout.resolve(ui, 1, 1, 0, 1);
         ui.buildMui2(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW));
         JeiRecipeLayout configured = JeiRecipeLayout.resolve(ui, 1, 1, 0, 1);
