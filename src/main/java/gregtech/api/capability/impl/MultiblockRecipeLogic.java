@@ -1,6 +1,7 @@
 package gregtech.api.capability.impl;
 
 import gregtech.api.GTValues;
+import gregtech.api.capability.CircuitIntent;
 import gregtech.api.capability.IDistinctBusController;
 import gregtech.api.capability.IEnergyContainer;
 import gregtech.api.capability.IMultiblockController;
@@ -166,7 +167,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         if (getLockedRecipe() != null) {
             return matchLockedRecipe(recipeMap, maxVoltage, inputs, fluidInputs);
         }
-        return recipeMap.findRecipe(maxVoltage, inputs, fluidInputs);
+        // The Mixin slice permits only the locked branch's ARETURN before the native lookup.
+        CircuitIntent intent = circuitOrders.forScope(inputs, fluidInputs);
+        Recipe recipe = intent == CircuitIntent.UNMANAGED ? recipeMap.findRecipe(maxVoltage, inputs, fluidInputs) :
+                (intent == null ? null : CircuitOrders.find(recipeMap, maxVoltage, inputs, fluidInputs, intent));
+        return recipe;
     }
 
     @Override
@@ -591,6 +596,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 !(isPublicSharedRecipe(recipe, publicInventory, publicFluids) &&
                         budget.allocatedPublicRecipes.contains(recipe)) &&
                 recipe.getEUt() <= budget.remainingBasePower &&
+                circuitOrders.allows(recipe, importInventory, importFluids) &&
                 recipe.matches(false, importInventory, importFluids) &&
                 checkRecipe(recipe, importInventory, importFluids);
     }
@@ -677,9 +683,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
 
         List<ItemStack> filteredItems = collectNonEmptyItems(importInventory);
         List<FluidStack> filteredFluids = collectNonEmptyFluids(importFluids);
+        CircuitIntent intent = circuitOrders.forScope(importInventory, importFluids);
+        if (intent == null) return;
         final long powerBudgetSnapshot = budget.remainingBasePower;
         RecipeIterator iterator = recipeMap.findRecipeIterator(filteredItems, filteredFluids,
-                recipe -> recipe.getEUt() <= powerBudgetSnapshot &&
+                recipe -> recipe.getEUt() <= powerBudgetSnapshot && intent.matches(recipe) &&
                         !channelUsedRecipes.contains(recipe) &&
                         !(isPublicSharedRecipe(recipe, publicInventory, publicFluids) &&
                                 budget.allocatedPublicRecipes.contains(recipe)) &&
@@ -925,9 +933,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
             return false;
         }
 
-        if (!consumeRecipeInputs(trimmed, alloc.importInventory, alloc.importFluids, totalOperations)) {
+        if (!circuitOrders.allows(trimmed, alloc.importInventory, alloc.importFluids) ||
+                !consumeRecipeInputs(trimmed, alloc.importInventory, alloc.importFluids, totalOperations)) {
             return false;
         }
+        circuitOrders.releaseConsumed();
         this.metaTileEntity.addNotifiedInput(alloc.importInventory);
         this.isOutputsFull = false;
 
@@ -1175,6 +1185,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
      * Called when the controller finishes initializing multiblock abilities after structure formation.
      */
     public void onAbilitiesInitialized() {
+        circuitOrders.reset();
         this.hatchColorsMaskDirty = true;
         this.fallbackBaseInputFluids = null;
         this.fallbackCombinedInputFluids = null;
@@ -1202,6 +1213,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     }
 
     public void onDistinctChanged() {
+        resetInvalidatedInputs();
         this.lastRecipeIndex = 0;
     }
 
@@ -1229,6 +1241,29 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
     protected List<IItemHandlerModifiable> getInputBuses() {
         MultiblockControllerBase controller = (MultiblockControllerBase) metaTileEntity;
         return controller.getAbilities(MultiblockAbility.IMPORT_ITEMS);
+    }
+
+    @Override
+    boolean acceptsCircuitInput(CircuitRecipeInput input) {
+        boolean distinct = shouldUseDistinctInputBuses();
+        short mask = hatchColorsMaskDirty ? computeHatchColorsMask() : cachedHatchColorsMask;
+        if (!distinct && mask == 0) return input.canStart(getInputInventory(), combinedInputTank(false));
+        for (IItemHandlerModifiable bus : getInputBuses()) {
+            if (!input.belongsTo(bus)) continue;
+            if (mask == 0) return input.canStart(bus, getInputTank(bus));
+            int color = colorIndexOf(bus);
+            for (int channel : getChannelOrder(mask)) {
+                if (color >= 0 && channel != color) continue;
+                IMultipleTankHandler tanks = getInputTankForColor(channel);
+                if (distinct) {
+                    if (!input.canStart(bus, getBusFluidsInChannel(bus, tanks))) return false;
+                } else if (!input.canStart(new ItemHandlerList(getInputBusesForColor(channel)), tanks)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     protected boolean shouldUseIsolatedInputBuses() {
@@ -1260,7 +1295,11 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         if (shouldUseDistinctInputBuses()) {
             return holder.getInputFluidInventory();
         }
-        IMultipleTankHandler baseFluids = holder.getInputFluidInventory();
+        return combinedInputTank(true);
+    }
+
+    private IMultipleTankHandler combinedInputTank(boolean cache) {
+        IMultipleTankHandler baseFluids = ((IRecipeMapHolder) metaTileEntity).getInputFluidInventory();
         if (metaTileEntity instanceof RecipeMapMultiblockController ctrl) {
             RecipeAbilityManager manager = ctrl.getAbilityManager();
             if (baseFluids == manager.getInputFluidInventory()) {
@@ -1274,8 +1313,10 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         IMultipleTankHandler merged = RecipeAbilityManager.mergeDualFluidTanks(
                 baseFluids, controller.getAbilities(MultiblockAbility.IMPORT_ITEMS),
                 baseFluids.allowSameFluidFill(), true);
-        fallbackBaseInputFluids = baseFluids;
-        fallbackCombinedInputFluids = merged;
+        if (cache) {
+            fallbackBaseInputFluids = baseFluids;
+            fallbackCombinedInputFluids = merged;
+        }
         return merged;
     }
 
@@ -1434,9 +1475,14 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
      * 所有输入仓颜色的位掩码(0-15 每色一位);未染色不占位,全部未染色时返回 0。
      */
     protected short getHatchColorsMask() {
-        if (!hatchColorsMaskDirty) {
-            return cachedHatchColorsMask;
+        if (hatchColorsMaskDirty) {
+            cachedHatchColorsMask = computeHatchColorsMask();
+            hatchColorsMaskDirty = false;
         }
+        return cachedHatchColorsMask;
+    }
+
+    private short computeHatchColorsMask() {
         MultiblockControllerBase controller = (MultiblockControllerBase) metaTileEntity;
         short mask = 0;
         for (IItemHandlerModifiable bus : controller.getAbilities(MultiblockAbility.IMPORT_ITEMS)) {
@@ -1454,8 +1500,6 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 if (idx >= 0) mask |= (short) (1 << idx);
             }
         }
-        cachedHatchColorsMask = mask;
-        hatchColorsMaskDirty = false;
         return mask;
     }
 
@@ -1572,6 +1616,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
         RecipeMap<?> map = getRecipeMap();
         if (map == null || !isRecipeMapValid(map) || !map.ownsRecipe(this.previousRecipe)) return false;
         return this.previousRecipe.getEUt() <= this.getMaxVoltage() &&
+                circuitOrders.allows(previousRecipe, channelInventory, channelFluids) &&
                 this.previousRecipe.matches(false, channelInventory, channelFluids);
     }
 
@@ -1595,6 +1640,7 @@ public class MultiblockRecipeLogic extends AbstractRecipeLogic {
                 IMultipleTankHandler previousFluids = getInputTank(previousBus);
                 if (previousRecipe != null && previousMap != null && previousMap == previousDistinctRecipeMap &&
                         previousMap.ownsRecipe(previousRecipe) && previousRecipe.getEUt() <= maxVoltage &&
+                        circuitOrders.allows(previousRecipe, previousBus, previousFluids) &&
                         previousRecipe.matches(false, previousBus, previousFluids)) {
                     matchedAnyRecipe = true;
                     if (tryStartSingleDistinctRecipe(previousRecipe, previousMap, previousBus, previousFluids,

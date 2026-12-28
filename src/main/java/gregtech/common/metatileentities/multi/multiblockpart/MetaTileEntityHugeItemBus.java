@@ -2,8 +2,10 @@ package gregtech.common.metatileentities.multi.multiblockpart;
 
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.ICircuitRecipeInput;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IGhostSlotConfigurable;
+import gregtech.api.capability.impl.CircuitRecipeInput;
 import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.api.capability.impl.LargeSlotItemStackHandler;
@@ -68,7 +70,7 @@ import static net.minecraft.util.text.TextFormatting.GREEN;
 
 public class MetaTileEntityHugeItemBus extends MetaTileEntityMultiblockNotifiablePart
         implements IMultiblockAbilityPart<IItemHandlerModifiable>, IControllable,
-                   IGhostSlotConfigurable, IColorChannelPart {
+                   ICircuitRecipeInput, IGhostSlotConfigurable, IColorChannelPart {
 
     @Nullable
     protected GhostCircuitItemStackHandler circuitInventory;
@@ -138,6 +140,7 @@ public class MetaTileEntityHugeItemBus extends MetaTileEntityMultiblockNotifiabl
     public void update() {
         super.update();
         if (!getWorld().isRemote && getOffsetTimer() % 5 == 0) {
+            if (circuitInventory != null && circuitInventory.isReserved()) return;
             if (workingEnabled) {
                 if (isExportHatch) {
                     pushItemsIntoNearbyHandlers(getFrontFacing());
@@ -431,6 +434,14 @@ public class MetaTileEntityHugeItemBus extends MetaTileEntityMultiblockNotifiabl
         if (!getWorld().isRemote) {
             markDirty();
         }
+    }
+
+    @Override
+    public @Nullable CircuitRecipeInput getCircuitInput() {
+        if (getAbility() != MultiblockAbility.IMPORT_ITEMS || !hasGhostCircuitInventory() || circuitInventory == null) {
+            return null;
+        }
+        return new CircuitRecipeInput(this, circuitInventory, largeSlotItemStackHandler, importFluids);
     }
 
     @Override

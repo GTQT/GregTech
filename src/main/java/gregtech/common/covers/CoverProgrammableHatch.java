@@ -1,6 +1,8 @@
 package gregtech.common.covers;
 
+import gregtech.api.capability.ICircuitRecipeInput;
 import gregtech.api.capability.IGhostSlotConfigurable;
+import gregtech.api.capability.impl.CircuitRecipeInput;
 import gregtech.api.cover.CoverBase;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.cover.CoverWithUI;
@@ -82,6 +84,10 @@ public class CoverProgrammableHatch extends CoverBase implements CoverWithUI, IT
             if (itemStack.isEmpty()) continue;
             ItemStack decoded = circuitDecoder.apply(itemStack);
             if (decoded == null) continue;
+            if (configurable instanceof ICircuitRecipeInput source) {
+                CircuitRecipeInput target = source.getCircuitInput();
+                if (target != null && target.isReserved()) return;
+            }
             if (importItems.extractItem(i, 1, true).isEmpty()) continue;
             configurable.setGhostCustomStack(decoded);
             importItems.extractItem(i, 1, false);

@@ -4,8 +4,10 @@ import gregtech.api.GTValues;
 import gregtech.api.capability.DualHandler;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.capability.GregtechTileCapabilities;
+import gregtech.api.capability.ICircuitRecipeInput;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IGhostSlotConfigurable;
+import gregtech.api.capability.impl.CircuitRecipeInput;
 import gregtech.api.capability.impl.FluidTankList;
 import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
 import gregtech.api.capability.impl.ItemHandlerList;
@@ -71,10 +73,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiablePart implements
-                                                                                    IMultiblockAbilityPart<IItemHandlerModifiable>,
-                                                                                    IControllable,
-                                                                                    IGhostSlotConfigurable {
+public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiablePart
+        implements IMultiblockAbilityPart<IItemHandlerModifiable>, IControllable, ICircuitRecipeInput,
+                   IGhostSlotConfigurable {
 
     @Nullable
     protected GhostCircuitItemStackHandler circuitInventory;
@@ -177,6 +178,7 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
         super.update();
 
         if (!getWorld().isRemote && getOffsetTimer() % 5 == 0) {
+            if (circuitInventory != null && circuitInventory.isReserved()) return;
             if (workingEnabled) {
                 if (isExportHatch) {
                     pushItemsIntoNearbyHandlers(getFrontFacing());
@@ -200,6 +202,12 @@ public class MetaTileEntityDualHatch extends MetaTileEntityMultiblockNotifiableP
     @Override
     public boolean hasGhostCircuitInventory() {
         return !this.isExportHatch;
+    }
+
+    @Override
+    public @Nullable CircuitRecipeInput getCircuitInput() {
+        if (!hasGhostCircuitInventory() || circuitInventory == null) return null;
+        return new CircuitRecipeInput(this, circuitInventory, importItems, importFluids);
     }
 
     @Override
