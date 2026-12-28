@@ -7,23 +7,28 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMaps;
 import gregtech.api.recipes.machines.IResearchRecipeMap;
+import gregtech.api.util.AdvancedProspectionData;
 import gregtech.api.util.AssemblyLineManager;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.ItemStackHashStrategy;
 import gregtech.api.util.KeyUtil;
+import gregtech.client.utils.ClientBookHelper;
 import gregtech.common.items.MetaItems;
 
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.World;
 
+import codechicken.lib.raytracer.RayTracer;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import it.unimi.dsi.fastutil.objects.ObjectOpenCustomHashSet;
 import org.jetbrains.annotations.NotNull;
@@ -51,8 +56,22 @@ public class DataItemBehavior implements IItemBehaviour, IDataItem {
     @Override
     public void addInformation(@NotNull ItemStack itemStack, List<String> lines) {
         String researchId = AssemblyLineManager.readResearchId(itemStack);
-        if (researchId == null) return;
-        collectResearchItemsI18(researchId, lines);
+        if (researchId != null) {
+            collectResearchItemsI18(researchId, lines);
+        }
+        String title = AdvancedProspectionData.getTitle(itemStack);
+        if (!title.isEmpty()) {
+            lines.add(localizeProspectionTitle(title));
+            String position = AdvancedProspectionData.getPosition(itemStack, I18n::format);
+            if (!position.isEmpty()) {
+                lines.add(I18n.format("behavior.data_item.prospection.position", position));
+            }
+            if (AdvancedProspectionData.hasPages(itemStack)) {
+                lines.add(I18n.format("behavior.data_item.prospection.open_hint"));
+            } else {
+                lines.add(I18n.format("behavior.data_item.prospection.raw"));
+            }
+        }
     }
 
     public static void collectResearchItems(String id, List<IDrawable> lines) {
@@ -91,6 +110,29 @@ public class DataItemBehavior implements IItemBehaviour, IDataItem {
         }
     }
 
+
+    @Override
+    public ActionResult<ItemStack> onItemRightClick(World world, EntityPlayer player, EnumHand hand) {
+        ItemStack stack = player.getHeldItem(hand);
+        if (world.isRemote && AdvancedProspectionData.hasPages(stack)) {
+            RayTraceResult ray = RayTracer.retrace(player);
+            if (ray == null || ray.typeOfHit == RayTraceResult.Type.MISS) {
+                ClientBookHelper.openProspectionBook(stack);
+                return success(stack);
+            }
+        }
+        return pass(stack);
+    }
+
+    private static String localizeProspectionTitle(String title) {
+        if (AdvancedProspectionData.RAW_TITLE.equals(title)) {
+            return I18n.format("behavior.data_item.prospection.raw_title");
+        }
+        if (AdvancedProspectionData.ANALYZED_TITLE.equals(title)) {
+            return I18n.format("behavior.data_item.prospection.analyzed_title");
+        }
+        return title;
+    }
 
     @Override
     public EnumActionResult onItemUseFirst(EntityPlayer player, World world, BlockPos pos, EnumFacing side, float hitX,

@@ -1110,35 +1110,60 @@ public final class GregTechMetaItem extends StandardMetaItem {
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
 
+        PROSPECTOR_MV = addItem(481, "prospector.mv").setTier(2)
+                .addComponents(new HandProspectorBehavior(2))
+                .setMaxStackSize(1)
+                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
         PROSPECTOR_HV = addItem(482, "prospector.hv").setTier(3)
                 .addComponents(new HandProspectorBehavior(3))
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
 
-        PROSPECTOR_LUV = addItem(483, "prospector.luv").setTier(6)
+        PROSPECTOR_EV = addItem(483, "prospector.ev").setTier(4)
+                .addComponents(new HandProspectorBehavior(4))
+                .setMaxStackSize(1)
+                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
+        PROSPECTOR_IV = addItem(484, "prospector.iv").setTier(5)
                 .addComponents(new HandProspectorBehavior(5))
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
 
-        ELECTRIC_PROSPECTOR_LV = addItem(484, "electric_prospector.lv").setTier(1)
-                .addComponents(ElectricStats.createElectricItem(100_000L, GTValues.LV),
-                        new ProspectorScannerBehavior(1, GTValues.LV))
+        PROSPECTOR_LuV = addItem(485, "prospector.luv").setTier(6)
+                .addComponents(new HandProspectorBehavior(6))
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
 
-        ELECTRIC_PROSPECTOR_HV = addItem(485, "electric_prospector.hv").setTier(3)
-                .addComponents(ElectricStats.createElectricItem(1_000_000L, GTValues.HV),
-                        new ProspectorScannerBehavior(3, GTValues.HV))
+        PROSPECTOR_ZPM = addItem(486, "prospector.zpm").setTier(7)
+                .addComponents(new HandProspectorBehavior(7))
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
 
-        ELECTRIC_PROSPECTOR_LUV = addItem(486, "electric_prospector.luv").setTier(6)
+        PROSPECTOR_UV = addItem(487, "prospector.uv").setTier(8)
+                .addComponents(new HandProspectorBehavior(8))
+                .setMaxStackSize(1)
+                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
+        ELECTRIC_PROSPECTOR_LuV = addItem(488, "electric_prospector.luv").setTier(6)
                 .addComponents(ElectricStats.createElectricItem(102_400_000L, GTValues.LuV),
                         new ProspectorScannerBehavior(5, GTValues.LuV))
                 .setMaxStackSize(1)
                 .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
 
-        // Misc Crafting Items: ID 490-515
+        ELECTRIC_PROSPECTOR_ZPM = addItem(489, "electric_prospector.zpm").setTier(7)
+                .addComponents(ElectricStats.createElectricItem(409_600_000L, GTValues.ZPM),
+                        new ProspectorScannerBehavior(6, GTValues.ZPM))
+                .setMaxStackSize(1)
+                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
+        ELECTRIC_PROSPECTOR_UV = addItem(490, "electric_prospector.uv").setTier(8)
+                .addComponents(ElectricStats.createElectricItem(1_638_400_000L, GTValues.UV),
+                        new ProspectorScannerBehavior(7, GTValues.UV))
+                .setMaxStackSize(1)
+                .setCreativeTabs(GTCreativeTabs.TAB_GREGTECH_TOOLS);
+
+        // Misc Crafting Items
         ENERGIUM_DUST = addItem(499, "energium_dust");
         ENGRAVED_LAPOTRON_CHIP = addItem(500, "engraved.lapotron_chip");
         NEUTRON_REFLECTOR = addItem(501, "neutron_reflector");

@@ -1,5 +1,6 @@
 package gregtech.api.util;
 
+import gregtech.api.GTValues;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.metaitem.stats.IDataItem;
 import gregtech.api.items.metaitem.stats.IItemBehaviour;
@@ -50,6 +51,7 @@ public final class AssemblyLineManager {
     @ApiStatus.Internal
     public static void registerScannerLogic() {
         RecipeMapScanner.registerCustomScannerLogic(new DataStickCopyScannerLogic());
+        RecipeMapScanner.registerCustomScannerLogic(new ProspectionDataScannerLogic());
     }
 
     /**
@@ -221,6 +223,31 @@ public final class AssemblyLineManager {
                             .outputs(resultStick)
                             .duration(DURATION).EUt(EUT)
                             .build().getResult());
+        }
+    }
+
+    public static class ProspectionDataScannerLogic implements IScannerRecipeMap.ICustomScannerLogic {
+
+        private static final int DURATION = 1000;
+
+        @Override
+        public Recipe createCustomRecipe(long voltage, List<ItemStack> inputs, List<FluidStack> fluidInputs,
+                                         boolean exactVoltage) {
+            for (ItemStack input : inputs) {
+                if (!AdvancedProspectionData.isRaw(input)) continue;
+
+                ItemStack output = input.copy();
+                output.setCount(1);
+                AdvancedProspectionData.convertToAnalyzed(output);
+                return RecipeMaps.SCANNER_RECIPES.recipeBuilder()
+                        .inputs(input.copy())
+                        .outputs(output)
+                        .duration(DURATION)
+                        .EUt(GTValues.VA[GTValues.LV])
+                        .build()
+                        .getResult();
+            }
+            return null;
         }
     }
 }

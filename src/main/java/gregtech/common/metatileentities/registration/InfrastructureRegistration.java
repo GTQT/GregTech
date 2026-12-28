@@ -8,6 +8,7 @@ import gregtech.common.ConfigHolder;
 import gregtech.common.metatileentities.MetaTileEntityClipboard;
 import gregtech.common.metatileentities.converter.MetaTileEntityConverter;
 import gregtech.common.metatileentities.electric.DisposableBatteryType;
+import gregtech.common.metatileentities.electric.MetaTileEntityAdvancedSeismicProspector;
 import gregtech.common.metatileentities.electric.MetaTileEntityAlarm;
 import gregtech.common.metatileentities.electric.MetaTileEntityBatteryBuffer;
 import gregtech.common.metatileentities.electric.MetaTileEntityBlockBreaker;
@@ -195,7 +196,13 @@ public final class InfrastructureRegistration {
         HUGE_BUFFER[3] = registerMetaTileEntity(4103, new MetaTileEntityHugeBuffer(gregtechId("huge_buffer.ev"), 4));
         HUGE_BUFFER[4] = registerMetaTileEntity(4104, new MetaTileEntityHugeBuffer(gregtechId("huge_buffer.iv"), 5));
 
-        // ---- 4105-4109: Reserved (retired auto_workbench.lv..iv; do not reuse) ----
+        // 地震探测器 ID从4105开始
+        for (int i = 0; i < ADVANCED_SEISMIC_PROSPECTOR.length; i++) {
+            String voltageName = GTValues.VN[i + 1].toLowerCase();
+            ADVANCED_SEISMIC_PROSPECTOR[i] = registerMetaTileEntity(4105 + i,
+                    new MetaTileEntityAdvancedSeismicProspector(
+                            gregtechId("seismic_prospector." + voltageName), i + 1, (5 + i * 2) * 16 / 2, 2));
+        }
     }
 
     // ======================== 4125-4339: 外壳 / 变压器 / 二极管 / 电池缓存 ========================

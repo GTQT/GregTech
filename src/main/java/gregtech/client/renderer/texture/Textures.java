@@ -518,6 +518,10 @@ public class Textures {
             "overlay/machine/overlay_dust_collector");
     public static final SimpleOverlayRenderer TELEPORTER_OVERLAY = new SimpleOverlayRenderer(
             "overlay/machine/overlay_teleporter");
+    public static final SimpleOverlayRenderer SEISMIC_PROSPECTOR_OVERLAY = new SimpleOverlayRenderer(
+            "overlay/machine/seismic_prospector/overlay_front");
+    public static final SimpleOverlayRenderer SEISMIC_PROSPECTOR_ACTIVE_OVERLAY = new SimpleOverlayRenderer(
+            "overlay/machine/seismic_prospector/overlay_front_active");
 
     // Hatches
     public static final OrientedOverlayRenderer PARALLEL_HATCH_MK1_OVERLAY =

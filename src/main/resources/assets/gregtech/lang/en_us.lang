@@ -6328,6 +6328,31 @@ gregtech.machine.teleporter.tooltip.energy_consumption=Energy consumption: %s EU
 gregtech.machine.teleporter.tooltip.data_stick=Use Data Stick to save/load coordinates
 gregtech.machine.teleporter.tooltip.screwdriver=Use Screwdriver to toggle working state
 
+# Advanced Seismic Prospector
+gregtech.machine.seismic_prospector.lv.name=Advanced Seismic Prospector LV
+gregtech.machine.seismic_prospector.mv.name=Advanced Seismic Prospector MV
+gregtech.machine.seismic_prospector.hv.name=Advanced Seismic Prospector HV
+gregtech.machine.seismic_prospector.ev.name=Advanced Seismic Prospector EV
+gregtech.machine.seismic_prospector.tooltip.1=Ore prospecting area: %sx%s blocks strictly below the prospector
+gregtech.machine.seismic_prospector.tooltip.2=Activate with 2 Powder Barrels, 4 Glyceryl Trinitrate cells, 16 TNT, or 8 ITNT
+gregtech.machine.seismic_prospector.tooltip.3=Use a Data Stick on it after activation to write prospection data
+gregtech.machine.seismic_prospector.activated=Seismic prospector activated
+gregtech.machine.seismic_prospector.data_written=Prospection data written to the Data Stick
+behavior.data_item.prospection.raw=Analyze this Data Stick in a Scanner to read the prospection report
+behavior.data_item.prospection.raw_title=Raw Prospection Data
+behavior.data_item.prospection.analyzed_title=Analyzed Prospection Data
+behavior.data_item.prospection.position=Position: %s
+behavior.data_item.prospection.open_hint=Right-click while looking at air to open the report
+behavior.data_item.prospection.page.position=Dim: %s X: %s Y: %s Z: %s
+behavior.data_item.prospection.page.front=§lProspector report§r\n%s\n\nOils: %s\n\nOres within %s blocks\n\nLocation is center of orevein\nCheck NEI to confirm orevein type
+behavior.data_item.prospection.page.ores=Ores Found%s\n\n
+behavior.data_item.prospection.page.oils=Oils%s\n\n
+behavior.data_item.prospection.page.grid=Oil notes\n\nProspects from NW to SE 576 chunks(9 8x8 oilfields)\n around and gives min-max amount\n\n[1][2][3]\n[4][5][6]\n[7][8][9]\n\n[5] - Prospector in this 8x8 area
+behavior.data_item.prospection.page.oil_location=Corners of [5] are \n%s\nP - Prospector in 8x8 field
+behavior.data_item.prospection.page.ore_line=%s,%s has %s
+behavior.data_item.prospection.page.ore_separator=§7---- %s ----§r
+behavior.data_item.prospection.page.oil_line=%s: %s L %s
+
 # Bee Attractor
 gregtech.machine.bee_attractor.ulv.name=原始引蜂器
 gregtech.machine.bee_attractor.ulv.tooltip=并不是蜂巢

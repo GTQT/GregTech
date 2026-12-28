@@ -6355,6 +6355,31 @@ gregtech.machine.teleporter.tooltip.energy_consumption=每16格消耗能量：%s
 gregtech.machine.teleporter.tooltip.data_stick=使用数据棒保存/加载坐标
 gregtech.machine.teleporter.tooltip.screwdriver=使用螺丝刀右键切换工作状态
 
+# Advanced Seismic Prospector
+gregtech.machine.seismic_prospector.lv.name=高级地震探测器（LV）
+gregtech.machine.seismic_prospector.mv.name=高级地震探测器（MV）
+gregtech.machine.seismic_prospector.hv.name=高级地震探测器（HV）
+gregtech.machine.seismic_prospector.ev.name=高级地震探测器（EV）
+gregtech.machine.seismic_prospector.tooltip.1=矿石探测范围：机器下方 %sx%s 格
+gregtech.machine.seismic_prospector.tooltip.2=用 2 个火药桶、4 个硝酸甘油单元、16 个 TNT 或 8 个工业 TNT 激活
+gregtech.machine.seismic_prospector.tooltip.3=激活完成后用数据棒右键写入探矿数据
+gregtech.machine.seismic_prospector.activated=地震探测器已激活
+gregtech.machine.seismic_prospector.data_written=探矿数据已写入数据棒
+behavior.data_item.prospection.raw=将数据棒放入扫描仪以分析探矿报告
+behavior.data_item.prospection.raw_title=原始勘探数据
+behavior.data_item.prospection.analyzed_title=已分析勘探数据
+behavior.data_item.prospection.position=位置：%s
+behavior.data_item.prospection.open_hint=右键空气打开研究报告
+behavior.data_item.prospection.page.position=维度：%s X：%s Y：%s Z：%s
+behavior.data_item.prospection.page.front=§l探矿报告§r\n%s\n\n油矿田：%s\n\n矿石探测范围：%s 格\n\n位置为矿脉中心\n使用NEI确认矿脉类型
+behavior.data_item.prospection.page.ores=发现的矿石%s\n\n
+behavior.data_item.prospection.page.oils=油矿%s\n\n
+behavior.data_item.prospection.page.grid=油矿说明\n\n从西北到东南探测 576 个区块（9 个 8×8 油田）\n并给出最小-最大储量\n\n[1][2][3]\n[4][5][6]\n[7][8][9]\n\n[5] - 8×8 区域内的探测器
+behavior.data_item.prospection.page.oil_location=[5] 的四角为\n%s\nP - 8×8 区域内的探测器
+behavior.data_item.prospection.page.ore_line=%s,%s 处发现 %s
+behavior.data_item.prospection.page.ore_separator=§7---- %s ----§r
+behavior.data_item.prospection.page.oil_line=%s：%s L %s
+
 # Bee Attractor
 gregtech.machine.bee_attractor.ulv.name=原始引蜂器
 gregtech.machine.bee_attractor.ulv.tooltip=并不是蜂巢

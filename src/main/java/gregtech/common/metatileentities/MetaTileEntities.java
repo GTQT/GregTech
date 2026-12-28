@@ -16,6 +16,7 @@ import gregtech.api.util.Mods;
 import gregtech.client.renderer.ICubeRenderer;
 import gregtech.common.creativetab.GTCreativeTabs;
 import gregtech.common.metatileentities.converter.MetaTileEntityConverter;
+import gregtech.common.metatileentities.electric.MetaTileEntityAdvancedSeismicProspector;
 import gregtech.common.metatileentities.electric.MetaTileEntityAlarm;
 import gregtech.common.metatileentities.electric.MetaTileEntityBatteryBuffer;
 import gregtech.common.metatileentities.electric.MetaTileEntityBlockBreaker;
@@ -446,6 +447,8 @@ public class MetaTileEntities {
     public static final MetaTileEntityWorldAccelerator[] WORLD_ACCELERATOR = new MetaTileEntityWorldAccelerator[
             GTValues.V.length - 1];
     public static final MetaTileEntityTeleporter[] TELEPORTER = new MetaTileEntityTeleporter[GTValues.V.length - 1];
+    public static final MetaTileEntityAdvancedSeismicProspector[] ADVANCED_SEISMIC_PROSPECTOR =
+            new MetaTileEntityAdvancedSeismicProspector[4];
     public static final MetaTileEntityGasHatch[] GAS_HATCH = new MetaTileEntityGasHatch[GTValues.UHV + 1];
     public static final MetaTileEntityDustCollector[] DUST_COLLECTOR = new MetaTileEntityDustCollector[
             GTValues.V.length - 1];
