@@ -573,12 +573,6 @@ public class ConfigHolder {
 
     public static class ClientOptions {
 
-        @Config.LangKey("gregtech.config.client.showPostUhvContent")
-        @Config.Comment("Show UEV and higher tiers in creative tabs, creative search and JEI/HEI. " +
-                "This only affects display. Machines and recipes remain available.")
-        @Config.RequiresMcRestart
-        public boolean showPostUhvContent = false;
-
         @Config.Name("Gui Config")
         public GuiConfig guiConfig = new GuiConfig();
 
