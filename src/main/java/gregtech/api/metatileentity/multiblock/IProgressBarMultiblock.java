@@ -1,8 +1,5 @@
 package gregtech.api.metatileentity.multiblock;
 
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.resources.TextureArea;
-
 import net.minecraft.util.text.ITextComponent;
 
 import java.util.List;
@@ -22,11 +19,6 @@ public interface IProgressBarMultiblock {
 
     /** Fill percentages, formatted as a double from [0, 1] of the progress bar(s). */
     double getFillPercentage(int index);
-
-    /** Textures for the progress bar(s). */
-    default TextureArea getProgressBarTexture(int index) {
-        return GuiTextures.PROGRESS_BAR_MULTI_ENERGY_YELLOW;
-    }
 
     /**
      * Add hover text to your progress bar(s).

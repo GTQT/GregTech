@@ -42,6 +42,11 @@ public class MetaTileEntityHeatSensor extends MetaTileEntityMultiblockPart imple
     }
 
     @Override
+    protected boolean openGUIOnRightClick() {
+        return false;
+    }
+
+    @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity tileEntity) {
         return new MetaTileEntityHeatSensor(metaTileEntityId);
     }

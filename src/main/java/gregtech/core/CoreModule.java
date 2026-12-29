@@ -9,10 +9,7 @@ import gregtech.api.capability.SimpleCapabilityManager;
 import gregtech.api.color.ColoredBlockContainer;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.fluids.GTFluidRegistration;
-import gregtech.api.gui.UIFactory;
-import gregtech.api.items.gui.PlayerInventoryUIFactory;
 import gregtech.api.metatileentity.MachineBlockHighlighter;
-import gregtech.api.metatileentity.MetaTileEntityUIFactory;
 import gregtech.api.metatileentity.registry.MTEManager;
 import gregtech.api.metatileentity.registry.MTERegistry;
 import gregtech.api.modules.GregTechModule;
@@ -20,6 +17,7 @@ import gregtech.api.modules.IGregTechModule;
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.mui.GTGuiTheme;
 import gregtech.api.mui.GTGuis;
+import gregtech.api.network.INetworkHandler;
 import gregtech.api.pattern.TemplatePool;
 import gregtech.api.pattern.casing.GTCasingGroups;
 import gregtech.api.recipes.ModHandler;
@@ -70,7 +68,6 @@ import gregtech.core.network.internal.NetworkHandler;
 import gregtech.core.network.packets.PacketBlockParticle;
 import gregtech.core.network.packets.PacketClipboard;
 import gregtech.core.network.packets.PacketClipboardNBTUpdate;
-import gregtech.core.network.packets.PacketClipboardUIWidgetUpdate;
 import gregtech.core.network.packets.PacketFluidVeinList;
 import gregtech.core.network.packets.PacketItemMouseEvent;
 import gregtech.core.network.packets.PacketKeysPressed;
@@ -82,9 +79,6 @@ import gregtech.core.network.packets.PacketReloadShaders;
 import gregtech.core.network.packets.PacketStructureBuildRequest;
 import gregtech.core.network.packets.PacketStructureBuildResponse;
 import gregtech.core.network.packets.PacketToolbeltSelectionChange;
-import gregtech.core.network.packets.PacketUIClientAction;
-import gregtech.core.network.packets.PacketUIOpen;
-import gregtech.core.network.packets.PacketUIWidgetUpdate;
 import gregtech.core.sound.GTSoundEvents;
 import gregtech.core.sound.internal.SoundManager;
 import gregtech.core.unification.material.internal.MaterialRegistryManager;
@@ -111,11 +105,17 @@ import net.minecraftforge.fml.relauncher.Side;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Map;
 
-import static gregtech.api.GregTechAPI.*;
+import static gregtech.api.GregTechAPI.CLEANROOM_FILTERS;
+import static gregtech.api.GregTechAPI.COVER_REGISTRY;
+import static gregtech.api.GregTechAPI.HEATING_COILS;
+import static gregtech.api.GregTechAPI.PSS_BATTERIES;
+import static gregtech.api.GregTechAPI.RegisterEvent;
+import static gregtech.api.GregTechAPI.mteManager;
 
 @GregTechModule(
         moduleID = GregTechModules.MODULE_CORE,
@@ -169,16 +169,6 @@ public class CoreModule implements IGregTechModule {
         GTGuis.registerFactories();
         GTGuiTextures.init();
         GTGuiTheme.registerThemes();
-
-        /* Start UI Factory Registration */
-        UI_FACTORY_REGISTRY.unfreeze();
-        logger.info("Registering GTCEu UI Factories");
-        MetaTileEntityUIFactory.INSTANCE.init();
-        PlayerInventoryUIFactory.INSTANCE.init();
-        logger.info("Registering addon UI Factories");
-        MinecraftForge.EVENT_BUS.post(new GregTechAPI.RegisterEvent<>(UI_FACTORY_REGISTRY, UIFactory.class));
-        UI_FACTORY_REGISTRY.freeze();
-        /* End UI Factory Registration */
 
         SimpleCapabilityManager.init();
 
@@ -265,27 +255,32 @@ public class CoreModule implements IGregTechModule {
     @Override
     public void registerPackets() {
         gregtech.common.network.NetworkHandler.registerMessages();
-        GregTechAPI.networkHandler.registerPacket(PacketUIOpen.class);
-        GregTechAPI.networkHandler.registerPacket(PacketUIWidgetUpdate.class);
-        GregTechAPI.networkHandler.registerPacket(PacketUIClientAction.class);
-        GregTechAPI.networkHandler.registerPacket(PacketBlockParticle.class);
-        GregTechAPI.networkHandler.registerPacket(PacketClipboard.class);
-        GregTechAPI.networkHandler.registerPacket(PacketClipboardUIWidgetUpdate.class);
-        GregTechAPI.networkHandler.registerPacket(PacketPluginSynced.class);
-        GregTechAPI.networkHandler.registerPacket(PacketRecoverMTE.class);
-        GregTechAPI.networkHandler.registerPacket(PacketKeysPressed.class);
-        GregTechAPI.networkHandler.registerPacket(PacketFluidVeinList.class);
-        GregTechAPI.networkHandler.registerPacket(PacketNotifyCapeChange.class);
-        GregTechAPI.networkHandler.registerPacket(PacketReloadShaders.class);
-        GregTechAPI.networkHandler.registerPacket(PacketClipboardNBTUpdate.class);
-        GregTechAPI.networkHandler.registerPacket(MachineBlockHighlighter.PacketMachineHighlight.class);
-        GregTechAPI.networkHandler.registerPacket(PacketToolbeltSelectionChange.Server.class);
-        GregTechAPI.networkHandler.registerPacket(PacketToolbeltSelectionChange.Client.class);
-        GregTechAPI.networkHandler.registerPacket(PacketMultiblockMover.Server.class);
-        GregTechAPI.networkHandler.registerPacket(PacketMultiblockMover.Client.class);
-        GregTechAPI.networkHandler.registerPacket(PacketStructureBuildRequest.class);
-        GregTechAPI.networkHandler.registerPacket(PacketStructureBuildResponse.class);
-        GregTechAPI.networkHandler.registerPacket(PacketItemMouseEvent.class);
+        registerCorePackets(GregTechAPI.networkHandler);
+    }
+
+    @ApiStatus.Internal
+    public static void registerCorePackets(INetworkHandler network) {
+        network.reservePacketId(1);
+        network.reservePacketId(2);
+        network.reservePacketId(3);
+        network.registerPacket(PacketBlockParticle.class);
+        network.registerPacket(PacketClipboard.class);
+        network.reservePacketId(6);
+        network.registerPacket(PacketPluginSynced.class);
+        network.registerPacket(PacketRecoverMTE.class);
+        network.registerPacket(PacketKeysPressed.class);
+        network.registerPacket(PacketFluidVeinList.class);
+        network.registerPacket(PacketNotifyCapeChange.class);
+        network.registerPacket(PacketReloadShaders.class);
+        network.registerPacket(PacketClipboardNBTUpdate.class);
+        network.registerPacket(MachineBlockHighlighter.PacketMachineHighlight.class);
+        network.registerPacket(PacketToolbeltSelectionChange.Server.class);
+        network.registerPacket(PacketToolbeltSelectionChange.Client.class);
+        network.registerPacket(PacketMultiblockMover.Server.class);
+        network.registerPacket(PacketMultiblockMover.Client.class);
+        network.registerPacket(PacketStructureBuildRequest.class);
+        network.registerPacket(PacketStructureBuildResponse.class);
+        network.registerPacket(PacketItemMouseEvent.class);
     }
 
     @Override

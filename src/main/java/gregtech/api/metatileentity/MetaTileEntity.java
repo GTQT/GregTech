@@ -18,7 +18,6 @@ import gregtech.api.cover.CoverHolder;
 import gregtech.api.cover.CoverRayTracer;
 import gregtech.api.cover.CoverSaveHandler;
 import gregtech.api.cover.CoverUtil;
-import gregtech.api.gui.ModularUI;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.api.items.toolitem.ToolHelper;
@@ -139,6 +138,20 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
     public static final String TAG_KEY_MUFFLED = "Muffled";
     public static final String TAG_KEY_WATERPROOF = "Waterproof";
     public static final int TOOLTIP_DELAY = 0;
+
+    private static final ClassValue<Boolean> OVERRIDES_BUILD_UI = new ClassValue<Boolean>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            if (type == MetaTileEntity.class) return false;
+            try {
+                type.getDeclaredMethod("buildUI", PosGuiData.class, PanelSyncManager.class, UISettings.class);
+                return true;
+            } catch (NoSuchMethodException ignored) {
+                return get(type.getSuperclass());
+            }
+        }
+    };
+
     public final ResourceLocation metaTileEntityId;
     private final MTERegistry registry;
     private final MetaTileEntityUIBuilder uiBuilder = new MetaTileEntityUIBuilder(this);
@@ -524,22 +537,26 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
         return true;
     }
 
-    /**
-     * Creates a UI instance for player opening inventory of this meta tile entity
-     *
-     * @param entityPlayer player opening inventory
-     * @return freshly created UI instance
-     */
-    protected ModularUI createUI(EntityPlayer entityPlayer) {
-        return null;
+    /** Machines with a conditional panel must also check their instance state here. */
+    public boolean hasMachineUI() {
+        return openGUIOnRightClick() && OVERRIDES_BUILD_UI.get(getClass());
     }
 
-    public ModularUI getModularUI(EntityPlayer entityPlayer) {
-        return createUI(entityPlayer);
+    /** Returns whether the interaction was handled. */
+    public final boolean tryOpenMachineUI(EntityPlayer player) {
+        if (!hasMachineUI()) return false;
+        World world = getWorld();
+        if (world == null || world != player.world) return false;
+        if (world.isRemote) return true;
+        if (!(player instanceof EntityPlayerMP serverPlayer)) return false;
+
+        MetaTileEntityGuiFactory.open(serverPlayer, this);
+        return true;
     }
 
+    @Deprecated
     public boolean usesMui2() {
-        return false;
+        return true;
     }
 
     @SideOnly(Side.CLIENT)
@@ -689,17 +706,9 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             }
         }
 
-        if (!playerIn.isSneaking() && openGUIOnRightClick()) {
-            if (getWorld() != null && !getWorld().isRemote) {
-                if (usesMui2()) {
-                    MetaTileEntityGuiFactory.open(playerIn, this);
-                } else {
-                    MetaTileEntityUIFactory.INSTANCE.openUI(getHolder(), (EntityPlayerMP) playerIn);
-                }
-
-                if (getOwnerGT() == null) {
-                    this.owner = playerIn.getUniqueID();
-                }
+        if (!playerIn.isSneaking() && tryOpenMachineUI(playerIn)) {
+            if (!playerIn.world.isRemote && getOwnerGT() == null) {
+                this.owner = playerIn.getUniqueID();
             }
             return true;
         } else {
@@ -718,6 +727,7 @@ public abstract class MetaTileEntity implements ISyncedTileEntity, CoverHolder, 
             }
 
             // Try to do cover right-click behavior on this specific side first
+            if (hitResult == null) return false;
             EnumFacing hitFacing = hitResult.sideHit;
             Cover cover = hitFacing == null ? null : getCoverAtSide(hitFacing);
             if (cover != null) {

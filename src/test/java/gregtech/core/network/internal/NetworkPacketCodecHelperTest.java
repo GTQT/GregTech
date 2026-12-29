@@ -22,22 +22,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NetworkPacketCodecHelperTest {
 
     @Test
-    void packetHandlerAssignsSequentialIdsAndRejectsNullOrDuplicateRegistration() {
+    void packetHandlerAssignsSequentialIdsAfterReservationsAndRejectsNullOrDuplicateRegistration() {
         assertNotNull(PacketHandler.getInstance());
         PacketHandler handler = new PacketHandler(4);
+        for (int id = 1; id <= 3; id++) handler.reservePacketId(id);
         handler.registerPacket(ServerOnlyPacket.class);
         handler.registerPacket(ClientOnlyPacket.class);
 
-        assertEquals(1, handler.getPacketId(ServerOnlyPacket.class));
-        assertEquals(2, handler.getPacketId(ClientOnlyPacket.class));
-        assertEquals(ServerOnlyPacket.class, handler.getPacketClass(1));
-        assertEquals(ClientOnlyPacket.class, handler.getPacketClass(2));
+        assertEquals(4, handler.getPacketId(ServerOnlyPacket.class));
+        assertEquals(5, handler.getPacketId(ClientOnlyPacket.class));
+        assertEquals(ServerOnlyPacket.class, handler.getPacketClass(4));
+        assertEquals(ClientOnlyPacket.class, handler.getPacketClass(5));
         assertEquals(-1, handler.getPacketId(NoExecutorPacket.class));
         assertNull(handler.getPacketClass(99));
 
         assertThrows(IllegalArgumentException.class, () -> handler.registerPacket(null));
         assertThrows(IllegalArgumentException.class, () -> handler.registerPacket(ServerOnlyPacket.class));
-        assertEquals(1, handler.getPacketId(ServerOnlyPacket.class));
+        assertEquals(4, handler.getPacketId(ServerOnlyPacket.class));
     }
 
     @Test

@@ -37,6 +37,11 @@ public class MetaTileEntityPassthroughHatchComputation extends MetaTileEntityMul
     }
 
     @Override
+    protected boolean openGUIOnRightClick() {
+        return false;
+    }
+
+    @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity iGregTechTileEntity) {
         return new MetaTileEntityPassthroughHatchComputation(this.metaTileEntityId, getTier());
     }

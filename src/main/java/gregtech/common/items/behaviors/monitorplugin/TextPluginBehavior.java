@@ -1,15 +1,11 @@
 package gregtech.common.items.behaviors.monitorplugin;
 
 import gregtech.api.capability.GregtechDataCodes;
-import gregtech.api.gui.IUIHolder;
-import gregtech.api.gui.widgets.TextFieldWidget;
 import gregtech.api.items.behavior.MonitorPluginBaseBehavior;
 import gregtech.api.util.GTLog;
 import gregtech.client.utils.RenderUtil;
-import gregtech.common.gui.widget.WidgetARGB;
-import gregtech.common.gui.widget.monitor.WidgetPluginConfig;
+import gregtech.common.mui.monitor.PluginEditor;
 
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.math.RayTraceResult;
@@ -22,7 +18,7 @@ import java.util.Objects;
 public class TextPluginBehavior extends MonitorPluginBaseBehavior {
 
     private static final int DEFAULT_LINE_COUNT = 16;
-    private static final int MAX_LINE_COUNT = 256;
+    private static final int MAX_LENGTH = 100;
     private static final int MIN_BYTES_PER_LINE = 5;
 
     public String[] texts;
@@ -34,13 +30,13 @@ public class TextPluginBehavior extends MonitorPluginBaseBehavior {
             return;
         }
         String safeText = text == null ? "" : text;
-        if (Objects.equals(texts[line], safeText) && colors[line] == color) return;
+        if (safeText.length() > MAX_LENGTH || Objects.equals(texts[line], safeText) && colors[line] == color) return;
         this.texts[line] = safeText;
         this.colors[line] = color;
         writePluginData(GregtechDataCodes.UPDATE_PLUGIN_CONFIG, packetBuffer -> {
             packetBuffer.writeInt(texts.length);
             for (int i = 0; i < texts.length; i++) {
-                packetBuffer.writeString(texts[i] == null ? "" : texts[i]);
+                packetBuffer.writeString(bounded(texts[i]));
                 packetBuffer.writeInt(colors[i]);
             }
         });
@@ -54,7 +50,7 @@ public class TextPluginBehavior extends MonitorPluginBaseBehavior {
                 return;
             }
             int count = buf.readInt();
-            if (count > MAX_LINE_COUNT ||
+            if (count > DEFAULT_LINE_COUNT ||
                     !MonitorPluginMath.isValidPacketArrayLength(count, buf.readableBytes(), MIN_BYTES_PER_LINE)) {
                 GTLog.logger.error("Rejected invalid text plugin line count {} ({} bytes readable)",
                         count, buf.readableBytes());
@@ -63,7 +59,7 @@ public class TextPluginBehavior extends MonitorPluginBaseBehavior {
             String[] nextTexts = new String[count];
             int[] nextColors = new int[count];
             for (int i = 0; i < count; i++) {
-                nextTexts[i] = buf.readString(100);
+                nextTexts[i] = buf.readString(MAX_LENGTH);
                 nextColors[i] = buf.readInt();
             }
             texts = nextTexts;
@@ -88,7 +84,7 @@ public class TextPluginBehavior extends MonitorPluginBaseBehavior {
             return;
         }
         for (int i = 0; i < texts.length; i++) {
-            data.setString("t" + i, texts[i] == null ? "" : texts[i]);
+            data.setString("t" + i, bounded(texts[i]));
         }
         data.setIntArray("color", colors);
     }
@@ -96,11 +92,11 @@ public class TextPluginBehavior extends MonitorPluginBaseBehavior {
     @Override
     public void readFromNBT(NBTTagCompound data) {
         super.readFromNBT(data);
-        if (texts == null) {
+        if (texts == null || texts.length != DEFAULT_LINE_COUNT) {
             texts = new String[DEFAULT_LINE_COUNT];
         }
         for (int i = 0; i < texts.length; i++) {
-            texts[i] = data.hasKey("t" + i) ? data.getString("t" + i) : "";
+            texts[i] = bounded(data.getString("t" + i));
         }
         int[] nextColors = new int[texts.length];
         Arrays.fill(nextColors, 0XFFFFFFFF);
@@ -129,15 +125,29 @@ public class TextPluginBehavior extends MonitorPluginBaseBehavior {
     }
 
     @Override
-    public WidgetPluginConfig customUI(WidgetPluginConfig widgets, IUIHolder holder, EntityPlayer entityPlayer) {
-        widgets.setSize(260, 210);
-        for (int i = 0; i < texts.length; i++) {
-            int finalI = i;
-            widgets.addWidget(new TextFieldWidget(25, 25 + i * 10, 100, 10, true, () -> this.texts[finalI],
-                    (text) -> setText(finalI, text, this.colors[finalI])).setValidator((data) -> true));
-            widgets.addWidget(new WidgetARGB(135, 25 + i * 10, 10, colors[i],
-                    color -> setText(finalI, this.texts[finalI], color)));
+    public void buildConfig(PluginEditor editor) {
+        for (int i = 0; i < DEFAULT_LINE_COUNT; i++) {
+            int row = i;
+            editor.line(row, MAX_LENGTH, () -> texts[row], text -> setText(row, text, colors[row]),
+                    () -> colors[row], color -> setText(row, texts[row], color));
         }
-        return widgets;
+    }
+
+    @Override
+    public void applyConfig(int field, PacketBuffer buffer) {
+        if (field < 0 || field >= 2 * DEFAULT_LINE_COUNT) return;
+        int row = field / 2;
+        if (texts == null || colors == null || row >= texts.length || row >= colors.length) return;
+        if ((field & 1) == 0) {
+            String text = readConfigText(buffer, MAX_LENGTH);
+            if (text != null) setText(row, text, colors[row]);
+        } else if (buffer.readableBytes() == Integer.BYTES) {
+            setText(row, texts[row], buffer.readInt());
+        }
+    }
+
+    private static String bounded(String text) {
+        if (text == null) return "";
+        return text.length() <= MAX_LENGTH ? text : text.substring(0, MAX_LENGTH);
     }
 }

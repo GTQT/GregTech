@@ -8,10 +8,8 @@ import gregtech.api.capability.IFilteredFluidContainer;
 import gregtech.api.capability.IPropertyFluidFilter;
 import gregtech.api.capability.impl.CombinedCapabilityProvider;
 import gregtech.api.capability.impl.ElectricItem;
-import gregtech.api.gui.ModularUI;
 import gregtech.api.items.OreDictNames;
 import gregtech.api.items.gui.ItemUIFactory;
-import gregtech.api.items.gui.PlayerInventoryHolder;
 import gregtech.api.items.metaitem.stats.IEnchantabilityHelper;
 import gregtech.api.items.metaitem.stats.IFoodBehavior;
 import gregtech.api.items.metaitem.stats.IItemBehaviour;
@@ -774,19 +772,6 @@ public abstract class MetaItem<T extends MetaItem<?>.MetaValueItem> extends Item
         }
     }
 
-    @Override
-    public ModularUI createUI(PlayerInventoryHolder holder, EntityPlayer entityPlayer) {
-        ItemStack itemStack = holder.getCurrentItem();
-        T metaValueItem = getItem(itemStack);
-        ItemUIFactory uiFactory = metaValueItem == null ? null : metaValueItem.getUIManager();
-        return uiFactory == null ? null : uiFactory.createUI(holder, entityPlayer);
-    }
-
-    /**
-     * The ModularUI 2 counterpart of {@link #createUI(PlayerInventoryHolder, EntityPlayer)}, so that sub items can
-     * provide their UI with MUI2. Such an UI is opened with
-     * {@code ItemGuiFactory.INSTANCE.open(EntityPlayerMP, EnumHand)}.
-     */
     @Nullable
     @Override
     public ModularPanel buildUI(@NotNull HandGuiData guiData, @NotNull PanelSyncManager guiSyncManager,

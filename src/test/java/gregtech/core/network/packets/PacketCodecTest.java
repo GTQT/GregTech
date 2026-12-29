@@ -46,17 +46,15 @@ class PacketCodecTest {
     @Test
     void nestedPacketsAreIndependentAndCanBeEncodedAgain() {
         PacketBuffer data = new PacketBuffer(Unpooled.wrappedBuffer(new byte[] { 1, 7, 9 }));
-        BlockPos pos = new BlockPos(1, 2, 3);
-        data.readByte();
-        roundTrip(new PacketClipboardNBTUpdate(-7, pos, 1, data), new PacketClipboardNBTUpdate());
-        roundTrip(new PacketClipboardUIWidgetUpdate(1, pos, 2, data), new PacketClipboardUIWidgetUpdate());
-        roundTrip(new PacketPluginSynced(32, pos, 7, data), new PacketPluginSynced());
-        roundTrip(new PacketUIClientAction(999, 23, data), new PacketUIClientAction());
-        PacketUIWidgetUpdate update = new PacketUIWidgetUpdate(27, 42, data);
-        roundTrip(update, new PacketUIWidgetUpdate());
-        roundTrip(new PacketUIOpen(26, data, 27, Collections.singletonList(update)), new PacketUIOpen());
-        assertEquals(2, data.readableBytes());
-        data.release();
+        try {
+            BlockPos pos = new BlockPos(1, 2, 3);
+            data.readByte();
+            roundTrip(new PacketClipboardNBTUpdate(-7, pos, 1, data), new PacketClipboardNBTUpdate());
+            roundTrip(new PacketPluginSynced(32, pos, 7, data), new PacketPluginSynced());
+            assertEquals(2, data.readableBytes());
+        } finally {
+            data.release();
+        }
     }
 
     @Test
@@ -136,7 +134,7 @@ class PacketCodecTest {
     }
 
     @Test
-    void preserveAllSignedValuesAndRejectInvalidVarIntsBeforeWidgetDispatch() {
+    void preserveAllSignedValuesAndRejectInvalidVarIntsBeforePacketDispatch() {
         PacketBuffer buf = new InboundPacketBuffer(Unpooled.buffer());
         try {
             for (int value : new int[] { 0, 127, 128, -1, 16384, Integer.MIN_VALUE, Integer.MAX_VALUE }) {

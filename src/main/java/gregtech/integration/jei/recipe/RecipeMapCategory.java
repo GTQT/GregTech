@@ -11,6 +11,7 @@ import gregtech.api.recipes.category.GTRecipeCategory;
 import gregtech.api.recipes.properties.impl.ResearchProperty;
 import gregtech.api.recipes.properties.impl.ResearchPropertyData;
 import gregtech.api.recipes.ui.JeiRecipeLayout;
+import gregtech.api.recipes.ui.RecipeMapUI;
 import gregtech.api.util.AssemblyLineManager;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.LocalizationUtils;
@@ -20,7 +21,6 @@ import gregtech.integration.jei.JustEnoughItemsModule;
 import gregtech.integration.jei.utils.render.FluidStackTextRenderer;
 import gregtech.integration.jei.utils.render.ItemStackTextRenderer;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
@@ -56,8 +56,7 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
 
     private final RecipeMap<?> recipeMap;
     private final GTRecipeCategory category;
-    private final @Nullable LegacyJeiRecipeLayout legacyLayout;
-    private final @Nullable JeiRecipeLayout layout;
+    private final JeiRecipeLayout layout;
     private final int itemInputs, fluidInputs;
     private final long animationStart = System.nanoTime();
     private final IDrawable backgroundDrawable;
@@ -65,11 +64,6 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
     private IDrawable icon;
 
     private static final Map<GTRecipeCategory, RecipeMapCategory> gtCategories = new Object2ObjectOpenHashMap<>();
-    /**
-     * Voltage tier of the recipe page currently being laid out, captured in `setRecipe` because
-     * `drawExtras` only receives the client and cannot resolve the recipe itself.
-     */
-    private int pageVoltageTier = -1;
     private static final Map<RecipeMap<?>, List<RecipeMapCategory>> recipeMapCategories = new Object2ObjectOpenHashMap<>();
 
     public RecipeMapCategory(@NotNull RecipeMap<?> recipeMap, @NotNull GTRecipeCategory category,
@@ -78,16 +72,10 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
         this.category = category;
         itemInputs = recipeMap.getMaxInputs() + recipeMap.getExtraInput();
         fluidInputs = recipeMap.getMaxFluidInputs();
-        layout = JeiRecipeLayout.resolve(recipeMap.getRecipeMapUI(), itemInputs, recipeMap.getMaxOutputs(),
-                fluidInputs, recipeMap.getMaxFluidOutputs());
-        if (layout != null) {
-            legacyLayout = null;
-            backgroundDrawable = guiHelper.createBlankDrawable(layout.width,
-                    layout.height(recipeMap.getRecipeMapUI().getPropertyHeightShift()));
-        } else {
-            legacyLayout = new LegacyJeiRecipeLayout(recipeMap, () -> Minecraft.getMinecraft().player);
-            backgroundDrawable = guiHelper.createBlankDrawable(legacyLayout.width(), legacyLayout.height());
-        }
+        RecipeMapUI<?> ui = recipeMap.getRecipeMapUI();
+        layout = Objects.requireNonNull(JeiRecipeLayout.resolve(ui, itemInputs, recipeMap.getMaxOutputs(),
+                fluidInputs, recipeMap.getMaxFluidOutputs()), "Missing HEI layout");
+        backgroundDrawable = guiHelper.createBlankDrawable(layout.width, layout.height(ui.getPropertyHeightShift()));
         gtCategories.put(category, this);
         recipeMapCategories.compute(recipeMap, (k, v) -> {
             if (v == null) v = new ArrayList<>();
@@ -146,27 +134,16 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
                           @NotNull IIngredients ingredients) {
         IGuiItemStackGroup itemStackGroup = recipeLayout.getItemStacks();
         IGuiFluidStackGroup fluidStackGroup = recipeLayout.getFluidStacks();
-        if (layout != null) {
-            recipeWrapper.setLayoutDraw(bindLayout(layout, recipeWrapper));
-            for (JeiRecipeLayout.Slot slot : layout.slots) {
-                int id = slot.heiIndex(itemInputs, fluidInputs);
-                if (slot.fluid) {
-                    initFluid(fluidStackGroup, recipeWrapper, ingredients, slot.output, slot.index, id,
-                            slot.x + 1, slot.y + 1, 16, 16);
-                } else {
-                    initItem(itemStackGroup, recipeWrapper, slot.output, slot.index, id,
-                            slot.x + 1, slot.y + 1, 16, 16);
-                }
+        recipeWrapper.setLayoutDraw(bindLayout(recipeWrapper));
+        for (JeiRecipeLayout.Slot slot : layout.slots) {
+            int id = slot.heiIndex(itemInputs, fluidInputs);
+            if (slot.fluid) {
+                initFluid(fluidStackGroup, recipeWrapper, ingredients, slot.output, slot.index, id,
+                        slot.x + 1, slot.y + 1, 16, 16);
+            } else {
+                initItem(itemStackGroup, recipeWrapper, slot.output, slot.index, id,
+                        slot.x + 1, slot.y + 1, 16, 16);
             }
-        } else {
-            recipeWrapper.setLayoutDraw(null);
-            pageVoltageTier = voltageTierOf(recipeWrapper);
-            legacyLayout.forEachSlot(
-                    (output, index, id, x, y, width, height) ->
-                            initItem(itemStackGroup, recipeWrapper, output, index, id, x, y, width, height),
-                    (output, index, id, x, y, width, height) ->
-                            initFluid(fluidStackGroup, recipeWrapper, ingredients, output, index, id,
-                                    x, y, width, height));
         }
 
         if (ConfigHolder.machines.enableResearch && this.recipeMap == RecipeMaps.ASSEMBLY_LINE_RECIPES) {
@@ -213,7 +190,7 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
     }
 
     // HEI reuses one category for several visible recipes. Bind textures and tier to the wrapper.
-    private Runnable bindLayout(JeiRecipeLayout layout, GTRecipeWrapper wrapper) {
+    private Runnable bindLayout(GTRecipeWrapper wrapper) {
         Recipe recipe = wrapper.getRecipe();
         int tier = voltageTierOf(wrapper);
         UITexture[] textures = new UITexture[layout.layers.size()];
@@ -289,13 +266,6 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
                                  float u0, float v0, float u1, float v1) {
         texture.drawSubArea(layer.x + u0 * layer.width, layer.y + v0 * layer.height,
                 (u1 - u0) * layer.width, (v1 - v0) * layer.height, u0, 0.5f + v0 * 0.5f, u1, 0.5f + v1 * 0.5f);
-    }
-
-    @Override
-    public void drawExtras(@NotNull Minecraft minecraft) {
-        if (legacyLayout == null) return;
-        legacyLayout.drawExtras(minecraft);
-        drawVoltageFrame(pageVoltageTier);
     }
 
     /**

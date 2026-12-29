@@ -1,7 +1,7 @@
 package gregtech.core.network.packets;
 
 import gregtech.api.util.GTLog;
-import gregtech.common.gui.widget.prospector.ProspectorMode;
+import gregtech.common.mui.prospector.ProspectorMode;
 import gregtech.core.network.InboundPacketBuffer;
 
 import net.minecraft.nbt.NBTTagCompound;

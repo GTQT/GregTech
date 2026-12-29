@@ -1,6 +1,5 @@
 package gregtech.client.utils;
 
-import gregtech.api.gui.resources.TextureArea;
 import gregtech.api.util.JEIUtil;
 
 import net.minecraft.client.Minecraft;
@@ -457,12 +456,6 @@ public class RenderUtil {
         }
     }
 
-    public static void renderTextureArea(TextureArea textureArea, float x, float y, float width, float height,
-                                         float z) {
-        renderTextureQuad(textureArea.imageLocation, x, y, width, height, z, textureArea.offsetX, textureArea.offsetY,
-                textureArea.offsetX + textureArea.imageWidth, textureArea.offsetY + textureArea.imageHeight);
-    }
-
     public static void renderUITexture(UITexture texture, float x, float y, float width, float height, float z) {
         renderTextureQuad(texture.getLocation(), x, y, width, height, z,
                 texture.u0, texture.v0, texture.u1, texture.v1);
@@ -479,6 +472,31 @@ public class RenderUtil {
         bufferbuilder.pos(x + width, y, z).tex(u1, v0).endVertex();
         bufferbuilder.pos(x, y, z).tex(u0, v0).endVertex();
         tessellator.draw();
+    }
+
+    public static void renderGaugeNeedle(int cx, int cy, double angle, double length, double thick, int color) {
+        double sin = Math.sin(-angle), cos = Math.cos(-angle);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_LIGHTING_BIT | GL11.GL_CURRENT_BIT);
+        try {
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+            GL11.glShadeModel(GL11.GL_SMOOTH);
+
+            Tessellator tessellator = Tessellator.getInstance();
+            BufferBuilder buffer = tessellator.getBuffer();
+            buffer.begin(GL11.GL_TRIANGLE_STRIP, DefaultVertexFormats.POSITION_COLOR);
+            int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF, a = (color >> 24) & 0xFF;
+            buffer.pos(cx + length * cos, cy - length * sin, 0.0).color(r, g, b, a).endVertex();
+            buffer.pos(cx - thick * sin, cy - thick * cos, 0.0).color(r, g, b, a).endVertex();
+            buffer.pos(cx + thick * sin, cy + thick * cos, 0.0).color(r, g, b, a).endVertex();
+            buffer.pos(cx - thick * cos, cy + thick * sin, 0.0).color(r, g, b, a).endVertex();
+            tessellator.draw();
+        } finally {
+            GL11.glPopAttrib();
+            GlStateManager.resetColor();
+        }
     }
 
     public static void renderLineChart(List<Long> data, long max, float x, float y, float width, float height,

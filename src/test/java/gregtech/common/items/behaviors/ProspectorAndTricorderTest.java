@@ -2,6 +2,7 @@ package gregtech.common.items.behaviors;
 
 import gregtech.api.items.metaitem.stats.UpgradeKitType;
 import gregtech.api.mui.GTGuiTheme;
+import gregtech.common.mui.prospector.ProspectorMode;
 import gregtech.testutil.FluidSyncTestFixtures;
 import gregtech.testutil.HeadlessServerWorld;
 
@@ -18,10 +19,8 @@ import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class ProspectorAndTricorderTest {
 
@@ -31,14 +30,8 @@ class ProspectorAndTricorderTest {
     }
 
     @Test
-    void prospectorScanner_handlesNullWidgetSearchAndSneakModeWrap() {
+    void prospectorScanner_clampsInvalidModeAndSkipsUnavailableModes() {
         ProspectorScannerBehavior scanner = new ProspectorScannerBehavior(2, 1);
-        assertEquals("", scanner.resultDisplay("iron"));
-        scanner.selectResult("iron");
-        List<String> found = new ArrayList<>();
-        scanner.search("iron", found::add);
-        assertTrue(found.isEmpty());
-
         EntityPlayer player = FluidSyncTestFixtures.newPlayer(false);
         ItemStack stack = new ItemStack(Items.COMPASS);
         stack.getOrCreateSubCompound("dummy");
@@ -47,7 +40,11 @@ class ProspectorAndTricorderTest {
         player.setSneaking(true);
         assertEquals(EnumActionResult.SUCCESS,
                 scanner.onItemRightClick(player.world, player, EnumHand.MAIN_HAND).getType());
-        assertEquals(1, stack.getTagCompound().getInteger("Mode"));
+        assertEquals(ProspectorMode.ALL_ORES.ordinal(), stack.getTagCompound().getInteger("Mode"));
+        scanner.onItemRightClick(player.world, player, EnumHand.MAIN_HAND);
+        assertEquals(ProspectorMode.POLLUTION.ordinal(), stack.getTagCompound().getInteger("Mode"));
+        scanner.onItemRightClick(player.world, player, EnumHand.MAIN_HAND);
+        assertEquals(ProspectorMode.ORE.ordinal(), stack.getTagCompound().getInteger("Mode"));
     }
 
     @Test

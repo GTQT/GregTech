@@ -42,12 +42,10 @@ public final class JeiRecipeLayout {
 
     public static @Nullable JeiRecipeLayout resolve(Object ui, int itemInputs, int itemOutputs,
                                                      int fluidInputs, int fluidOutputs) {
-        // Addons can pair a MUI2 machine panel with a custom createJeiUITemplate override.
         JeiRecipeLayout layout;
         if (ui instanceof Provider provider) {
             layout = Objects.requireNonNull(provider.createJeiLayout(), "Missing HEI layout");
-        } else if (ui instanceof RecipeMapUI<?> standard && ui.getClass() == RecipeMapUI.class &&
-                standard.usesMui2()) {
+        } else if (ui instanceof RecipeMapUI<?> standard) {
             layout = standard.createStandardJeiLayout(itemInputs, itemOutputs, fluidInputs, fluidOutputs);
         } else {
             return null;

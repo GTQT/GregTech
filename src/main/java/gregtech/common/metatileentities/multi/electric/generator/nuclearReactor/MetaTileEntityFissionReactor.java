@@ -119,7 +119,6 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
     private static final int MIN_REACTOR_EXTENSION = 1;
     private static final int MAX_REACTOR_EXTENSION = 7;
     private static final int TOOLTIP_LINE_COUNT = 29;
-    // These textures have always been packaged under the gregtech namespace for the legacy GUI.
     private static final UITexture FISSION_HEAT_BAR = GTGuiTextures.fullImage(
             "textures/gui/progress_bar/progress_bar_fission_heat.png", null);
     private static final UITexture FISSION_PRESSURE_BAR = GTGuiTextures.fullImage(
@@ -309,7 +308,6 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         list.add(new TextComponentTranslation("gregtech.gui.fission.k_eff", String.format("%.4f", this.kEff)));
     }
 
-    /** The reactor retains its specialized legacy UI, so mirror the V3 failure trace into its text panel. */
     private void addStructureErrorText(@NotNull List<ITextComponent> list) {
         StructureFailureTrace failure = getStructureRuntime() == null ? null :
                 getStructureRuntime().getLastFailure();
@@ -471,10 +469,6 @@ public class MetaTileEntityFissionReactor extends MultiblockWithDisplayBase
         return Double.isFinite(percentage) ? Math.max(0.0, Math.min(1.0, percentage)) : 0.0;
     }
 
-    /**
-     * Keeps the established 240x208 fission layout while using MUI2 controls, so actions are routed through V3's
-     * synced values rather than the legacy PacketUIClientAction path.
-     */
     private final class FissionReactorUIFactory extends MultiblockUIFactory {
 
         private FissionReactorUIFactory() {

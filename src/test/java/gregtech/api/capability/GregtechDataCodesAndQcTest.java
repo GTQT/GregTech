@@ -73,6 +73,33 @@ class GregtechDataCodesAndQcTest {
     }
 
     @Test
+    void retiredClipboardCodesKeepSubsequentWireIds() {
+        assertEquals(22, GregtechDataCodes.SYNC_TILE_MODE);
+        assertFalse(GregtechDataCodes.NAMES.containsKey(24));
+        assertFalse(GregtechDataCodes.NAMES.containsKey(25));
+        assertEquals(26, GregtechDataCodes.INIT_CLIPBOARD_NBT);
+        assertEquals("INIT_CLIPBOARD_NBT:26", GregtechDataCodes.getNameFor(26));
+        assertFalse(GregtechDataCodes.NAMES.containsKey(27));
+        assertEquals(28, GregtechDataCodes.PUMP_HEAD_LEVEL);
+        assertEquals(29, GregtechDataCodes.IS_WORKING);
+        assertEquals(119, GregtechDataCodes.UPDATE_COVER_NBT);
+    }
+
+    @Test
+    void retiredMonitorCodesKeepPluginAndCoverWireIds() {
+        assertEquals(74, GregtechDataCodes.UPDATE_PLUGIN_ITEM);
+        assertEquals(75, GregtechDataCodes.UPDATE_PLUGIN_DATA);
+        assertEquals(76, GregtechDataCodes.UPDATE_PLUGIN_CONFIG);
+        assertEquals(77, GregtechDataCodes.ACTION_PLUGIN_CONFIG);
+        assertFalse(GregtechDataCodes.NAMES.containsKey(78));
+        assertEquals(79, GregtechDataCodes.UPDATE_ADVANCED_VALID_POS);
+        assertFalse(GregtechDataCodes.NAMES.containsKey(80));
+        assertFalse(GregtechDataCodes.NAMES.containsKey(81));
+        assertFalse(GregtechDataCodes.NAMES.containsKey(82));
+        assertEquals(83, GregtechDataCodes.UPDATE_COVER_MODE);
+    }
+
+    @Test
     void registerFieldsSkipsPrivateNonStaticAndNonFinalAndRespectsValidIds() {
         GregtechDataCodes.registerFields(SampleCodes.class, TEST_PUBLIC_CODE);
 

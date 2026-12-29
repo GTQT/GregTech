@@ -102,6 +102,11 @@ public class MetaTileEntityTeleporter extends TieredMetaTileEntity implements IC
     }
 
     @Override
+    protected boolean openGUIOnRightClick() {
+        return false;
+    }
+
+    @Override
     public MetaTileEntity createMetaTileEntity(IGregTechTileEntity tileEntity) {
         return new MetaTileEntityTeleporter(metaTileEntityId, getTier());
     }

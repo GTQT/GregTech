@@ -7,7 +7,6 @@ import gregtech.api.block.coil.CoilManager;
 import gregtech.api.command.ICommandManager;
 import gregtech.api.cover.CoverDefinition;
 import gregtech.api.event.HighTierEvent;
-import gregtech.api.gui.UIFactory;
 import gregtech.api.metatileentity.multiblock.IBatteryData;
 import gregtech.api.metatileentity.registry.MBPattern;
 import gregtech.api.metatileentity.registry.MTEManager;
@@ -98,8 +97,6 @@ public class GregTechAPI {
         return GregTechAPIHelper.getPatternCount(MULTIBLOCK_INFO_PATTERN_COUNTS, key);
     }
 
-    public static final GTControlledRegistry<ResourceLocation, UIFactory> UI_FACTORY_REGISTRY = new GTControlledRegistry<>(
-            Short.MAX_VALUE);
     public static final GTControlledRegistry<ResourceLocation, CoverDefinition> COVER_REGISTRY = new GTControlledRegistry<>(
             Integer.MAX_VALUE);
 

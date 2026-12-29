@@ -14,8 +14,8 @@ import com.cleanroommc.modularui.widgets.ProgressWidget.Direction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -26,10 +26,9 @@ class StandardRecipeMapLayoutTest {
 
     private static JeiRecipeLayout standard(RecipeMap<?> map, int itemsIn, int itemsOut, int fluidsIn, int fluidsOut,
                                             UITexture progress) {
-        assertEquals(itemsIn, map.getMaxInputs() + map.getExtraInput());
-        assertEquals(itemsOut, map.getMaxOutputs());
-        assertEquals(fluidsIn, map.getMaxFluidInputs());
-        assertEquals(fluidsOut, map.getMaxFluidOutputs());
+        assertArrayEquals(new int[] { itemsIn, itemsOut, fluidsIn, fluidsOut },
+                new int[] { map.getMaxInputs() + map.getExtraInput(), map.getMaxOutputs(),
+                        map.getMaxFluidInputs(), map.getMaxFluidOutputs() });
         assertSame(RecipeMapUI.class, map.getRecipeMapUI().getClass());
         assertTrue(map.getRecipeMapUI().usesMui2());
         JeiRecipeLayout layout = JeiRecipeLayout.resolve(map.getRecipeMapUI(), itemsIn, itemsOut, fluidsIn, fluidsOut);
@@ -47,10 +46,7 @@ class StandardRecipeMapLayoutTest {
         Layer bar = layout.layers.get(0);
         assertSame(texture, bar.texture.apply(null));
         assertSame(direction, bar.direction);
-        assertEquals(78, bar.x);
-        assertEquals(23, bar.y);
-        assertEquals(20, bar.width);
-        assertEquals(20, bar.height);
+        assertArrayEquals(new int[] { 78, 23, 20, 20 }, new int[] { bar.x, bar.y, bar.width, bar.height });
         assertEquals(0.5f, bar.fraction(5000, true));
         assertEquals(0f, bar.fraction(10000, true));
     }
@@ -135,23 +131,30 @@ class StandardRecipeMapLayoutTest {
     }
 
     @Test
-    void standardLayoutUsesTheFullInputCapacityWhenExtraSlotsArePresent() {
+    void subclassUsesStandardLayoutWithCustomHeightShiftAndExtraInputCapacity() {
         RecipeMap<?> map = RecipeMaps.ASSEMBLY_LINE_RECIPES;
-        RecipeMapUI<?> ui = new RecipeMapUI<>(map, true, true, true, true);
+        RecipeMapUI<?> ui = new RecipeMapUI<RecipeMap<?>>(map, true, true, true, true) {
+            @Override public int getPropertyHeightShift() { return 37; }
+        };
         int inputs = map.getMaxInputs() + map.getExtraInput();
-        assertNull(JeiRecipeLayout.resolve(ui, inputs, 1, 4, 0));
+        assertTrue(ui.usesMui2());
+        JeiRecipeLayout original = JeiRecipeLayout.resolve(ui, inputs, 1, 4, 0);
         ui.buildMui2(b -> b.itemSlotOverlay(GTGuiTextures.DATA_ORB_OVERLAY, 16, false));
-        JeiRecipeLayout layout = JeiRecipeLayout.resolve(ui, inputs, 1, 4, 0);
-        assertNotNull(layout);
-        assertEquals(22, layout.slots.size());
-        assertSame(GTGuiTextures.DATA_ORB_OVERLAY, layout.slots.get(16).overlay);
-        assertEquals(17, layout.slots.get(21).heiIndex(inputs, 4));
+        JeiRecipeLayout configured = JeiRecipeLayout.resolve(ui, inputs, 1, 4, 0);
+        for (JeiRecipeLayout layout : new JeiRecipeLayout[] { original, configured }) {
+            assertNotNull(layout);
+            assertEquals(147, layout.height(ui.getPropertyHeightShift()));
+            assertEquals(22, layout.slots.size());
+            assertEquals(17, layout.slots.get(21).heiIndex(inputs, 4));
+        }
+        assertNull(original.slots.get(16).overlay);
+        assertSame(GTGuiTextures.DATA_ORB_OVERLAY, configured.slots.get(16).overlay);
     }
 
     @Test
-    void explicitProviderOwnsItsTemplateRegardlessOfMachineUiMode() {
+    void explicitProviderOwnsItsTemplateRegardlessOfMachineProgressTexture() {
         CokeOvenUI<?> ui = new CokeOvenUI<>(RecipeMaps.COKE_OVEN_RECIPES);
-        assertFalse(ui.usesMui2());
+        assertTrue(ui.usesMui2());
         JeiRecipeLayout original = JeiRecipeLayout.resolve(ui, 1, 1, 0, 1);
         ui.buildMui2(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW));
         JeiRecipeLayout configured = JeiRecipeLayout.resolve(ui, 1, 1, 0, 1);

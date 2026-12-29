@@ -4,6 +4,7 @@ import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IGhostSlotConfigurable;
 import gregtech.api.cover.CoverDefinition;
+import gregtech.api.cover.CoverWithUI;
 import gregtech.api.cover.CoverableView;
 import gregtech.api.util.world.DummySaveHandler;
 import gregtech.testutil.HeadlessMteTestExtension;
@@ -139,7 +140,7 @@ class CoverShutterAndHatchTest {
         CoverProgrammableHatch hatch = new CoverProgrammableHatch(HATCH_DEF, view, EnumFacing.NORTH);
         assertTrue(hatch.canAttach(view, EnumFacing.EAST));
         assertFalse(hatch.canAttach(view, EnumFacing.NORTH));
-        assertNull(hatch.createUI(null));
+        assertFalse(hatch instanceof CoverWithUI);
     }
     @Test
     void processImportItemsHandlesWrappedBlankNullAndNonExtractable() {

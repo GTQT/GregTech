@@ -6,7 +6,6 @@ import gregtech.api.capability.GregtechTileCapabilities;
 import gregtech.api.capability.IControllable;
 import gregtech.api.capability.IMultipleRecipeMaps;
 import gregtech.api.capability.impl.AbstractRecipeLogic;
-import gregtech.api.gui.resources.TextureArea;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.toolitem.IGTTool;
 import gregtech.api.items.toolitem.ItemGTToolbelt;
@@ -71,7 +70,6 @@ import gregtech.integration.jei.utils.CollapsibleItemGroups;
 import gregtech.integration.jei.utils.CollapsibleTicGroups;
 import gregtech.integration.jei.utils.MachineSubtypeHandler;
 import gregtech.integration.jei.utils.MetaItemSubtypeHandler;
-import gregtech.integration.jei.utils.ModularUIGuiHandler;
 import gregtech.integration.jei.utils.MultiblockInfoRecipeFocusShower;
 import gregtech.integration.jei.utils.ToolSubtypeHandler;
 import gregtech.integration.jei.utils.render.CompositeDrawable;
@@ -91,7 +89,6 @@ import com.cleanroommc.modularui.drawable.UITexture;
 import mezz.jei.Internal;
 import mezz.jei.api.ICollapsibleGroupRegistry;
 import mezz.jei.api.IGuiHelper;
-import mezz.jei.api.IJeiHelpers;
 import mezz.jei.api.IJeiRuntime;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.IModRegistry;
@@ -104,7 +101,6 @@ import mezz.jei.api.recipe.IRecipeCategory;
 import mezz.jei.api.recipe.IRecipeCategoryRegistration;
 import mezz.jei.api.recipe.IRecipeWrapper;
 import mezz.jei.api.recipe.VanillaRecipeCategoryUid;
-import mezz.jei.config.Constants;
 import mezz.jei.input.IShowsRecipeFocuses;
 import mezz.jei.input.InputHandler;
 import org.jetbrains.annotations.ApiStatus;
@@ -277,26 +273,11 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
     @Override
     @SideOnly(Side.CLIENT)
     public void register(IModRegistry registry) {
-        IJeiHelpers jeiHelpers = registry.getJeiHelpers();
-
         registry.addRecipes(IntCircuitRecipeWrapper.create(), IntCircuitCategory.UID);
         MultiblockInfoCategory.registerRecipes(registry);
         registry.addRecipeRegistryPlugin(new FacadeRegistryPlugin());
         registry.addRecipeRegistryPlugin(new OreVeinInfoPlugin());
         registerNuclearRecipes(registry);
-
-        // register transfer handler for all categories
-        ModularUIGuiHandler modularUIGuiHandler = new ModularUIGuiHandler(jeiHelpers.recipeTransferHandlerHelper());
-        modularUIGuiHandler.blacklistCategory(
-                IntCircuitCategory.UID,
-                MaterialTreeCategory.UID,
-                VanillaRecipeCategoryUid.INFORMATION,
-                VanillaRecipeCategoryUid.FUEL);
-        registry.getRecipeTransferRegistry().addRecipeTransferHandler(modularUIGuiHandler,
-                Constants.UNIVERSAL_RECIPE_TRANSFER_UID);
-
-        registry.addAdvancedGuiHandlers(modularUIGuiHandler);
-        registry.addGhostIngredientHandler(modularUIGuiHandler.getGuiContainerClass(), modularUIGuiHandler);
 
         for (RecipeMap<?> recipeMap : RecipeMap.getRecipeMaps()) {
             if (recipeMap.getRecipeMapUI().isJEIVisible()) {
@@ -573,8 +554,7 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
             RecipeMapCategory jeiCategory = RecipeMapCategory.getCategoryFor(category);
             // don't allow a Steam Machine to be a JEI tab icon
             if (jeiCategory != null && !(metaTileEntity instanceof SteamMetaTileEntity)) {
-                jeiCategory.setIcon(CategoryIcon.resolve(category.getJEIIcon(), guiHelper,
-                        metaTileEntity::getStackForm));
+                jeiCategory.setIcon(CategoryIcon.resolve(category.getJEIIcon(), metaTileEntity::getStackForm));
             }
         }
     }
@@ -584,15 +564,10 @@ public class JustEnoughItemsModule extends IntegrationSubmodule implements IModP
 
         private static final int SIZE = 18;
 
-        static Object resolve(Object icon, IGuiHelper helper, Supplier<ItemStack> fallback) {
+        static Object resolve(Object icon, Supplier<ItemStack> fallback) {
             if (icon instanceof UITexture texture) {
                 return CompositeDrawable.startBuilder(SIZE, SIZE)
                         .then((minecraft, x, y) -> texture.draw(x, y, SIZE, SIZE))
-                        .build();
-            }
-            if (icon instanceof TextureArea area) {
-                return helper.drawableBuilder(area.imageLocation, 0, 0, SIZE, SIZE)
-                        .setTextureSize(SIZE, SIZE)
                         .build();
             }
             if (icon == null || (icon instanceof ItemStack stack && PostUhvVisibility.isStackHidden(stack))) {

@@ -1,8 +1,8 @@
 package gregtech.api.items.behavior;
 
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.util.LocalizationUtils;
 
-import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
 
@@ -16,26 +16,25 @@ public abstract class ProxyHolderPluginBehavior extends MonitorPluginBaseBehavio
 
     @Override
     public void update() {
-        if (pos != null && holder == null) {
-            holder = this.screen.getHolderFromPos(pos);
-            if (holder != null) {
-                onHolderChanged(null);
-            }
-        }
+        if (pos != null) refreshHolder();
     }
 
     @Override
     public void addInformation(ItemStack itemStack, List<String> lines) {
         super.addInformation(itemStack, lines);
-        lines.add(I18n.format("metaitem.plugin.proxy.tooltips.1"));
+        lines.add(LocalizationUtils.format("metaitem.plugin.proxy.tooltips.1"));
     }
 
     public void onHolderPosUpdated(BlockPos pos) {
         if (Objects.equals(this.pos, pos)) return;
         this.pos = pos;
+        refreshHolder();
+    }
+
+    private void refreshHolder() {
         IGregTechTileEntity lastHolder = holder;
         holder = this.screen.getHolderFromPos(pos);
-        if (!Objects.equals(lastHolder, holder)) onHolderChanged(lastHolder);
+        if (lastHolder != holder) onHolderChanged(lastHolder);
     }
 
     protected abstract void onHolderChanged(IGregTechTileEntity lastHolder);

@@ -11,7 +11,6 @@ import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.MultiblockAbility;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.metatileentity.multiblock.MultiblockWorldData;
-import gregtech.api.mui.factory.MetaTileEntityGuiFactory;
 import gregtech.api.mui.widget.SidePanel;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.world.ChunkUnloadChecks;
@@ -230,7 +229,7 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
     }
 
     /**
-     * 侧边栏加一颗“打开控制器”的按钮：只要这个仓还挂在某个成型多方块上，就可以一键跳回控制器界面。
+     * 侧边栏加一颗“打开控制器”的按钮：当这个仓连接的控制器有界面时，就可以一键跳回控制器界面。
      */
     @Override
     protected void registerSidePanelButtons(@NotNull SidePanel sidePanel) {
@@ -244,10 +243,10 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
             EntityPlayer player = syncManager.getPlayer();
             MultiblockControllerBase current = getController();
             if (player == null || current == null || !current.isValid()) return;
-            if (player.world != current.getWorld()) return;
-            MetaTileEntityGuiFactory.open(player, current);
+            current.tryOpenMachineUI(player);
         });
 
+        if (!controller.hasMachineUI()) return;
         sidePanel.add(new ButtonWidget<>()
                 .name("open_controller")
                 .size(18)

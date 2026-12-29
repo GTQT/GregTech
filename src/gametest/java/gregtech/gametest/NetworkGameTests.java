@@ -2,6 +2,7 @@ package gregtech.gametest;
 
 import gregtech.common.metatileentities.MetaTileEntities;
 import gregtech.common.metatileentities.MetaTileEntityClipboard;
+import gregtech.common.mui.clipboard.ClipboardLayout;
 import gregtech.core.network.packets.PacketClipboardNBTUpdate;
 import gregtech.core.network.packets.PacketRecoverMTE;
 
@@ -16,6 +17,7 @@ import net.minecraft.server.management.PlayerInteractionManager;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 
+import codechicken.lib.raytracer.RayTracer;
 import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
 
@@ -43,8 +45,12 @@ public final class NetworkGameTests {
         sendClipboard(handler, player.dimension + 1, pos, "wrong-dimension", false);
         test.assertEquals(accepted, clipboard.getClipboard().getTagCompound(), "Cross-dimension clipboard write");
         player.setPosition(pos.getX() + 20.5, pos.getY(), pos.getZ() + 0.5);
-        test.assertEquals(null, clipboard.checkLookingAt(player), "Player must be looking away from the page");
-        clipboard.onLeftClick(player, EnumFacing.NORTH, null);
+        test.assertTrue(!clipboard.canEdit(player), "Out-of-reach player must not be able to edit the clipboard");
+        test.assertEquals(null, ClipboardLayout.paper(clipboard.getFrontFacing()).offset(pos)
+                .calculateIntercept(RayTracer.getStartVec(player), RayTracer.getEndVec(player)),
+                "Out-of-reach ray must miss the page");
+        clipboard.onLeftClick(player, clipboard.getFrontFacing().getOpposite(), null);
+        test.assertEquals(accepted, clipboard.getClipboard().getTagCompound(), "Out-of-reach clipboard click");
         sendClipboard(handler, player.dimension, pos, "too-far", false);
         test.assertEquals(accepted, clipboard.getClipboard().getTagCompound(), "Out-of-reach clipboard write");
 

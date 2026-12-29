@@ -3,40 +3,27 @@ package gregtech.common.metatileentities.multi.electric.centralmonitor;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.cover.Cover;
 import gregtech.api.cover.CoverHolder;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.widgets.ClickButtonWidget;
-import gregtech.api.gui.widgets.ImageWidget;
-import gregtech.api.gui.widgets.LabelWidget;
-import gregtech.api.gui.widgets.SimpleTextWidget;
-import gregtech.api.gui.widgets.SlotWidget;
-import gregtech.api.gui.widgets.ToggleButtonWidget;
 import gregtech.api.items.behavior.MonitorPluginBaseBehavior;
 import gregtech.api.items.behavior.ProxyHolderPluginBehavior;
 import gregtech.api.items.itemhandlers.GTItemStackHandler;
 import gregtech.api.items.toolitem.ToolClasses;
 import gregtech.api.items.toolitem.ToolHelper;
 import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.metatileentity.MetaTileEntityUIFactory;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.pipenet.tile.IPipeTile;
 import gregtech.api.util.FacingPos;
 import gregtech.api.util.GTLog;
-import gregtech.client.utils.RenderUtil;
+import gregtech.api.util.LocalizationUtils;
+import gregtech.api.util.world.ChunkUnloadChecks;
+import gregtech.client.renderer.monitor.MonitorScreenRenderer;
 import gregtech.common.covers.CoverDigitalInterface;
-import gregtech.common.gui.widget.WidgetARGB;
-import gregtech.common.gui.widget.monitor.WidgetCoverList;
-import gregtech.common.gui.widget.monitor.WidgetMonitorScreen;
-import gregtech.common.gui.widget.monitor.WidgetPluginConfig;
 import gregtech.common.metatileentities.MetaTileEntities;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityMultiblockPart;
+import gregtech.common.mui.monitor.MonitorScreenPanel;
+import gregtech.core.network.packets.ServerPacketTargetHelper;
 
 import net.minecraft.block.state.IBlockState;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -60,6 +47,10 @@ import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 
 import codechicken.lib.raytracer.CuboidRayTraceResult;
+import com.cleanroommc.modularui.factory.PosGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -87,6 +78,10 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
     private long lastClickTime;
     private UUID lastClickUUID;
     private ItemStackHandler inventory;
+    private ItemStack installed = ItemStack.EMPTY;
+    private MonitorPluginBaseBehavior installedType;
+    private NBTTagCompound clientPluginConfig;
+    private long pluginGeneration;
 
     public MetaTileEntityMonitorScreen(ResourceLocation metaTileEntityId) {
         super(metaTileEntityId, 1);
@@ -114,6 +109,7 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         if (now_cover != null && mode != CoverDigitalInterface.MODE.PROXY) {
             now_cover.subProxyMode(mode);
         }
+        this.coverTMP = null;
         this.coverPos = cover;
         this.mode = mode;
         updateProxyPlugin();
@@ -182,7 +178,7 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
     @Nullable
     private TileEntity getLoadedTile(@Nullable BlockPos pos) {
         World world = getWorld();
-        return world != null && pos != null && world.isBlockLoaded(pos, false) ? world.getTileEntity(pos) : null;
+        return ChunkUnloadChecks.isBlockActiveAndLoaded(world, pos) ? world.getTileEntity(pos) : null;
     }
 
     public void updateCoverValid(Set<FacingPos> covers) {
@@ -269,102 +265,97 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
     }
 
     public boolean isActive() {
-        if (this.coverPos != null && this.mode != CoverDigitalInterface.MODE.PROXY) {
-            CoverDigitalInterface cover = coverTMP != null ? coverTMP : this.getCoverFromPosSide(this.coverPos);
-            if (cover != null) {
-                if (cover.isProxy()) {
-                    coverTMP = cover;
-                    return true;
-                }
-            }
-            this.coverPos = null;
-        }
-        return plugin != null;
+        coverTMP = mode == CoverDigitalInterface.MODE.PROXY ? null : getCoverFromPosSide(coverPos);
+        if (coverTMP != null && !coverTMP.isProxy()) coverTMP = null;
+        return coverTMP != null || plugin != null;
     }
 
     public void pluginDirty() {
-        if (plugin != null) {
-            plugin.writeToNBT(this.itemInventory.getStackInSlot(0).getOrCreateSubCompound("monitor_plugin"));
+        if (plugin != null && installed == inventory.getStackInSlot(0) && !installed.isEmpty()) {
+            plugin.writeToNBT(installed.getOrCreateSubCompound("monitor_plugin"));
+            markDirty();
         }
     }
 
-    private void loadPlugin(MonitorPluginBaseBehavior plugin) {
-        if (plugin != null && this.plugin != plugin) {
-            this.plugin = plugin.createPlugin();
-            this.plugin.readFromNBT(this.itemInventory.getStackInSlot(0).getOrCreateSubCompound("monitor_plugin"));
-            this.plugin.onMonitorValid(this, true);
-        }
-        updateProxyPlugin();
+    public long getPluginGeneration() {
+        return pluginGeneration;
     }
 
-    private void unloadPlugin() {
+    private void replacePlugin(ItemStack stack, @Nullable MonitorPluginBaseBehavior type,
+                               @Nullable NBTTagCompound config) {
+        if (plugin != null) plugin.onMonitorValid(null, false);
+        installed = stack;
+        installedType = type;
+        clientPluginConfig = null;
+        pluginGeneration++;
+        plugin = type == null ? null : type.createPlugin();
         if (plugin != null) {
-            this.plugin.onMonitorValid(null, false);
+            plugin.readFromNBT(config != null ? config : stack.getOrCreateSubCompound("monitor_plugin"));
+            plugin.onMonitorValid(this, true);
+            updateProxyPlugin();
         }
-        this.plugin = null;
+    }
+
+    public void syncClientPlugin(ItemStack stack, @Nullable NBTTagCompound config) {
+        World world = getWorld();
+        if (world != null && !world.isRemote) return;
+        MonitorPluginBaseBehavior type = stack.isEmpty() ? null : MonitorPluginBaseBehavior.getBehavior(stack);
+        if (type == null) {
+            if (plugin != null || installed != ItemStack.EMPTY) replacePlugin(ItemStack.EMPTY, null, null);
+            return;
+        }
+
+        NBTTagCompound effective = config != null ? config : stack.getSubCompound("monitor_plugin");
+        if (effective == null) effective = new NBTTagCompound();
+        if (plugin != null && installedType == type) {
+            installed = stack;
+            // Sparse item tags can omit defaults that writeToNBT fills in.
+            if (config == null && effective.equals(clientPluginConfig)) return;
+            NBTTagCompound current = new NBTTagCompound();
+            plugin.writeToNBT(current);
+            if (!current.equals(effective)) plugin.readFromNBT(effective);
+        } else {
+            replacePlugin(stack, type, effective);
+        }
+        clientPluginConfig = effective.copy();
+    }
+
+    public void refreshPlugin() {
+        if (getWorld() == null || getWorld().isRemote) return;
+        ItemStack stack = inventory.getStackInSlot(0);
+        MonitorPluginBaseBehavior type = MonitorPluginBaseBehavior.getBehavior(stack);
+        if (installed == stack && installedType == type) return;
+        writeCustomData(GregtechDataCodes.UPDATE_PLUGIN_ITEM, buf -> buf.writeItemStack(stack));
+        replacePlugin(stack, type, null);
+        markDirty();
     }
 
     @Override
     public void update() {
         super.update();
-        if (plugin != null && this.getController() != null && this.isActive()) {
-            plugin.update();
-        }
+        refreshPlugin();
+        if (plugin != null && getController() != null) plugin.update();
+    }
+
+    private void releasePluginResources() {
+        if (plugin != null && getWorld() != null && getWorld().isRemote) plugin.releaseClientResources();
+    }
+
+    @Override
+    public void invalidate() {
+        releasePluginResources();
+        super.invalidate();
+    }
+
+    @Override
+    public void onUnload() {
+        releasePluginResources();
+        super.onUnload();
     }
 
     @SideOnly(Side.CLIENT)
     public void renderScreen(float partialTicks, RayTraceResult rayTraceResult) {
-        if (getController() == null) return;
-        EnumFacing side = getController().getFrontFacing();
-        GlStateManager.translate((scale - 1) * 0.5, (scale - 1) * 0.5, 0);
-        GlStateManager.scale(this.scale, this.scale, 1);
-
-        if (plugin != null) {
-            plugin.renderPlugin(partialTicks, rayTraceResult);
-        }
-
-        if (coverTMP != null) {
-            boolean flag = true;
-            if (checkLookingAt(rayTraceResult) != null && plugin == null &&
-                    this.mode != CoverDigitalInterface.MODE.PROXY) {
-                if (coverTMP.renderSneakingLookAt(rayTraceResult.getBlockPos(), side, slot, partialTicks)) {
-                    flag = false;
-                }
-            }
-            if (this.mode == CoverDigitalInterface.MODE.PROXY) return;
-            if (flag) {
-                coverTMP.renderMode(this.mode, this.slot, partialTicks);
-
-                TileEntity te = coverTMP.getCoveredTE();
-                if (te != null) {
-                    ItemStack itemStack;
-                    if (te instanceof IGregTechTileEntity) {
-                        itemStack = ((IGregTechTileEntity) te).getMetaTileEntity().getStackForm();
-                    } else {
-                        BlockPos pos = te.getPos();
-                        itemStack = te.getBlockType().getPickBlock(te.getWorld().getBlockState(pos),
-                                new RayTraceResult(new Vec3d(0.5, 0.5, 0.5), coverTMP.getCoveredFacing(), pos),
-                                te.getWorld(), pos, Minecraft.getMinecraft().player);
-                    }
-                    String name = itemStack.getDisplayName();
-                    // render machine
-                    RenderUtil.renderItemOverLay(-2.6f, -2.65f, 0.003f, 1 / 100f, itemStack);
-                    // render name
-                    RenderUtil.renderText(0, -3.5f / 16, 0, 1.0f / 200, 0XFFFFFFFF, name, true);
-                }
-
-            }
-            // render frame
-            RenderUtil.renderRect(-7f / 16, -7f / 16, 14f / 16, 0.01f, 0.003f, frameColor);
-            RenderUtil.renderRect(-7f / 16, -4f / 16 - 0.01f, 14f / 16, 0.01f, 0.003f, frameColor);
-            RenderUtil.renderRect(-7f / 16, -7f / 16 + 0.01f, 0.01f, 3f / 16 - 0.02f, 0.003f, frameColor);
-            RenderUtil.renderRect(7f / 16 - 0.01f, -7f / 16 + 0.01f, 0.01f, 3f / 16 - 0.02f, 0.003f, frameColor);
-
-            RenderUtil.renderRect(-7f / 16, -3f / 16, 14f / 16, 0.01f, 0.003f, frameColor);
-            RenderUtil.renderRect(-7f / 16, 7f / 16 - 0.01f, 14f / 16, 0.01f, 0.003f, frameColor);
-            RenderUtil.renderRect(-7f / 16, -3f / 16 + 0.01f, 0.01f, 10f / 16 - 0.02f, 0.003f, frameColor);
-            RenderUtil.renderRect(7f / 16 - 0.01f, -3f / 16 + 0.01f, 0.01f, 10f / 16 - 0.02f, 0.003f, frameColor);
-        }
+        MonitorScreenRenderer.render(this, partialTicks, rayTraceResult, false);
     }
 
     @Override
@@ -383,14 +374,9 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         readSync(buf);
         try {
             ItemStack itemStack = buf.readItemStack();
-            MonitorPluginBaseBehavior behavior = MonitorPluginBaseBehavior.getBehavior(itemStack);
-            if (behavior == null) {
-                unloadPlugin();
-            } else {
-                this.inventory.setStackInSlot(0, itemStack);
-                loadPlugin(behavior);
-                plugin.receiveInitialSyncData(buf);
-            }
+            inventory.setStackInSlot(0, itemStack);
+            syncClientPlugin(itemStack, null);
+            if (plugin != null) plugin.receiveInitialSyncData(buf);
         } catch (IOException e) {
             GTLog.logger.error("Could not initialize Monitor Screen from InitialSyncData buffer", e);
         }
@@ -403,18 +389,15 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
             readSync(buf);
         } else if (dataId == GregtechDataCodes.UPDATE_PLUGIN_DATA) { // plugin
             if (plugin != null) {
-                plugin.readPluginData(buf.readVarInt(), buf);
+                int id = buf.readVarInt();
+                if (id == GregtechDataCodes.UPDATE_PLUGIN_CONFIG) clientPluginConfig = null;
+                plugin.readPluginData(id, buf);
             }
         } else if (dataId == GregtechDataCodes.UPDATE_PLUGIN_ITEM) {
             try {
                 ItemStack itemStack = buf.readItemStack();
-                MonitorPluginBaseBehavior behavior = MonitorPluginBaseBehavior.getBehavior(itemStack);
-                if (behavior == null) {
-                    unloadPlugin();
-                } else {
-                    this.inventory.setStackInSlot(0, itemStack);
-                    loadPlugin(behavior);
-                }
+                inventory.setStackInSlot(0, itemStack);
+                syncClientPlugin(itemStack, null);
             } catch (IOException e) {
                 GTLog.logger.error("Could not initialize Monitor Screen from CustomData buffer", e);
             }
@@ -457,12 +440,8 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         } else {
             this.coverPos = null;
         }
-        MonitorPluginBaseBehavior behavior = MonitorPluginBaseBehavior.getBehavior(this.inventory.getStackInSlot(0));
-        if (behavior == null) {
-            unloadPlugin();
-        } else {
-            loadPlugin(behavior);
-        }
+        ItemStack stack = inventory.getStackInSlot(0);
+        replacePlugin(stack, MonitorPluginBaseBehavior.getBehavior(stack), null);
     }
 
     @Override
@@ -481,16 +460,19 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
                 return behavior != null;
             }
 
-            @NotNull
             @Override
-            public ItemStack extractItem(int slot, int amount, boolean simulate) {
-                if (!getWorld().isRemote && !getStackInSlot(slot).isEmpty() && !simulate) {
-                    unloadPlugin();
-                    writeCustomData(GregtechDataCodes.UPDATE_PLUGIN_ITEM, packetBuffer -> {
-                        packetBuffer.writeItemStack(ItemStack.EMPTY);
-                    });
-                }
-                return super.extractItem(slot, amount, simulate);
+            public void setStackInSlot(int slot, @NotNull ItemStack stack) {
+                validateSlotIndex(slot);
+                stacks.set(slot, stack);
+                onContentsChanged(slot);
+            }
+
+            @Override
+            public void onContentsChanged(int slot) {
+                World world = getWorld();
+                if (world != null && world.isRemote) return;
+                super.onContentsChanged(slot);
+                refreshPlugin();
             }
         };
         this.itemInventory = this.inventory;
@@ -533,148 +515,38 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
     }
 
     @Override
-    protected ModularUI createUI(EntityPlayer entityPlayer) {
-        MultiblockControllerBase controller = this.getController();
-        if (controller instanceof MetaTileEntityCentralMonitor && controller.isActive()) {
-            int width = 330;
-            int height = 260;
-            ToggleButtonWidget[] buttons = new ToggleButtonWidget[5];
-            buttons[0] = new ToggleButtonWidget(width - 135, 25, 20, 20, GuiTextures.BUTTON_FLUID,
-                    () -> this.mode == CoverDigitalInterface.MODE.FLUID, (isPressed) -> {
-                if (isPressed) setMode(CoverDigitalInterface.MODE.FLUID);
-            }).setTooltipText("metaitem.cover.digital.mode.fluid");
-            buttons[1] = new ToggleButtonWidget(width - 115, 25, 20, 20, GuiTextures.BUTTON_ITEM,
-                    () -> this.mode == CoverDigitalInterface.MODE.ITEM, (isPressed) -> {
-                if (isPressed) setMode(CoverDigitalInterface.MODE.ITEM);
-            }).setTooltipText("metaitem.cover.digital.mode.item");
-            buttons[2] = new ToggleButtonWidget(width - 95, 25, 20, 20, GuiTextures.BUTTON_ENERGY,
-                    () -> this.mode == CoverDigitalInterface.MODE.ENERGY, (isPressed) -> {
-                if (isPressed) setMode(CoverDigitalInterface.MODE.ENERGY);
-            }).setTooltipText("metaitem.cover.digital.mode.energy");
-            buttons[3] = new ToggleButtonWidget(width - 75, 25, 20, 20, GuiTextures.BUTTON_MACHINE,
-                    () -> this.mode == CoverDigitalInterface.MODE.MACHINE, (isPressed) -> {
-                if (isPressed) setMode(CoverDigitalInterface.MODE.MACHINE);
-            }).setTooltipText("metaitem.cover.digital.mode.machine");
-            buttons[4] = new ToggleButtonWidget(width - 35, 25, 20, 20, GuiTextures.BUTTON_INTERFACE,
-                    () -> this.mode == CoverDigitalInterface.MODE.PROXY, (isPressed) -> {
-                if (isPressed) setMode(CoverDigitalInterface.MODE.PROXY);
-            }).setTooltipText("metaitem.cover.digital.mode.proxy");
-            List<CoverDigitalInterface> covers = collectLoadedCovers(
-                    ((MetaTileEntityCentralMonitor) controller).getAllCovers(), this::getCoverFromPosSide);
-            WidgetPluginConfig pluginWidget = new WidgetPluginConfig();
-            WidgetPluginConfig mainGroup = new WidgetPluginConfig().setSize(width, height);
-            mainGroup.widget(new LabelWidget(15, 55, "monitor.gui.title.scale", 0xFFFFFFFF))
-                    .widget(new ClickButtonWidget(50, 50, 20, 20, "-1",
-                            (data) -> setConfig(this.slot,
-                                    ((float) Math.round((scale - (data.isShiftClick ? 1.0f : 0.1f)) * 10) / 10),
-                                    this.frameColor)))
-                    .widget(new ClickButtonWidget(130, 50, 20, 20, "+1",
-                            (data) -> setConfig(this.slot,
-                                    ((float) Math.round((scale + (data.isShiftClick ? 1.0f : 0.1f)) * 10) / 10),
-                                    this.frameColor)))
-                    .widget(new ImageWidget(70, 50, 60, 20, GuiTextures.DISPLAY))
-                    .widget(new SimpleTextWidget(100, 60, "", 16777215, () -> Float.toString(scale)))
-
-                    .widget(new LabelWidget(15, 85, "monitor.gui.title.argb", 0xFFFFFFFF))
-                    .widget(new WidgetARGB(50, 80, 20, this.frameColor,
-                            (color) -> setConfig(this.slot, this.scale, color)))
-
-                    .widget(new LabelWidget(15, 110, "monitor.gui.title.slot", 0xFFFFFFFF))
-                    .widget(new ClickButtonWidget(50, 105, 20, 20, "-1",
-                            (data) -> setConfig(this.slot - 1, this.scale, this.frameColor)))
-                    .widget(new ClickButtonWidget(130, 105, 20, 20, "+1",
-                            (data) -> setConfig(this.slot + 1, this.scale, this.frameColor)))
-                    .widget(new ImageWidget(70, 105, 60, 20, GuiTextures.DISPLAY))
-                    .widget(new SimpleTextWidget(100, 115, "", 16777215, () -> Integer.toString(slot)))
-
-                    .widget(new LabelWidget(15, 135, "monitor.gui.title.plugin", 0xFFFFFFFF))
-                    .widget(new SlotWidget(inventory, 0, 50, 130, true, true)
-                            .setBackgroundTexture(GuiTextures.SLOT)
-                            .setChangeListener(() -> {
-                                if (this.getWorld() != null && !this.getWorld().isRemote) {
-                                    MonitorPluginBaseBehavior behavior = MonitorPluginBaseBehavior
-                                            .getBehavior(inventory.getStackInSlot(0));
-                                    if (behavior == null) {
-                                        unloadPlugin();
-                                    } else {
-                                        loadPlugin(behavior);
-                                    }
-                                    writeCustomData(GregtechDataCodes.UPDATE_PLUGIN_ITEM,
-                                            packetBuffer -> packetBuffer.writeItemStack(inventory.getStackInSlot(0)));
-                                }
-                            }))
-                    .widget(new ClickButtonWidget(80, 130, 40, 20, "monitor.gui.title.config", (data) -> {
-                        if (plugin != null && mainGroup.isVisible()) {
-                            plugin.customUI(pluginWidget, this.getHolder(), entityPlayer);
-                            mainGroup.setVisible(false);
-                        }
-                    }) {
-
-                        @Override
-                        protected void triggerButton() {
-                            super.triggerButton();
-                            if (plugin != null && mainGroup.isVisible()) {
-                                plugin.customUI(pluginWidget, getHolder(), entityPlayer);
-                                mainGroup.setVisible(false);
-                            }
-                        }
-                    })
-
-                    .widget(new WidgetCoverList(width - 140, 50, 120, 11, covers, getCoverFromPosSide(this.coverPos),
-                            (coverPos) -> {
-                                if (coverPos == null) {
-                                    this.setMode(null, this.mode);
-                                } else {
-                                    this.setMode(new FacingPos(coverPos.getPos(), coverPos.getAttachedSide()));
-                                }
-                            }))
-
-                    .widget(buttons[0])
-                    .widget(buttons[1])
-                    .widget(buttons[2])
-                    .widget(buttons[3])
-                    .widget(buttons[4])
-                    .bindPlayerInventory(entityPlayer.inventory, GuiTextures.SLOT, 15, 170);
-
-            return ModularUI.builder(GuiTextures.BOXED_BACKGROUND, width, height)
-                    .widget(pluginWidget)
-                    .widget(mainGroup)
-                    .widget(new WidgetMonitorScreen(330, 0, 150, this))
-                    .widget(new LabelWidget(15, 13, "gregtech.machine.monitor_screen.name", 0XFFFFFFFF))
-                    .widget(new ClickButtonWidget(15, 25, 40, 20, "monitor.gui.title.back", data -> {
-                        if (mainGroup.isVisible() && controller.isActive() && controller.isValid()) {
-                            MetaTileEntityUIFactory.INSTANCE.openUI(controller.getHolder(),
-                                    (EntityPlayerMP) entityPlayer);
-                        } else if (!mainGroup.isVisible()) {
-                            pluginWidget.removePluginWidget();
-                            mainGroup.setVisible(true);
-                            if (plugin != null) {
-                                plugin.markAsDirty();
-                            }
-                        }
-                    }) {
-
-                        @Override
-                        protected void triggerButton() {
-                            super.triggerButton();
-                            if (!mainGroup.isVisible()) {
-                                pluginWidget.removePluginWidget();
-                                mainGroup.setVisible(true);
-                                if (plugin != null) {
-                                    plugin.markAsDirty();
-                                }
-                            }
-                        }
-                    })
-                    .bindCloseListener(() -> {
-                        if (plugin != null) {
-                            plugin.markAsDirty();
-                        }
-                    })
-                    .build(this.getHolder(), entityPlayer);
-        }
-        return null;
+    public boolean usesMui2() {
+        return true;
     }
+
+    public boolean isMonitorPowered() {
+        return getController() instanceof MetaTileEntityCentralMonitor monitor && monitor.isActive();
+    }
+
+    @Override
+    public boolean hasMachineUI() {
+        return super.hasMachineUI() && isMonitorPowered();
+    }
+
+    public boolean canEditScreen(EntityPlayer player) {
+        return isValid() && peekActiveController() instanceof MetaTileEntityCentralMonitor monitor &&
+                monitor.isActive() && monitor.canReachMonitor(player) && getHolderFromPos(getPos()) == getHolder() &&
+                canBeModifiedBy(player) && getWorld().isBlockModifiable(player, getPos()) &&
+                player.canPlayerEdit(getPos(), monitor.getFrontFacing(), player.getHeldItemMainhand());
+    }
+
+    @Override
+    public ModularPanel buildUI(PosGuiData guiData, PanelSyncManager syncManager, UISettings settings) {
+        return MonitorScreenPanel.build(this, syncManager, settings);
+    }
+
+    @Override
+    public void attachTabs(@NotNull ModularPanel panel, @NotNull PosGuiData guiData,
+                           @NotNull PanelSyncManager syncManager) {}
+
+    @Override
+    public void initSidePanel(@NotNull PosGuiData guiData, @NotNull PanelSyncManager syncManager,
+                              @NotNull ModularPanel mainPanel) {}
 
     // adaptive click, supports scaling. x and y is the pos of the origin screen (scale = 1). this func must be called
     // when screen is active.
@@ -760,8 +632,21 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         return flag;
     }
 
-    @SideOnly(Side.CLIENT)
-    public double[] checkLookingAt(RayTraceResult rayTraceResult) {
+    @Nullable
+    public double[] traceMonitorHit(EntityPlayerMP player) {
+        if (player.world != getWorld()) return null;
+        Vec3d eye = player.getPositionEyes(1);
+        double reach = Math.min(player.getEntityAttribute(EntityPlayer.REACH_DISTANCE).getAttributeValue(),
+                ServerPacketTargetHelper.monitorReach(scale));
+        Vec3d end = eye.add(player.getLook(1).scale(reach));
+        BlockPos min = new BlockPos(Math.min(eye.x, end.x), Math.min(eye.y, end.y), Math.min(eye.z, end.z));
+        BlockPos max = new BlockPos(Math.max(eye.x, end.x), Math.max(eye.y, end.y), Math.max(eye.z, end.z));
+        if (!player.world.isAreaLoaded(min, max)) return null;
+        return checkLookingAt(player.world.rayTraceBlocks(eye, end, false, false, false));
+    }
+
+    @Nullable
+    public double[] checkLookingAt(@Nullable RayTraceResult rayTraceResult) {
         if (this.getWorld() != null) {
             MultiblockControllerBase controller = this.getController();
             if (rayTraceResult != null && rayTraceResult.typeOfHit == RayTraceResult.Type.BLOCK && controller != null &&
@@ -807,19 +692,15 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
                 return handleHitResultWithScale(playerIn, hand, facing, true, hitResult);
             }
         }
-        super.onRightClick(playerIn, hand, facing, hitResult);
-        return false;
+        if (!playerIn.world.isRemote && !playerIn.isSneaking() && !canEditScreen(playerIn)) return false;
+        return super.onRightClick(playerIn, hand, facing, hitResult);
     }
 
     @Override
     public boolean onScrewdriverClick(EntityPlayer playerIn, EnumHand hand, EnumFacing facing,
                                       CuboidRayTraceResult hitResult) {
-        if (!playerIn.isSneaking() && this.getWorld() != null && !this.getWorld().isRemote) {
-            MetaTileEntityUIFactory.INSTANCE.openUI(this.getHolder(), (EntityPlayerMP) playerIn);
-            return true;
-        } else {
-            return false;
-        }
+        return !playerIn.isSneaking() && (playerIn.world.isRemote || canEditScreen(playerIn)) &&
+                tryOpenMachineUI(playerIn);
     }
 
     @Override
@@ -831,7 +712,7 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         lastClickTime = playerIn.world.getTotalWorldTime();
         lastClickUUID = playerIn.getPersistentID();
         MultiblockControllerBase controller = this.getController();
-        if (controller != null && controller.getFrontFacing() == facing) {
+        if (controller != null && controller.isActive() && controller.getFrontFacing() == facing) {
             handleHitResultWithScale(playerIn, null, facing, false, hitResult);
         }
     }
@@ -840,14 +721,15 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
     @Override
     public void addInformation(ItemStack stack, @Nullable World player, List<String> tooltip, boolean advanced) {
         super.addInformation(stack, player, tooltip, advanced);
-        tooltip.add(I18n.format("gregtech.multiblock.monitor_screen.tooltip.1"));
-        tooltip.add(I18n.format("gregtech.multiblock.monitor_screen.tooltip.2"));
-        tooltip.add(I18n.format("gregtech.multiblock.monitor_screen.tooltip.3"));
+        tooltip.add(LocalizationUtils.format("gregtech.multiblock.monitor_screen.tooltip.1"));
+        tooltip.add(LocalizationUtils.format("gregtech.multiblock.monitor_screen.tooltip.2"));
+        tooltip.add(LocalizationUtils.format("gregtech.multiblock.monitor_screen.tooltip.3"));
     }
 
     @Override
     @SideOnly(Side.CLIENT)
-    public Pair<TextureAtlasSprite, Integer> getParticleTexture() {
+    @SuppressWarnings("rawtypes")
+    public Pair getParticleTexture() {
         return Pair.of(null, -1);
     }
 

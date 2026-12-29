@@ -3209,6 +3209,8 @@ metaitem.prospector.luv.name=Prospector's Scanner (LuV)
 metaitem.electric_prospector.lv.name=Electric Prospector's Scanner (LV)
 metaitem.electric_prospector.hv.name=Electric Prospector's Scanner (HV)
 metaitem.electric_prospector.luv.name=Electric Prospector's Scanner (LuV)
+metaitem.electric_prospector.zpm.name=Electric Prospector's Scanner (ZPM)
+metaitem.electric_prospector.uv.name=Electric Prospector's Scanner (UV)
 metaitem.prospector.mode.ores=§aOre Prospection Mode
 metaitem.prospector.mode.all_ores=§aOre Prospection Mode (incl. Small Ores)
 metaitem.prospector.mode.bedrock_fluid=§bFluid Prospection Mode
@@ -9649,6 +9651,7 @@ terminal.component.searching=searching
 
 # currently used in prospector
 terminal.prospector.list=All Resources
+terminal.prospector.dark_mode=Dark mode
 terminal.prospector.ore=Ore Data
 terminal.prospector.fluid=Fluid Deposit Data
 terminal.prospector.fluid.info=%s %s - %s%%
@@ -9668,6 +9671,26 @@ monitor.gui.title.argb=ARGB:
 monitor.gui.title.slot=Slot:
 monitor.gui.title.plugin=Plugin:
 monitor.gui.title.config=Config
+monitor.gui.target.unavailable=Target unavailable
+monitor.gui.target.active=Active
+monitor.gui.target.idle=Idle
+monitor.gui.target.enabled=Working enabled
+monitor.gui.target.disabled=Working disabled
+monitor.gui.target.progress=Progress
+monitor.gui.target.energy=Energy
+monitor.gui.target.part=Part (0 = host)
+monitor.gui.zoom=Zoom
+monitor.gui.pitch=Pitch
+monitor.gui.yaw=Yaw
+monitor.gui.spin=Spin
+monitor.gui.connect=Connections
+monitor.gui.rotation=Rotation
+monitor.gui.scale_x=X scale
+monitor.gui.scale_y=Y scale
+monitor.gui.flip_x=Flip across X axis
+monitor.gui.flip_y=Flip across Y axis
+monitor.gui.confirm=Confirm
+monitor.gui.clear=Clear
 
 fluid.tile.lava=Lava
 fluid.tile.water=Water

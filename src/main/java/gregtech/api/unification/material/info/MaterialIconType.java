@@ -1,6 +1,6 @@
 package gregtech.api.unification.material.info;
 
-import gregtech.api.gui.resources.ResourceHelper;
+import gregtech.client.utils.ResourceHelper;
 
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.common.FMLCommonHandler;

@@ -2,24 +2,18 @@ package gregtech.common.items.behaviors;
 
 import gregtech.api.GTValues;
 import gregtech.api.GregTechAPI;
-import gregtech.api.gui.GuiTextures;
-import gregtech.api.gui.ModularUI;
-import gregtech.api.gui.widgets.ClickButtonWidget;
-import gregtech.api.gui.widgets.ImageCycleButtonWidget;
-import gregtech.api.gui.widgets.SimpleTextWidget;
-import gregtech.api.gui.widgets.TextFieldWidget2;
 import gregtech.api.items.gui.ItemUIFactory;
-import gregtech.api.items.gui.PlayerInventoryHolder;
 import gregtech.api.items.metaitem.stats.IItemBehaviour;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.mui.factory.MetaItemGuiFactory;
 import gregtech.common.items.MetaItems;
 import gregtech.common.metatileentities.MetaTileEntityClipboard;
+import gregtech.common.mui.clipboard.ClipboardData;
+import gregtech.common.mui.clipboard.ClipboardEditor;
 
-import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
@@ -29,222 +23,31 @@ import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.world.World;
 
 import codechicken.lib.raytracer.RayTracer;
-
-import java.util.ArrayList;
-import java.util.List;
+import com.cleanroommc.modularui.factory.HandGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 
 import static gregtech.common.metatileentities.MetaTileEntities.CLIPBOARD_TILE;
 
 public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
 
-    public static final int MAX_PAGES = 25;
-    private static final int TEXT_COLOR = 0x1E1E1E;
+    public static final int MAX_PAGES = ClipboardData.MAX_PAGES;
 
     @Override
-    public ModularUI createUI(PlayerInventoryHolder holder, EntityPlayer entityPlayer) {
-        ModularUI.Builder builder = ModularUI.builder(GuiTextures.CLIPBOARD_BACKGROUND, 186, 263);
-        initNBT(holder.getCurrentItem());
-
-        List<TextFieldWidget2> textFields = new ArrayList<>();
-
-        builder.image(28, 28, 130, 12, GuiTextures.CLIPBOARD_TEXT_BOX);
-        textFields.add(new TextFieldWidget2(30, 30, 126, 9, () -> getTitle(holder), val -> setTitle(holder, val))
-                .setMaxLength(25)
-                .setCentered(true)
-                .setTextColor(TEXT_COLOR));
-
-        for (int i = 0; i < 8; i++) {
-            int finalI = i;
-            builder.widget(new ImageCycleButtonWidget(14, 55 + 22 * i, 15, 15, GuiTextures.CLIPBOARD_BUTTON, 4,
-                    () -> getButtonState(holder, finalI), (x) -> setButton(holder, finalI, x)));
-
-            builder.image(32, 58 + 22 * i, 140, 12, GuiTextures.CLIPBOARD_TEXT_BOX);
-            textFields.add(new TextFieldWidget2(34, 60 + 22 * i, 136, 9, () -> getString(holder, finalI),
-                    val -> setString(holder, finalI, val))
-                            .setMaxLength(23)
-                            .setTextColor(TEXT_COLOR));
-        }
-
-        for (TextFieldWidget2 textField : textFields) {
-            builder.widget(textField.setOnFocus(textField2 -> textFields.forEach(textField3 -> {
-                if (textField3 != textField2) {
-                    textField3.unFocus();
-                }
-            })));
-        }
-
-        builder.widget(new ClickButtonWidget(38, 231, 16, 16, "", (x) -> incrPageNum(holder, x.isShiftClick ? -10 : -1))
-                .setButtonTexture(GuiTextures.BUTTON_LEFT).setShouldClientCallback(true));
-        builder.widget(new ClickButtonWidget(132, 231, 16, 16, "", (x) -> incrPageNum(holder, x.isShiftClick ? 10 : 1))
-                .setButtonTexture(GuiTextures.BUTTON_RIGHT).setShouldClientCallback(true));
-        builder.widget(new SimpleTextWidget(93, 240, "", TEXT_COLOR,
-                () -> (getPageNum(holder) + 1) + " / " + MAX_PAGES, true));
-
-        builder.shouldColor(false);
-        return builder.build(holder, entityPlayer);
-    }
-
-    public static ModularUI createMTEUI(PlayerInventoryHolder holder, EntityPlayer entityPlayer) { // So that people
-                                                                                                   // don't click on any
-                                                                                                   // text fields
-        initNBT(holder.getCurrentItem());
-        ModularUI.Builder builder = ModularUI.builder(GuiTextures.CLIPBOARD_PAPER_BACKGROUND, 170, 238);
-
-        builder.image(18, 8, 130, 14, GuiTextures.CLIPBOARD_TEXT_BOX);
-        builder.widget(new SimpleTextWidget(20, 10, "", TEXT_COLOR, () -> getTitle(holder), true).setCenter(false));
-
-        for (int i = 0; i < 8; i++) {
-            int finalI = i;
-            builder.widget(new ImageCycleButtonWidget(6, 37 + 20 * i, 15, 15, GuiTextures.CLIPBOARD_BUTTON, 4,
-                    () -> getButtonState(holder, finalI), (x) -> setButton(holder, finalI, x)));
-            builder.image(22, 38 + 20 * i, 140, 12, GuiTextures.CLIPBOARD_TEXT_BOX);
-            builder.widget(new SimpleTextWidget(24, 40 + 20 * i, "", TEXT_COLOR, () -> getString(holder, finalI), true)
-                    .setCenter(false));
-        }
-
-        builder.widget(new ClickButtonWidget(30, 200, 16, 16, "", (x) -> incrPageNum(holder, x.isShiftClick ? -10 : -1))
-                .setButtonTexture(GuiTextures.BUTTON_LEFT).setShouldClientCallback(true));
-        builder.widget(new ClickButtonWidget(124, 200, 16, 16, "", (x) -> incrPageNum(holder, x.isShiftClick ? 10 : 1))
-                .setButtonTexture(GuiTextures.BUTTON_RIGHT).setShouldClientCallback(true));
-        builder.widget(new SimpleTextWidget(85, 208, "", TEXT_COLOR,
-                () -> (getPageNum(holder) + 1) + " / " + MAX_PAGES, true));
-
-        builder.shouldColor(false);
-        return builder.build(holder, entityPlayer);
-    }
-
-    private static NBTTagCompound getPageCompound(ItemStack stack) {
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack)) return null;
-        initNBT(stack);
-        NBTTagCompound root = stack.getTagCompound();
-        if (root == null) return null;
-        int pageNum = ItemBehaviorMath.clampPage(root.getInteger("PageIndex"), 0, MAX_PAGES);
-        return root.getCompoundTag("Page" + pageNum);
-    }
-
-    private static void setPageCompound(ItemStack stack, NBTTagCompound pageCompound) {
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return;
-        initNBT(stack);
-        NBTTagCompound root = stack.getTagCompound();
-        if (root == null) return;
-        int pageNum = ItemBehaviorMath.clampPage(root.getInteger("PageIndex"), 0, MAX_PAGES);
-        root.setTag("Page" + pageNum, pageCompound);
-    }
-
-    private static void initNBT(ItemStack stack) {
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return;
-        NBTTagCompound tagCompound = stack.getTagCompound();
-        if (tagCompound == null) {
-            tagCompound = new NBTTagCompound();
-            tagCompound.setShort("PageIndex", (short) 0);
-            tagCompound.setShort("TotalPages", (short) 0);
-
-            NBTTagCompound pageCompound = new NBTTagCompound();
-            pageCompound.setShort("ButStat", (short) 0);
-            pageCompound.setString("Title", "");
-            for (int i = 0; i < 8; i++) {
-                pageCompound.setString("Task" + i, "");
-            }
-
-            for (int i = 0; i < MAX_PAGES; i++) {
-                tagCompound.setTag("Page" + i, pageCompound.copy());
-            }
-
-            stack.setTagCompound(tagCompound);
-        }
-    }
-
-    private static void setButton(PlayerInventoryHolder holder, int pos, int newState) {
-        ItemStack stack = holder.getCurrentItem();
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return;
-        NBTTagCompound tagCompound = getPageCompound(stack);
-        if (tagCompound == null) return;
-        short buttonState = ItemBehaviorMath.setButtonBits(tagCompound.getShort("ButStat"), pos, newState);
-        tagCompound.setShort("ButStat", buttonState);
-        setPageCompound(stack, tagCompound);
-    }
-
-    private static int getButtonState(PlayerInventoryHolder holder, int pos) {
-        ItemStack stack = holder.getCurrentItem();
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return 0;
-        NBTTagCompound tagCompound = getPageCompound(stack);
-        if (tagCompound == null) return 0;
-        return ItemBehaviorMath.getButtonBits(tagCompound.getShort("ButStat"), pos);
-    }
-
-    private static void setString(PlayerInventoryHolder holder, int pos, String newString) {
-        ItemStack stack = holder.getCurrentItem();
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return;
-        NBTTagCompound tagCompound = getPageCompound(stack);
-        if (tagCompound == null) return;
-        tagCompound.setString("Task" + pos, newString);
-        setPageCompound(stack, tagCompound);
-    }
-
-    private static String getString(PlayerInventoryHolder holder, int pos) {
-        ItemStack stack = holder.getCurrentItem();
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return "";
-        NBTTagCompound tagCompound = getPageCompound(stack);
-        return tagCompound == null ? "" : tagCompound.getString("Task" + pos);
-    }
-
-    private static void setTitle(PlayerInventoryHolder holder, String newString) {
-        ItemStack stack = holder.getCurrentItem();
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return;
-        NBTTagCompound tagCompound = getPageCompound(stack);
-        if (tagCompound == null) return;
-        tagCompound.setString("Title", newString);
-        setPageCompound(stack, tagCompound);
-    }
-
-    private static String getTitle(PlayerInventoryHolder holder) {
-        ItemStack stack = holder.getCurrentItem();
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return "";
-        NBTTagCompound tagCompound = getPageCompound(stack);
-        return tagCompound == null ? "" : tagCompound.getString("Title");
-    }
-
-    private static int getPageNum(PlayerInventoryHolder holder) {
-        ItemStack stack = holder.getCurrentItem();
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return 0;
-        initNBT(stack);
-        NBTTagCompound tagCompound = stack.getTagCompound();
-        if (tagCompound == null) return 0;
-        return ItemBehaviorMath.clampPage(tagCompound.getInteger("PageIndex"), 0, MAX_PAGES);
-    }
-
-    private static void incrPageNum(PlayerInventoryHolder holder, int increment) {
-        ItemStack stack = holder.getCurrentItem();
-        if (!MetaItems.CLIPBOARD.isItemEqual(stack))
-            return;
-        initNBT(stack);
-        NBTTagCompound tagCompound = stack.getTagCompound();
-        if (tagCompound == null) return;
-
-        int currentIndex = tagCompound.getInteger("PageIndex");
-        tagCompound.setInteger("PageIndex", ItemBehaviorMath.clampPage(currentIndex, increment, MAX_PAGES));
-        stack.setTagCompound(tagCompound);
+    public ModularPanel buildUI(HandGuiData guiData, PanelSyncManager syncManager, UISettings settings) {
+        return ClipboardEditor.held(guiData, syncManager, settings);
     }
 
     @Override
     public ActionResult<ItemStack> onItemRightClick(World world, EntityPlayer player, EnumHand hand) {
         ItemStack heldItem = player.getHeldItem(hand);
-        if (!world.isRemote && RayTracer.retrace(player).typeOfHit != RayTraceResult.Type.BLOCK) { // So that the player
-                                                                                                   // doesn't place a
-                                                                                                   // clipboard before
-                                                                                                   // suddenly getting
-                                                                                                   // the GUI
-            PlayerInventoryHolder holder = new PlayerInventoryHolder(player, hand);
-            holder.openUI();
+        if (!world.isRemote && !player.isSpectator() && MetaItems.CLIPBOARD.isItemEqual(heldItem)) {
+            RayTraceResult hit = RayTracer.retrace(player);
+            if (hit == null || hit.typeOfHit != RayTraceResult.Type.BLOCK) {
+                if (ClipboardData.initialize(heldItem)) player.inventory.markDirty();
+                MetaItemGuiFactory.open(player, hand);
+            }
         }
         return ActionResult.newResult(EnumActionResult.SUCCESS, heldItem);
     }
@@ -252,37 +55,30 @@ public class ClipboardBehavior implements IItemBehaviour, ItemUIFactory {
     @Override
     public ActionResult<ItemStack> onItemUse(EntityPlayer player, World world, BlockPos pos, EnumHand hand,
                                              EnumFacing facing, float hitX, float hitY, float hitZ) {
-        if (!world.isRemote && facing.getAxis() != EnumFacing.Axis.Y) {
-            ItemStack heldItem = player.getHeldItem(hand).copy();
-            heldItem.setCount(1); // don't place multiple items at a time
-            // Make sure it's the right block
-            IBlockState testState = world.getBlockState(pos);
-            Block testBlock = testState.getBlock();
-            if (!testBlock.isAir(world.getBlockState(pos), world, pos) && testState.isSideSolid(world, pos, facing)) {
-                // Step away from the block so that you don't replace it, and then give it our fun blockstate
-                BlockPos shiftedPos = pos.offset(facing);
-                Block shiftedBlock = world.getBlockState(shiftedPos).getBlock();
-                if (shiftedBlock.isAir(world.getBlockState(shiftedPos), world, shiftedPos)) {
-                    IBlockState state = GregTechAPI.mteManager.getRegistry(GTValues.MODID).getBlock().getDefaultState();
-                    world.setBlockState(shiftedPos, state);
-                    // And manipulate it to our liking
-                    IGregTechTileEntity holder = (IGregTechTileEntity) world.getTileEntity(shiftedPos);
-                    if (holder != null) {
-                        MetaTileEntityClipboard clipboard = (MetaTileEntityClipboard) holder
-                                .setMetaTileEntity(CLIPBOARD_TILE);
-                        if (clipboard != null) {
-                            clipboard.initializeClipboard(heldItem);
-                            clipboard.setFrontFacing(facing.getOpposite());
-                            ItemStack returnedStack = player.getHeldItem(hand);
-                            if (!player.isCreative()) {
-                                returnedStack.setCount(player.getHeldItem(hand).getCount() - 1);
-                            }
-                            return ActionResult.newResult(EnumActionResult.SUCCESS, returnedStack);
-                        }
-                    }
-                }
-            }
+        ItemStack held = player.getHeldItem(hand);
+        if (world.isRemote || facing.getAxis() == EnumFacing.Axis.Y || player.isSpectator() ||
+                !MetaItems.CLIPBOARD.isItemEqual(held)) {
+            return ActionResult.newResult(EnumActionResult.PASS, held);
         }
-        return ActionResult.newResult(EnumActionResult.PASS, player.getHeldItem(hand));
+        IBlockState support = world.getBlockState(pos);
+        BlockPos target = pos.offset(facing);
+        if (support.getBlock().isAir(support, world, pos) || !support.isSideSolid(world, pos, facing) ||
+                !world.isAirBlock(target) || !world.isBlockModifiable(player, target) ||
+                !player.canPlayerEdit(target, facing, held)) {
+            return ActionResult.newResult(EnumActionResult.PASS, held);
+        }
+        IBlockState state = GregTechAPI.mteManager.getRegistry(GTValues.MODID).getBlock().getDefaultState();
+        if (!world.setBlockState(target, state)) return ActionResult.newResult(EnumActionResult.FAIL, held);
+        if (!(world.getTileEntity(target) instanceof IGregTechTileEntity holder) ||
+                !(holder.setMetaTileEntity(CLIPBOARD_TILE) instanceof MetaTileEntityClipboard clipboard)) {
+            if (world.getBlockState(target).getBlock() == state.getBlock()) world.setBlockToAir(target);
+            return ActionResult.newResult(EnumActionResult.FAIL, held);
+        }
+        ItemStack placed = held.copy();
+        placed.setCount(1);
+        clipboard.initializeClipboard(placed);
+        clipboard.setFrontFacing(facing.getOpposite());
+        if (!player.isCreative()) held.shrink(1);
+        return ActionResult.newResult(EnumActionResult.SUCCESS, held);
     }
 }

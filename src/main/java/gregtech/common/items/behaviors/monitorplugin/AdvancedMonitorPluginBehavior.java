@@ -1,9 +1,6 @@
 package gregtech.common.items.behaviors.monitorplugin;
 
 import gregtech.api.capability.GregtechDataCodes;
-import gregtech.api.gui.IUIHolder;
-import gregtech.api.gui.widgets.LabelWidget;
-import gregtech.api.gui.widgets.ToggleButtonWidget;
 import gregtech.api.items.behavior.MonitorPluginBaseBehavior;
 import gregtech.api.items.behavior.ProxyHolderPluginBehavior;
 import gregtech.api.metatileentity.MetaTileEntity;
@@ -14,191 +11,51 @@ import gregtech.api.pattern.PieceRuntime;
 import gregtech.api.pattern.PieceRuntimes;
 import gregtech.api.pattern.StructureRuntime;
 import gregtech.api.util.GTLog;
-import gregtech.client.renderer.scene.FBOWorldSceneRenderer;
-import gregtech.client.renderer.scene.WorldSceneRenderer;
-import gregtech.client.utils.RenderUtil;
-import gregtech.client.utils.TrackedDummyWorld;
-import gregtech.common.gui.widget.WidgetScrollBar;
-import gregtech.common.gui.widget.monitor.WidgetPluginConfig;
+import gregtech.api.util.world.ChunkUnloadChecks;
+import gregtech.client.renderer.monitor.AdvancedMonitorScene;
+import gregtech.common.covers.CoverDigitalInterface;
 import gregtech.common.metatileentities.multi.electric.centralmonitor.MetaTileEntityCentralMonitor;
-import gregtech.common.metatileentities.multi.electric.centralmonitor.MetaTileEntityMonitorScreen;
+import gregtech.common.mui.monitor.PluginEditor;
 
-import net.minecraft.block.state.IBlockState;
-import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
-import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RayTraceResult;
-import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-import codechicken.lib.render.BlockRenderer;
-import codechicken.lib.render.CCRenderState;
-import codechicken.lib.render.pipeline.ColourMultiplier;
-import codechicken.lib.vec.Cuboid6;
-import codechicken.lib.vec.Translation;
-import org.apache.commons.lang3.tuple.MutablePair;
-import org.apache.commons.lang3.tuple.Pair;
-import org.lwjgl.input.Mouse;
-import org.lwjgl.opengl.GL11;
-
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
 import java.util.Set;
-
-import javax.vecmath.Vector3f;
 
 public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
 
-    @SideOnly(Side.CLIENT)
-    private static Framebuffer FBO;
-    private static final int RESOLUTION = 1080;
-
-    private float scale;
-    private int rotationPitch;
+    private static long nextRevision;
+    private float scale = 0.6F;
+    private int rotationPitch = 45;
     private int rotationYaw;
     private float spin;
     private boolean connect;
-
-    // run-time
-    @SideOnly(Side.CLIENT)
-    private FBOWorldSceneRenderer worldSceneRenderer;
-    @SideOnly(Side.CLIENT)
-    private Map<BlockPos, Pair<List<MetaTileEntityMonitorScreen>, Vector3f>> connections;
-    @SideOnly(Side.CLIENT)
-    private Vector3f center;
-    @SideOnly(Side.CLIENT)
-    private double[] lastMouse;
-    private boolean isValid;
+    private long revision;
     private long lastLifecycleGeneration = -1L;
+    private long monitorGeneration;
+    private long pluginGeneration;
+    private StructureRuntime trackedRuntime;
+    private MultiblockControllerBase controller;
+    private MetaTileEntityCentralMonitor monitor;
+    private CoverDigitalInterface proxy;
     Set<BlockPos> validPos;
 
     @SideOnly(Side.CLIENT)
-    private void createWorldScene() {
-        if (this.screen == null || this.screen.getWorld() == null) return;
-        isValid = true;
-        World world = this.screen.getWorld();
-        int minX = Integer.MAX_VALUE;
-        int minY = Integer.MAX_VALUE;
-        int minZ = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE;
-        int maxY = Integer.MIN_VALUE;
-        int maxZ = Integer.MIN_VALUE;
-        for (BlockPos pos : validPos) {
-            minX = Math.min(minX, pos.getX());
-            minY = Math.min(minY, pos.getY());
-            minZ = Math.min(minZ, pos.getZ());
-            maxX = Math.max(maxX, pos.getX());
-            maxY = Math.max(maxY, pos.getY());
-            maxZ = Math.max(maxZ, pos.getZ());
-        }
-        if (FBO == null) {
-            FBO = new Framebuffer(RESOLUTION, RESOLUTION, true);
-        }
-        TrackedDummyWorld dummyWorld = new TrackedDummyWorld(world);
-        dummyWorld.setRenderFilter(pos -> validPos.contains(pos));
-        worldSceneRenderer = new FBOWorldSceneRenderer(dummyWorld, FBO);
-        worldSceneRenderer.addRenderedBlocks(validPos);
-        center = new Vector3f((minX + maxX) / 2f + 0.5f, (minY + maxY) / 2f + 0.5f, (minZ + maxZ) / 2f + 0.5f);
-        worldSceneRenderer.setCameraLookAt(center, 10 / scale, Math.toRadians(rotationPitch),
-                Math.toRadians(rotationYaw));
-        worldSceneRenderer.setBeforeWorldRender(this::renderBefore);
-        worldSceneRenderer.setAfterWorldRender(this::renderAfter);
-        worldSceneRenderer.setOnLookingAt(rayTrace -> renderBlockOverLay(rayTrace.getBlockPos()));
-    }
-
-    @SideOnly(Side.CLIENT)
-    private void renderBefore(WorldSceneRenderer renderer) {
-        if (spin > 0 && lastMouse == null) {
-            worldSceneRenderer.setCameraLookAt(center, 10 / scale, Math.toRadians(rotationPitch),
-                    Math.toRadians(rotationYaw));
-        }
-    }
-
-    @SideOnly(Side.CLIENT)
-    private void renderAfter(WorldSceneRenderer renderer) {
-        if (lastMouse != null) {
-            int mouseX = (int) (RESOLUTION * lastMouse[0]);
-            int mouseY = (int) (RESOLUTION * (1 - (lastMouse[1])));
-            Vector3f hitPos = WorldSceneRenderer.unProject(mouseX, mouseY);
-            Vec3d eyePos = new Vec3d(renderer.getEyePos().x, renderer.getEyePos().y, renderer.getEyePos().z);
-            hitPos.scale(2); // Double view range to ensure pos can be seen.
-            Vec3d endPos = new Vec3d((hitPos.x - eyePos.x), (hitPos.y - eyePos.y), (hitPos.z - eyePos.z));
-            double min = Float.MAX_VALUE;
-            BlockPos pos = null;
-            for (BlockPos core : validPos) {
-                IBlockState blockState = renderer.world.getBlockState(core);
-                if (blockState.getBlock() == Blocks.AIR) {
-                    continue;
-                }
-                RayTraceResult hit = blockState.collisionRayTrace(renderer.world, core, eyePos, endPos);
-                if (hit != null && hit.typeOfHit != RayTraceResult.Type.MISS) {
-                    double dist = eyePos.distanceTo(new Vec3d(hit.getBlockPos()));
-                    if (dist < min) {
-                        min = dist;
-                        pos = hit.getBlockPos();
-                    }
-                }
-            }
-            if (pos != null) {
-                renderBlockOverLay(pos);
-            }
-        }
-        if (connect && connections != null) {
-            for (Map.Entry<BlockPos, Pair<List<MetaTileEntityMonitorScreen>, Vector3f>> entry : connections
-                    .entrySet()) {
-                BlockPos pos = entry.getKey();
-                Vector3f winPos = WorldSceneRenderer.project(pos);
-                entry.getValue().setValue(winPos);
-                if (winPos != null) {
-                    renderBlockOverLay(pos);
-                }
-            }
-        }
-    }
-
-    @SideOnly(Side.CLIENT)
-    private void renderBlockOverLay(BlockPos pos) {
-        GlStateManager.enableBlend();
-        GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-        GlStateManager.translate((pos.getX() + 0.5), (pos.getY() + 0.5), (pos.getZ() + 0.5));
-        GlStateManager.scale(1.01, 1.01, 1.01);
-        Tessellator tessellator = Tessellator.getInstance();
-        GlStateManager.disableTexture2D();
-        CCRenderState renderState = CCRenderState.instance();
-        renderState.startDrawing(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR, tessellator.getBuffer());
-        ColourMultiplier multiplier = new ColourMultiplier(0);
-        renderState.setPipeline(new Translation(-0.5, -0.5, -0.5), multiplier);
-        BlockRenderer.BlockFace blockFace = new BlockRenderer.BlockFace();
-        renderState.setModel(blockFace);
-        for (EnumFacing renderSide : EnumFacing.VALUES) {
-            multiplier.colour = RenderUtil.packColor(255, 255, 255, 100);
-            blockFace.loadCuboidFace(Cuboid6.full, renderSide.getIndex());
-            renderState.render();
-        }
-        renderState.draw();
-        GlStateManager.scale(1 / 1.01, 1 / 1.01, 1 / 1.01);
-        GlStateManager.translate(-(pos.getX() + 0.5), -(pos.getY() + 0.5), -(pos.getZ() + 0.5));
-        GlStateManager.enableTexture2D();
-
-        GlStateManager.color(1, 1, 1, 1);
-    }
+    private AdvancedMonitorScene scene;
+    private boolean sceneChanged;
+    private boolean configChanged;
 
     public void setConfig(float scale, int rY, int rX, float spin, boolean connect) {
         if (this.scale == scale && this.rotationPitch == rY && this.rotationYaw == rX && this.spin == spin &&
@@ -211,12 +68,8 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
         this.rotationYaw = rX;
         this.spin = spin;
         this.connect = connect;
-        if (this.screen == null || this.screen.getWorld() == null) return;
-        if (this.screen.getWorld().isRemote) {
-            if (worldSceneRenderer != null) {
-                worldSceneRenderer.setCameraLookAt(center, 10 / scale, Math.toRadians(rY), Math.toRadians(rX));
-            }
-        } else {
+        configChanged = true;
+        if (screen != null && screen.getWorld() != null && !screen.getWorld().isRemote) {
             writePluginData(GregtechDataCodes.UPDATE_PLUGIN_CONFIG, buffer -> {
                 buffer.writeFloat(scale);
                 buffer.writeVarInt(rY);
@@ -229,75 +82,107 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
     }
 
     @Override
+    public void buildConfig(PluginEditor editor) {
+        editor.slider(0, "monitor.gui.zoom", 0.3, 2, 0.1, () -> scale,
+                value -> setConfig((float) value, rotationPitch, rotationYaw, spin, connect));
+        editor.slider(1, "monitor.gui.pitch", 0, 360, 1, () -> rotationPitch,
+                value -> setConfig(scale, (int) value, rotationYaw, spin, connect));
+        editor.slider(2, "monitor.gui.yaw", -90, 90, 1, () -> rotationYaw,
+                value -> setConfig(scale, rotationPitch, (int) value, spin, connect));
+        editor.slider(3, "monitor.gui.spin", 0, 2, 0.1, () -> spin,
+                value -> setConfig(scale, rotationPitch, rotationYaw, (float) value, connect));
+        editor.toggle(4, "monitor.gui.connect", () -> connect,
+                value -> setConfig(scale, rotationPitch, rotationYaw, spin, value));
+    }
+
+    @Override
+    public void applyConfig(int field, PacketBuffer buf) {
+        if (field == 4) {
+            if (buf.readableBytes() != 1) return;
+            int value = buf.readUnsignedByte();
+            if (value <= 1) setConfig(scale, rotationPitch, rotationYaw, spin, value == 1);
+            return;
+        }
+        if (buf.readableBytes() != Float.BYTES) return;
+        float value = buf.readFloat();
+        if (!Float.isFinite(value) || ((field == 1 || field == 2) && value != (int) value)) return;
+        switch (field) {
+            case 0 -> setConfig(value, rotationPitch, rotationYaw, spin, connect);
+            case 1 -> setConfig(scale, (int) value, rotationYaw, spin, connect);
+            case 2 -> setConfig(scale, rotationPitch, (int) value, spin, connect);
+            case 3 -> setConfig(scale, rotationPitch, rotationYaw, value, connect);
+        }
+    }
+
+    @Override
     public void update() {
         super.update();
-        if (this.screen.getOffsetTimer() % 20 == 0) {
-            if (this.screen.getWorld().isRemote) { // check connections
-                if (worldSceneRenderer == null && validPos != null && validPos.size() > 0) {
-                    createWorldScene();
-                }
-                if (this.connect && worldSceneRenderer != null &&
-                        this.screen.getController() instanceof MetaTileEntityCentralMonitor) {
-                    if (connections == null) connections = new HashMap<>();
-                    connections.clear();
-                    for (MetaTileEntityMonitorScreen[] monitorScreens : ((MetaTileEntityCentralMonitor) this.screen
-                            .getController()).screens) {
-                        for (MetaTileEntityMonitorScreen screen : monitorScreens) {
-                            if (screen != null && screen.plugin instanceof FakeGuiPluginBehavior &&
-                                    ((FakeGuiPluginBehavior) screen.plugin).getHolder() == this.holder) {
-                                MetaTileEntity met = ((FakeGuiPluginBehavior) screen.plugin).getRealMTE();
-                                if (met != null) {
-                                    BlockPos pos = met.getPos();
-                                    Pair<List<MetaTileEntityMonitorScreen>, Vector3f> tuple = connections
-                                            .getOrDefault(pos, new MutablePair<>(new ArrayList<>(), null));
-                                    tuple.getLeft().add(screen);
-                                    connections.put(pos, tuple);
-                                }
-                            }
-                        }
-                    }
-                }
-            } else { // check multi-block valid
-                if (holder != null && holder.getMetaTileEntity() instanceof MultiblockControllerBase) {
-                    MultiblockControllerBase entity = (MultiblockControllerBase) holder.getMetaTileEntity();
-                    if (entity.isStructureFormed()) {
-                        StructureRuntime runtime = entity.getStructureRuntime();
-                        long generation = runtime != null ? runtime.getLifecycleGeneration() : -1L;
-                        if (shouldRefreshFormedPositions(isValid, generation, lastLifecycleGeneration)) {
-                            Set<BlockPos> formedPositions = getCommittedFormedPositions(entity);
-                            lastLifecycleGeneration = generation;
-                            if (!formedPositions.isEmpty()) {
-                                if (!formedPositions.equals(validPos)) {
-                                    validPos = formedPositions;
-                                    writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, buf -> {
-                                        buf.writeVarInt(validPos.size());
-                                        for (BlockPos pos : validPos) {
-                                            buf.writeBlockPos(pos);
-                                        }
-                                    });
-                                }
-                                isValid = true;
-                            } else if (isValid) {
-                                writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS,
-                                        buf -> buf.writeVarInt(0));
-                                validPos = null;
-                                isValid = false;
-                            }
-                        }
-                    } else if (isValid || lastLifecycleGeneration != -1L) {
-                        if (isValid) {
-                            writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, buf -> buf.writeVarInt(0));
-                        }
-                        validPos = null;
-                        isValid = false;
-                        lastLifecycleGeneration = -1L;
-                    }
-                }
-            }
+        if (screen == null || screen.getWorld() == null) return;
+        if (screen.getWorld().isRemote) {
+            updateScene();
+        } else if (screen.getOffsetTimer() % 20 == 0) {
+            refreshPositions();
         }
-        if (this.screen.getWorld().isRemote && spin > 0 && lastMouse == null) {
-            rotationPitch = MonitorPluginMath.nextSpinPitch(rotationPitch, spin);
+    }
+
+    @Override
+    protected void onHolderChanged(IGregTechTileEntity lastHolder) {
+        if (screen != null && screen.getWorld() != null && !screen.getWorld().isRemote) {
+            clearPositions();
         }
+    }
+
+    private void clearPositions() {
+        trackedRuntime = null;
+        controller = null;
+        monitor = null;
+        proxy = null;
+        lastLifecycleGeneration = -1L;
+        revision = 0;
+        if (validPos == null) return;
+        validPos = null;
+        writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, this::writePositions);
+    }
+
+    private void refreshPositions() {
+        World world = screen.getWorld();
+        if (screen.plugin != this || !screen.isValid() || screen.mode != CoverDigitalInterface.MODE.PROXY ||
+                !(screen.peekActiveController() instanceof MetaTileEntityCentralMonitor currentMonitor) ||
+                screen.coverPos == null || !currentMonitor.hasMonitorCover(screen.coverPos) ||
+                !ChunkUnloadChecks.isBlockActiveAndLoaded(world, screen.coverPos.getPos()) ||
+                holder == null || holder != screen.getHolderFromPos(screen.coverPos.getPos()) ||
+                !(holder.getMetaTileEntity() instanceof MultiblockControllerBase current) ||
+                current.getHolder() != holder || !current.isValid() || !current.isStructureFormed()) {
+            clearPositions();
+            return;
+        }
+        CoverDigitalInterface cover = screen.getCoverFromPosSide(screen.coverPos);
+        if (cover == null || !cover.isProxy() || cover.getCoveredTE() != holder ||
+                cover.getCoveredFacing() != screen.coverPos.getFacing()) {
+            clearPositions();
+            return;
+        }
+        StructureRuntime runtime = current.getStructureRuntime();
+        long generation = runtime == null ? -1L : runtime.getLifecycleGeneration();
+        boolean same = runtime == trackedRuntime && current == controller && monitor == currentMonitor &&
+                proxy == cover && monitorGeneration == currentMonitor.getScreenGeneration() &&
+                pluginGeneration == screen.getPluginGeneration();
+        if (!shouldRefreshFormedPositions(same, generation, lastLifecycleGeneration)) return;
+        Set<BlockPos> positions = getCommittedFormedPositions(current);
+        if (positions.isEmpty()) {
+            clearPositions();
+            return;
+        }
+        trackedRuntime = runtime;
+        controller = current;
+        monitor = currentMonitor;
+        proxy = cover;
+        monitorGeneration = currentMonitor.getScreenGeneration();
+        pluginGeneration = screen.getPluginGeneration();
+        lastLifecycleGeneration = generation;
+        validPos = positions;
+        revision = ++nextRevision;
+        writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, this::writePositions);
     }
 
     private Set<BlockPos> getCommittedFormedPositions(MultiblockControllerBase controller) {
@@ -327,36 +212,16 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
     }
 
     @Override
-    public WidgetPluginConfig customUI(WidgetPluginConfig widgetGroup, IUIHolder holder, EntityPlayer entityPlayer) {
-        return widgetGroup.setSize(260, 170)
-                .widget(new WidgetScrollBar(25, 20, 210, 0.3f, 2, 0.1f,
-                        value -> setConfig(value, this.rotationPitch, this.rotationYaw, this.spin, this.connect))
-                                .setTitle("zoom", 0XFFFFFFFF).setInitValue(this.scale))
-                .widget(new WidgetScrollBar(25, 40, 210, 0, 360, 1,
-                        value -> setConfig(this.scale, value.intValue(), this.rotationYaw, this.spin, this.connect))
-                                .setTitle("rotationPitch", 0XFFFFFFFF).setInitValue(this.rotationPitch))
-                .widget(new WidgetScrollBar(25, 60, 210, -90, 90, 1,
-                        value -> setConfig(this.scale, this.rotationPitch, value.intValue(), this.spin, this.connect))
-                                .setTitle("rotationYaw", 0XFFFFFFFF).setInitValue(this.rotationYaw))
-                .widget(new WidgetScrollBar(25, 100, 210, 0, 2, 0.1f,
-                        value -> setConfig(this.scale, this.rotationPitch, this.rotationYaw, value, this.connect))
-                                .setTitle("spinDur", 0XFFFFFFFF).setInitValue(this.spin))
-                .widget(new LabelWidget(25, 135, "Fake GUI:", 0XFFFFFFFF))
-                .widget(new ToggleButtonWidget(80, 130, 20, 20, () -> this.connect,
-                        state -> setConfig(this.scale, this.rotationPitch, this.rotationYaw, this.spin, state)));
-    }
-
-    @Override
     public void writeInitialSyncData(PacketBuffer buf) {
         super.writeInitialSyncData(buf);
-        if (validPos != null && validPos.size() > 0) {
-            buf.writeVarInt(validPos.size());
-            for (BlockPos pos : validPos) {
-                buf.writeBlockPos(pos);
-            }
-        } else {
-            buf.writeVarInt(0);
-        }
+        writePositions(buf);
+    }
+
+    private void writePositions(PacketBuffer buf) {
+        buf.writeVarInt(validPos == null ? 0 : validPos.size());
+        if (validPos == null || validPos.isEmpty()) return;
+        buf.writeLong(revision);
+        for (BlockPos pos : validPos) buf.writeBlockPos(pos);
     }
 
     @Override
@@ -382,6 +247,7 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
         this.rotationYaw = data.hasKey("rX") ? MathHelper.clamp(data.getInteger("rX"), -90, 90) : 0;
         this.spin = data.hasKey("spin") ? MonitorPluginMath.sanitizeSpin(data.getFloat("spin"), 0f) : 0f;
         this.connect = data.hasKey("connect") && data.getBoolean("connect");
+        configChanged = true;
     }
 
     @Override
@@ -404,34 +270,24 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
             this.rotationYaw = newYaw;
             this.spin = newSpin;
             this.connect = newConnect;
-            if (worldSceneRenderer != null && center != null) {
-                worldSceneRenderer.setCameraLookAt(center, 10 / scale, Math.toRadians(rotationPitch),
-                        Math.toRadians(rotationYaw));
-            }
+            configChanged = true;
         }
     }
 
     private void loadValidPos(PacketBuffer buf) {
+        sceneChanged = true;
+        revision = 0;
+        validPos = null;
         int size = buf.readVarInt();
-        if (!MonitorPluginMath.isValidPacketArrayLength(size, buf.readableBytes(), Long.BYTES)) {
+        if (size == 0) return;
+        if (!MonitorPluginMath.isValidPacketArrayLength(size, buf.readableBytes() - Long.BYTES, Long.BYTES)) {
             GTLog.logger.error("Rejected invalid advanced monitor validPos count {} ({} bytes readable)",
                     size, buf.readableBytes());
-            validPos = null;
-            worldSceneRenderer = null;
-            isValid = false;
             return;
         }
-        if (size > 0) {
-            validPos = new HashSet<>(size);
-            for (int i = 0; i < size; i++) {
-                validPos.add(buf.readBlockPos());
-            }
-            createWorldScene();
-        } else {
-            validPos = null;
-            worldSceneRenderer = null;
-            isValid = false;
-        }
+        revision = buf.readLong();
+        validPos = new HashSet<>(size);
+        for (int i = 0; i < size; i++) validPos.add(buf.readBlockPos());
     }
 
     static boolean shouldRefreshFormedPositions(boolean isValid, long generation, long lastLifecycleGeneration) {
@@ -444,56 +300,49 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
 
     @Override
     public void readPluginAction(EntityPlayerMP player, int id, PacketBuffer buf) {
-        if (id == GregtechDataCodes.ACTION_PLUGIN_CONFIG) { // open GUI
-            if (buf.readableBytes() != Long.BYTES) {
-                GTLog.logger.error("Rejected malformed monitor block selection from {}", player.getName());
-                return;
-            }
-            BlockPos pos = buf.readBlockPos();
-            World world = this.screen == null ? null : this.screen.getWorld();
-            if (world == null || !this.isValid || this.validPos == null || !this.validPos.contains(pos) ||
-                    !world.isBlockLoaded(pos, false)) {
-                GTLog.logger.error("Rejected out-of-structure or unloaded monitor interaction {} from {}",
-                        pos, player.getName());
-                return;
-            }
-            if (player.isSpectator() || !canModifyInteraction(false, world.isBlockModifiable(player, pos),
-                    world.isBlockModifiable(player, this.screen.getPos()))) {
-                GTLog.logger.error("Rejected unmodifiable monitor interaction {} from {} at {}",
-                        pos, player.getName(), this.screen.getPos());
-                return;
-            }
-            TileEntity tileEntity = world.getTileEntity(pos);
-            if (tileEntity instanceof IGregTechTileEntity && ((IGregTechTileEntity) tileEntity).isValid()) {
-                ((IGregTechTileEntity) tileEntity).getMetaTileEntity().onRightClick(player, EnumHand.MAIN_HAND,
-                        ((IGregTechTileEntity) tileEntity).getMetaTileEntity().getFrontFacing(), null);
-            }
-        }
+        if (id != GregtechDataCodes.ACTION_PLUGIN_CONFIG || buf.readableBytes() != 2 * Long.BYTES ||
+                player == null || player.isSpectator() || !player.isEntityAlive() ||
+                player.openContainer != player.inventoryContainer || screen == null ||
+                screen.getWorld() != player.world || !screen.isMonitorPowered() || !screen.canEditScreen(player)) return;
+        screen.refreshPlugin();
+        if (screen == null || screen.plugin != this) return;
+        long expected = buf.readLong();
+        BlockPos pos = buf.readBlockPos();
+        if (expected != revision || validPos == null || !validPos.contains(pos)) return;
+        refreshPositions();
+        if (revision != expected || controller == null || !getCommittedFormedPositions(controller).contains(pos) ||
+                !ChunkUnloadChecks.isBlockActiveAndLoaded(player.world, pos) ||
+                !player.getServerWorld().getPlayerChunkMap().isPlayerWatchingChunk(player,
+                        pos.getX() >> 4, pos.getZ() >> 4)) return;
+        IGregTechTileEntity member = screen.getHolderFromPos(pos);
+        MetaTileEntity target = member == null ? null : member.getMetaTileEntity();
+        if (target == null || target.getHolder() != member || !target.isValid() ||
+                !canModifyInteraction(player.isSpectator(), modifiable(player, target), screen.canBeModifiedBy(player)) ||
+                !modifiable(player, controller)) return;
+        if (screen.traceMonitorHit(player) != null) target.tryOpenMachineUI(player);
+    }
+
+    private static boolean modifiable(EntityPlayerMP player, MetaTileEntity machine) {
+        return machine.canBeModifiedBy(player) && player.world.isBlockModifiable(player, machine.getPos()) &&
+                player.canPlayerEdit(machine.getPos(), machine.getFrontFacing(), player.getHeldItemMainhand());
     }
 
     @Override
     public boolean onClickLogic(EntityPlayer playerIn, EnumHand hand, EnumFacing facing, boolean isRight, double x,
                                 double y) {
-        if (this.screen.getWorld().isRemote) {
-            if (this.worldSceneRenderer != null) {
-                RayTraceResult rayTrace = this.worldSceneRenderer.screenPos2BlockPosFace((int) (x * RESOLUTION),
-                        (int) ((1 - y) * RESOLUTION));
-                if (rayTrace != null && isRight) {
-                    writePluginAction(GregtechDataCodes.ACTION_PLUGIN_CONFIG,
-                            buf -> buf.writeBlockPos(rayTrace.getBlockPos()));
-                }
-            }
-        }
+        if (isRight && screen != null && screen.getWorld().isRemote) clickScene(x, y);
         return true;
     }
 
-    @Override
-    protected void onHolderChanged(IGregTechTileEntity lastHolder) {
-        if (!this.screen.getWorld().isRemote) {
-            validPos = null;
-            isValid = false;
-            lastLifecycleGeneration = -1L;
-            writePluginData(GregtechDataCodes.UPDATE_ADVANCED_VALID_POS, buf -> buf.writeVarInt(0));
+    @SideOnly(Side.CLIENT)
+    private void clickScene(double x, double y) {
+        if (scene == null || sceneChanged || configChanged) return;
+        BlockPos pos = scene.hit(x, y);
+        if (pos != null) {
+            writePluginAction(GregtechDataCodes.ACTION_PLUGIN_CONFIG, buf -> {
+                buf.writeLong(revision);
+                buf.writeBlockPos(pos);
+            });
         }
     }
 
@@ -502,59 +351,40 @@ public class AdvancedMonitorPluginBehavior extends ProxyHolderPluginBehavior {
         return new AdvancedMonitorPluginBehavior();
     }
 
+    @SideOnly(Side.CLIENT)
+    private void updateScene() {
+        if (sceneChanged) releaseClientResources();
+        if (scene == null) return;
+        configureScene();
+        scene.tick();
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void configureScene() {
+        if (configChanged) {
+            scene.configure(scale, rotationPitch, rotationYaw, spin, connect);
+            configChanged = false;
+        }
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void releaseClientResources() {
+        if (scene != null) scene.close();
+        scene = null;
+        sceneChanged = false;
+    }
+
     @Override
     @SideOnly(Side.CLIENT)
     public void renderPlugin(float partialTicks, RayTraceResult rayTraceResult) {
-        if (worldSceneRenderer != null && this.screen != null) {
-            GlStateManager.pushMatrix();
-            GlStateManager.translate(-0.5, -0.5, 0.01);
-            double[] currentMouse = this.screen.checkLookingAt(rayTraceResult);
-            if (currentMouse != null) {
-                worldSceneRenderer.render(0, 0, 1, 1, (float) currentMouse[0], (float) currentMouse[1]);
-                if (lastMouse != null) {
-                    if (Mouse.isButtonDown(0)) {
-                        rotationPitch += (currentMouse[0] - lastMouse[0]) * 300;
-                        rotationPitch = rotationPitch % 360;
-                        rotationYaw = (int) MathHelper.clamp(rotationYaw + (currentMouse[1] - lastMouse[1]) * 300,
-                                -89.9, 89.9);
-                    }
-                    worldSceneRenderer.setCameraLookAt(center, 10 / scale, Math.toRadians(rotationPitch),
-                            Math.toRadians(rotationYaw));
-                }
-            } else {
-                worldSceneRenderer.render(0, 0, 1, 1, 0, 0);
-            }
-
-            lastMouse = currentMouse;
-
-            if (this.connect && connections != null) {
-                GlStateManager.scale(1 / this.screen.scale, 1 / this.screen.scale, 1);
-                for (Pair<List<MetaTileEntityMonitorScreen>, Vector3f> tuple : connections.values()) {
-                    Vector3f origin = tuple.getRight();
-                    List<MetaTileEntityMonitorScreen> screens = tuple.getLeft();
-                    if (origin != null) {
-                        float oX = (origin.x / RESOLUTION - 0.025f) * this.screen.scale;
-                        float oY = (1 - origin.y / RESOLUTION) * this.screen.scale;
-                        RenderUtil.renderRect(oX, oY, 0.05f, 0.05f, 0.002f, 0XFFFFFF00);
-                        for (MetaTileEntityMonitorScreen screen : screens) {
-                            float dX = screen.getX() - this.screen.getX() - 0.025f;
-                            float dY = screen.getY() - this.screen.getY() + screen.scale / 2 - 0.025f;
-                            float rX = screen.getX() - this.screen.getX() + screen.scale - 0.025f;
-                            float rY = screen.getY() - this.screen.getY() + screen.scale / 2 - 0.025f;
-                            if ((oX - dX) * (oX - dX) + (oY - dY) * (oY - dY) >
-                                    (oX - rX) * (oX - rX) + (oY - rY) * (oY - rY)) {
-                                dX = rX;
-                                dY = rY;
-                            }
-                            RenderUtil.renderRect(dX, dY, 0.05f, 0.05f, 0.002f, screen.frameColor);
-                            RenderUtil.renderLine(oX + 0.025f, oY + 0.025f, dX + 0.025f, dY + 0.025f, 0.01f,
-                                    screen.frameColor);
-                        }
-                    }
-
-                }
-            }
-            GlStateManager.popMatrix();
+        if (sceneChanged) releaseClientResources();
+        if (validPos == null || validPos.isEmpty() || screen == null || screen.getWorld() == null) return;
+        if (scene == null) {
+            scene = new AdvancedMonitorScene(screen, validPos);
+            configChanged = true;
         }
+        configureScene();
+        scene.render(rayTraceResult);
     }
 }

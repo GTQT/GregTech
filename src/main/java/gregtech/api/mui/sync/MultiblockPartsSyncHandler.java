@@ -1,10 +1,8 @@
 package gregtech.api.mui.sync;
 
 import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.metatileentity.MetaTileEntityUIFactory;
 import gregtech.api.metatileentity.multiblock.IMultiblockPart;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
-import gregtech.api.mui.factory.MetaTileEntityGuiFactory;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -91,23 +89,17 @@ public class MultiblockPartsSyncHandler extends SyncHandler {
         BlockPos pos = buf.readBlockPos();
         PanelSyncManager syncManager = getSyncManager();
         EntityPlayer player = syncManager == null ? null : syncManager.getPlayer();
-        if (player == null) return;
+        if (!(player instanceof EntityPlayerMP serverPlayer)) return;
 
-        openPart(player, pos);
+        openPart(serverPlayer, pos);
     }
 
-    private void openPart(@NotNull EntityPlayer player, @NotNull BlockPos pos) {
+    private void openPart(@NotNull EntityPlayerMP player, @NotNull BlockPos pos) {
         for (IMultiblockPart part : controller.getMultiblockParts()) {
             if (!(part instanceof MetaTileEntity mte)) continue;
-            if (!mte.getPos().equals(pos) || !mte.isValid()) continue;
+            if (!mte.isValid() || !pos.equals(mte.getPos())) continue;
 
-            // 不是每个仓都有界面（例如纯数据仓）。MUI2 工厂不判空，空面板会在客户端
-            // WidgetTree.collectSyncValues 里 NPE；旧式工厂对 createUI()==null 是安全的空操作。
-            if (mte.usesMui2()) {
-                MetaTileEntityGuiFactory.open(player, mte);
-            } else if (player instanceof EntityPlayerMP serverPlayer) {
-                MetaTileEntityUIFactory.INSTANCE.openUI(mte.getHolder(), serverPlayer);
-            }
+            mte.tryOpenMachineUI(player);
             return;
         }
     }

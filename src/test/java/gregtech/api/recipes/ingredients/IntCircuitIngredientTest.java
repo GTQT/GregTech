@@ -1,6 +1,5 @@
 package gregtech.api.recipes.ingredients;
 
-import gregtech.api.items.gui.PlayerInventoryHolder;
 import gregtech.api.items.metaitem.MetaItem;
 import gregtech.api.items.metaitem.StandardMetaItem;
 import gregtech.api.modules.IModuleManager;
@@ -15,7 +14,6 @@ import net.minecraft.item.ItemStack;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -23,8 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 class IntCircuitIngredientTest {
 
@@ -128,7 +124,7 @@ class IntCircuitIngredientTest {
     }
 
     @Test
-    void publicWrappersAndPlayerInventoryHolderDelegateToSeams() {
+    void publicConfigurationEditsLeaveCachedInputStackUnchanged() {
         IntCircuitIngredient c5 = new IntCircuitIngredient(5);
         ItemStack[] stacks = c5.getInputStacks();
         assertSame(stacks, c5.getInputStacks());
@@ -144,11 +140,6 @@ class IntCircuitIngredientTest {
         IntCircuitIngredient.setCircuitConfiguration(created, 8);
         IntCircuitIngredient.adjustConfiguration(created, 2);
         assertEquals(10, IntCircuitIngredient.getCircuitConfiguration(created));
-
-        PlayerInventoryHolder holder = Mockito.mock(PlayerInventoryHolder.class);
-        when(holder.getCurrentItem()).thenReturn(created);
-        IntCircuitIngredient.adjustConfiguration(holder, 3);
-        assertEquals(13, IntCircuitIngredient.getCircuitConfiguration(created));
-        verify(holder).markAsDirty();
+        assertEquals(5, IntCircuitIngredient.getCircuitConfiguration(stacks[0]));
     }
 }

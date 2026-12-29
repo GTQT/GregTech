@@ -55,5 +55,6 @@ class SteamMui2DispatchTest {
         assertSame(expectedMap, machine.getRecipeMap(), variant);
         assertTrue(expectedMap.getRecipeMapUI().usesMui2(), variant);
         assertTrue(machine.usesMui2(), variant);
+        assertTrue(machine.hasMachineUI(), variant);
     }
 }
