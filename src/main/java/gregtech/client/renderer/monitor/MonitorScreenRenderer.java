@@ -1,6 +1,7 @@
 package gregtech.client.renderer.monitor;
 
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.client.utils.RenderUtil;
 import gregtech.common.covers.CoverDigitalInterface;
 import gregtech.common.metatileentities.multi.electric.centralmonitor.MetaTileEntityMonitorScreen;
@@ -45,8 +46,6 @@ public final class MonitorScreenRenderer {
 
     public static void render(MetaTileEntityMonitorScreen screen, float partialTicks, RayTraceResult rayTraceResult,
                               boolean preview) {
-        if (screen.getController() == null) return;
-        EnumFacing side = screen.getController().getFrontFacing();
         if (!preview) {
             GlStateManager.translate((screen.scale - 1) * 0.5, (screen.scale - 1) * 0.5, 0);
             GlStateManager.scale(screen.scale, screen.scale, 1);
@@ -57,6 +56,9 @@ public final class MonitorScreenRenderer {
         }
 
         if (screen.coverTMP != null) {
+            MultiblockControllerBase controller = screen.getController();
+            if (controller == null) return;
+            EnumFacing side = controller.getFrontFacing();
             boolean flag = true;
             if (!preview && screen.checkLookingAt(rayTraceResult) != null && screen.plugin == null &&
                     screen.mode != CoverDigitalInterface.MODE.PROXY) {

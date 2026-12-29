@@ -80,6 +80,7 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
     private ItemStackHandler inventory;
     private ItemStack installed = ItemStack.EMPTY;
     private MonitorPluginBaseBehavior installedType;
+    private NBTTagCompound clientPluginConfig;
     private long pluginGeneration;
 
     public MetaTileEntityMonitorScreen(ResourceLocation metaTileEntityId) {
@@ -280,25 +281,52 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         return pluginGeneration;
     }
 
-    private void replacePlugin(ItemStack stack) {
+    private void replacePlugin(ItemStack stack, @Nullable MonitorPluginBaseBehavior type,
+                               @Nullable NBTTagCompound config) {
         if (plugin != null) plugin.onMonitorValid(null, false);
         installed = stack;
+        installedType = type;
+        clientPluginConfig = null;
         pluginGeneration++;
-        installedType = MonitorPluginBaseBehavior.getBehavior(stack);
-        plugin = installedType == null ? null : installedType.createPlugin();
+        plugin = type == null ? null : type.createPlugin();
         if (plugin != null) {
-            plugin.readFromNBT(stack.getOrCreateSubCompound("monitor_plugin"));
+            plugin.readFromNBT(config != null ? config : stack.getOrCreateSubCompound("monitor_plugin"));
             plugin.onMonitorValid(this, true);
             updateProxyPlugin();
         }
     }
 
+    public void syncClientPlugin(ItemStack stack, @Nullable NBTTagCompound config) {
+        World world = getWorld();
+        if (world != null && !world.isRemote) return;
+        MonitorPluginBaseBehavior type = stack.isEmpty() ? null : MonitorPluginBaseBehavior.getBehavior(stack);
+        if (type == null) {
+            if (plugin != null || installed != ItemStack.EMPTY) replacePlugin(ItemStack.EMPTY, null, null);
+            return;
+        }
+
+        NBTTagCompound effective = config != null ? config : stack.getSubCompound("monitor_plugin");
+        if (effective == null) effective = new NBTTagCompound();
+        if (plugin != null && installedType == type) {
+            installed = stack;
+            // Sparse item tags can omit defaults that writeToNBT fills in.
+            if (config == null && effective.equals(clientPluginConfig)) return;
+            NBTTagCompound current = new NBTTagCompound();
+            plugin.writeToNBT(current);
+            if (!current.equals(effective)) plugin.readFromNBT(effective);
+        } else {
+            replacePlugin(stack, type, effective);
+        }
+        clientPluginConfig = effective.copy();
+    }
+
     public void refreshPlugin() {
         if (getWorld() == null || getWorld().isRemote) return;
         ItemStack stack = inventory.getStackInSlot(0);
-        if (installed == stack && installedType == MonitorPluginBaseBehavior.getBehavior(stack)) return;
+        MonitorPluginBaseBehavior type = MonitorPluginBaseBehavior.getBehavior(stack);
+        if (installed == stack && installedType == type) return;
         writeCustomData(GregtechDataCodes.UPDATE_PLUGIN_ITEM, buf -> buf.writeItemStack(stack));
-        replacePlugin(stack);
+        replacePlugin(stack, type, null);
         markDirty();
     }
 
@@ -347,7 +375,7 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         try {
             ItemStack itemStack = buf.readItemStack();
             inventory.setStackInSlot(0, itemStack);
-            replacePlugin(itemStack);
+            syncClientPlugin(itemStack, null);
             if (plugin != null) plugin.receiveInitialSyncData(buf);
         } catch (IOException e) {
             GTLog.logger.error("Could not initialize Monitor Screen from InitialSyncData buffer", e);
@@ -361,13 +389,15 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
             readSync(buf);
         } else if (dataId == GregtechDataCodes.UPDATE_PLUGIN_DATA) { // plugin
             if (plugin != null) {
-                plugin.readPluginData(buf.readVarInt(), buf);
+                int id = buf.readVarInt();
+                if (id == GregtechDataCodes.UPDATE_PLUGIN_CONFIG) clientPluginConfig = null;
+                plugin.readPluginData(id, buf);
             }
         } else if (dataId == GregtechDataCodes.UPDATE_PLUGIN_ITEM) {
             try {
                 ItemStack itemStack = buf.readItemStack();
                 inventory.setStackInSlot(0, itemStack);
-                replacePlugin(itemStack);
+                syncClientPlugin(itemStack, null);
             } catch (IOException e) {
                 GTLog.logger.error("Could not initialize Monitor Screen from CustomData buffer", e);
             }
@@ -410,7 +440,8 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
         } else {
             this.coverPos = null;
         }
-        replacePlugin(inventory.getStackInSlot(0));
+        ItemStack stack = inventory.getStackInSlot(0);
+        replacePlugin(stack, MonitorPluginBaseBehavior.getBehavior(stack), null);
     }
 
     @Override
@@ -438,6 +469,8 @@ public class MetaTileEntityMonitorScreen extends MetaTileEntityMultiblockPart {
 
             @Override
             public void onContentsChanged(int slot) {
+                World world = getWorld();
+                if (world != null && world.isRemote) return;
                 super.onContentsChanged(slot);
                 refreshPlugin();
             }

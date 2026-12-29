@@ -1,7 +1,9 @@
 package gregtech.common.mui.monitor;
 
 import gregtech.api.items.behavior.MonitorPluginBaseBehavior;
+import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.mui.factory.MetaItemGuiFactory;
+import gregtech.api.util.world.ChunkUnloadChecks;
 import gregtech.common.metatileentities.multi.electric.centralmonitor.MetaTileEntityMonitorScreen;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -9,6 +11,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumHand;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -18,6 +22,7 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.function.Consumer;
@@ -25,11 +30,13 @@ import java.util.function.Predicate;
 
 public final class PluginSyncHandler extends SyncHandler {
 
-    private static final int GENERATION = 0;
+    static final int GENERATION = 0;
     private static final int OPEN = 1;
     private static final int EDIT = 2;
 
     private final MetaTileEntityMonitorScreen screen;
+    private final World clientWorld;
+    private final BlockPos clientPos;
     private MonitorPluginBaseBehavior session;
     private ItemStack stack;
     private long generation;
@@ -38,6 +45,8 @@ public final class PluginSyncHandler extends SyncHandler {
 
     private PluginSyncHandler(MetaTileEntityMonitorScreen screen, PanelSyncManager manager) {
         this.screen = screen;
+        clientWorld = screen != null && manager.isClient() ? screen.getWorld() : null;
+        clientPos = clientWorld == null ? null : screen.getPos().toImmutable();
         manager.syncValue("monitor_plugin", this);
     }
 
@@ -80,14 +89,49 @@ public final class PluginSyncHandler extends SyncHandler {
 
     @Override
     public void detectAndSendChanges(boolean init) {
-        if (screen == null) return;
+        if (updateGeneration(init)) syncToClient(GENERATION, this::writeGeneration);
+    }
+
+    boolean updateGeneration(boolean init) {
+        if (screen == null) return false;
         screen.refreshPlugin();
-        if (init || generation != screen.getPluginGeneration()) {
-            generation = screen.getPluginGeneration();
-            session = null;
-            stack = null;
-            syncToClient(GENERATION, buf -> buf.writeLong(generation).writeBoolean(screen.plugin != null));
+        if (!init && generation == screen.getPluginGeneration()) return false;
+        generation = screen.getPluginGeneration();
+        session = null;
+        stack = null;
+        return true;
+    }
+
+    void writeGeneration(PacketBuffer buf) {
+        buf.writeLong(generation).writeBoolean(screen.plugin != null);
+        if (screen.plugin != null) writeSnapshot(buf, screen.getItemInventory().getStackInSlot(0), screen.plugin);
+    }
+
+    private static void writeSnapshot(PacketBuffer buf, ItemStack item, MonitorPluginBaseBehavior plugin) {
+        NBTTagCompound config = new NBTTagCompound();
+        plugin.writeToNBT(config);
+        buf.writeItemStack(new ItemStack(item.getItem(), 1, item.getMetadata()));
+        buf.writeCompoundTag(config);
+    }
+
+    public boolean isAvailable() {
+        return available;
+    }
+
+    @Nullable
+    MetaTileEntityMonitorScreen liveScreen() {
+        if (clientWorld == null || screen.isValid()) return screen;
+        if (ChunkUnloadChecks.isBlockActiveAndLoaded(clientWorld, clientPos) &&
+                clientWorld.getTileEntity(clientPos) instanceof IGregTechTileEntity holder &&
+                holder.getMetaTileEntity() instanceof MetaTileEntityMonitorScreen live && live.isValid()) {
+            return live;
         }
+        return null;
+    }
+
+    void syncClientPlugin(ItemStack item, @Nullable NBTTagCompound config) {
+        MetaTileEntityMonitorScreen live = liveScreen();
+        if (live != null) live.syncClientPlugin(item, config);
     }
 
     @SideOnly(Side.CLIENT)
@@ -110,8 +154,12 @@ public final class PluginSyncHandler extends SyncHandler {
         if (screen == null || !isValid()) return;
         long token = buf.readLong();
         if (id == GENERATION) {
+            boolean present = buf.readBoolean();
+            ItemStack item = present ? buf.readItemStack() : ItemStack.EMPTY;
+            NBTTagCompound config = present ? buf.readCompoundTag() : null;
             generation = token;
-            available = buf.readBoolean();
+            available = present;
+            syncClientPlugin(item, config);
             session = null;
             editor.deleteCachedPanel();
             editor.closePanel();
@@ -142,12 +190,9 @@ public final class PluginSyncHandler extends SyncHandler {
             if (id == OPEN && !buf.isReadable()) {
                 session = screen.plugin;
                 stack = current;
-                NBTTagCompound config = new NBTTagCompound();
-                session.writeToNBT(config);
                 syncToClient(OPEN, out -> {
                     out.writeLong(token);
-                    out.writeItemStack(new ItemStack(stack.getItem(), 1, stack.getMetadata()));
-                    out.writeCompoundTag(config);
+                    writeSnapshot(out, current, session);
                 });
                 return;
             }

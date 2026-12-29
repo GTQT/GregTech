@@ -49,9 +49,9 @@ public final class MonitorScreenPanel {
         panel.child(IKey.lang("monitor.gui.title.argb").asWidget().pos(9, 84));
         panel.child(PluginEditor.color(62, 79, 18, () -> screen.frameColor, argb -> controls.color(argb)));
         panel.child(IKey.lang("monitor.gui.title.plugin").asWidget().pos(9, 112));
-        panel.child(new ItemSlot().slot(pluginSlot(screen)).pos(62, 107).disableHoverThemeBackground(true));
+        panel.child(new ItemSlot().slot(pluginSlot(screen, plugins)).pos(62, 107).disableHoverThemeBackground(true));
         panel.child(button(87, 107, 75, IKey.lang("monitor.gui.title.config"), () -> plugins.open())
-                .setEnabledIf(widget -> screen.plugin != null));
+                .setEnabledIf(widget -> plugins.isAvailable()));
 
         for (CoverDigitalInterface.MODE mode : CoverDigitalInterface.MODE.VALUES) {
             panel.child(new ButtonWidget<>().pos(173 + mode.ordinal() * 28, 6).size(22)
@@ -74,11 +74,11 @@ public final class MonitorScreenPanel {
         panel.child(button(240, 109, 20, IKey.str(">"), () -> controls.turn(1)));
         panel.child(button(263, 109, 45, IKey.lang("monitor.gui.clear"), () -> controls.clear()));
 
-        if (manager.isClient()) addPreview(panel, screen);
+        if (manager.isClient()) addPreview(panel, plugins);
         return panel.bindPlayerInventory();
     }
 
-    private static ModularSlot pluginSlot(MetaTileEntityMonitorScreen screen) {
+    private static ModularSlot pluginSlot(MetaTileEntityMonitorScreen screen, PluginSyncHandler plugins) {
         // Forge's default slot probes temporarily empty the handler, which would unload the live plugin.
         return new ModularSlot(screen.getItemInventory(), 0) {
             @Override
@@ -92,6 +92,7 @@ public final class MonitorScreenPanel {
             }
         }.singletonSlotGroup().changeListener((stack, amount, client, init) -> {
             if (!client && !init) screen.refreshPlugin();
+            if (client) plugins.syncClientPlugin(stack, null);
         });
     }
 
@@ -111,11 +112,12 @@ public final class MonitorScreenPanel {
     }
 
     @SideOnly(Side.CLIENT)
-    private static void addPreview(ModularPanel panel, MetaTileEntityMonitorScreen screen) {
+    private static void addPreview(ModularPanel panel, PluginSyncHandler plugins) {
         panel.child(new ButtonWidget<>().pos(8, 156).size(62).disableThemeBackground(true)
                 .disableHoverThemeBackground(true).overlay((ctx, x, y, width, height, theme) -> {
                     GuiDraw.drawRect(x, y, width, height, 0xFF181E24);
-                    MonitorScreenRenderer.preview(screen, x, y, width, ctx);
+                    MetaTileEntityMonitorScreen live = plugins.liveScreen();
+                    if (live != null) MonitorScreenRenderer.preview(live, x, y, width, ctx);
                     Platform.setupDrawTex();
                 }));
     }
