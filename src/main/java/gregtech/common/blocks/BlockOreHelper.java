@@ -61,6 +61,22 @@ public final class BlockOreHelper {
         return 1 + random.nextInt(computeLeanOreFortuneBound(fortune));
     }
 
+    /**
+     * Rolls the number of material drops from GT5U's small-ore formula. Fortune is applied to the ore multiplier
+     * exactly as in GT5U before the result is halved.
+     */
+    public static int rollLeanOreDropCount(int oreMultiplier, int fortune, @NotNull Random random) {
+        int bonus = fortune > 0 ? random.nextInt(1 + fortune * oreMultiplier) / 2 : 0;
+        return Math.max(1, oreMultiplier + bonus);
+    }
+
+    /**
+     * GT5U's stone-dust chance for small ores: {@code nextInt(3 + fortune) > 1}.
+     */
+    public static boolean rollLeanOreStoneDust(int fortune, @NotNull Random random) {
+        return random.nextInt(3 + fortune) > 1;
+    }
+
     public static int resolveHarvestLevel(int stoneHarvestLevel, int materialHarvestLevel) {
         return Math.max(stoneHarvestLevel, materialHarvestLevel);
     }

@@ -594,22 +594,23 @@ public class MetaTileEntityLoader {
                 new UnificationEntry(OrePrefix.screw, Materials.Iron), 'P',
                 new UnificationEntry(OrePrefix.plate, Materials.Iron), 'B',
                 MetaBlocks.METAL_CASING.getItemVariant(PRIMITIVE_BRICKS));
+
         ModHandler.addShapedRecipe(true, "coke_oven", MetaTileEntities.COKE_OVEN.getStackForm(), "PIP", "IwI", "PIP",
                 'P', MetaBlocks.METAL_CASING.getItemVariant(MetalCasingType.COKE_BRICKS), 'I',
                 new UnificationEntry(OrePrefix.plate, Materials.Iron));
 
         ModHandler.addShapedRecipe(true, "coke_oven_hatch",
                 MetaTileEntities.COKE_OVEN_HATCH.getStackForm(),
-                "CDP",
-                'C', MetaBlocks.METAL_CASING.getItemVariant(MetalCasingType.COKE_BRICKS),
+                "BDB","BSB","BPB",
+                'B', MetaItems.COKE_OVEN_BRICK.getStackForm(),
                 'D', MetaTileEntities.WOODEN_DRUM.getStackForm(),
                 'P', new UnificationEntry(pipeNormalFluid, Materials.Bronze));
 
         ModHandler.addShapedRecipe(true, "primitive_blast_furnace_hatch",
                 MetaTileEntities.PRIMITIVE_BLAST_FURNACE_HATCH.getStackForm(),
-                "CDP",
-                'C', MetaBlocks.METAL_CASING.getItemVariant(MetalCasingType.PRIMITIVE_BRICKS),
-                'D', Blocks.CHEST,
+                "BDB","BSB","BPB",
+                'B', MetaItems.FIRECLAY_BRICK.getStackForm(),
+                'D', MetaTileEntities.WOODEN_CRATE.getStackForm(),
                 'P', new UnificationEntry(pipeNormalItem, Materials.Tin));
 
         ModHandler.addShapedRecipe(true, "vacuum_freezer", MetaTileEntities.VACUUM_FREEZER.getStackForm(), "PPP", "CMC",

@@ -141,9 +141,8 @@ public class VanillaOverrideRecipes {
                 'P', new ItemStack(Blocks.PISTON));
 
         ModHandler.removeRecipeByName(new ResourceLocation("minecraft:piston"));
-
         ModHandler.addShapedRecipe("piston_iron", new ItemStack(Blocks.PISTON), "WWW", "GFG", "CRC",
-                'W', new UnificationEntry(OrePrefix.plank, Materials.Wood),
+                'W', new UnificationEntry(frameGt, Materials.Wood),
                 'C', OreDictNames.stoneCobble,
                 'R', new UnificationEntry(OrePrefix.plate, Materials.RedAlloy),
                 'G', new UnificationEntry(OrePrefix.gearSmall, Materials.Iron),

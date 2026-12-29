@@ -8,9 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class BlockOreHelperTest {
 
@@ -71,6 +69,24 @@ class BlockOreHelperTest {
         int[] seenBound = new int[1];
         Random fixed = new FixedBoundRandom(4, seenBound);
         assertEquals(5, BlockOreHelper.rollLeanOreDropQuantity(5, fixed));
+        assertEquals(6, seenBound[0]);
+    }
+
+    @Test
+    void leanOreDropCountAndStoneDustFollowGT5UFormulas() {
+        int[] seenBound = new int[1];
+        assertEquals(3, BlockOreHelper.rollLeanOreDropCount(3, 0, new FixedBoundRandom(5, seenBound)));
+        assertEquals(0, seenBound[0]);
+
+        assertEquals(5, BlockOreHelper.rollLeanOreDropCount(2, 3, new FixedBoundRandom(6, seenBound)));
+        assertEquals(7, seenBound[0]);
+        assertEquals(2, BlockOreHelper.rollLeanOreDropCount(2, 3, new FixedBoundRandom(0, seenBound)));
+        assertEquals(7, seenBound[0]);
+
+        assertFalse(BlockOreHelper.rollLeanOreStoneDust(0, new FixedBoundRandom(1, seenBound)));
+        assertTrue(BlockOreHelper.rollLeanOreStoneDust(0, new FixedBoundRandom(2, seenBound)));
+        assertEquals(3, seenBound[0]);
+        assertTrue(BlockOreHelper.rollLeanOreStoneDust(3, new FixedBoundRandom(2, seenBound)));
         assertEquals(6, seenBound[0]);
     }
 

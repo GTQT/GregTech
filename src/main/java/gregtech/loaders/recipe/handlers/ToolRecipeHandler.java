@@ -292,11 +292,10 @@ public class ToolRecipeHandler {
                             'S', rod);
 
                     addToolRecipe(material, ToolItems.TREE_TAP, false,
-                            "STS", "HHH", "Pfh",
-                            'P', plate,
-                            'T', new UnificationEntry(OrePrefix.gearSmall, material),
-                            'H', new UnificationEntry(OrePrefix.pipeSmallFluid, Wood),
-                            'S', stick);
+                            "rTd", "HHH", "Psf",
+                            'P', new UnificationEntry(OrePrefix.pipeNormalFluid, Wood),
+                            'T', new UnificationEntry(OrePrefix.screw, material),
+                            'H', new UnificationEntry(OrePrefix.pipeSmallFluid, Wood));
                 }
             }
 

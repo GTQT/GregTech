@@ -6,10 +6,8 @@ import gregtech.api.unification.material.info.MaterialFlags;
 import gregtech.api.unification.material.properties.PropertyKey;
 import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.unification.ore.StoneType;
-import gregtech.api.unification.ore.StoneTypes;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.IBlockOre;
-import gregtech.api.worldgen.config.OreConfigUtils;
 import gregtech.client.model.OreBakedModel;
 import gregtech.client.utils.BloomEffectUtil;
 import gregtech.common.blocks.properties.PropertyStoneType;
@@ -29,6 +27,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.NonNullList;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.RayTraceResult;
+import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraftforge.client.model.ModelLoader;
 import net.minecraftforge.fml.relauncher.Side;
@@ -37,17 +36,18 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 import java.util.stream.Collectors;
 
 /**
- * Lean (low-grade) Ore Block that yields crushed ore instead of raw ore.
+ * Lean (low-grade) Ore Block that uses GT5U's small-ore drop table.
  * <p>
  * Compared to regular {@link BlockOre}, lean ore represents a poorer-quality deposit:
  * <ul>
- *   <li>Drops {@link OrePrefix#crushed crushed ore} instead of {@link OrePrefix#rawOre raw ore}</li>
- *   <li>Each crushed ore must be further processed (washed → purified → smelted) to yield an ingot</li>
+ *   <li>Drops a weighted mix of gems, crushed ore, and impure dust instead of raw ore</li>
+ *   <li>May also drop pure or impure stone dust, with the chance increasing with fortune</li>
  *   <li>Slightly lower harvest level and hardness than regular ore</li>
  * </ul>
  *
@@ -97,20 +97,12 @@ public class BlockLeanOre extends Block implements IBlockOre {
     public Item getItemDropped(@NotNull IBlockState state, @NotNull Random rand, int fortune) {
         // Lean ore drops crushed ore instead of raw ore
         ItemStack crushedStack = OreDictUnifier.get(OrePrefix.crushed, this.material);
+
         if (!crushedStack.isEmpty()) {
             return crushedStack.getItem();
         }
 
-        // Fallback: drop the block itself if crushed form doesn't exist
-        StoneType stoneType = state.getValue(STONE_TYPE);
-        boolean dropAsItem = stoneType.shouldBeDroppedAsItem;
-        if (BlockOreHelper.shouldDropSelfOnEmptyUnifier(dropAsItem,
-                dropAsItem ? 0 : StoneType.STONE_TYPE_REGISTRY.getIDForObject(stoneType))) {
-            return super.getItemDropped(state, rand, fortune);
-        } else {
-            IBlockState stoneOre = OreConfigUtils.getOreForMaterial(this.material).get(StoneTypes.STONE);
-            return Item.getItemFromBlock(stoneOre.getBlock());
-        }
+        return super.getItemDropped(state, rand, fortune);
     }
 
     @Override
@@ -127,6 +119,27 @@ public class BlockLeanOre extends Block implements IBlockOre {
 
         ItemStack crushedStack = OreDictUnifier.get(OrePrefix.crushed, this.material);
         return crushedStack.isEmpty() ? super.quantityDropped(state, fortune, random) : base;
+    }
+
+    @Override
+    public void getDrops(@NotNull NonNullList<ItemStack> drops, @NotNull IBlockAccess world, @NotNull BlockPos pos,
+                         @NotNull IBlockState state, int fortune) {
+        Random random = world instanceof World ? ((World) world).rand : RANDOM;
+        List<ItemStack> possibleDrops = LeanOreDrops.getDropList(this.material);
+
+        if (!possibleDrops.isEmpty()) {
+            int dropCount = BlockOreHelper.rollLeanOreDropCount(
+                    this.material.getProperty(PropertyKey.ORE).getOreMultiplier(), fortune, random);
+            for (int i = 0; i < dropCount; i++) {
+                drops.add(possibleDrops.get(random.nextInt(possibleDrops.size())).copy());
+            }
+        }
+
+        if (BlockOreHelper.rollLeanOreStoneDust(fortune, random)) {
+            StoneType stoneType = state.getValue(STONE_TYPE);
+            OrePrefix dustPrefix = random.nextInt(3) == 0 ? OrePrefix.dust : OrePrefix.dustImpure;
+            drops.add(OreDictUnifier.get(dustPrefix, stoneType.stoneMaterial, 1));
+        }
     }
 
     @NotNull
