@@ -21,7 +21,6 @@
     "BlockFluidBaseMixin",
     "BlockMixin",
     "EntityRendererMixin",
-    "GuiContainerCreativeMixin",
     "LayerArmorBaseMixin",
     "LayerCustomHeadMixin",
     "MinecraftMixin",

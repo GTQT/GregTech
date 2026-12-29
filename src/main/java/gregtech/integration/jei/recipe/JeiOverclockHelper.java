@@ -2,7 +2,6 @@ package gregtech.integration.jei.recipe;
 
 import gregtech.api.GTValues;
 import gregtech.api.util.GTUtility;
-import gregtech.api.util.PostUhvVisibility;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -30,11 +29,6 @@ public final class JeiOverclockHelper {
         int cap = highTierEnabled ? GTValues.MAX_TRUE : GTValues.UIV;
         int clampedRecipeTier = Math.max(GTValues.LV, Math.min(GTValues.MAX_TRUE, recipeTier));
         return Math.max(clampedRecipeTier, cap);
-    }
-
-    public static int resolveVisibleMaxOverclockTier(int recipeTier, boolean highTierEnabled) {
-        return PostUhvVisibility.isPostUhvHidden() ? Math.max(recipeTier, GTValues.UHV) :
-                resolveMaxOverclockTier(recipeTier, highTierEnabled);
     }
 
     /**
@@ -112,14 +106,6 @@ public final class JeiOverclockHelper {
             eut *= 4L;
             duration = newDuration;
             tiers.add(new long[] { tier, eut, duration });
-        }
-        return tiers;
-    }
-
-    static @NotNull List<long[]> buildVisibleOverclockTierTable(long recipeEUt, int recipeDuration) {
-        List<long[]> tiers = buildOverclockTierTable(recipeEUt, recipeDuration);
-        if (PostUhvVisibility.isPostUhvHidden()) {
-            tiers.removeIf(row -> !PostUhvVisibility.isTierVisible((int) row[0]));
         }
         return tiers;
     }

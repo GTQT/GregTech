@@ -2,8 +2,6 @@ package gregtech.integration.jei;
 
 import gregtech.api.mui.GTGuiTextures;
 import gregtech.api.recipes.category.RecipeCategories;
-import gregtech.api.util.PostUhvVisibility;
-import gregtech.common.ConfigHolder;
 import gregtech.integration.jei.JustEnoughItemsModule.CategoryIcon;
 import gregtech.testutil.HeadlessRecipeTestExtension;
 
@@ -49,20 +47,14 @@ class JeiCategoryIconTest {
     }
 
     @Test
-    void visibleItemIconsSurviveAndOnlyHiddenOrAbsentIconsUseTheMachine() throws Exception {
+    void itemIconsSurviveAndOnlyMissingIconsUseTheMachine() {
         ItemStack machine = new ItemStack(Items.IRON_INGOT);
-        ItemStack visible = new ItemStack(Items.WHEAT);
-        ItemStack hidden = new ItemStack(Items.DYE, 1, 10);
-        boolean previous = ConfigHolder.client.showPostUhvContent;
-        try (AutoCloseable rule = PostUhvVisibility.registerStackPredicate(stack -> stack == hidden)) {
-            ConfigHolder.client.showPostUhvContent = false;
-            assertSame(visible, CategoryIcon.resolve(visible, () -> fail("fallback")));
-            assertSame(machine, CategoryIcon.resolve(hidden, () -> machine));
-            assertSame(machine, CategoryIcon.resolve(null, () -> machine));
-            ConfigHolder.client.showPostUhvContent = true;
-            assertSame(hidden, CategoryIcon.resolve(hidden, () -> fail("fallback")));
-        } finally {
-            ConfigHolder.client.showPostUhvContent = previous;
-        }
+        ItemStack plain = new ItemStack(Items.WHEAT);
+        ItemStack variant = new ItemStack(Items.DYE, 1, 10);
+
+        assertSame(plain, CategoryIcon.resolve(plain, () -> fail("fallback")));
+        assertSame(variant, CategoryIcon.resolve(variant, () -> fail("fallback")));
+        assertSame(ItemStack.EMPTY, CategoryIcon.resolve(ItemStack.EMPTY, () -> fail("fallback")));
+        assertSame(machine, CategoryIcon.resolve(null, () -> machine));
     }
 }

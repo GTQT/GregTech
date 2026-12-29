@@ -3934,9 +3934,6 @@ tile.fission_casing.coolant_channel.name=冷却剂通道
 tile.long_distance_item_pipeline.name=长距离物品管道
 tile.long_distance_fluid_pipeline.name=长距离流体管道
 
-gregtech.config.client.showPostUhvContent=显示 UHV 以上的内容
-gregtech.config.client.showPostUhvContent.tooltip=在创造模式物品栏、搜索结果和 JEI/HEI 中显示 UEV 及以上等级的内容。关闭后仍可使用这些机器和配方。重启游戏后生效。
-
 # Creative tabs
 itemGroup.gregtech.main=格雷科技
 itemGroup.gregtech.machines=格雷科技 | 机器
