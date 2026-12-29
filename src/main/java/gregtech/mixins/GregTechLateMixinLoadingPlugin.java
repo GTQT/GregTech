@@ -2,6 +2,8 @@ package gregtech.mixins;
 
 import gregtech.api.util.Mods;
 
+import net.minecraftforge.fml.common.Loader;
+
 import zone.rong.mixinbooter.ILateMixinLoader;
 
 import java.util.ArrayList;
@@ -22,6 +24,7 @@ public class GregTechLateMixinLoadingPlugin implements ILateMixinLoader {
         configs.add("mixins.gregtech.nothirium.json");
         configs.add("mixins.gregtech.forestry.json");
         configs.add("mixins.gregtech.betterbuilderswands.json");
+        configs.add("mixins.gregtech.bogosorter.json");
         configs.add("mixins.gregtech.chisel.json");
         configs.add("mixins.gregtech.tconstruct.json");
         configs.add("mixins.gregtech.ffd.json");
@@ -38,6 +41,7 @@ public class GregTechLateMixinLoadingPlugin implements ILateMixinLoader {
             case "mixins.gregtech.nothirium.json" -> Mods.Nothirium.isModLoaded();
             case "mixins.gregtech.forestry.json" -> Mods.Forestry.isModLoaded();
             case "mixins.gregtech.betterbuilderswands.json" -> Mods.BetterBuildersWands.isModLoaded();
+            case "mixins.gregtech.bogosorter.json" -> Loader.isModLoaded("bogosorter");
             case "mixins.gregtech.chisel.json" -> Mods.Chisel.isModLoaded();
             case "mixins.gregtech.tconstruct.json" -> Mods.TinkersConstruct.isModLoaded();
             case "mixins.gregtech.ffd.json" -> Mods.FarmersFutureDelight.isModLoaded();
