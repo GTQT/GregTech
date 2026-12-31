@@ -429,7 +429,7 @@ public abstract class MetaTileEntityMultiblockPart extends MetaTileEntity
 
     private void pruneAttachments(MultiblockControllerBase changed, boolean adding) {
         BlockPos replaced = adding ? changed.getPos() : null;
-        // Attachment callbacks precede publication of the formed state and parts list.
+        // Detach still sees the old membership. Only an incoming controller supersedes a same-position owner.
         attachedControllers.removeIf(controller -> controller == changed ||
                 replaced != null && replaced.equals(controller.getPos()) || !isControllerPresent(controller, true));
     }

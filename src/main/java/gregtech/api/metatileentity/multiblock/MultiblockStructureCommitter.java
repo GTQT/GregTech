@@ -95,11 +95,6 @@ final class MultiblockStructureCommitter {
 
         if (prepared.changed) {
             prepared.removedParts.forEach(part -> part.removeFromMultiBlock(controller));
-            if (prepared.initial) {
-                prepared.parts.forEach(part -> part.addToMultiBlock(controller));
-            } else {
-                prepared.addedParts.forEach(part -> part.addToMultiBlock(controller));
-            }
         }
 
         if (result != null && controller.pieceRuntimes != null) {
@@ -114,6 +109,19 @@ final class MultiblockStructureCommitter {
         controller.projectStructureLifecycle(runtime.getLifecycleState());
         if (prepared.changed) {
             controller.setAbilityOwners(prepared.abilityOwners);
+            boolean attached = false;
+            try {
+                for (IMultiblockPart part : prepared.parts) {
+                    if (prepared.initial || prepared.addedParts.contains(part)) {
+                        part.addToMultiBlock(controller);
+                    }
+                }
+                attached = true;
+            } finally {
+                if (!attached) {
+                    controller.invalidateStructure();
+                }
+            }
         }
         if (formationPayloadChanged) {
             runFormStructure(controller, formed);
