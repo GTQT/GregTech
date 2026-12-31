@@ -601,14 +601,14 @@ public class MetaTileEntityLoader {
 
         ModHandler.addShapedRecipe(true, "coke_oven_hatch",
                 MetaTileEntities.COKE_OVEN_HATCH.getStackForm(),
-                "BDB","BSB","BPB",
+                "BDB", "BwB", "BPB",
                 'B', MetaItems.COKE_OVEN_BRICK.getStackForm(),
                 'D', MetaTileEntities.WOODEN_DRUM.getStackForm(),
                 'P', new UnificationEntry(pipeNormalFluid, Materials.Bronze));
 
         ModHandler.addShapedRecipe(true, "primitive_blast_furnace_hatch",
                 MetaTileEntities.PRIMITIVE_BLAST_FURNACE_HATCH.getStackForm(),
-                "BDB","BSB","BPB",
+                "BDB", "BwB", "BPB",
                 'B', MetaItems.FIRECLAY_BRICK.getStackForm(),
                 'D', MetaTileEntities.WOODEN_CRATE.getStackForm(),
                 'P', new UnificationEntry(pipeNormalItem, Materials.Tin));
