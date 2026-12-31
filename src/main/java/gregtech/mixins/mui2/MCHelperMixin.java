@@ -1,6 +1,6 @@
 package gregtech.mixins.mui2;
 
-import gregtech.api.util.Mods;
+import gregtech.api.util.TooltipFormattingHelper;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fml.common.Loader;
@@ -17,14 +17,15 @@ import java.util.List;
 public class MCHelperMixin {
 
     @ModifyReturnValue(method = "getItemToolTip", at = @At(value = "RETURN"))
-    private static List<String> addModName(List<String> original, ItemStack stack) {
-        if (original.isEmpty() || Mods.ModNameTooltip.isModLoaded()) return original;
+    private static List<String> deduplicateModName(List<String> original, ItemStack stack) {
+        if (original == null || original.size() <= 2 || stack == null || stack.isEmpty()) return original;
 
-        ModContainer modContainer = Loader.instance().getIndexedModList().get(stack.getItem().getCreatorModId(stack));
+        String modId = stack.getItem().getCreatorModId(stack);
+        if (modId == null) return original;
+        ModContainer modContainer = Loader.instance().getIndexedModList().get(modId);
         if (modContainer != null) {
-            original.add("§9§o" + modContainer.getName() + "§r");
+            TooltipFormattingHelper.deduplicateTrailingModName(original, modContainer.getName());
         }
-
         return original;
     }
 }

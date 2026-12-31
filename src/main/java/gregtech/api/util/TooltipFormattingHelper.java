@@ -5,6 +5,7 @@ import gregtech.api.GTValues;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -14,6 +15,37 @@ import java.util.Locale;
 public final class TooltipFormattingHelper {
 
     private TooltipFormattingHelper() {}
+
+    public static void deduplicateTrailingModName(@Nullable List<String> lines, @Nullable String modName) {
+        if (lines == null || lines.size() <= 2 || modName == null || modName.isEmpty()) return;
+        String target = stripFormatting(modName);
+        if (target.isEmpty()) return;
+
+        int first = 1;
+        while (lines.size() > 2) {
+            int last = lines.size() - 1;
+            if (!target.equals(stripFormatting(lines.get(last)))) break;
+            while (first < last && !target.equals(stripFormatting(lines.get(first)))) first++;
+            if (first == last) break;
+            lines.remove(last);
+        }
+    }
+
+    private static String stripFormatting(@Nullable String text) {
+        if (text == null) return "";
+        if (text.indexOf('§') < 0) return text.trim();
+        StringBuilder plain = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '§' && i + 1 < text.length() &&
+                    "0123456789abcdefABCDEFklmnoKLMNOrR".indexOf(text.charAt(i + 1)) >= 0) {
+                i++;
+            } else {
+                plain.append(c);
+            }
+        }
+        return plain.toString().trim();
+    }
 
     public static boolean hasCustomFluidTooltip(@Nullable String tooltips) {
         return tooltips != null && !tooltips.isEmpty() && !"null".equals(tooltips);

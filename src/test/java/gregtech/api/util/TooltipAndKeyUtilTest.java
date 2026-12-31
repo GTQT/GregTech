@@ -27,6 +27,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TooltipAndKeyUtilTest {
 
     @Test
+    void trailingModNamesKeepTheEventLineAndAdvancedTooltipDetails() {
+        String title = "ME Output Bus";
+        String yellow = "§eGregTech§r";
+        String blue = "§9§oGregTech§r";
+        String registry = "§8gregtech:machine";
+        List<String> lines = new ArrayList<>(Arrays.asList(title, yellow, blue));
+        TooltipFormattingHelper.deduplicateTrailingModName(lines, "GregTech");
+        assertEquals(Arrays.asList(title, yellow), lines);
+
+        lines.addAll(Arrays.asList(registry, blue, " §9§OGregTech§R "));
+        TooltipFormattingHelper.deduplicateTrailingModName(lines, " §EGregTech§r ");
+        assertEquals(Arrays.asList(title, yellow, registry), lines);
+        lines.addAll(Arrays.asList(blue, "§xGregTech"));
+        TooltipFormattingHelper.deduplicateTrailingModName(lines, "GregTech");
+        assertEquals(Arrays.asList(title, yellow, registry, blue, "§xGregTech"), lines);
+    }
+
+    @Test
+    void soleModNamesTitlesAndEmptyTargetsArePreserved() {
+        String mod = "§9§oGregTech§r";
+        TooltipFormattingHelper.deduplicateTrailingModName(null, "GregTech");
+        for (List<String> expected : Arrays.asList(Arrays.asList("Bus", mod),
+                Arrays.asList("Bus", "Details", mod), Arrays.asList("GregTech", "Details", mod))) {
+            List<String> lines = new ArrayList<>(expected);
+            TooltipFormattingHelper.deduplicateTrailingModName(lines, "GregTech");
+            assertEquals(expected, lines);
+        }
+
+        List<String> lines = new ArrayList<>(Arrays.asList("Bus", "§e", "§9§o§r"));
+        TooltipFormattingHelper.deduplicateTrailingModName(lines, null);
+        TooltipFormattingHelper.deduplicateTrailingModName(lines, "");
+        TooltipFormattingHelper.deduplicateTrailingModName(lines, " §K§r ");
+        assertEquals(Arrays.asList("Bus", "§e", "§9§o§r"), lines);
+    }
+
+    @Test
     void tooltipFormattingHelperCoversFluidAndPollutionHelpers() {
         assertFalse(TooltipFormattingHelper.hasCustomFluidTooltip(null));
         assertFalse(TooltipFormattingHelper.hasCustomFluidTooltip(""));
