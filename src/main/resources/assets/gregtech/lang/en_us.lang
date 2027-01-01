@@ -3202,12 +3202,14 @@ gregtech.optical_pipe.decay_distance=§eSignal Decay Distance: §f%,d blocks
 tile.laser_pipe_normal.name=Laser Transmitting Cable
 tile.laser_pipe_normal.tooltip1=Transmitting power with §fno loss§7 in straight lines
 
-
 metaitem.prospector.lv.name=Prospector's Scanner (LV)
+metaitem.prospector.mv.name=Prospector's Scanner (MV)
 metaitem.prospector.hv.name=Prospector's Scanner (HV)
+metaitem.prospector.ev.name=Prospector's Scanner (EV)
+metaitem.prospector.iv.name=Prospector's Scanner (IV)
 metaitem.prospector.luv.name=Prospector's Scanner (LuV)
-metaitem.electric_prospector.lv.name=Electric Prospector's Scanner (LV)
-metaitem.electric_prospector.hv.name=Electric Prospector's Scanner (HV)
+metaitem.prospector.zpm.name=Prospector's Scanner (ZPM)
+metaitem.prospector.uv.name=Prospector's Scanner (UV)
 metaitem.electric_prospector.luv.name=Electric Prospector's Scanner (LuV)
 metaitem.electric_prospector.zpm.name=Electric Prospector's Scanner (ZPM)
 metaitem.electric_prospector.uv.name=Electric Prospector's Scanner (UV)
