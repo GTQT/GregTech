@@ -48,14 +48,12 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-import static gregtech.api.util.RelativeDirection.BACK;
-import static gregtech.api.util.RelativeDirection.RIGHT;
-import static gregtech.api.util.RelativeDirection.UP;
+import static gregtech.api.util.RelativeDirection.*;
 
 public class MetaTileEntityDataBank extends MultiblockWithDisplayBase implements IControllable {
 
-    private static final int EUT_PER_HATCH = GTValues.VA[GTValues.EV];
-    private static final int EUT_PER_HATCH_CHAINED = GTValues.VA[GTValues.LuV];
+    protected static final int EUT_PER_HATCH = GTValues.VA[GTValues.EV];
+    protected static final int EUT_PER_HATCH_CHAINED = GTValues.VA[GTValues.LuV];
 
     private static final StructureDefinition<?> STRUCTURE_DEFINITION = StructureDefinition.getOrBuild(
             "gregtech:data_bank", () -> DeclarativePatternBuilder.start(BACK, UP, RIGHT)

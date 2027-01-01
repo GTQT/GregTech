@@ -1,6 +1,8 @@
 package gregtech.common.wireless;
 
+import gregtech.api.capability.IDataAccessHatch;
 import gregtech.api.capability.IOpticalComputationProvider;
+import gregtech.api.recipes.Recipe;
 import gregtech.api.util.GTLog;
 import gregtech.api.wireless.IWirelessComputationService;
 import gregtech.api.wireless.WirelessComputationView;
@@ -92,6 +94,7 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
             for (WirelessComputationNetwork network : savedData.getAllNetworks().values()) {
                 for (WirelessComputationChannel channel : network.getChannels()) {
                     channel.removeStaleNodes(staleBefore);
+                    channel.removeStaleDataNodes(staleBefore);
                 }
             }
         }
@@ -191,6 +194,58 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
         return channel.requestCWUt(cwut, simulate, seen);
     }
 
+    @Override
+    public void registerDataProvider(UUID actor, int channelId, String key, int dimension, long position,
+                                     IDataAccessHatch provider) {
+        WirelessComputationNetwork network = getNetwork(actor,
+                channelId == WirelessComputationNetwork.DEFAULT_CHANNEL_ID);
+        if (network == null) return;
+        WirelessComputationChannel channel = network.getChannel(channelId);
+        if (channel == null) return;
+        channel.registerDataNode(key, dimension, position, provider, serverTick);
+    }
+
+    @Override
+    public void unregisterDataProvider(UUID actor, int channelId, String key) {
+        WirelessComputationNetwork network = getNetwork(actor, false);
+        if (network == null) return;
+        WirelessComputationChannel channel = network.getChannel(channelId);
+        if (channel != null) {
+            channel.unregisterDataNode(key);
+        }
+    }
+
+    public boolean unregisterDataProvider(UUID actor, int channelId, String key,
+                                          IDataAccessHatch expectedProvider) {
+        return unregisterDataProviderFromNetwork(WirelessTeamResolver.resolveNetworkId(actor),
+                channelId, key, expectedProvider);
+    }
+
+    public boolean unregisterDataProviderFromNetwork(UUID networkId, int channelId, String key,
+                                                     IDataAccessHatch expectedProvider) {
+        if (savedData == null || savedData.isCorruptProtected() || networkId == null) return false;
+        WirelessComputationNetwork network = savedData.getNetwork(networkId);
+        if (network == null) return false;
+        WirelessComputationChannel channel = network.getChannel(channelId);
+        return channel != null && channel.unregisterDataNode(key, expectedProvider);
+    }
+
+    @Override
+    public boolean isRecipeAvailable(UUID actor, int channelId, Recipe recipe, Collection<IDataAccessHatch> seen) {
+        WirelessComputationNetwork network = getNetwork(actor, false);
+        if (network == null) return false;
+        WirelessComputationChannel channel = network.getChannel(channelId);
+        return channel != null && channel.isRecipeAvailable(recipe, seen);
+    }
+
+    @Override
+    public int getDataNodeCount(UUID actor, int channelId) {
+        WirelessComputationNetwork network = getNetwork(actor, false);
+        if (network == null) return 0;
+        WirelessComputationChannel channel = network.getChannel(channelId);
+        return channel == null ? 0 : channel.getDataNodeCount();
+    }
+
     private WirelessComputationNetwork getNetwork(UUID actor, boolean create) {
         return getNetwork(actor, create, create);
     }
@@ -216,6 +271,6 @@ public class WirelessComputationServiceImpl implements IWirelessComputationServi
                                                   WirelessComputationChannel channel) {
         return new WirelessComputationView(network.getNetworkId(), channel.getChannelId(), channel.getName(),
                 channel.getMaxCWUt(), channel.getAllocatedThisTick(), channel.getAllocatedPerSecond(),
-                channel.getNodeCount());
+                channel.getNodeCount(), channel.getDataNodeCount());
     }
 }

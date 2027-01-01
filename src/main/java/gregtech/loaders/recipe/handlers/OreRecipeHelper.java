@@ -48,6 +48,10 @@ final class OreRecipeHelper {
         return !hasBlastProperty;
     }
 
+    static boolean canSmeltOre(int smeltingForm, boolean usesNormalFurnace) {
+        return usesNormalFurnace && smeltingForm != SMELT_DUST;
+    }
+
     static int computeDirtyDustDuration(long mass) {
         if (mass <= 0L) {
             return 1;

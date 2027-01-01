@@ -1,6 +1,8 @@
 package gregtech.api.wireless;
 
+import gregtech.api.capability.IDataAccessHatch;
 import gregtech.api.capability.IOpticalComputationProvider;
+import gregtech.api.recipes.Recipe;
 
 import java.util.Collection;
 import java.util.List;
@@ -16,6 +18,10 @@ import java.util.UUID;
  * <p>
  * Providers are runtime registrations only: after a world reload, uplink
  * hatches re-register themselves during their first update ticks.
+ * <p>
+ * The same channels also carry wireless optical data sources. Source hatches
+ * register as data nodes and target hatches query the channel for available
+ * research recipes, mirroring the optical data transmitter/receiver protocol.
  *
  * @see WirelessComputationView
  */
@@ -79,4 +85,25 @@ public interface IWirelessComputationService {
      */
     int requestCWUt(UUID actor, int channelId, int cwut, boolean simulate,
                     Collection<IOpticalComputationProvider> seen);
+
+    // ==================== Optical Data ====================
+
+    /**
+     * Registers (or renews) a wireless optical data source node into the channel.
+     */
+    void registerDataProvider(UUID actor, int channelId, String key, int dimension, long position,
+                              IDataAccessHatch provider);
+
+    /**
+     * Removes a previously registered wireless optical data source node.
+     */
+    void unregisterDataProvider(UUID actor, int channelId, String key);
+
+    /**
+     * Queries the channel's registered data source nodes for a recipe.
+     */
+    boolean isRecipeAvailable(UUID actor, int channelId, Recipe recipe, Collection<IDataAccessHatch> seen);
+
+    /** Number of registered wireless optical data source nodes in the channel. */
+    int getDataNodeCount(UUID actor, int channelId);
 }

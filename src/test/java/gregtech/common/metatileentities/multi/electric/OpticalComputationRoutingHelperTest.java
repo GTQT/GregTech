@@ -1,6 +1,7 @@
 package gregtech.common.metatileentities.multi.electric;
 
 import gregtech.api.capability.IOpticalComputationProvider;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -9,12 +10,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyInt;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -120,20 +117,13 @@ class OpticalComputationRoutingHelperTest {
     }
 
     @Test
-    void hasNonBridgingProviderAndRepeaterForwardingCheckBoundaries() {
+    void hasNonBridgingProviderCheckBoundaries() {
         IOpticalComputationProvider yes = provider(10, true, 10);
         IOpticalComputationProvider no = provider(10, false, 10);
 
         assertFalse(OpticalComputationRoutingHelper.hasNonBridgingProvider(Collections.emptyList()));
         assertFalse(OpticalComputationRoutingHelper.hasNonBridgingProvider(Collections.singletonList(yes)));
         assertTrue(OpticalComputationRoutingHelper.hasNonBridgingProvider(Arrays.asList(yes, no)));
-
-        assertFalse(OpticalComputationRoutingHelper.isRepeaterForwarding(0, 0, 0, 0));
-        assertFalse(OpticalComputationRoutingHelper.isRepeaterForwarding(1, 0, 0, 1));
-        assertFalse(OpticalComputationRoutingHelper.isRepeaterForwarding(0, 1, 1, 0));
-        assertTrue(OpticalComputationRoutingHelper.isRepeaterForwarding(1, 1, 0, 0));
-        assertTrue(OpticalComputationRoutingHelper.isRepeaterForwarding(0, 0, 1, 1));
-        assertTrue(OpticalComputationRoutingHelper.isRepeaterForwarding(2, 1, 1, 2));
     }
 
     @SuppressWarnings("unchecked")

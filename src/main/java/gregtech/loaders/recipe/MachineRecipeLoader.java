@@ -1,6 +1,7 @@
 package gregtech.loaders.recipe;
 
 import gregtech.api.GTValues;
+import gregtech.api.GregTechAPI;
 import gregtech.api.capability.impl.RecipeLogicMath;
 import gregtech.api.items.OreDictNames;
 import gregtech.api.items.metaitem.MetaItem;
@@ -13,6 +14,7 @@ import gregtech.api.unification.material.MarkerMaterial;
 import gregtech.api.unification.material.MarkerMaterials;
 import gregtech.api.unification.material.Material;
 import gregtech.api.unification.material.Materials;
+import gregtech.api.unification.material.properties.OreProperty;
 import gregtech.api.unification.material.properties.PropertyKey;
 import gregtech.api.unification.ore.OrePrefix;
 import gregtech.api.unification.stack.MaterialStack;
@@ -57,6 +59,8 @@ import java.util.stream.Collectors;
 import static gregtech.api.GTValues.*;
 import static gregtech.api.recipes.RecipeMaps.*;
 import static gregtech.api.unification.material.Materials.*;
+import static gregtech.api.unification.material.info.MaterialFlags.NO_SMELTING;
+import static gregtech.api.unification.material.info.MaterialFlags.NO_UNIFICATION;
 import static gregtech.api.unification.ore.OrePrefix.*;
 import static gregtech.api.util.Mods.Names.*;
 import static gregtech.common.blocks.BlockMetalCasing.MetalCasingType.BRONZE_BRICKS;
@@ -301,9 +305,120 @@ public class MachineRecipeLoader {
     }
 
     private static void registerPrimitiveBlastFurnaceRecipes() {
-        PrimitiveBlastFurnaceBuilder(Coal, DarkAsh, 2);
-        PrimitiveBlastFurnaceBuilder(Charcoal, DarkAsh, 1.25);
-        PrimitiveBlastFurnaceBuilder(Coke, Ash, 1);
+        // GT5U parity: coal and charcoal are the baseline, coke is 2/3 of the duration.
+        PrimitiveBlastFurnaceBuilder(Coal, DarkAsh, 1.0D);
+        PrimitiveBlastFurnaceBuilder(Charcoal, DarkAsh, 1.0D);
+        PrimitiveBlastFurnaceBuilder(Coke, Ash, MachineRecipeHelper.PBF_COKE_TIME_MULTIPLIER);
+
+        registerPrimitiveBlastFurnaceSteelDustRecipes();
+        registerPrimitiveBlastFurnaceOreSmeltingRecipes();
+        registerPrimitiveBlastFurnaceQuartziteRecipes();
+    }
+
+    private static void registerPrimitiveBlastFurnaceSteelDustRecipes() {
+        ItemStack steelIngot = OreDictUnifier.get(ingot, Steel);
+        if (steelIngot.isEmpty()) return;
+
+        ItemStack wroughtIronDust = OreDictUnifier.get(dust, WroughtIron);
+        if (!wroughtIronDust.isEmpty()) {
+            addPrimitiveBlastFurnaceSmeltingRecipes(new ItemStack[] { wroughtIronDust },
+                    new ItemStack[] { steelIngot }, 2, MachineRecipeHelper.PBF_INGOT_BASE_DURATION);
+        }
+
+        ItemStack steelDust = OreDictUnifier.get(dust, Steel);
+        if (!steelDust.isEmpty()) {
+            addPrimitiveBlastFurnaceSmeltingRecipes(new ItemStack[] { steelDust },
+                    new ItemStack[] { steelIngot }, 2, MachineRecipeHelper.PBF_INGOT_BASE_DURATION);
+        }
+    }
+
+    private static void registerPrimitiveBlastFurnaceOreSmeltingRecipes() {
+        for (Material material : GregTechAPI.materialManager.getRegisteredMaterials()) {
+            if (!material.hasProperty(PropertyKey.ORE)
+                    || material.hasFlag(NO_SMELTING)
+                    || material.hasFlag(NO_UNIFICATION)) {
+                continue;
+            }
+            OreProperty oreProperty = material.getProperty(PropertyKey.ORE);
+            Material smeltingResult = oreProperty.getDirectSmeltResult();
+            if (smeltingResult == null || smeltingResult == material) continue;
+            if (material.getBlastTemperature() > 0 || smeltingResult.getBlastTemperature() > 0) continue;
+            if (!smeltingResult.hasProperty(PropertyKey.INGOT)) continue;
+
+            ItemStack dustInput = OreDictUnifier.get(dust, material, 2);
+            ItemStack ingotOutput = OreDictUnifier.get(ingot, smeltingResult, 3);
+            if (dustInput.isEmpty() || ingotOutput.isEmpty()) continue;
+
+            if (material == Chalcopyrite) {
+                registerPrimitiveBlastFurnaceChalcopyriteRecipes(dustInput, ingotOutput);
+            } else if (material == Tetrahedrite) {
+                addPrimitiveBlastFurnaceSmeltingRecipes(new ItemStack[] { dustInput },
+                        new ItemStack[] { ingotOutput, OreDictUnifier.get(nugget, Antimony, 9) }, 2,
+                        MachineRecipeHelper.PBF_SMELTING_BASE_DURATION);
+            } else if (material == Galena) {
+                addPrimitiveBlastFurnaceSmeltingRecipes(new ItemStack[] { dustInput },
+                        new ItemStack[] { ingotOutput, OreDictUnifier.get(nugget, Silver, 9) }, 2,
+                        MachineRecipeHelper.PBF_SMELTING_BASE_DURATION);
+            } else {
+                addPrimitiveBlastFurnaceSmeltingRecipes(new ItemStack[] { dustInput }, new ItemStack[] { ingotOutput },
+                        2, MachineRecipeHelper.PBF_SMELTING_BASE_DURATION);
+            }
+        }
+    }
+
+    private static void registerPrimitiveBlastFurnaceChalcopyriteRecipes(ItemStack dustInput, ItemStack ingotOutput) {
+        int baseDuration = MachineRecipeHelper.PBF_SMELTING_BASE_DURATION;
+        addPrimitiveBlastFurnaceSmeltingRecipes(new ItemStack[] { dustInput, new ItemStack(Blocks.SAND, 2) },
+                new ItemStack[] { ingotOutput, OreDictUnifier.get(dustSmall, Ferrosilite, 6) }, 2, baseDuration);
+        addPrimitiveBlastFurnaceSmeltingRecipes(
+                new ItemStack[] { dustInput, OreDictUnifier.get(dust, Glass, 2) },
+                new ItemStack[] { ingotOutput, OreDictUnifier.get(dustSmall, Ferrosilite, 21) }, 2, baseDuration);
+        addPrimitiveBlastFurnaceSmeltingRecipes(
+                new ItemStack[] { dustInput, OreDictUnifier.get(dust, SiliconDioxide, 2) },
+                new ItemStack[] { ingotOutput, OreDictUnifier.get(dustSmall, Ferrosilite, 3) }, 2, baseDuration);
+        addPrimitiveBlastFurnaceSmeltingRecipes(
+                new ItemStack[] { dustInput, OreDictUnifier.get(dust, NetherQuartz, 2) },
+                new ItemStack[] { ingotOutput, OreDictUnifier.get(dustSmall, Ferrosilite, 3) }, 2, baseDuration);
+        addPrimitiveBlastFurnaceSmeltingRecipes(
+                new ItemStack[] { dustInput, OreDictUnifier.get(dust, CertusQuartz, 2) },
+                new ItemStack[] { ingotOutput, OreDictUnifier.get(dustSmall, Ferrosilite, 3) }, 2, baseDuration);
+    }
+
+    private static void registerPrimitiveBlastFurnaceQuartziteRecipes() {
+        ItemStack input = OreDictUnifier.get(dust, Quartzite, 40);
+        ItemStack output = OreDictUnifier.get(dust, Amethyst, 10);
+        if (input.isEmpty() || output.isEmpty()) return;
+        addPrimitiveBlastFurnaceSmeltingRecipes(new ItemStack[] { input }, new ItemStack[] { output }, 6,
+                MachineRecipeHelper.PBF_QUARTZITE_BASE_DURATION);
+    }
+
+    private static void addPrimitiveBlastFurnaceSmeltingRecipes(ItemStack[] inputs, ItemStack[] outputs,
+            int fuelAmount, int baseDuration) {
+        addPrimitiveBlastFurnaceSmeltingRecipe(Coal, 1.0D, inputs, outputs, fuelAmount, baseDuration);
+        addPrimitiveBlastFurnaceSmeltingRecipe(Charcoal, 1.0D, inputs, outputs, fuelAmount, baseDuration);
+        addPrimitiveBlastFurnaceSmeltingRecipe(Coke, MachineRecipeHelper.PBF_COKE_TIME_MULTIPLIER, inputs, outputs,
+                fuelAmount, baseDuration);
+    }
+
+    private static void addPrimitiveBlastFurnaceSmeltingRecipe(Material fuel, double timeMultiplier,
+            ItemStack[] inputs, ItemStack[] outputs, int fuelAmount, int baseDuration) {
+        int duration = MachineRecipeHelper.computePbfDuration(baseDuration, timeMultiplier);
+        if (fuel.hasProperty(PropertyKey.DUST)) {
+            PRIMITIVE_BLAST_FURNACE_RECIPES.recipeBuilder()
+                    .inputs(inputs)
+                    .input(dust, fuel, fuelAmount)
+                    .outputs(outputs)
+                    .duration(duration)
+                    .buildAndRegister();
+        }
+        if (fuel.hasProperty(PropertyKey.GEM)) {
+            PRIMITIVE_BLAST_FURNACE_RECIPES.recipeBuilder()
+                    .inputs(inputs)
+                    .input(gem, fuel, fuelAmount)
+                    .outputs(outputs)
+                    .duration(duration)
+                    .buildAndRegister();
+        }
     }
 
     private static void registerCokeOvenRecipes() {

@@ -6,7 +6,6 @@ import gregtech.api.capability.IOpticalComputationProvider;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityHPCA;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityNetworkSwitch;
-import gregtech.common.metatileentities.multi.electric.MetaTileEntityOpticalRepeater;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityQuantumComputer;
 import gregtech.common.wireless.WirelessComputationSavedData;
 import gregtech.common.wireless.WirelessComputationServiceImpl;
@@ -79,7 +78,7 @@ class CloudComputationGraphAndLifecycleTest {
 
     @ParameterizedTest
     @CsvSource({ "256,256", "128,128" })
-    void scenarioBDualUplinksOnSwitchAndRepeaterShareHpcaBudget(int hpcaCwut, int expected) {
+    void scenarioBDualUplinksOnTwoNetworkSwitchesShareHpcaBudget(int hpcaCwut, int expected) {
         MetaTileEntityNetworkSwitch sw = ComputationGraphTestSupport.netSwitch(Collections.singletonList(
                 ComputationGraphTestSupport.opticalRx(ComputationGraphTestSupport.hpca(hpcaCwut, true), 1)));
         cloud(POS, GTValues.IV, true, sw, 0, 1).update();
@@ -90,15 +89,15 @@ class CloudComputationGraphAndLifecycleTest {
         assertEquals(expected, luvDown.requestCWUt(256, false));
         assertEquals(0, luvDown.requestCWUt(256, true));
 
-        int ch1 = service.createChannel(OWNER, "Rep");
-        MetaTileEntityOpticalRepeater rep = ComputationGraphTestSupport.repeater(Collections.singletonList(
+        int ch1 = service.createChannel(OWNER, "Relay");
+        MetaTileEntityNetworkSwitch relay = ComputationGraphTestSupport.netSwitch(Collections.singletonList(
                 ComputationGraphTestSupport.opticalRx(ComputationGraphTestSupport.hpca(hpcaCwut, true), 4)));
-        assertEquals(expected, rep.requestCWUt(256, true));
-        cloud(POS.north(), GTValues.IV, true, rep, ch1, 5).update();
-        cloud(POS.west(), GTValues.IV, true, rep, ch1, 6).update();
-        TestCloudHatch repDown = cloud(POS.up(), GTValues.LuV, false, null, ch1, 7);
-        assertEquals(expected, repDown.requestCWUt(256, true));
-        assertEquals(expected, repDown.requestCWUt(256, false));
+        assertEquals(expected, relay.requestCWUt(256, true));
+        cloud(POS.north(), GTValues.IV, true, relay, ch1, 5).update();
+        cloud(POS.west(), GTValues.IV, true, relay, ch1, 6).update();
+        TestCloudHatch relayDown = cloud(POS.up(), GTValues.LuV, false, null, ch1, 7);
+        assertEquals(expected, relayDown.requestCWUt(256, true));
+        assertEquals(expected, relayDown.requestCWUt(256, false));
     }
 
     @Test

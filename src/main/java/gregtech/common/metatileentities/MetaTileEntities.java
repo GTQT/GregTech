@@ -44,7 +44,6 @@ import gregtech.common.metatileentities.multi.MetaTileEntityCokeOven;
 import gregtech.common.metatileentities.multi.MetaTileEntityCokeOvenHatch;
 import gregtech.common.metatileentities.multi.MetaTileEntityHugeTransformer;
 import gregtech.common.metatileentities.multi.MetaTileEntityLargeBoiler;
-import gregtech.common.metatileentities.multi.MetaTileEntityLogisticsMaterialDistributor;
 import gregtech.common.metatileentities.multi.MetaTileEntityMultiblockTank;
 import gregtech.common.metatileentities.multi.MetaTileEntityPrimitiveBlastFurnace;
 import gregtech.common.metatileentities.multi.MetaTileEntityPrimitiveBlastFurnaceHatch;
@@ -110,7 +109,6 @@ import gregtech.common.metatileentities.multi.electric.MetaTileEntityMultiAlloyF
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityMultiSmelter;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityNaturalDraftCoolingTower;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityNetworkSwitch;
-import gregtech.common.metatileentities.multi.electric.MetaTileEntityOpticalRepeater;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityPowerSubstation;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityProcessingArray;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityPyrolyseOven;
@@ -176,6 +174,7 @@ import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityThrea
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityTieredHatch;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityWirelessController;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityWirelessEnergyHatch;
+import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityWirelessOpticalDataHatch;
 import gregtech.common.metatileentities.multi.multiblockpart.hpca.MetaTileEntityHPCAAdvancedComputation;
 import gregtech.common.metatileentities.multi.multiblockpart.hpca.MetaTileEntityHPCAAdvancedCooler;
 import gregtech.common.metatileentities.multi.multiblockpart.hpca.MetaTileEntityHPCABridge;
@@ -499,6 +498,8 @@ public class MetaTileEntities {
     public static MetaTileEntityDataAccessHatch[] DATA_ACCESS_HATCH = new MetaTileEntityDataAccessHatch[5];
     public static MetaTileEntityOpticalDataHatch OPTICAL_DATA_HATCH_RECEIVER;
     public static MetaTileEntityOpticalDataHatch OPTICAL_DATA_HATCH_TRANSMITTER;
+    public static MetaTileEntityWirelessOpticalDataHatch WIRELESS_OPTICAL_DATA_HATCH_SOURCE;
+    public static MetaTileEntityWirelessOpticalDataHatch WIRELESS_OPTICAL_DATA_HATCH_TARGET;
 
     public static MetaTileEntityPassthroughHatchComputation PASSTHROUGH_HATCH_COMPUTATION;
     public static MetaTileEntityPassthroughHatchLaser PASSTHROUGH_HATCH_LASER;
@@ -677,8 +678,6 @@ public class MetaTileEntities {
     public static MetaTileEntityMegaChemicalReactor MEGA_CHEMICAL_REACTOR;
     public static MetaTileEntityMegaCrackingUnit MEGA_CRACKING_UNIT;
     public static MetaTileEntitySteamEngine STEAM_ENGINE;
-    public static MetaTileEntityLogisticsMaterialDistributor LOGISTICS_MATERIAL_DISTRIBUTOR;
-    public static MetaTileEntityOpticalRepeater OPTICAL_REPEATER;
     public static MetaTileEntityHugeTransformer HUGE_TRANSFORMER;
     // DISPOSABLE BATTERY BLOCKS (A-series), IDs 2105+
     public static MetaTileEntityDisposableBatteryBase ZINC_MANGANESE_CELL;

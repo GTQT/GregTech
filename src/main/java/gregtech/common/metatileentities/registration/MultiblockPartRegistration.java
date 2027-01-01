@@ -55,6 +55,7 @@ import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityThrea
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityTieredHatch;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityWirelessController;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityWirelessEnergyHatch;
+import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityWirelessOpticalDataHatch;
 import gregtech.common.metatileentities.multi.multiblockpart.hpca.MetaTileEntityHPCAAdvancedComputation;
 import gregtech.common.metatileentities.multi.multiblockpart.hpca.MetaTileEntityHPCAAdvancedCooler;
 import gregtech.common.metatileentities.multi.multiblockpart.hpca.MetaTileEntityHPCABridge;import gregtech.common.metatileentities.multi.multiblockpart.hpca.MetaTileEntityHPCAComputation;
@@ -404,7 +405,15 @@ public final class MultiblockPartRegistration {
                 new MetaTileEntityOpticalDataHatch(gregtechId("data_access_hatch.optical.receiver"), false));
         OPTICAL_DATA_HATCH_TRANSMITTER = registerMetaTileEntity(3216,
                 new MetaTileEntityOpticalDataHatch(gregtechId("data_access_hatch.optical.transmitter"), true));
-        OBJECT_HOLDER = registerMetaTileEntity(3217,
+
+        WIRELESS_OPTICAL_DATA_HATCH_SOURCE = registerMetaTileEntity(3217,
+                new MetaTileEntityWirelessOpticalDataHatch(
+                        gregtechId("data_access_hatch.optical.wireless.transmitter.uev"), GTValues.UEV, true));
+        WIRELESS_OPTICAL_DATA_HATCH_TARGET = registerMetaTileEntity(3218,
+                new MetaTileEntityWirelessOpticalDataHatch(
+                        gregtechId("data_access_hatch.optical.wireless.receiver.uev"), GTValues.UEV, false));
+
+        OBJECT_HOLDER = registerMetaTileEntity(3219,
                 new MetaTileEntityObjectHolder(gregtechId("research_station.object_holder")));
 
         HPCA_EMPTY_COMPONENT = registerMetaTileEntity(3220,

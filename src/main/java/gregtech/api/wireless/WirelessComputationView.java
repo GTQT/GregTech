@@ -22,10 +22,18 @@ public final class WirelessComputationView implements ChannelInfo {
     private final int allocatedPerSecond;
     /** Number of registered uplink nodes. */
     private final int nodeCount;
+    /** Number of registered wireless optical data source nodes. */
+    private final int dataNodeCount;
 
     public WirelessComputationView(UUID networkId, int channelId, String networkName,
                                    int maxCWUt, int allocatedCWUt, int allocatedPerSecond,
                                    int nodeCount) {
+        this(networkId, channelId, networkName, maxCWUt, allocatedCWUt, allocatedPerSecond, nodeCount, 0);
+    }
+
+    public WirelessComputationView(UUID networkId, int channelId, String networkName,
+                                   int maxCWUt, int allocatedCWUt, int allocatedPerSecond,
+                                   int nodeCount, int dataNodeCount) {
         this.networkId = networkId;
         this.channelId = channelId;
         this.networkName = networkName;
@@ -33,6 +41,7 @@ public final class WirelessComputationView implements ChannelInfo {
         this.allocatedCWUt = allocatedCWUt;
         this.allocatedPerSecond = allocatedPerSecond;
         this.nodeCount = nodeCount;
+        this.dataNodeCount = dataNodeCount;
     }
 
     public UUID getNetworkId() { return networkId; }
@@ -42,5 +51,6 @@ public final class WirelessComputationView implements ChannelInfo {
     public int getAllocatedCWUt() { return allocatedCWUt; }
     public int getAllocatedPerSecond() { return allocatedPerSecond; }
     public int getNodeCount() { return nodeCount; }
+    public int getDataNodeCount() { return dataNodeCount; }
     public boolean isEmpty() { return networkId == null; }
 }

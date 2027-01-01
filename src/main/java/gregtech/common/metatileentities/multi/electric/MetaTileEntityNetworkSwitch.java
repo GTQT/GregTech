@@ -40,7 +40,7 @@ import java.util.Set;
 
 public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implements IOpticalComputationProvider {
 
-    private static final int EUT_PER_HATCH = GTValues.VA[GTValues.IV];
+    private static final int EUT_PER_COMPUTATION_HATCH = GTValues.VA[GTValues.IV];
 
     private static final StructureDefinition<?> STRUCTURE_DEFINITION = StructureDefinition.getOrBuild(
             "gregtech:network_switch", () -> DeclarativePatternBuilder.start()
@@ -52,8 +52,10 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
                     .casing('X', getCasingState())
                     .energyInput(1, 4)
                     .maintenance()
-                    .hatch(MultiblockAbility.COMPUTATION_DATA_RECEPTION, 1, 8)
-                    .hatch(MultiblockAbility.COMPUTATION_DATA_TRANSMISSION, 1, 4)
+                    .hatch(MultiblockAbility.COMPUTATION_DATA_RECEPTION, 0, 8)
+                    .hatch(MultiblockAbility.COMPUTATION_DATA_TRANSMISSION, 0, 4)
+                    .hatch(MultiblockAbility.OPTICAL_DATA_RECEPTION, 0, 4)
+                    .hatch(MultiblockAbility.OPTICAL_DATA_TRANSMISSION, 0, 4)
                     .buildStructureDefinition());
 
     private final MultipleComputationHandler computationHandler = new MultipleComputationHandler();
@@ -86,28 +88,28 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
 
     @Override
     protected int calculateEnergyUsage() {
-        int receivers = getAbilities(MultiblockAbility.COMPUTATION_DATA_RECEPTION).size();
-        int transmitters = getAbilities(MultiblockAbility.COMPUTATION_DATA_TRANSMISSION).size();
-        return OpticalComputationRoutingHelper.calculateSwitchEUt(receivers, transmitters, EUT_PER_HATCH);
+        int computationReceivers = getAbilities(MultiblockAbility.COMPUTATION_DATA_RECEPTION).size();
+        int computationTransmitters = getAbilities(MultiblockAbility.COMPUTATION_DATA_TRANSMISSION).size();
+        int dataReceivers = getAbilities(MultiblockAbility.OPTICAL_DATA_RECEPTION).size();
+        int dataTransmitters = getAbilities(MultiblockAbility.OPTICAL_DATA_TRANSMISSION).size();
+        long computation = OpticalComputationRoutingHelper.calculateSwitchEUt(
+                computationReceivers, computationTransmitters, EUT_PER_COMPUTATION_HATCH);
+        long data = OpticalComputationRoutingHelper.calculateDataBankEUt(
+                dataReceivers, dataTransmitters, 0, EUT_PER_HATCH, EUT_PER_HATCH_CHAINED);
+        return (int) Math.min(Integer.MAX_VALUE, computation + data);
     }
 
     @Override
     protected void formStructure(@NotNull FormedStructureView formed) {
         super.formStructure(formed);
         computationHandler.onStructureForm(
-                getAbilities(MultiblockAbility.COMPUTATION_DATA_RECEPTION),
-                getAbilities(MultiblockAbility.COMPUTATION_DATA_TRANSMISSION));
+                getAbilities(MultiblockAbility.COMPUTATION_DATA_RECEPTION));
     }
 
     @Override
     public void invalidateStructure() {
         super.invalidateStructure();
         computationHandler.reset();
-    }
-
-    @Override
-    protected int getEnergyUsage() {
-        return isStructureFormed() ? computationHandler.getEUt() : 0;
     }
 
     @Override
@@ -178,7 +180,9 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
         tooltip.add(I18n.format("gregtech.machine.network_switch.tooltip.2"));
         tooltip.add(I18n.format("gregtech.machine.network_switch.tooltip.3"));
         tooltip.add(I18n.format("gregtech.machine.network_switch.tooltip.4",
-                TextFormattingUtil.formatNumbers(EUT_PER_HATCH)));
+                TextFormattingUtil.formatNumbers(EUT_PER_COMPUTATION_HATCH)));
+        tooltip.add(I18n.format("gregtech.machine.network_switch.tooltip.5"));
+        tooltip.add(I18n.format("gregtech.machine.network_switch.tooltip.6"));
     }
 
     @Override
@@ -209,27 +213,17 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
 
         // providers in the NS provide distributable computation to the NS
         private final Set<IOpticalComputationHatch> providers = new ObjectOpenHashSet<>();
-        // transmitters in the NS give computation to other multis
-        private final Set<IOpticalComputationHatch> transmitters = new ObjectOpenHashSet<>();
-
-        private int EUt;
         private boolean traversingRequest;
         private boolean traversingMax;
         private boolean traversingBridge;
 
-        private void onStructureForm(Collection<IOpticalComputationHatch> providers,
-                                     Collection<IOpticalComputationHatch> transmitters) {
+        private void onStructureForm(Collection<IOpticalComputationHatch> providers) {
             reset();
             this.providers.addAll(providers);
-            this.transmitters.addAll(transmitters);
-            this.EUt = OpticalComputationRoutingHelper.calculateSwitchEUt(
-                    providers.size(), transmitters.size(), EUT_PER_HATCH);
         }
 
         private void reset() {
             providers.clear();
-            transmitters.clear();
-            EUt = 0;
         }
 
         @Override
@@ -278,11 +272,6 @@ public class MetaTileEntityNetworkSwitch extends MetaTileEntityDataBank implemen
                 traversingBridge = false;
                 if (added) seen.remove(this);
             }
-        }
-
-        /** The EU/t cost of this Network Switch given the attached providers and transmitters. */
-        private int getEUt() {
-            return EUt;
         }
 
         /** Test if any of the provider hatches do not allow bridging */

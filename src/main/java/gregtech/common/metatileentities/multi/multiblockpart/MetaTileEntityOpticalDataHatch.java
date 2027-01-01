@@ -38,20 +38,12 @@ public class MetaTileEntityOpticalDataHatch extends MetaTileEntityMultiblockNoti
     private final boolean isTransmitter;
 
     public MetaTileEntityOpticalDataHatch(ResourceLocation metaTileEntityId, boolean isTransmitter) {
-        super(metaTileEntityId, GTValues.LuV, false);
-        this.isTransmitter = isTransmitter;
+        this(metaTileEntityId, GTValues.LuV, isTransmitter);
     }
 
-    private static boolean isRecipeAvailable(@NotNull Iterable<? extends IDataAccessHatch> hatches,
-                                             @NotNull Collection<IDataAccessHatch> seen,
-                                             @NotNull Recipe recipe) {
-        for (IDataAccessHatch hatch : hatches) {
-            if (seen.contains(hatch)) continue;
-            if (hatch.isRecipeAvailable(recipe, seen)) {
-                return true;
-            }
-        }
-        return false;
+    protected MetaTileEntityOpticalDataHatch(ResourceLocation metaTileEntityId, int tier, boolean isTransmitter) {
+        super(metaTileEntityId, tier, false);
+        this.isTransmitter = isTransmitter;
     }
 
     @Override
@@ -84,9 +76,10 @@ public class MetaTileEntityOpticalDataHatch extends MetaTileEntityMultiblockNoti
                 MultiblockControllerBase controller = getController();
                 if (!controller.isActive()) return false;
 
-                return isRecipeAvailable(controller.getAbilities(MultiblockAbility.DATA_ACCESS_HATCH), seen, recipe) ||
-                        isRecipeAvailable(controller.getAbilities(MultiblockAbility.OPTICAL_DATA_RECEPTION), seen,
-                                recipe);
+                return IDataAccessHatch.anyRecipeAvailable(
+                        controller.getAbilities(MultiblockAbility.DATA_ACCESS_HATCH), seen, recipe) ||
+                        IDataAccessHatch.anyRecipeAvailable(
+                                controller.getAbilities(MultiblockAbility.OPTICAL_DATA_RECEPTION), seen, recipe);
             } else {
                 TileEntity tileEntity = getNeighbor(getFrontFacing());
                 if (tileEntity == null) return false;
@@ -116,6 +109,10 @@ public class MetaTileEntityOpticalDataHatch extends MetaTileEntityMultiblockNoti
         return false;
     }
 
+    protected boolean isWireless() {
+        return false;
+    }
+
     @Override
     public <T> T getCapability(Capability<T> capability, EnumFacing side) {
         if (side == getFrontFacing() && capability == GregtechTileCapabilities.CAPABILITY_DATA_ACCESS) {
@@ -138,6 +135,8 @@ public class MetaTileEntityOpticalDataHatch extends MetaTileEntityMultiblockNoti
     public void addInformation(ItemStack stack, @Nullable World world, @NotNull List<String> tooltip,
                                boolean advanced) {
         super.addInformation(stack, world, tooltip, advanced);
-        tooltip.add(I18n.format("gregtech.universal.disabled"));
+        if (!isWireless()) {
+            tooltip.add(I18n.format("gregtech.universal.disabled"));
+        }
     }
 }

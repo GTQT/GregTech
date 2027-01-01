@@ -302,16 +302,6 @@ public class ComputerRecipes {
                     .fluidInputs(PCBCoolant.getFluid(1000))
                     .output(ACTIVE_TRANSFORMER)
                     .duration(300).EUt(VA[LuV]).buildAndRegister();
-
-            ASSEMBLER_RECIPES.recipeBuilder()
-                    .inputs(COMPUTER_CASING.getItemVariant(BlockComputerCasing.CasingType.COMPUTER_CASING))
-                    .input(FIELD_GENERATOR_LuV, 2)
-                    .input(SENSOR_LuV)
-                    .input(circuit, Tier.LuV, 4)
-                    .input(OrePrefix.pipeOptical, BorosilicateGlass, 8)
-                    .fluidInputs(HighGradeSolderingAlloy.getFluid(L * 2))
-                    .output(OPTICAL_REPEATER)
-                    .duration(600).EUt(VA[LuV]).buildAndRegister();
         }
 
         /*

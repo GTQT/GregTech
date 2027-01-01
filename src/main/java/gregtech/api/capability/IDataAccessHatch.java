@@ -30,6 +30,18 @@ public interface IDataAccessHatch {
     boolean isRecipeAvailable(@NotNull Recipe recipe, @NotNull Collection<IDataAccessHatch> seen);
 
     /**
+     * Tests a group of data access hatches without revisiting hatches already present in {@code seen}.
+     */
+    static boolean anyRecipeAvailable(Iterable<? extends IDataAccessHatch> hatches,
+                                      Collection<IDataAccessHatch> seen, Recipe recipe) {
+        for (IDataAccessHatch hatch : hatches) {
+            if (seen.contains(hatch)) continue;
+            if (hatch.isRecipeAvailable(recipe, seen)) return true;
+        }
+        return false;
+    }
+
+    /**
      * @return true if this Data Access Hatch is creative or not
      */
     boolean isCreative();

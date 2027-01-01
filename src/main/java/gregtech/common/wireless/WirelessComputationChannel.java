@@ -1,7 +1,9 @@
 package gregtech.common.wireless;
 
 import gregtech.api.GTValues;
+import gregtech.api.capability.IDataAccessHatch;
 import gregtech.api.capability.IOpticalComputationProvider;
+import gregtech.api.recipes.Recipe;
 
 import net.minecraft.nbt.NBTTagCompound;
 
@@ -11,8 +13,9 @@ import java.util.Map;
 
 /**
  * A named computation channel inside a team's wireless computation network.
- * Holds the runtime pool of registered uplink nodes and rolling allocation
- * statistics. Capacity is simply the sum of the registered nodes' CWT[tier].
+ * Holds the runtime pool of registered uplink nodes, wireless optical data
+ * source nodes, and rolling allocation statistics. Capacity is simply the sum
+ * of the registered computation nodes' CWT[tier].
  */
 public final class WirelessComputationChannel {
 
@@ -21,6 +24,7 @@ public final class WirelessComputationChannel {
     private final int channelId;
     private String name;
     private final Map<String, ComputationNode> nodes = new LinkedHashMap<>();
+    private final Map<String, OpticalDataNode> dataNodes = new LinkedHashMap<>();
     private int capacity;
     private int allocatedThisTick;
     private int allocatedThisWindow;
@@ -94,6 +98,56 @@ public final class WirelessComputationChannel {
         return removed;
     }
 
+    // ==================== Optical Data Nodes ====================
+
+    public boolean registerDataNode(String key, int dimension, long position,
+                                    IDataAccessHatch provider, long gameTime) {
+        OpticalDataNode previous = dataNodes.get(key);
+        if (previous == null) {
+            dataNodes.put(key, new OpticalDataNode(key, dimension, position, provider, gameTime));
+            return true;
+        }
+        if (previous.getProvider() == provider && previous.getDimension() == dimension &&
+                previous.getPosition() == position) {
+            previous.touch(gameTime);
+            return false;
+        }
+        dataNodes.put(key, new OpticalDataNode(key, dimension, position, provider, gameTime));
+        return false;
+    }
+
+    public boolean unregisterDataNode(String key) {
+        return dataNodes.remove(key) != null;
+    }
+
+    public boolean unregisterDataNode(String key, IDataAccessHatch expectedProvider) {
+        OpticalDataNode existing = dataNodes.get(key);
+        if (existing == null || existing.getProvider() != expectedProvider) return false;
+        dataNodes.remove(key);
+        return true;
+    }
+
+    public int removeStaleDataNodes(long staleBefore) {
+        int removed = 0;
+        var iterator = dataNodes.values().iterator();
+        while (iterator.hasNext()) {
+            if (iterator.next().getLastSeen() < staleBefore) {
+                iterator.remove();
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    public boolean isRecipeAvailable(Recipe recipe, Collection<IDataAccessHatch> seen) {
+        for (OpticalDataNode node : dataNodes.values()) {
+            IDataAccessHatch provider = node.getProvider();
+            if (provider == null || seen.contains(provider)) continue;
+            if (provider.isRecipeAvailable(recipe, seen)) return true;
+        }
+        return false;
+    }
+
     private static int capacityOfTier(int tier) {
         if (tier < 0 || tier >= GTValues.CWT.length) return 0;
         return GTValues.CWT[tier];
@@ -137,6 +191,10 @@ public final class WirelessComputationChannel {
 
     public int getNodeCount() {
         return nodes.size();
+    }
+
+    public int getDataNodeCount() {
+        return dataNodes.size();
     }
 
     public void tickStats() {

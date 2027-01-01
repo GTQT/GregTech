@@ -24,10 +24,7 @@ import java.util.List;
 
 import static gregtech.api.GTValues.LV;
 import static gregtech.api.GTValues.VA;
-import static gregtech.api.unification.material.Materials.Copper;
-import static gregtech.api.unification.material.Materials.Iron;
-import static gregtech.api.unification.material.Materials.Stone;
-import static gregtech.api.unification.material.Materials.Tin;
+import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.material.info.MaterialFlags.HIGH_SIFTER_OUTPUT;
 
 public class OreRecipeHandler {
@@ -188,8 +185,9 @@ public class OreRecipeHandler {
             builder.buildAndRegister();
         }
 
-        // do not try to add smelting recipes for materials which require blast furnace
-        if (!ingotStack.isEmpty() && doesMaterialUseNormalFurnace(smeltingMaterial)) {
+        // ores only directly smelt to ingots or gems, never to dust (GT5U/GTNH parity)
+        if (!ingotStack.isEmpty() && OreRecipeHelper.canSmeltOre(smeltingForm,
+                doesMaterialUseNormalFurnace(smeltingMaterial))) {
             ModHandler.addSmeltingRecipe(new UnificationEntry(orePrefix, material), ingotStack, 0.5f);
         }
     }

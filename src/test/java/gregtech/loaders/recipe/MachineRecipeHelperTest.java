@@ -4,11 +4,7 @@ import gregtech.api.recipes.crafting.Component;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.*;
 
 class MachineRecipeHelperTest {
 
@@ -67,5 +63,18 @@ class MachineRecipeHelperTest {
         assertEquals(0, MachineRecipeHelper.computePairedListSize(-1, 4));
         assertEquals(3, MachineRecipeHelper.computePairedListSize(3, 5));
         assertEquals(2, MachineRecipeHelper.computePairedListSize(5, 2));
+    }
+
+    @Test
+    void pbfDurationsUseGt5uBaseValuesAndCokeRatio() {
+        assertEquals(7200, MachineRecipeHelper.PBF_INGOT_BASE_DURATION);
+        assertEquals(64800, MachineRecipeHelper.PBF_BLOCK_BASE_DURATION);
+        assertEquals(2400, MachineRecipeHelper.PBF_SMELTING_BASE_DURATION);
+        assertEquals(4800,
+                MachineRecipeHelper.computePbfDuration(MachineRecipeHelper.PBF_INGOT_BASE_DURATION,
+                        MachineRecipeHelper.PBF_COKE_TIME_MULTIPLIER));
+        assertEquals(43200,
+                MachineRecipeHelper.computePbfDuration(MachineRecipeHelper.PBF_BLOCK_BASE_DURATION,
+                        MachineRecipeHelper.PBF_COKE_TIME_MULTIPLIER));
     }
 }

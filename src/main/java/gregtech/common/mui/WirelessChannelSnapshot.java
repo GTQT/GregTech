@@ -32,6 +32,7 @@ final class WirelessChannelSnapshot {
     int allocated;
     int perSecond;
     int nodes;
+    int dataNodes;
 
     WirelessChannelSnapshot() {
         Arrays.fill(names, "");
@@ -66,6 +67,7 @@ final class WirelessChannelSnapshot {
         allocated = computation.getAllocatedCWUt();
         perSecond = computation.getAllocatedPerSecond();
         nodes = computation.getNodeCount();
+        dataNodes = computation.getDataNodeCount();
     }
 
     void sync(UISyncer wire, boolean computation) {
@@ -81,6 +83,7 @@ final class WirelessChannelSnapshot {
             allocated = wire.syncInt(allocated);
             perSecond = wire.syncInt(perSecond);
             nodes = wire.syncInt(nodes);
+            dataNodes = wire.syncInt(dataNodes);
         } else {
             transferLimit = wire.syncLong(transferLimit);
             stored = wire.syncString(stored);

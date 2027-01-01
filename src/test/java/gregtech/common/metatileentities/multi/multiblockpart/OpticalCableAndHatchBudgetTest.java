@@ -5,7 +5,7 @@ import gregtech.api.capability.IOpticalComputationProvider;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import gregtech.api.unification.material.properties.OpticalCableProperties;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityHPCA;
-import gregtech.common.metatileentities.multi.electric.MetaTileEntityOpticalRepeater;
+import gregtech.common.metatileentities.multi.electric.MetaTileEntityNetworkSwitch;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityQuantumComputer;
 import gregtech.common.pipelike.optical.net.OpticalNetHandler;
 import gregtech.common.pipelike.optical.net.OpticalPipeNet;
@@ -70,14 +70,14 @@ class OpticalCableAndHatchBudgetTest {
 
     @ParameterizedTest
     @CsvSource({ "128,6,128", "256,5,128", "256,6,256" })
-    void opticalCableAndHatchCapDualUplinksAcrossRepeater(int cableMax, int rxTier, int expected) {
+    void opticalCableAndHatchCapDualUplinksAcrossNetworkSwitch(int cableMax, int rxTier, int expected) {
         MetaTileEntityHPCA hpca = ComputationGraphTestSupport.hpca(512, true);
         TestOpticalHatch tx = new TestOpticalHatch(GTValues.LuV, true, hpca, null);
         OpticalNetHandler cable = cable(cableMax, tx);
         TestOpticalHatch rx = new TestOpticalHatch(rxTier, false, hpca, cable);
-        MetaTileEntityOpticalRepeater rep = ComputationGraphTestSupport.repeater(Collections.singletonList(rx));
-        cloud(POS, GTValues.IV, true, rep, 1).update();
-        cloud(POS.east(), GTValues.IV, true, rep, 2).update();
+        MetaTileEntityNetworkSwitch sw = ComputationGraphTestSupport.netSwitch(Collections.singletonList(rx));
+        cloud(POS, GTValues.IV, true, sw, 1).update();
+        cloud(POS.east(), GTValues.IV, true, sw, 2).update();
         TestCloudHatch down = cloud(POS.south(), GTValues.LuV, false, null, 3);
 
         assertEquals(expected, down.requestCWUt(256, true));

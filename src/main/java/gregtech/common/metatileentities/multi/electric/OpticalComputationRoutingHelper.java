@@ -6,8 +6,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 
 /**
- * Pure, stateless routing and energy helpers for {@link MetaTileEntityNetworkSwitch},
- * {@link MetaTileEntityOpticalRepeater}, and {@link MetaTileEntityDataBank}.
+ * Pure, stateless routing and energy helpers for {@link MetaTileEntityNetworkSwitch}
+ * and {@link MetaTileEntityDataBank}.
  */
 public final class OpticalComputationRoutingHelper {
 
@@ -120,8 +120,4 @@ public final class OpticalComputationRoutingHelper {
         return false;
     }
 
-    public static boolean isRepeaterForwarding(int computationInputs, int computationOutputs,
-                                               int dataInputs, int dataOutputs) {
-        return (computationInputs > 0 && computationOutputs > 0) || (dataInputs > 0 && dataOutputs > 0);
-    }
 }

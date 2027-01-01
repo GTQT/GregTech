@@ -4,6 +4,7 @@ import gregtech.api.metatileentity.multiblock.ui.MultiblockUIBuilder;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityCloudComputationHatch;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityWirelessController;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityWirelessEnergyHatch;
+import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityWirelessOpticalDataHatch;
 import gregtech.common.mui.widget.GTTextFieldWidget;
 
 import net.minecraftforge.fml.relauncher.Side;
@@ -93,6 +94,16 @@ public final class WirelessChannelPanel extends ModularPanel {
                 panel.summary(panel.allocated(), panel.perSecond(), panel.nodes()));
     }
 
+    public static ModularPanel opticalData(MetaTileEntityWirelessOpticalDataHatch hatch, PosGuiData data,
+                                           PanelSyncManager sync) {
+        WirelessChannelPanel panel = new WirelessChannelPanel(hatch.metaTileEntityId.getPath(), data, sync,
+                hatch::getChannelId, hatch::setChannelId, true, () -> 0);
+        IKey mode = hatch.isTransmitter() ? IKey.lang("gregtech.wireless.gui.optical.mode.source") :
+                IKey.lang("gregtech.wireless.gui.optical.mode.target");
+        return panel.build(panel.summary(IKey.lang("gregtech.wireless.gui.mode", mode), panel.dataNodes()),
+                panel.summary(panel.dataNodes()), panel.summary(panel.dataNodes()));
+    }
+
     private WirelessChannelPanel(String name, PosGuiData data, PanelSyncManager sync, IntSupplier channel,
                                  IntConsumer select, boolean computation, LongSupplier transferLimit) {
         super(name);
@@ -132,12 +143,17 @@ public final class WirelessChannelPanel extends ModularPanel {
     }
 
     private ModularPanel build(ParentWidget<?> home, ParentWidget<?> statistics) {
+        return build(home, statistics, computation ? summary(nodes(), capacity(), allocated(), perSecond()) :
+                chargingPage());
+    }
+
+    private ModularPanel build(ParentWidget<?> home, ParentWidget<?> statistics, ParentWidget<?> information) {
         // Keep the Flux strip inside the panel, below the factory's cover and preview tabs.
         size(176, BODY_TOP + 166);
         pages.onPageChange(this::enterPage)
                 .addPage(home)
                 .addPage(selection())
-                .addPage(computation ? summary(nodes(), capacity(), allocated(), perSecond()) : chargingPage())
+                .addPage(information)
                 .addPage(statistics)
                 .addPage(settings())
                 .addPage(create());
@@ -394,5 +410,9 @@ public final class WirelessChannelPanel extends ModularPanel {
 
     private IKey capacity() {
         return IKey.lang("gregtech.wireless.gui.compute.capacity", () -> new Object[] { view.capacity });
+    }
+
+    private IKey dataNodes() {
+        return IKey.lang("gregtech.wireless.gui.optical.nodes", () -> new Object[] { view.dataNodes });
     }
 }

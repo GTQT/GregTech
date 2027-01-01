@@ -113,7 +113,11 @@ public class OreByProduct implements IRecipeWrapper {
         simpleWashers.add(new ItemStack(Items.CAULDRON));
         simpleWashers.add(MetaTileEntities.ORE_WASHER[LV].getStackForm());
 
-        if (!material.hasProperty(PropertyKey.BLAST)) {
+        Material directSmeltTarget = property.getDirectSmeltResult() == null ? material :
+                property.getDirectSmeltResult();
+        boolean smeltsToDust = !directSmeltTarget.hasProperty(PropertyKey.INGOT) &&
+                !directSmeltTarget.hasProperty(PropertyKey.GEM);
+        if (!material.hasProperty(PropertyKey.BLAST) && !smeltsToDust) {
             addToInputs(new ItemStack(Blocks.FURNACE));
             hasDirectSmelt = true;
         } else {

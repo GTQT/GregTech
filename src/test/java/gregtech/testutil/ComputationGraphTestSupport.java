@@ -1,6 +1,5 @@
 package gregtech.testutil;
 
-import gregtech.api.GTValues;
 import gregtech.api.capability.IHPCAComputationProvider;
 import gregtech.api.capability.IOpticalComputationHatch;
 import gregtech.api.capability.IOpticalComputationProvider;
@@ -13,7 +12,6 @@ import gregtech.api.pattern.FormedStructureView;
 import gregtech.api.pattern.StructureCheckResult;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityHPCA;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityNetworkSwitch;
-import gregtech.common.metatileentities.multi.electric.MetaTileEntityOpticalRepeater;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityQuantumComputer;
 import gregtech.common.metatileentities.multi.multiblockpart.MetaTileEntityCloudComputationHatch;
 
@@ -48,10 +46,6 @@ public final class ComputationGraphTestSupport {
 
     public static MetaTileEntityNetworkSwitch netSwitch(List<IOpticalComputationHatch> rx) {
         return new TestSwitch(rx);
-    }
-
-    public static MetaTileEntityOpticalRepeater repeater(List<IOpticalComputationHatch> rx) {
-        return new TestRepeater(rx);
     }
 
     public static IOpticalComputationHatch opticalRx(IOpticalComputationProvider target, int hash) {
@@ -157,17 +151,4 @@ public final class ComputationGraphTestSupport {
         }
     }
 
-    private static final class TestRepeater extends MetaTileEntityOpticalRepeater {
-        private final List<IOpticalComputationHatch> rx;
-        TestRepeater(List<IOpticalComputationHatch> rx) {
-            super(new ResourceLocation("gregtech", "test_rep"));
-            this.rx = rx;
-            formStructure(emptyView());
-        }
-        @Override public boolean isStructureFormed() { return true; }
-        @SuppressWarnings("unchecked")
-        @Override public <T> List<T> getAbilities(MultiblockAbility<T> a) {
-            return a == MultiblockAbility.COMPUTATION_DATA_RECEPTION ? (List<T>) rx : Collections.emptyList();
-        }
-    }
 }

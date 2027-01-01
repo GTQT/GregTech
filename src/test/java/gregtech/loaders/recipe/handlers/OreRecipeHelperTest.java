@@ -2,10 +2,7 @@ package gregtech.loaders.recipe.handlers;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class OreRecipeHelperTest {
 
@@ -52,6 +49,14 @@ class OreRecipeHelperTest {
         assertEquals(500, OreRecipeHelper.separatorSecondaryChance(false));
         assertEquals(600, OreRecipeHelper.separatorSecondaryBoost(true));
         assertEquals(150, OreRecipeHelper.separatorSecondaryBoost(false));
+    }
+
+    @Test
+    void oreSmeltingNeverProducesDust() {
+        assertTrue(OreRecipeHelper.canSmeltOre(OreRecipeHelper.SMELT_INGOT, true));
+        assertTrue(OreRecipeHelper.canSmeltOre(OreRecipeHelper.SMELT_GEM, true));
+        assertFalse(OreRecipeHelper.canSmeltOre(OreRecipeHelper.SMELT_DUST, true));
+        assertFalse(OreRecipeHelper.canSmeltOre(OreRecipeHelper.SMELT_INGOT, false));
     }
 
     @Test
