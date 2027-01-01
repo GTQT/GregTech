@@ -227,6 +227,12 @@ public class SecondDegreeMaterials {
                 .components(Ash, 2, PotassiumFeldspar, 1)
                 .build();
 
+        Blackstone = Material.builder(2099, gregtechId("blackstone"))
+                .dust()
+                .color(0x1F1B1B).iconSet(ROUGH)
+                .flags(NO_SMASHING)
+                .build();
+
         Bentonite = Material.builder(2026, gregtechId("bentonite"))
                 .dust().ore(3, 1)
                 .color(0xF5D7D2).iconSet(ROUGH)

@@ -37,38 +37,9 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 import static gregtech.api.GTValues.M;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_BOLT_SCREW;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_CURVED_PLATE;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_DENSE;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_DOUBLE_PLATE;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_EXTRA;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FINE_WIRE;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FOIL;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_FRAME;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_GEAR;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_LENS;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_LONG_ROD;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_PELLETS;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_PLATE;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_RING;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROD;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROTOR;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_ROUND;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SHEET;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SMALL_GEAR;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SPRING;
-import static gregtech.api.unification.material.info.MaterialFlags.GENERATE_SPRING_SMALL;
-import static gregtech.api.unification.material.info.MaterialFlags.NO_SMASHING;
-import static gregtech.api.unification.material.info.MaterialFlags.NO_UNIFICATION;
+import static gregtech.api.unification.material.info.MaterialFlags.*;
 import static gregtech.api.unification.material.properties.PropertyKey.FISSION_FUEL;
-import static gregtech.api.unification.ore.OrePrefix.Conditions.hasBlastProperty;
-import static gregtech.api.unification.ore.OrePrefix.Conditions.hasDustProperty;
-import static gregtech.api.unification.ore.OrePrefix.Conditions.hasGemProperty;
-import static gregtech.api.unification.ore.OrePrefix.Conditions.hasIngotProperty;
-import static gregtech.api.unification.ore.OrePrefix.Conditions.hasNoCraftingToolProperty;
-import static gregtech.api.unification.ore.OrePrefix.Conditions.hasOreProperty;
-import static gregtech.api.unification.ore.OrePrefix.Conditions.hasRotorProperty;
-import static gregtech.api.unification.ore.OrePrefix.Conditions.hasToolProperty;
+import static gregtech.api.unification.ore.OrePrefix.Conditions.*;
 import static gregtech.api.unification.ore.OrePrefix.Flags.ENABLE_UNIFICATION;
 import static gregtech.api.unification.ore.OrePrefix.Flags.SELF_REFERENCING;
 
@@ -137,6 +108,10 @@ public class OrePrefix {
             ENABLE_UNIFICATION, hasOreProperty);
     public static final OrePrefix oreTuffLean = new OrePrefix("oreTuffLean", -1, null,
             MaterialIconType.oreLean, ENABLE_UNIFICATION, hasOreProperty);
+    public static final OrePrefix oreBlackstone = new OrePrefix("oreBlackstone", -1, null, MaterialIconType.ore,
+            ENABLE_UNIFICATION, hasOreProperty);
+    public static final OrePrefix oreBlackstoneLean = new OrePrefix("oreBlackstoneLean", -1, null,
+            MaterialIconType.oreLean, ENABLE_UNIFICATION, hasOreProperty);
 
     // In case of an Sand-Ores Mod. Ore -> Material is a Oneway Operation!
     public static final OrePrefix oreSand = new OrePrefix("oreSand", -1, null, MaterialIconType.ore, ENABLE_UNIFICATION,
@@ -184,6 +159,7 @@ public class OrePrefix {
         leanCounterparts.put(OrePrefix.oreBasalt, OrePrefix.oreBasaltLean);
         leanCounterparts.put(OrePrefix.oreDeepslate, OrePrefix.oreDeepslateLean);
         leanCounterparts.put(OrePrefix.oreTuff, OrePrefix.oreTuffLean);
+        leanCounterparts.put(OrePrefix.oreBlackstone, OrePrefix.oreBlackstoneLean);
         leanCounterparts.put(OrePrefix.oreSand, OrePrefix.oreSandLean);
         leanCounterparts.put(OrePrefix.oreRedSand, OrePrefix.oreRedSandLean);
         leanCounterparts.put(OrePrefix.oreNetherrack, OrePrefix.oreNetherrackLean);
@@ -690,6 +666,7 @@ public class OrePrefix {
             oreBlackgranite.addSecondaryMaterial(new MaterialStack(Materials.GraniteBlack, dust.materialAmount));
             oreBasalt.addSecondaryMaterial(new MaterialStack(Materials.Basalt, dust.materialAmount));
             oreMarble.addSecondaryMaterial(new MaterialStack(Materials.Marble, dust.materialAmount));
+            oreBlackstone.addSecondaryMaterial(new MaterialStack(Materials.Blackstone, dust.materialAmount));
             oreSand.addSecondaryMaterial(new MaterialStack(Materials.SiliconDioxide, dustTiny.materialAmount));
             oreRedSand.addSecondaryMaterial(new MaterialStack(Materials.SiliconDioxide, dustTiny.materialAmount));
         }

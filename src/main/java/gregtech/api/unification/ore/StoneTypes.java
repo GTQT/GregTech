@@ -164,6 +164,17 @@ public class StoneTypes {
                     .build() :
             null;
 
+    public static final StoneType BLACKSTONE = Mods.FarmersFutureDelight.isModLoaded() ?
+            StoneType.Builder.create("blackstone")
+                    .soundType(SoundType.STONE)
+                    .processingPrefix(OrePrefix.oreBlackstone)
+                    .stoneMaterial(Materials.Blackstone)
+                    .stone(FFDDeepslateCompat::blackstoneState)
+                    .predicate(FFDDeepslateCompat::isBlackstone)
+                    .shouldBeDroppedAsItem(true)
+                    .build() :
+            null;
+
     private static IBlockState gtStoneState(StoneVariantBlock.StoneType stoneType) {
         return MetaBlocks.STONE_BLOCKS.get(StoneVariant.SMOOTH).getState(stoneType);
     }

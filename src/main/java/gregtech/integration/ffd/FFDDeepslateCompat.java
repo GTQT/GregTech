@@ -47,6 +47,19 @@ public final class FFDDeepslateCompat {
         if (state == null) return false;
         return FFDDeepslateHelper.matchesStateBlock(state, tuffState());
     }
+
+    public static Block blackstone() {
+        return Mods.FarmersFutureDelight.isModLoaded() ? FFDBlockAccess.blackstone() : null;
+    }
+
+    public static IBlockState blackstoneState() {
+        return FFDDeepslateHelper.resolveDeepslateState(blackstone(), Blocks.STONE.getDefaultState());
+    }
+
+    public static boolean isBlackstone(IBlockState state) {
+        if (state == null) return false;
+        return FFDDeepslateHelper.matchesBlock(state, blackstone());
+    }
 }
 
 /**
@@ -75,5 +88,13 @@ final class FFDBlockAccess {
         boolean registered = FFDItems.isBlockRegistered(FFDBlocks.TUFF);
         return FFDDeepslateHelper.resolveState(null, registered,
                 registered && FFDBlocks.TUFF != null ? FFDBlocks.TUFF.getDefaultState() : null);
+    }
+
+    static Block blackstone() {
+        return registeredOrNull(FFDBlocks.BLACKSTONE);
+    }
+
+    private static Block registeredOrNull(Block block) {
+        return block != null && FFDItems.isBlockRegistered(block) ? block : null;
     }
 }
