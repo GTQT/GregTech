@@ -8,9 +8,8 @@ import java.util.Arrays;
 
 final class MachineRecipeHelper {
 
-    // GT5U parity: 6 minutes per steel ingot, 54 minutes per steel block, 2 minutes per 2-dust smelting step.
-    static final int PBF_INGOT_BASE_DURATION = 7200;
-    static final int PBF_BLOCK_BASE_DURATION = 64800;
+    static final int PBF_INGOT_BASE_DURATION = 3600;
+    static final int PBF_BLOCK_BASE_DURATION = 32400;
     static final int PBF_SMELTING_BASE_DURATION = 2400;
     static final int PBF_QUARTZITE_BASE_DURATION = 800;
     static final double PBF_COKE_TIME_MULTIPLIER = 2.0D / 3.0D;

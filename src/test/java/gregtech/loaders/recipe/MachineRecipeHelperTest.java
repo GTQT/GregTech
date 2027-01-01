@@ -66,14 +66,14 @@ class MachineRecipeHelperTest {
     }
 
     @Test
-    void pbfDurationsUseGt5uBaseValuesAndCokeRatio() {
-        assertEquals(7200, MachineRecipeHelper.PBF_INGOT_BASE_DURATION);
-        assertEquals(64800, MachineRecipeHelper.PBF_BLOCK_BASE_DURATION);
+    void pbfSteelDurationsUseHalvedGt5uBaseValuesAndCokeRatio() {
+        assertEquals(3600, MachineRecipeHelper.PBF_INGOT_BASE_DURATION);
+        assertEquals(32400, MachineRecipeHelper.PBF_BLOCK_BASE_DURATION);
         assertEquals(2400, MachineRecipeHelper.PBF_SMELTING_BASE_DURATION);
-        assertEquals(4800,
+        assertEquals(2400,
                 MachineRecipeHelper.computePbfDuration(MachineRecipeHelper.PBF_INGOT_BASE_DURATION,
                         MachineRecipeHelper.PBF_COKE_TIME_MULTIPLIER));
-        assertEquals(43200,
+        assertEquals(21600,
                 MachineRecipeHelper.computePbfDuration(MachineRecipeHelper.PBF_BLOCK_BASE_DURATION,
                         MachineRecipeHelper.PBF_COKE_TIME_MULTIPLIER));
     }
