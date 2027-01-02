@@ -7,11 +7,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class PreviewAndPatternHelpersTest {
 
@@ -40,9 +36,9 @@ class PreviewAndPatternHelpersTest {
         assertTrue(StructurePreviewHelper.isForcedActiveToolingPiece(true, 2, -1, true));
         assertFalse(StructurePreviewHelper.isForcedActiveToolingPiece(false, 1, 1, true));
 
-        assertArrayEquals(new int[]{5, 4}, StructurePreviewHelper.resolveInternalRepetitions(
+        assertArrayEquals(new int[]{2, 4}, StructurePreviewHelper.resolveInternalRepetitions(
                 new int[]{2, 1}, new int[]{5, 4}, new String[]{"a", "b"}, Collections.singletonMap("b", 9)));
-        assertArrayEquals(new int[]{5, 3}, StructurePreviewHelper.resolveExternalRepetitions(
+        assertArrayEquals(new int[]{1, 3}, StructurePreviewHelper.resolveExternalRepetitions(
                 new int[][]{{1, 5}, {2, 3}}, new String[]{"x", "y"}, Collections.singletonMap("y", 5)));
         assertEquals(-2, StructurePreviewHelper.calculatePreviewCenterFinger(2, 5, new int[]{1, 2}));
         int[] box = new int[]{4, 0, 2, 4, 0, 2};

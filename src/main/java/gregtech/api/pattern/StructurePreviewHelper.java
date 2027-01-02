@@ -62,7 +62,7 @@ public final class StructurePreviewHelper {
                     ? null
                     : channelValues.get(channelNames[i]);
             repetitions[i] = value == null
-                    ? maxs[i]
+                    ? mins[i]
                     : clampRepetition(value, mins[i], maxs[i]);
         }
         return repetitions;
@@ -79,17 +79,14 @@ public final class StructurePreviewHelper {
                     ? null
                     : channelValues.get(channelNames[i]);
             repetitions[i] = value == null
-                    ? ranges[i][1]
+                    ? ranges[i][0]
                     : clampRepetition(value, ranges[i][0], ranges[i][1]);
         }
         return repetitions;
     }
 
     private static int clampRepetition(int value, int min, int max) {
-        if (value <= 0) {
-            return max;
-        }
-        if (value == 1) {
+        if (value <= 1) {
             return min;
         }
         return Math.max(min, Math.min(max, value));

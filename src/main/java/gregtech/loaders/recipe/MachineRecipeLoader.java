@@ -62,7 +62,8 @@ import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.material.info.MaterialFlags.NO_SMELTING;
 import static gregtech.api.unification.material.info.MaterialFlags.NO_UNIFICATION;
 import static gregtech.api.unification.ore.OrePrefix.*;
-import static gregtech.api.util.Mods.Names.*;
+import static gregtech.api.util.Mods.Names.GTQT_CORE;
+import static gregtech.api.util.Mods.Names.GTQT_TEST;
 import static gregtech.common.blocks.BlockMetalCasing.MetalCasingType.BRONZE_BRICKS;
 import static gregtech.common.blocks.MetaBlocks.METAL_CASING;
 import static gregtech.common.items.MetaItems.*;
@@ -1351,7 +1352,7 @@ public class MachineRecipeLoader {
     }
 
     private static void registerDecompositionRecipes() {
-        if (!Loader.isModLoaded(GT_STEAM)) {
+        if (!Loader.isModLoaded(GTQT_CORE)) {
             EXTRACTOR_RECIPES.recipeBuilder()
                     .inputs(STICKY_RESIN.getStackForm())
                     .output(dust, RawRubber, 3)

@@ -59,13 +59,10 @@ public final class PieceRuntimeStateHelper {
 
     /**
      * Translate a channel integer value into a clamped repetition count in {@code [min, max]}.
-     * Values {@code <= 0} select {@code max}; {@code 1} selects {@code min}.
+     * Values {@code <= 1} select {@code min}.
      */
     public static int resolveRepetitionValue(int value, int min, int max) {
-        if (value <= 0) {
-            return max;
-        }
-        if (value == 1) {
+        if (value <= 1) {
             return min;
         }
         return Math.max(min, Math.min(max, value));
@@ -73,7 +70,7 @@ public final class PieceRuntimeStateHelper {
 
     /**
      * Resolve per-aisle repetitions from channel values. Absent or null channel entries default
-     * to {@code maxRepeats[i]} so Auto preview, bill, and build stay aligned (P1-26 / P2-15).
+     * to {@code minRepeats[i]} so Auto preview, bill, and build stay aligned (P1-26 / P2-15).
      */
     @NotNull
     public static int[] calculateRepetitionsFromChannels(@NotNull int[] minRepeats,
@@ -85,7 +82,7 @@ public final class PieceRuntimeStateHelper {
         for (int i = 0; i < len; i++) {
             int min = minRepeats[i];
             int max = maxRepeats[i];
-            repetitions[i] = max;
+            repetitions[i] = min;
             if (min == max || channelValues == null || channelValues.isEmpty()) {
                 continue;
             }

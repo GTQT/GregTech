@@ -4,16 +4,13 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.Size;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class PieceRuntimeStateHelperTest {
 
@@ -47,18 +44,18 @@ class PieceRuntimeStateHelperTest {
 
     @Test
     void channelsFallbackAnchoredStartZAndFixedExpansion() {
-        assertEquals(5, PieceRuntimeStateHelper.resolveRepetitionValue(0, 2, 5));
+        assertEquals(2, PieceRuntimeStateHelper.resolveRepetitionValue(0, 2, 5));
         assertEquals(2, PieceRuntimeStateHelper.resolveRepetitionValue(1, 2, 5));
         assertEquals(4, PieceRuntimeStateHelper.resolveRepetitionValue(4, 2, 5));
-        assertArrayEquals(new int[]{5, 4}, PieceRuntimeStateHelper.calculateRepetitionsFromChannels(
+        assertArrayEquals(new int[]{2, 1}, PieceRuntimeStateHelper.calculateRepetitionsFromChannels(
                 new int[]{2, 1}, new int[]{5, 4}, new String[]{"a", "b"},
                 Collections.singletonMap("a", null)));
-        assertArrayEquals(new int[]{3, 2, 5, 4}, PieceRuntimeStateHelper.calculateRepetitionsFromChannels(
+        assertArrayEquals(new int[]{3, 2, 1, 1}, PieceRuntimeStateHelper.calculateRepetitionsFromChannels(
                 new int[]{2, 2, 1, 1}, new int[]{5, 2, 5, 4}, new String[]{"a", "eq", null},
                 Collections.singletonMap("a", 3)));
-        assertArrayEquals(new int[]{5, 4}, PieceRuntimeStateHelper.calculateRepetitionsFromChannels(
+        assertArrayEquals(new int[]{2, 1}, PieceRuntimeStateHelper.calculateRepetitionsFromChannels(
                 new int[]{2, 1}, new int[]{5, 4}, new String[]{"a", "b"}, null));
-        assertArrayEquals(new int[]{5, 4}, PieceRuntimeStateHelper.calculateRepetitionsFromChannels(
+        assertArrayEquals(new int[]{2, 1}, PieceRuntimeStateHelper.calculateRepetitionsFromChannels(
                 new int[]{2, 1}, new int[]{5, 4}, new String[]{"a", "b"}, Collections.emptyMap()));
 
         assertArrayEquals(new int[]{3, 2}, PieceRuntimeStateHelper.resolveFallbackRepetitions(

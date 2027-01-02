@@ -30,7 +30,6 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidUtil;
-import net.minecraftforge.fml.common.Loader;
 
 import org.apache.commons.lang3.ArrayUtils;
 
@@ -38,6 +37,7 @@ import static gregtech.api.GTValues.L;
 import static gregtech.api.GTValues.VA;
 import static gregtech.api.unification.material.Materials.*;
 import static gregtech.api.unification.ore.OrePrefix.*;
+import static gregtech.api.util.Mods.Names.GTQT_CORE;
 import static gregtech.api.util.Mods.Names.GTQT_TEST;
 import static gregtech.common.blocks.BlockBoilerCasing.BoilerCasingType.*;
 import static gregtech.common.blocks.BlockFireboxCasing.FireboxCasingType.*;
@@ -53,6 +53,7 @@ import static gregtech.common.blocks.BlockWireCoil.CoilType.CUPRONICKEL;
 import static gregtech.common.items.MetaItems.CASTING_MOLD_EMPTY;
 import static gregtech.common.metatileentities.MetaTileEntities.VULCANIZING_PRESS;
 import static gregtech.loaders.recipe.CraftingComponent.*;
+import static net.minecraftforge.fml.common.Loader.isModLoaded;
 
 public class MetaTileEntityLoader {
 
@@ -77,7 +78,7 @@ public class MetaTileEntityLoader {
                 9);
 
         // If these recipes are changed, change the values in MaterialInfoLoader.java
-        if (!Loader.isModLoaded(GTQT_TEST)) {
+        if (!isModLoaded(GTQT_TEST)) {
             registerMachineRecipe(false, MetaTileEntities.HULL, "PLP", "CHC", 'P', HULL_PLATE, 'L', PLATE, 'C', CABLE,
                     'H', CASING);
 
@@ -918,24 +919,55 @@ public class MetaTileEntityLoader {
                 'P', new UnificationEntry(plate, Wood),
                 'B', new UnificationEntry(frameGt, Bronze));
 
-        ModHandler.addShapedRecipe(true, "primitive_pump", MetaTileEntities.PRIMITIVE_WATER_PUMP.getStackForm(), "RGS",
-                "OWd", "CLC", 'R', new UnificationEntry(OrePrefix.ring, Materials.Iron), 'G',
-                new UnificationEntry(OrePrefix.pipeNormalFluid, Materials.Wood), 'S',
-                new UnificationEntry(OrePrefix.screw, Materials.Iron), 'O',
-                new UnificationEntry(OrePrefix.rotor, Materials.Iron), 'W',
-                MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK), 'C',
-                new ItemStack(Blocks.STONE_SLAB, 1, 3), 'L',
-                new UnificationEntry(OrePrefix.pipeLargeFluid, Materials.Wood));
-        ModHandler.addShapedRecipe(true, "pump_deck", MetaBlocks.STEAM_CASING.getItemVariant(PUMP_DECK, 2), "SWS",
-                "dCh", 'S', new UnificationEntry(OrePrefix.screw, Materials.Iron), 'W',
-                MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK), 'C',
-                new ItemStack(Blocks.STONE_SLAB, 1, 3));
-        ModHandler.addShapedRecipe(true, "pump_hatch", MetaTileEntities.PUMP_OUTPUT_HATCH.getStackForm(), "SRd", "PLP",
-                "CRC", 'S', new UnificationEntry(OrePrefix.screw, Materials.Iron), 'R',
-                new UnificationEntry(OrePrefix.ring, Materials.Iron), 'P',
-                MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK), 'L',
-                new UnificationEntry(OrePrefix.pipeLargeFluid, Materials.Wood), 'C',
-                new ItemStack(Blocks.STONE_SLAB, 1, 3));
+        if(isModLoaded(GTQT_CORE)) {
+            ModHandler.addShapedRecipe(true, "primitive_pump", MetaTileEntities.PRIMITIVE_WATER_PUMP.getStackForm(),
+                    "RGS", "OWd", "CLC",
+                    'R', new UnificationEntry(OrePrefix.ring, Materials.Steel),
+                    'G', new UnificationEntry(OrePrefix.pipeNormalFluid, Materials.TreatedWood),
+                    'S', new UnificationEntry(OrePrefix.screw, Materials.Steel),
+                    'O', new UnificationEntry(OrePrefix.rotor, Materials.Steel),
+                    'W', MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK),
+                    'C', new ItemStack(Blocks.STONE_SLAB, 1, 3),
+                    'L', new UnificationEntry(OrePrefix.pipeLargeFluid, Materials.TreatedWood));
+
+            ModHandler.addShapedRecipe(true, "pump_deck", MetaBlocks.STEAM_CASING.getItemVariant(PUMP_DECK, 2),
+                    "SWS", "dCh",
+                    'S', new UnificationEntry(OrePrefix.screw, Materials.Steel),
+                    'W', MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK),
+                    'C', new ItemStack(Blocks.STONE_SLAB, 1, 3));
+
+            ModHandler.addShapedRecipe(true, "pump_hatch", MetaTileEntities.PUMP_OUTPUT_HATCH.getStackForm(),
+                    "SRd", "PLP", "CRC",
+                    'S', new UnificationEntry(OrePrefix.screw, Materials.Steel),
+                    'R', new UnificationEntry(OrePrefix.ring, Materials.Steel),
+                    'P', MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK),
+                    'L', new UnificationEntry(OrePrefix.pipeLargeFluid, Materials.TreatedWood),
+                    'C', new ItemStack(Blocks.STONE_SLAB, 1, 3));
+        } else {
+            ModHandler.addShapedRecipe(true, "primitive_pump", MetaTileEntities.PRIMITIVE_WATER_PUMP.getStackForm(),
+                    "RGS", "OWd", "CLC",
+                    'R', new UnificationEntry(OrePrefix.ring, Materials.Iron),
+                    'G', new UnificationEntry(OrePrefix.pipeNormalFluid, Materials.Wood),
+                    'S', new UnificationEntry(OrePrefix.screw, Materials.Iron),
+                    'O', new UnificationEntry(OrePrefix.rotor, Materials.Iron),
+                    'W', MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK),
+                    'C', new ItemStack(Blocks.STONE_SLAB, 1, 3),
+                    'L', new UnificationEntry(OrePrefix.pipeLargeFluid, Materials.Wood));
+
+            ModHandler.addShapedRecipe(true, "pump_deck", MetaBlocks.STEAM_CASING.getItemVariant(PUMP_DECK, 2),
+                    "SWS", "dCh",
+                    'S', new UnificationEntry(OrePrefix.screw, Materials.Iron),
+                    'W', MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK),
+                    'C', new ItemStack(Blocks.STONE_SLAB, 1, 3));
+
+            ModHandler.addShapedRecipe(true, "pump_hatch", MetaTileEntities.PUMP_OUTPUT_HATCH.getStackForm(),
+                    "SRd", "PLP", "CRC",
+                    'S', new UnificationEntry(OrePrefix.screw, Materials.Iron),
+                    'R', new UnificationEntry(OrePrefix.ring, Materials.Iron),
+                    'P', MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK),
+                    'L', new UnificationEntry(OrePrefix.pipeLargeFluid, Materials.Wood),
+                    'C', new ItemStack(Blocks.STONE_SLAB, 1, 3));
+        }
 
         ModHandler.addShapedRecipe(true, "wood_multiblock_tank", MetaTileEntities.WOODEN_TANK.getStackForm(), " R ",
                 "rCs", " R ", 'R', new UnificationEntry(OrePrefix.ring, Materials.Lead), 'C',
@@ -958,7 +990,6 @@ public class MetaTileEntityLoader {
                 "hCw", " O ", 'O', new UnificationEntry(OrePrefix.rotor, Materials.Steel), 'R',
                 new UnificationEntry(OrePrefix.ring, Materials.Steel), 'C',
                 MetaBlocks.METAL_CASING.getItemVariant(STEEL_SOLID));
-
 
         ModHandler.addShapedRecipe(true, "wood_wall", MetaBlocks.STEAM_CASING.getItemVariant(WOOD_WALL), "W W", "sPh",
                 "W W", 'W', MetaBlocks.PLANKS.getItemVariant(BlockGregPlanks.BlockType.TREATED_PLANK), 'P',
@@ -1043,7 +1074,7 @@ public class MetaTileEntityLoader {
         registerMachineRecipe(MetaTileEntities.CIRCUIT_ASSEMBLER, "RIE", "CHC", "WIW", 'R', ROBOT_ARM, 'I',
                 BETTER_CIRCUIT, 'E', EMITTER, 'C', CONVEYOR, 'H', HULL, 'W', CABLE);
 
-        if (!Loader.isModLoaded(GTQT_TEST)) {
+        if (!isModLoaded(GTQT_TEST)) {
             registerMachineRecipe(MetaTileEntities.MASS_FABRICATOR, "CFC", "QMQ", "CFC", 'M', HULL, 'Q', CABLE_QUAD,
                     'C', BETTER_CIRCUIT, 'F', FIELD_GENERATOR);
             registerMachineRecipe(MetaTileEntities.REPLICATOR, "EFE", "CMC", "EQE", 'M', HULL, 'Q', CABLE_QUAD, 'C',

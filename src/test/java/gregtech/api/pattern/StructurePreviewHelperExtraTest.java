@@ -7,10 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class StructurePreviewHelperExtraTest {
 
@@ -38,17 +35,17 @@ class StructurePreviewHelperExtraTest {
         vals.put("one", 1);
         vals.put("low", 2);
         vals.put("high", 9);
-        assertArrayEquals(new int[]{5, 3, 3, 5, 5, 5}, StructurePreviewHelper.resolveInternalRepetitions(
+        assertArrayEquals(new int[]{3, 3, 3, 5, 3, 3}, StructurePreviewHelper.resolveInternalRepetitions(
                 new int[]{3, 3, 3, 3, 3, 3}, new int[]{5, 5, 5, 5, 5, 5},
                 new String[]{"zero", "one", "low", "high", null}, vals));
-        assertArrayEquals(new int[]{5, 5}, StructurePreviewHelper.resolveInternalRepetitions(
+        assertArrayEquals(new int[]{2, 2}, StructurePreviewHelper.resolveInternalRepetitions(
                 new int[]{2, 2}, new int[]{5, 5}, null, vals));
-        assertArrayEquals(new int[]{5, 5}, StructurePreviewHelper.resolveInternalRepetitions(
+        assertArrayEquals(new int[]{2, 2}, StructurePreviewHelper.resolveInternalRepetitions(
                 new int[]{2, 2}, new int[]{5, 5}, new String[]{"zero", "one"}, null));
-        assertArrayEquals(new int[]{5, 3, 3, 5, 5, 5}, StructurePreviewHelper.resolveExternalRepetitions(
+        assertArrayEquals(new int[]{3, 3, 3, 5, 3, 3}, StructurePreviewHelper.resolveExternalRepetitions(
                 new int[][]{{3, 5}, {3, 5}, {3, 5}, {3, 5}, {3, 5}, {3, 5}},
                 new String[]{"zero", "one", "low", "high", null}, vals));
-        assertArrayEquals(new int[]{5, 5}, StructurePreviewHelper.resolveExternalRepetitions(
+        assertArrayEquals(new int[]{2, 2}, StructurePreviewHelper.resolveExternalRepetitions(
                 new int[][]{{2, 5}, {2, 5}}, null, null));
     }
 

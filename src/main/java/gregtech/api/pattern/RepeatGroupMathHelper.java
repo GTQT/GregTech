@@ -161,7 +161,7 @@ public final class RepeatGroupMathHelper {
                                            @Nullable Map<String, Integer> channelValues) {
         int[] reps = new int[repeatRanges.length];
         for (int i = 0; i < repeatRanges.length; i++) {
-            reps[i] = repeatRanges[i][1];
+            reps[i] = repeatRanges[i][0];
         }
         if (channelValues != null && repeatChannelNames != null) {
             for (int i = 0; i < repeatChannelNames.length && i < repeatRanges.length; i++) {
@@ -175,7 +175,7 @@ public final class RepeatGroupMathHelper {
                 }
                 int min = repeatRanges[i][0];
                 int max = repeatRanges[i][1];
-                reps[i] = val <= 0 ? max : (val == 1 ? min : Math.max(min, Math.min(max, val)));
+                reps[i] = val <= 1 ? min : Math.max(min, Math.min(max, val));
             }
         }
         return reps;

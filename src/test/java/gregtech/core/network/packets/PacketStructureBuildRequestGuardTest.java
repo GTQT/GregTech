@@ -38,9 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(HeadlessMteTestExtension.class)
 class PacketStructureBuildRequestGuardTest {
@@ -58,7 +56,7 @@ class PacketStructureBuildRequestGuardTest {
         autoRequest.put("unknown_channel", 9);
         Map<String, Integer> autoSanitized = PacketStructureBuildRequest.sanitizeChannels(ranges, autoRequest);
         assertTrue(autoSanitized.isEmpty());
-        assertEquals(5, PieceRuntimeState.resolveRepetitionValue(
+        assertEquals(2, PieceRuntimeState.resolveRepetitionValue(
                 autoSanitized.getOrDefault(GTStructureChannels.STRUCTURE_HEIGHT.getName(), 0), 2, 5));
 
         Map<String, Integer> bounded = PacketStructureBuildRequest.sanitizeChannels(ranges,

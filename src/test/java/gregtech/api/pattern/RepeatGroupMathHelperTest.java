@@ -3,6 +3,7 @@ package gregtech.api.pattern;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -10,12 +11,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class RepeatGroupMathHelperTest {
 
@@ -76,14 +72,14 @@ class RepeatGroupMathHelperTest {
         assertArrayEquals(new int[]{0, 0, 0}, empty.get(0));
         assertFalse(RepeatGroupMathHelper.visitRepeatOffsets(
                 new int[]{0}, new int[]{1}, new int[]{3}, o -> false));
-        assertArrayEquals(new int[]{4, 2}, RepeatGroupMathHelper.resolveRepetitions(
+        assertArrayEquals(new int[]{1, 2}, RepeatGroupMathHelper.resolveRepetitions(
                 ranges, new String[]{"a", "b", "c"}, Collections.singletonMap("b", 9)));
-        assertArrayEquals(new int[]{4, 0}, RepeatGroupMathHelper.resolveRepetitions(
+        assertArrayEquals(new int[]{1, 0}, RepeatGroupMathHelper.resolveRepetitions(
                 ranges, new String[]{null, "b"}, Collections.singletonMap("b", 1)));
-        assertArrayEquals(new int[]{4, 2}, RepeatGroupMathHelper.resolveRepetitions(
+        assertArrayEquals(new int[]{1, 0}, RepeatGroupMathHelper.resolveRepetitions(
                 ranges, new String[]{"a", "b"}, Collections.singletonMap("b", 0)));
-        assertArrayEquals(new int[]{4, 2}, RepeatGroupMathHelper.resolveRepetitions(ranges, null, null));
-        assertArrayEquals(new int[]{4, 2}, RepeatGroupMathHelper.resolveRepetitions(
+        assertArrayEquals(new int[]{1, 0}, RepeatGroupMathHelper.resolveRepetitions(ranges, null, null));
+        assertArrayEquals(new int[]{1, 0}, RepeatGroupMathHelper.resolveRepetitions(
                 ranges, new String[]{"a"}, Collections.emptyMap()));
     }
 

@@ -170,7 +170,6 @@ public enum Mods {
         public static final String GTQT_TEST = "test_gtqt";
         public static final String GTQT_CORE = "gtqtcore";
         public static final String GTFO = "gregtechfoodoption";
-        public static final String GT_STEAM = "gtsteam";
         public static final String ALFHEIM = "alfheim";
         public static final String LOLIASM = "loliasm";
         public static final String MOD_NAME_TOOLTIP = "modnametooltip";

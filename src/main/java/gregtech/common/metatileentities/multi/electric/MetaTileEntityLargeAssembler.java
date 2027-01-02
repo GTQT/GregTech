@@ -23,7 +23,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
-import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -32,11 +31,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-import static gregtech.api.util.Mods.Names.GTFO;
-import static gregtech.api.util.RelativeDirection.FRONT;
-import static gregtech.api.util.RelativeDirection.LEFT;
-import static gregtech.api.util.RelativeDirection.RIGHT;
-import static gregtech.api.util.RelativeDirection.UP;
+import static gregtech.api.util.RelativeDirection.*;
 
 public class MetaTileEntityLargeAssembler extends GCYMRecipeMapMultiblockController {
 
@@ -71,7 +66,7 @@ public class MetaTileEntityLargeAssembler extends GCYMRecipeMapMultiblockControl
 
     private static @NotNull RecipeMap<?> @NotNull [] determineRecipeMaps() {
         RecipeMap<?> cuisineAssemblerMap = RecipeMap.getByName("cuisine_assembler");
-        if (Loader.isModLoaded(GTFO) && cuisineAssemblerMap != null) {
+        if (cuisineAssemblerMap != null) {
             return new RecipeMap<?>[] { RecipeMaps.ASSEMBLER_RECIPES, cuisineAssemblerMap };
         }
         return new RecipeMap<?>[] { RecipeMaps.ASSEMBLER_RECIPES };
