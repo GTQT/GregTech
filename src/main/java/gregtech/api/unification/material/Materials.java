@@ -877,67 +877,6 @@ public class Materials {
     public static Material HSSE;
     public static Material HSSS;
 
-    /**
-     * Exotic Plasma Materials
-     */
-    public static Material QuarkGluonPlasma;
-    public static Material MagMatter;
-
-    /**
-     * Disposable Battery Block intermediate materials (A-series).
-     * IDs: 1700+
-     */
-
-    // A0 — Zinc-Manganese intermediates
-    public static Material ZincManganeseMix;
-    public static Material ZincManganeseElectrolyte;
-
-    // A1 — Lithium-Manganese intermediates
-    public static Material LithiumManganeseMix;
-    public static Material LithiumManganeseElectrolyte;
-
-    // A2 — Nickel-Cadmium intermediates
-    public static Material NickelHydroxide;
-    public static Material NickelCadmiumElectrode;
-    public static Material NickelOxide;
-    public static Material NickelCadmiumElectrolyte;
-
-    // A3 — Lead-Acid intermediates
-    public static Material LeadAcidElectrode;
-    public static Material LeadAcidElectrolyte;
-
-    // A4 — Vanadium Flow intermediates
-    public static Material VanadiumPentoxide;
-    public static Material VanadiumElectrolyte;
-    public static Material VanadiumFlowElectrode;
-
-    // A5 — LFP (Lithium Iron Phosphate) intermediates
-    public static Material IronIIIPhosphate;
-    public static Material LFPCathodePowder;
-    public static Material CarbonNanotubeFilm;
-
-    // A6 — LCO (Lithium Cobalt Oxide) intermediates
-    public static Material LithiumCobaltOxide;
-    public static Material PVDF;
-
-    // A7 — NMC (Nickel-Manganese-Cobalt) intermediates
-    public static Material NMCCathodePowder;
-    public static Material LithiumHexafluorophosphate;
-
-    // A5/A6 Electrolyte Fluids
-    public static Material LithiumBisoxalatoborate;
-    public static Material LithiumBistriflimide;
-
-    // Charged electrolyte fluids for Battery Accumulator multiblock
-    public static Material ChargedZincManganeseElectrolyte;
-    public static Material ChargedLithiumManganeseElectrolyte;
-    public static Material ChargedNickelCadmiumElectrolyte;
-    public static Material ChargedLeadAcidElectrolyte;
-    public static Material ChargedVanadiumElectrolyte;
-    public static Material ChargedLithiumBisoxalatoborate;
-    public static Material ChargedLithiumBistriflimide;
-    public static Material ChargedLithiumHexafluorophosphate;
-
     //CombExtract
     public static Material HoneycombExtract;
     public static Material PremiumHoneycombExtract;

@@ -7,14 +7,12 @@ import gregtech.api.unification.material.Materials;
 import gregtech.common.ConfigHolder;
 import gregtech.common.metatileentities.MetaTileEntityClipboard;
 import gregtech.common.metatileentities.converter.MetaTileEntityConverter;
-import gregtech.common.metatileentities.electric.DisposableBatteryType;
 import gregtech.common.metatileentities.electric.MetaTileEntityAdvancedSeismicProspector;
 import gregtech.common.metatileentities.electric.MetaTileEntityAlarm;
 import gregtech.common.metatileentities.electric.MetaTileEntityBatteryBuffer;
 import gregtech.common.metatileentities.electric.MetaTileEntityBlockBreaker;
 import gregtech.common.metatileentities.electric.MetaTileEntityCharger;
 import gregtech.common.metatileentities.electric.MetaTileEntityDiode;
-import gregtech.common.metatileentities.electric.MetaTileEntityDisposableBatteryBase;
 import gregtech.common.metatileentities.electric.MetaTileEntityEnergyDistributor;
 import gregtech.common.metatileentities.electric.MetaTileEntityFisher;
 import gregtech.common.metatileentities.electric.MetaTileEntityHull;
@@ -57,7 +55,6 @@ import static gregtech.common.metatileentities.MetaTileEntities.*;
  *   4020-4114  电力设施 & 实用设备 (Electric Utilities & Utility Equipment)
  *   4125-4244  船壳 / 变压器 / 二极管 / 电池缓存 (Hulls / Transformers / Diodes / Battery Buffers)
  *   4250-4329  能源转换器 (Energy Converters)
- *   4330-4339  一次性电池 (Disposable Battery Blocks)
  *   4340-4465  存储 (Storage — Quantum, Drums, Crates, Huge Buffers)
  * </pre>
  */
@@ -76,8 +73,6 @@ public final class InfrastructureRegistration {
         registerHullsTransformersBatteries();
         // 4340-4465
         registerStorage();
-        // 4800-5000
-        registerBatteryBlocks();
     }
 
     // ======================== 4000-4019: 基础杂项 ========================
@@ -416,35 +411,6 @@ public final class InfrastructureRegistration {
                 new MetaTileEntityCrate(gregtechId("crate.darmstadtium"), Materials.Darmstadtium, 198, 22));
         NEUTRONIUM_CRATE = registerMetaTileEntity(4465,
                 new MetaTileEntityCrate(gregtechId("crate.neutronium"), Materials.Neutronium, 216, 24));
-    }
-
-    // ======================== 4800-5000: 一次性电池 ========================
-
-    private static void registerBatteryBlocks() {
-        ZINC_MANGANESE_CELL = registerMetaTileEntity(4800,
-                new MetaTileEntityDisposableBatteryBase(
-                        gregtechId("zinc_manganese_cell"), DisposableBatteryType.ZINC_MANGANESE));
-        LITHIUM_MANGANESE_CELL = registerMetaTileEntity(4801,
-                new MetaTileEntityDisposableBatteryBase(
-                        gregtechId("lithium_manganese_cell"), DisposableBatteryType.LITHIUM_MANGANESE));
-        NICKEL_CADMIUM_CELL = registerMetaTileEntity(4802,
-                new MetaTileEntityDisposableBatteryBase(
-                        gregtechId("nickel_cadmium_cell"), DisposableBatteryType.NICKEL_CADMIUM));
-        LEAD_ACID_BATTERY = registerMetaTileEntity(4803,
-                new MetaTileEntityDisposableBatteryBase(
-                        gregtechId("lead_acid_battery"), DisposableBatteryType.LEAD_ACID));
-        VANADIUM_FLOW_CELL = registerMetaTileEntity(4804,
-                new MetaTileEntityDisposableBatteryBase(
-                        gregtechId("vanadium_flow_cell"), DisposableBatteryType.VANADIUM_FLOW));
-        LFP_BATTERY = registerMetaTileEntity(4805,
-                new MetaTileEntityDisposableBatteryBase(
-                        gregtechId("lfp_battery"), DisposableBatteryType.LFP));
-        LCO_BATTERY = registerMetaTileEntity(4806,
-                new MetaTileEntityDisposableBatteryBase(
-                        gregtechId("lco_battery"), DisposableBatteryType.LCO));
-        NMC_BATTERY = registerMetaTileEntity(4807,
-                new MetaTileEntityDisposableBatteryBase(
-                        gregtechId("nmc_battery"), DisposableBatteryType.NMC));
     }
 
 }

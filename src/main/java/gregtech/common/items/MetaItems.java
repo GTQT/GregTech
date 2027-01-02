@@ -153,22 +153,6 @@ public final class MetaItems {
     public static MetaItem<?>.MetaValueItem BATTERY_HULL_MEDIUM_NAQUADRIA;
     public static MetaItem<?>.MetaValueItem BATTERY_HULL_LARGE_NAQUADRIA;
 
-    // Disposable Battery Block shells (1 per tier, 8 total)
-    public static MetaItem<?>.MetaValueItem DISPOSABLE_BATTERY_SHELL_LV;
-    public static MetaItem<?>.MetaValueItem DISPOSABLE_BATTERY_SHELL_MV;
-    public static MetaItem<?>.MetaValueItem DISPOSABLE_BATTERY_SHELL_HV;
-    public static MetaItem<?>.MetaValueItem DISPOSABLE_BATTERY_SHELL_EV;
-    public static MetaItem<?>.MetaValueItem DISPOSABLE_BATTERY_SHELL_IV;
-    public static MetaItem<?>.MetaValueItem DISPOSABLE_BATTERY_SHELL_LUV;
-    public static MetaItem<?>.MetaValueItem DISPOSABLE_BATTERY_SHELL_ZPM;
-    public static MetaItem<?>.MetaValueItem DISPOSABLE_BATTERY_SHELL_UV;
-
-    // Disposable Battery Block components — exchange membranes (3 types covering 8 tiers)
-    public static MetaItem<?>.MetaValueItem PROTON_EXCHANGE_MEMBRANE;
-    public static MetaItem<?>.MetaValueItem CERAMIC_EXCHANGE_MEMBRANE;
-    public static MetaItem<?>.MetaValueItem GRAPHENE_EXCHANGE_MEMBRANE;
-    public static MetaItem<?>.MetaValueItem CARBON_NANOTUBE_FILM;
-
     public static MetaItem<?>.MetaValueItem BATTERY_ULV_TANTALUM;
     public static MetaItem<?>.MetaValueItem BATTERY_LV_CADMIUM;
     public static MetaItem<?>.MetaValueItem BATTERY_LV_LITHIUM;

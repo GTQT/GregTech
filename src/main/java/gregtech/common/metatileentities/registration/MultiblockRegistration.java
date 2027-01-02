@@ -333,9 +333,6 @@ public final class MultiblockRegistration {
         ACTIVE_TRANSFORMER = registerMetaTileEntity(1272,
                 new MetaTileEntityActiveTransformer(gregtechId("active_transformer")));
 
-        //BATTERY_ACCUMULATOR = registerMetaTileEntity(1273,
-        //        new MetaTileEntityBatteryAccumulator(gregtechId("battery_accumulator")));
-
         HEAT_EXCHANGER = registerMetaTileEntity(1274,
                 new MetaTileEntityHeatExchanger(gregtechId("heat_exchanger")));
         SPENT_FUEL_POOL = registerMetaTileEntity(1275,

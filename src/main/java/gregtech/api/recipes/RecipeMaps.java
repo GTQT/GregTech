@@ -37,9 +37,7 @@ import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widgets.ProgressWidget.Direction;
 
-import static gregtech.api.GTValues.LV;
-import static gregtech.api.GTValues.MV;
-import static gregtech.api.GTValues.VA;
+import static gregtech.api.GTValues.*;
 import static gregtech.api.util.GTUtility.gregtechId;
 
 /**
@@ -2029,16 +2027,6 @@ public final class RecipeMaps {
             )
             .sound(GTSoundEvents.COOLING)
             .build();
-
-    // Battery Accumulator charge/discharge recipes (JEI display only)
-    // Shows EU per bucket for each electrolyte type
-    public static final RecipeMap<SimpleRecipeBuilder> BATTERY_ACCUMULATOR_RECIPES = new RecipeMapBuilder<>(
-            "battery_accumulator", new SimpleRecipeBuilder())
-            .fluidInputs(1)
-            .fluidOutputs(1)
-            .uiBuilder(b -> b.progressBar(GTGuiTextures.PROGRESS_BAR_ARROW))
-            .build();
-
 
     public static final RecipeMap<PrimitiveRecipeBuilder> HEAT_EXCHANGER_RECIPES = new RecipeMapBuilder<>(
             "heat_exchanger", new PrimitiveRecipeBuilder())

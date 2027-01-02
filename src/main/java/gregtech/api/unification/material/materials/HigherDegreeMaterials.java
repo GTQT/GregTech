@@ -182,7 +182,6 @@ public class HigherDegreeMaterials {
                 .cableProperties(GTValues.V[GTValues.HV], 2, 1)
                 .build();
 
-        //冷却液 水+9青金石
         WaterCoolant = Material.builder(2528, gregtechId("water_coolant"))
                 .fluid()
                 .color(0x0000FF)
@@ -190,7 +189,6 @@ public class HigherDegreeMaterials {
                 .components(Water, 1, Lapis, 9)
                 .build();
 
-        //热冷却液
         HotWaterCoolant = Material.builder(2529, gregtechId("hot_water_coolant"))
                 .fluid()
                 .color(0xFF0000)
@@ -198,18 +196,5 @@ public class HigherDegreeMaterials {
                 .components(Water, 1, Lapis, 9)
                 .build();
 
-        // Quark-Gluon Plasma
-        QuarkGluonPlasma = Material.builder(10004, gregtechId("quark_gluon_plasma"))
-                .plasma()
-                .color(0x00FFCC).iconSet(SHINY)
-                .flags(DISABLE_DECOMPOSITION)
-                .build();
-
-        // Mag Matter (Magmatter) - exotic module advanced output
-        MagMatter = Material.builder(10005, gregtechId("mag_matter"))
-                .ingot().fluid()
-                .color(0x1A001A).iconSet(METALLIC)
-                .flags(DISABLE_DECOMPOSITION, NO_SMELTING)
-                .build();
     }
 }

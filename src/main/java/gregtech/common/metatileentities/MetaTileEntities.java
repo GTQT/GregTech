@@ -22,7 +22,6 @@ import gregtech.common.metatileentities.electric.MetaTileEntityBatteryBuffer;
 import gregtech.common.metatileentities.electric.MetaTileEntityBlockBreaker;
 import gregtech.common.metatileentities.electric.MetaTileEntityCharger;
 import gregtech.common.metatileentities.electric.MetaTileEntityDiode;
-import gregtech.common.metatileentities.electric.MetaTileEntityDisposableBatteryBase;
 import gregtech.common.metatileentities.electric.MetaTileEntityDustCollector;
 import gregtech.common.metatileentities.electric.MetaTileEntityElectricHeater;
 import gregtech.common.metatileentities.electric.MetaTileEntityEnergyDistributor;
@@ -54,7 +53,6 @@ import gregtech.common.metatileentities.multi.MetaTileEntityTankValve;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityActiveTransformer;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityAlloyBlastSmelter;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityAssemblyLine;
-import gregtech.common.metatileentities.multi.electric.MetaTileEntityBatteryAccumulator;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityCleanroom;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityCrackingUnit;
 import gregtech.common.metatileentities.multi.electric.MetaTileEntityDataBank;
@@ -632,7 +630,6 @@ public class MetaTileEntities {
     public static MetaTileEntityNetworkSwitch NETWORK_SWITCH;
     public static MetaTileEntityPowerSubstation POWER_SUBSTATION;
     public static MetaTileEntityActiveTransformer ACTIVE_TRANSFORMER;
-    public static MetaTileEntityBatteryAccumulator BATTERY_ACCUMULATOR;
     public static MetaTileEntityHeatExchanger HEAT_EXCHANGER;
 
     public static MetaTileEntitySpentFuelPool SPENT_FUEL_POOL;
@@ -679,15 +676,6 @@ public class MetaTileEntities {
     public static MetaTileEntityMegaCrackingUnit MEGA_CRACKING_UNIT;
     public static MetaTileEntitySteamEngine STEAM_ENGINE;
     public static MetaTileEntityHugeTransformer HUGE_TRANSFORMER;
-    // DISPOSABLE BATTERY BLOCKS (A-series), IDs 2105+
-    public static MetaTileEntityDisposableBatteryBase ZINC_MANGANESE_CELL;
-    public static MetaTileEntityDisposableBatteryBase LITHIUM_MANGANESE_CELL;
-    public static MetaTileEntityDisposableBatteryBase NICKEL_CADMIUM_CELL;
-    public static MetaTileEntityDisposableBatteryBase LEAD_ACID_BATTERY;
-    public static MetaTileEntityDisposableBatteryBase VANADIUM_FLOW_CELL;
-    public static MetaTileEntityDisposableBatteryBase LFP_BATTERY;
-    public static MetaTileEntityDisposableBatteryBase LCO_BATTERY;
-    public static MetaTileEntityDisposableBatteryBase NMC_BATTERY;
     // STORAGE SECTION
     public static MetaTileEntityTankValve WOODEN_TANK_VALVE;
     public static MetaTileEntityTankValve BRONZE_TANK_VALVE;

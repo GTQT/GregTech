@@ -117,7 +117,6 @@ public class MachineRecipeLoader {
         ComponentRecipes.register();
         MiscRecipeLoader.init();
         BatteryRecipes.init();
-        DisposableBatteryRecipes.init();
         CircuitRecipes.init();
         ComputerRecipes.init();
         DecorationRecipes.init();

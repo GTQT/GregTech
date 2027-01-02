@@ -14,12 +14,7 @@ import com.cleanroommc.modularui.widgets.ProgressWidget.Direction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(HeadlessRecipeTestExtension.class)
 class StandardRecipeMapLayoutTest {
@@ -68,12 +63,12 @@ class StandardRecipeMapLayoutTest {
     @Test
     void fluidOnlyInputsUseThePrimaryGridAndOffsetFluidOutputIds() {
         JeiRecipeLayout fusion = standard(RecipeMaps.FUSION_RECIPES, 0, 0, 2, 1, GTGuiTextures.PROGRESS_BAR_FUSION);
-        JeiRecipeLayout battery = standard(RecipeMaps.BATTERY_ACCUMULATOR_RECIPES, 0, 0, 1, 1,
-                GTGuiTextures.PROGRESS_BAR_ARROW);
+        JeiRecipeLayout coolingTower = standard(RecipeMaps.NATURAL_DRAFT_COOLING_TOWER, 0, 0, 1, 1,
+                GTGuiTextures.PROGRESS_BAR_GAS_COLLECTOR);
         assertEquals(34, fusion.slots.get(0).x);
         assertEquals(52, fusion.slots.get(1).x);
-        assertEquals(52, battery.slots.get(0).x);
-        for (JeiRecipeLayout layout : new JeiRecipeLayout[] { fusion, battery }) {
+        assertEquals(52, coolingTower.slots.get(0).x);
+        for (JeiRecipeLayout layout : new JeiRecipeLayout[] { fusion, coolingTower }) {
             int inputs = layout.slots.size() - 1;
             for (Slot slot : layout.slots) {
                 assertTrue(slot.fluid);
