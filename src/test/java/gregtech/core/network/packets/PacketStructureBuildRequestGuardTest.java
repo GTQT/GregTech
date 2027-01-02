@@ -130,7 +130,7 @@ class PacketStructureBuildRequestGuardTest {
 
     @Test
     void sanitizedChannelsProduceIdenticalDryRunBillAndRealBuildAcrossZeroMinMidAndOverflow() {
-        for (int[] pair : new int[][] { { 0, 4 }, { 1, 2 }, { 3, 3 }, { 99, 4 } }) {
+        for (int[] pair : new int[][] { { 0, 2 }, { 1, 2 }, { 3, 3 }, { 99, 4 } }) {
             assertEvaluateMatchesBuild(pair[0], pair[1]);
         }
     }
