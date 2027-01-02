@@ -20,6 +20,7 @@ import gregtech.api.recipes.properties.RecipeProperty;
 import gregtech.api.recipes.properties.impl.ComputationProperty;
 import gregtech.api.recipes.properties.impl.ScanProperty;
 import gregtech.api.recipes.properties.impl.TotalComputationProperty;
+import gregtech.api.recipes.ui.RecipeMapUI;
 import gregtech.api.util.AssemblyLineManager;
 import gregtech.api.util.ClipboardUtil;
 import gregtech.api.util.FluidTooltipUtil;
@@ -58,7 +59,7 @@ import java.util.stream.Collectors;
 @SideOnly(Side.CLIENT)
 public class GTRecipeWrapper extends AdvancedRecipeWrapper {
 
-    private static final int LINE_HEIGHT = 10;
+    private static final int LINE_HEIGHT = RecipeMapUI.INFO_LINE_HEIGHT;
 
     private final RecipeMap<?> recipeMap;
     private final Recipe recipe;
@@ -286,10 +287,7 @@ public class GTRecipeWrapper extends AdvancedRecipeWrapper {
         if (drawDuration) defaultLines++;
         if (drawMufflerDust) defaultLines++;
 
-        int unhiddenCount = (int) storage.entrySet().stream()
-                .filter((property) -> !property.getKey().isHidden())
-                .count();
-        int yPosition = recipeHeight - ((unhiddenCount + defaultLines) * 10 - 3);
+        int yPosition = recipeHeight - RecipeMapUI.getInfoHeight(recipeMap, recipe) + 3;
         infoAreaY = yPosition;
 
         // [EUt, duration, color]

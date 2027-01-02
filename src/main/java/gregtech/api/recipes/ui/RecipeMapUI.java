@@ -7,6 +7,7 @@ import gregtech.api.mui.GTGuis;
 import gregtech.api.mui.widget.RecipeProgressWidget;
 import gregtech.api.recipes.Recipe;
 import gregtech.api.recipes.RecipeMap;
+import gregtech.api.recipes.properties.RecipeProperty;
 import gregtech.common.mui.widget.GTFluidSlot;
 
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -34,6 +35,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
+import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
@@ -43,6 +45,7 @@ import java.util.function.UnaryOperator;
 public class RecipeMapUI<R extends RecipeMap<?>> {
 
     public static final String RECIPE_PROGRESS = "recipe.progress";
+    public static final int INFO_LINE_HEIGHT = 10;
     private final R recipeMap;
     private final boolean modifyItemInputs;
     private final boolean modifyItemOutputs;
@@ -150,27 +153,70 @@ public class RecipeMapUI<R extends RecipeMap<?>> {
     }
 
     /**
-     * @return the height used to determine size of background texture in JEI
+     * @return the number of default (non-property) info lines drawn below a recipe in JEI
      */
-    public int getPropertyHeightShift() {
-        int maxPropertyCount = 0;
-        if (shouldShiftWidgets()) {
-            for (Recipe recipe : recipeMap.getRecipeList()) {
-                int count = recipe.propertyStorage().size();
-                if (count > maxPropertyCount) {
-                    maxPropertyCount = count;
-                }
+    public static int getDefaultInfoLineCount(@NotNull RecipeMap<?> recipeMap, @NotNull Recipe recipe) {
+        boolean hideTotalEU = false;
+        boolean hideEUt = false;
+        boolean hideDuration = false;
+        for (RecipeProperty<?> property : recipe.propertyStorage().values()) {
+            hideTotalEU |= property.hideTotalEU();
+            hideEUt |= property.hideEUt();
+            hideDuration |= property.hideDuration();
+        }
+
+        int lines = 0;
+        if (!hideTotalEU) {
+            lines++;
+        }
+        if (!hideEUt) {
+            lines++;
+            if (recipeMap.isGenerator()) {
+                lines++;
             }
         }
-        return maxPropertyCount * 10; // GTRecipeWrapper#LINE_HEIGHT
+        if (!hideDuration) {
+            lines++;
+        }
+        if (recipe.isHasSpecialMufflerDust()) {
+            lines++;
+        }
+        return lines;
     }
 
     /**
-     * @return widgets should be shifted
+     * @return the height of the recipe's property info block in JEI
      */
-    private boolean shouldShiftWidgets() {
-        return recipeMap.getMaxInputs() + recipeMap.getMaxOutputs() >= 6 ||
-                recipeMap.getMaxFluidInputs() + recipeMap.getMaxFluidOutputs() >= 6;
+    private static int getPropertyInfoHeight(@NotNull Recipe recipe) {
+        int height = 0;
+        for (Map.Entry<RecipeProperty<?>, Object> entry : recipe.propertyStorage().entrySet()) {
+            RecipeProperty<?> property = entry.getKey();
+            if (!property.isHidden()) {
+                height += property.getInfoHeight(entry.getValue());
+            }
+        }
+        return height;
+    }
+
+    /**
+     * @return the total height of all info lines drawn below a recipe in JEI
+     */
+    public static int getInfoHeight(@NotNull RecipeMap<?> recipeMap, @NotNull Recipe recipe) {
+        return getDefaultInfoLineCount(recipeMap, recipe) * INFO_LINE_HEIGHT + getPropertyInfoHeight(recipe);
+    }
+
+    /**
+     * @return the height used to determine size of background texture in JEI
+     */
+    public int getPropertyHeightShift() {
+        int maxPropertyHeight = 0;
+        for (Recipe recipe : recipeMap.getRecipeList()) {
+            int propertyHeight = getPropertyInfoHeight(recipe);
+            if (propertyHeight > maxPropertyHeight) {
+                maxPropertyHeight = propertyHeight;
+            }
+        }
+        return maxPropertyHeight;
     }
 
     /**

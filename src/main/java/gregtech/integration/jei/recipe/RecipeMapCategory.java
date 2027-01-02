@@ -58,6 +58,7 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
     private final GTRecipeCategory category;
     private final JeiRecipeLayout layout;
     private final int itemInputs, fluidInputs;
+    private final int contentOffsetX, contentOffsetY;
     private final long animationStart = System.nanoTime();
     private final IDrawable backgroundDrawable;
     private Object iconIngredient;
@@ -75,7 +76,27 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
         RecipeMapUI<?> ui = recipeMap.getRecipeMapUI();
         layout = Objects.requireNonNull(JeiRecipeLayout.resolve(ui, itemInputs, recipeMap.getMaxOutputs(),
                 fluidInputs, recipeMap.getMaxFluidOutputs()), "Missing HEI layout");
-        backgroundDrawable = guiHelper.createBlankDrawable(layout.width, layout.height(ui.getPropertyHeightShift()));
+        // Keep slots and overlays inside the frame even when a layout is larger than its nominal template.
+        int width = layout.width;
+        int height = layout.height(ui.getPropertyHeightShift());
+        int minX = 0;
+        int minY = 0;
+        for (JeiRecipeLayout.Slot slot : layout.slots) {
+            minX = Math.min(minX, slot.x);
+            minY = Math.min(minY, slot.y);
+            width = Math.max(width, slot.x + 18);
+            height = Math.max(height, slot.y + 18);
+        }
+        for (JeiRecipeLayout.Layer layer : layout.layers) {
+            minX = Math.min(minX, layer.x);
+            minY = Math.min(minY, layer.y);
+            width = Math.max(width, layer.x + layer.width);
+            height = Math.max(height, layer.y + layer.height);
+        }
+        // Existing layouts may already reach the highlight line at -3; shift farther overflow back inside.
+        contentOffsetX = Math.max(0, -3 - minX);
+        contentOffsetY = Math.max(0, -3 - minY);
+        backgroundDrawable = guiHelper.createBlankDrawable(width + contentOffsetX, height + contentOffsetY);
         gtCategories.put(category, this);
         recipeMapCategories.compute(recipeMap, (k, v) -> {
             if (v == null) v = new ArrayList<>();
@@ -139,10 +160,10 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
             int id = slot.heiIndex(itemInputs, fluidInputs);
             if (slot.fluid) {
                 initFluid(fluidStackGroup, recipeWrapper, ingredients, slot.output, slot.index, id,
-                        slot.x + 1, slot.y + 1, 16, 16);
+                        slot.x + 1 + contentOffsetX, slot.y + 1 + contentOffsetY, 16, 16);
             } else {
                 initItem(itemStackGroup, recipeWrapper, slot.output, slot.index, id,
-                        slot.x + 1, slot.y + 1, 16, 16);
+                        slot.x + 1 + contentOffsetX, slot.y + 1 + contentOffsetY, 16, 16);
             }
         }
 
@@ -202,18 +223,27 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
             try {
                 long elapsed = (System.nanoTime() - animationStart) / 1_000_000L;
                 for (int i = 0; i < textures.length; i++) {
-                    drawLayer(layout.layers.get(i), textures[i], elapsed);
+                    drawLayer(layout.layers.get(i), textures[i], elapsed, contentOffsetX, contentOffsetY);
                     resetGuiState();
                 }
                 if (layout.onDraw != null) {
-                    layout.onDraw.accept(recipe);
+                    if (contentOffsetX != 0 || contentOffsetY != 0) {
+                        GlStateManager.pushMatrix();
+                        GlStateManager.translate(contentOffsetX, contentOffsetY, 0.0F);
+                        layout.onDraw.accept(recipe);
+                        GlStateManager.popMatrix();
+                    } else {
+                        layout.onDraw.accept(recipe);
+                    }
                     resetGuiState();
                 }
                 for (int i = 0; i < layout.slots.size(); i++) {
                     JeiRecipeLayout.Slot slot = layout.slots.get(i);
                     UITexture base = slot.fluid ? GTGuiTextures.FLUID_SLOT : GTGuiTextures.SLOT;
-                    base.draw(slot.x, slot.y, 18, 18);
-                    if (slot.overlay != null) drawImage(slot.overlay, slot.x, slot.y, 18, 18);
+                    base.draw(slot.x + contentOffsetX, slot.y + contentOffsetY, 18, 18);
+                    if (slot.overlay != null) {
+                        drawImage(slot.overlay, slot.x + contentOffsetX, slot.y + contentOffsetY, 18, 18);
+                    }
                 }
                 drawVoltageFrame(tier);
             } finally {
@@ -239,32 +269,35 @@ public class RecipeMapCategory implements IRecipeCategory<GTRecipeWrapper> {
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
-    private static void drawLayer(JeiRecipeLayout.Layer layer, UITexture texture, long elapsed) {
+    private static void drawLayer(JeiRecipeLayout.Layer layer, UITexture texture, long elapsed,
+                                  int offsetX, int offsetY) {
         if (layer.direction == null) {
-            drawImage(texture, layer.x, layer.y, layer.width, layer.height);
+            drawImage(texture, layer.x + offsetX, layer.y + offsetY, layer.width, layer.height);
             return;
         }
-        texture.drawSubArea(layer.x, layer.y, layer.width, layer.height, 0, 0, 1, 0.5f);
+        texture.drawSubArea(layer.x + offsetX, layer.y + offsetY, layer.width, layer.height, 0, 0, 1, 0.5f);
         float progress = layer.fraction(elapsed, ConfigHolder.client.guiConfig.smoothProgressBars);
         if (progress <= 0) return;
         switch (layer.direction) {
-            case RIGHT -> drawFill(layer, texture, 0, 0, progress, 1);
-            case LEFT -> drawFill(layer, texture, 1 - progress, 0, 1, 1);
-            case UP -> drawFill(layer, texture, 0, 1 - progress, 1, 1);
-            case DOWN -> drawFill(layer, texture, 0, 0, 1, progress);
+            case RIGHT -> drawFill(layer, texture, 0, 0, progress, 1, offsetX, offsetY);
+            case LEFT -> drawFill(layer, texture, 1 - progress, 0, 1, 1, offsetX, offsetY);
+            case UP -> drawFill(layer, texture, 0, 1 - progress, 1, 1, offsetX, offsetY);
+            case DOWN -> drawFill(layer, texture, 0, 0, 1, progress, offsetX, offsetY);
             case CIRCULAR_CW -> {
                 float step = progress * 2;
-                drawFill(layer, texture, 0, Math.max(0.5f, 1 - step), 0.5f, 1);
-                if (step > 0.5f) drawFill(layer, texture, 0, 0, Math.min(0.5f, step - 0.5f), 0.5f);
-                if (step > 1) drawFill(layer, texture, 0.5f, 0, 1, Math.min(0.5f, step - 1));
-                if (step > 1.5f) drawFill(layer, texture, 2.5f - step, 0.5f, 1, 1);
+                drawFill(layer, texture, 0, Math.max(0.5f, 1 - step), 0.5f, 1, offsetX, offsetY);
+                if (step > 0.5f) {
+                    drawFill(layer, texture, 0, 0, Math.min(0.5f, step - 0.5f), 0.5f, offsetX, offsetY);
+                }
+                if (step > 1) drawFill(layer, texture, 0.5f, 0, 1, Math.min(0.5f, step - 1), offsetX, offsetY);
+                if (step > 1.5f) drawFill(layer, texture, 2.5f - step, 0.5f, 1, 1, offsetX, offsetY);
             }
         }
     }
 
     private static void drawFill(JeiRecipeLayout.Layer layer, UITexture texture,
-                                 float u0, float v0, float u1, float v1) {
-        texture.drawSubArea(layer.x + u0 * layer.width, layer.y + v0 * layer.height,
+                                 float u0, float v0, float u1, float v1, int offsetX, int offsetY) {
+        texture.drawSubArea(layer.x + offsetX + u0 * layer.width, layer.y + offsetY + v0 * layer.height,
                 (u1 - u0) * layer.width, (v1 - v0) * layer.height, u0, 0.5f + v0 * 0.5f, u1, 0.5f + v1 * 0.5f);
     }
 
